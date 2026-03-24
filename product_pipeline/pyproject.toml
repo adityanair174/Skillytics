@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "product-pipeline"
+version = "0.1.0"
+description = "Canonical two-camera product pipeline for Skillytics."
+requires-python = ">=3.10,<3.14"
+dependencies = [
+  "numpy==2.0.2",
+  "opencv-python-headless==4.10.0.84",
+  "PyYAML==6.0.2",
+  "rfdetr==1.4.3",
+  "supervision==0.26.1",
+  "trackers==2.2.0",
+  "boto3==1.35.78",
+  "fastapi==0.115.6",
+  "uvicorn==0.32.1",
+]
+
+[project.scripts]
+product-run = "product_pipeline.run_game:main"
+product-cli = "product_pipeline.cli:main"
+product-worker = "product_pipeline.job_worker:main"
+product-api = "product_pipeline.api_server:main"
+product-ball-track-v2 = "product_pipeline.run_ball_track_v2:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,206 @@
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+import cv2
+import numpy as np
+
+from .ball_track_manager_v2 import (
+    BallTrackConfig,
+    BallTrackManagerV2,
+    RFDETRRoiBallDetector,
+    xyxy_to_xywh,
+)
+
+
+def _draw_polyline(
+    image: np.ndarray,
+    points_xy: list[tuple[float, float]],
+    color: tuple[int, int, int],
+    thickness: int = 2,
+) -> np.ndarray:
+    if len(points_xy) < 2:
+        return image
+    pts = np.array(points_xy, dtype=np.int32).reshape((-1, 1, 2))
+    cv2.polylines(image, [pts], False, color, thickness, lineType=cv2.LINE_AA)
+    return image
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Single-video tiled ball tracker with ball-specific temporal state.")
+    parser.add_argument("--input-video", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--model-name", type=str, default="rfdetr-base")
+    parser.add_argument("--weights", type=Path, required=True)
+    parser.add_argument("--run-tag", type=str, default="balltrack_v2")
+    parser.add_argument("--no-draw-base-roi", action="store_true")
+    parser.add_argument("--no-draw-active-search", action="store_true")
+    parser.add_argument("--no-draw-trace", action="store_true")
+    return parser
+
+
+def _coco_image(frame_index: int, width: int, height: int, stem: str) -> Dict[str, Any]:
+    return {
+        "id": int(frame_index + 1),
+        "width": int(width),
+        "height": int(height),
+        "file_name": f"{stem}_frame_{int(frame_index):06d}.jpg",
+        "frame_index": int(frame_index),
+    }
+
+
+def run(args: argparse.Namespace) -> Dict[str, Any]:
+    if not args.input_video.exists():
+        raise FileNotFoundError(f"Input video not found: {args.input_video}")
+    if not args.weights.exists():
+        raise FileNotFoundError(f"Model weights not found: {args.weights}")
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    local_output_path = args.output_dir / f"annotated_{args.run_tag}.mp4"
+    local_coco_json_path = args.output_dir / f"detections_coco_{args.run_tag}.json"
+    local_meta_json_path = args.output_dir / f"detections_meta_{args.run_tag}.json"
+
+    cap = cv2.VideoCapture(str(args.input_video))
+    if not cap.isOpened():
+        raise RuntimeError(f"Failed to open input video: {args.input_video}")
+
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+    frame_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+    frame_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+    input_frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    writer = cv2.VideoWriter(str(local_output_path), fourcc, fps, (frame_width, frame_height))
+    if not writer.isOpened():
+        cap.release()
+        raise RuntimeError(f"Failed to open output video for writing: {local_output_path}")
+
+    detector = RFDETRRoiBallDetector(model_name=args.model_name, pretrain_weights=str(args.weights))
+    manager = BallTrackManagerV2(detector=detector, frame_width=frame_width, frame_height=frame_height, config=BallTrackConfig())
+
+    coco_data = {
+        "info": {
+            "description": "RF-DETR tiled ball detection with BallTrackManagerV2 (COCO format)",
+            "source_video": str(args.input_video),
+            "created_at_utc": datetime.now(timezone.utc).isoformat(),
+            "ball_model": args.model_name,
+            "ball_model_weights": str(args.weights),
+        },
+        "images": [],
+        "annotations": [],
+        "categories": [{"id": 1, "name": "sports ball", "supercategory": "sports"}],
+    }
+    next_annotation_id = 1
+    frame_index = 0
+
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+
+        image_id = int(frame_index) + 1
+        coco_data["images"].append(_coco_image(frame_index, frame_width, frame_height, args.input_video.stem))
+
+        observation, debug = manager.step(frame, frame_index)
+        annotated = frame.copy()
+
+        if not args.no_draw_base_roi:
+            bx1, by1, bx2, by2 = [int(v) for v in debug["base_roi_xyxy"]]
+            cv2.rectangle(annotated, (bx1, by1), (bx2, by2), (0, 255, 255), 2)
+        if not args.no_draw_active_search and debug.get("active_search_xyxy") is not None:
+            sx1, sy1, sx2, sy2 = [int(v) for v in debug["active_search_xyxy"]]
+            cv2.rectangle(annotated, (sx1, sy1), (sx2, sy2), (255, 128, 0), 1)
+
+        if observation is not None:
+            bbox_xyxy = np.asarray(observation.bbox_xyxy, dtype=np.float32)
+            color = (60, 220, 60) if observation.source == "detection" else (0, 165, 255)
+            x1, y1, x2, y2 = [int(v) for v in bbox_xyxy]
+            cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
+            if not args.no_draw_trace:
+                annotated = _draw_polyline(annotated, observation.trace_xy, color)
+
+            label = f"B#{observation.track_id} {observation.mode.value} {observation.source} {observation.score:.2f}"
+            cv2.putText(
+                annotated,
+                label,
+                (x1, max(20, y1 - 8)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.55,
+                color,
+                2,
+                lineType=cv2.LINE_AA,
+            )
+
+            bbox_xywh = xyxy_to_xywh(bbox_xyxy)
+            coco_data["annotations"].append(
+                {
+                    "id": int(next_annotation_id),
+                    "image_id": int(image_id),
+                    "category_id": 1,
+                    "bbox": [float(v) for v in bbox_xywh],
+                    "area": float(max(0.0, bbox_xywh[2]) * max(0.0, bbox_xywh[3])),
+                    "iscrowd": 0,
+                    "score": float(observation.score),
+                    "track_id": int(observation.track_id),
+                    "source": observation.source,
+                    "search_mode": observation.search_mode,
+                    "mode": observation.mode.value,
+                    "center_xy": [float(v) for v in observation.center_xy],
+                    "confirmed": bool(observation.confirmed),
+                    "misses": int(observation.misses),
+                }
+            )
+            next_annotation_id += 1
+
+        writer.write(annotated)
+        frame_index += 1
+
+    cap.release()
+    writer.release()
+
+    with local_coco_json_path.open("w", encoding="utf-8") as f:
+        json.dump(coco_data, f, indent=2)
+
+    frames_with_ball = len({ann["image_id"] for ann in coco_data["annotations"]})
+    frames_with_detection = len({ann["image_id"] for ann in coco_data["annotations"] if ann.get("source") == "detection"})
+    frames_with_prediction = len({ann["image_id"] for ann in coco_data["annotations"] if ann.get("source") == "prediction"})
+
+    meta = {
+        "input_video": str(args.input_video),
+        "annotated_video": str(local_output_path),
+        "coco_json": str(local_coco_json_path),
+        "fps": fps,
+        "frame_width": frame_width,
+        "frame_height": frame_height,
+        "input_frame_count": input_frame_count,
+        "processed_frame_count": len(coco_data["images"]),
+        "annotation_count": len(coco_data["annotations"]),
+        "frames_with_ball": frames_with_ball,
+        "frames_with_detection": frames_with_detection,
+        "frames_with_prediction": frames_with_prediction,
+        "coverage_ratio": (frames_with_ball / len(coco_data["images"])) if coco_data["images"] else 0.0,
+        "manager_stats": manager.stats,
+        "config": BallTrackConfig().__dict__,
+    }
+    with local_meta_json_path.open("w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2)
+
+    return meta
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    meta = run(args)
+    print(f"Saved annotated video: {meta['annotated_video']}")
+    print(f"Saved COCO JSON: {meta['coco_json']}")
+    print(f"Coverage ratio: {meta['coverage_ratio']:.3f}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
