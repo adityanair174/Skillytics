@@ -54,6 +54,23 @@ python -m product_pipeline.run_game \
 This path is separate from the canonical two-camera player pipeline. It is intended for
 single-camera ball detection/tracking experiments on raw `cam1` clips.
 
+### Recommended Current Path
+
+Use the frozen `hybrid_moderate` baseline for normal runs:
+
+```bash
+./scripts/run_ball_track_v2_hybrid_moderate.sh \
+  --input-video /abs/path/cam_clip.mp4 \
+  --weights /Users/adityanair/Dev/skillytics/data/finetune/cam1_open_ground_v1/trained_artifacts/for_colab/cam1_open_ground_v1_phase1_hardneg20_best_ema.pth \
+  --output-dir /abs/path/output/ball_v2
+```
+
+Detailed runbook:
+- [BALL_TRACKER_HYBRID_MODERATE.md](/Users/adityanair/Dev/skillytics/product_pipeline/BALL_TRACKER_HYBRID_MODERATE.md)
+
+This dedicated launcher applies the frozen `hybrid_moderate` config and hides the base ROI
+and active-search boxes by default for cleaner overlays.
+
 Run it with:
 
 ```bash
@@ -69,10 +86,22 @@ Shell wrapper:
 ./scripts/run_ball_track_v2.sh --input-video ... --weights ... --output-dir ...
 ```
 
+The generic runner is still the right path for debug overlays and custom config overrides.
+
+Sweep the preset configs on one clip:
+
+```bash
+./scripts/run_ball_track_v2_sweep.sh \
+  --input-video /abs/path/cam1_clip.mp4 \
+  --weights /abs/path/checkpoint_best_ema.pth \
+  --output-dir /abs/path/output/ball_v2_sweep
+```
+
 Outputs:
 - `annotated_balltrack_v2.mp4`
 - `detections_coco_balltrack_v2.json`
 - `detections_meta_balltrack_v2.json`
+- `ball_track_v2_sweep_report.json` when using the sweep runner
 
 The tracker keeps the current tiled RF-DETR search but replaces generic association with
 an explicit ball state machine:
@@ -80,6 +109,60 @@ an explicit ball state machine:
 - `short_occlusion`
 - `reacquire`
 - `possession_candidate`
+
+Benchmark a saved run with:
+
+```bash
+python -m product_pipeline.benchmark_ball_track_v2 \
+  --meta-json /abs/path/detections_meta_balltrack_v2.json \
+  --coco-json /abs/path/detections_coco_balltrack_v2.json
+```
+
+Compare against a baseline:
+
+```bash
+python -m product_pipeline.benchmark_ball_track_v2 \
+  --baseline-meta-json /abs/path/baseline_meta.json \
+  --baseline-coco-json /abs/path/baseline_coco.json \
+  --meta-json /abs/path/candidate_meta.json \
+  --coco-json /abs/path/candidate_coco.json
+```
+
+Evaluate against lightweight GT labels:
+
+```bash
+python -m product_pipeline.evaluate_ball_track_v2_gt \
+  --meta-json /abs/path/detections_meta_balltrack_v2.json \
+  --coco-json /abs/path/detections_coco_balltrack_v2.json \
+  --gt-json /abs/path/ball_track_gt.json
+```
+
+GT JSON format:
+- `frames` is a list of labeled frames
+- `visibility` must be one of `visible`, `occluded`, `out_of_frame`
+- `bbox_xyxy` is optional and only needed when you want IoU metrics on visible frames
+- streak metrics are computed only across consecutively labeled frames
+
+Template:
+- [samples/ball_track_v2_gt_template.json](/Users/adityanair/Dev/skillytics/product_pipeline/samples/ball_track_v2_gt_template.json)
+
+The sweep runner executes these presets by default:
+- `baseline`
+- `continuity`
+- `hybrid_fallback`
+- `hybrid_moderate`
+- `wider_search`
+- `aggressive_reacquire`
+
+It also writes per-preset benchmark reports alongside the run outputs and ranks presets by
+coverage, longest gap, resets, and longest track.
+
+Current recommended tracker baseline:
+- `hybrid_moderate` for general evaluation and unfamiliar/out-of-ROI clips
+- `continuity` as the simpler comparison preset
+
+Frozen config for the current best `hybrid_moderate` setup:
+- [configs/ball_track_v2.hybrid_moderate.json](/Users/adityanair/Dev/skillytics/product_pipeline/configs/ball_track_v2.hybrid_moderate.json)
 
 ## Required Outputs
 
