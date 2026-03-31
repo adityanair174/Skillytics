@@ -1,6 +1,7 @@
 import numpy as np
 
 from product_pipeline.ball_track_manager_v2 import (
+    BallCandidate,
     BallTrackConfig,
     BallTrackManagerV2,
     RoiDetection,
@@ -27,8 +28,8 @@ def _frame():
     return np.zeros((200, 300, 3), dtype=np.uint8)
 
 
-def _manager(detector):
-    config = BallTrackConfig(
+def _manager(detector, **overrides):
+    defaults = dict(
         base_roi_x0=0.0,
         base_roi_y0=0.0,
         base_roi_x1=1.0,
@@ -41,11 +42,17 @@ def _manager(detector):
         local_roi_upscale=1.0,
         local_roi_half_w_px=60.0,
         local_roi_half_h_px=60.0,
+        local_roi_growth_per_miss_w_px=40.0,
+        local_roi_growth_per_miss_h_px=30.0,
+        local_roi_max_half_w_px=140.0,
+        local_roi_max_half_h_px=120.0,
         min_confirm_hits=2,
         max_prediction_gap=1,
         max_possession_gap=3,
         global_sweep_interval=1,
     )
+    defaults.update(overrides)
+    config = BallTrackConfig(**defaults)
     return BallTrackManagerV2(detector=detector, frame_width=300, frame_height=200, config=config)
 
 
@@ -135,3 +142,415 @@ def test_reacquire_starts_new_track_after_large_global_jump():
     obs2, _ = manager.step(frame, 2)
     assert obs2 is not None
     assert obs2.track_id != first_track_id
+
+
+def test_short_gap_rejoin_reuses_track_id_and_reduces_reset_count():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector(
+        {
+            global_roi: [
+                {"bbox_xyxy": [100, 60, 108, 68], "score": 0.88},
+            ]
+        }
+    )
+    manager = _manager(
+        detector,
+        max_prediction_gap=0,
+        max_possession_gap=0,
+        min_conf_for_possession=1.0,
+        rejoin_max_gap_frames=3,
+        rejoin_max_dist_px=40.0,
+        rejoin_max_size_ratio=2.0,
+    )
+    frame = _frame()
+
+    obs0, _ = manager.step(frame, 0)
+    assert obs0 is not None
+    first_track_id = obs0.track_id
+
+    obs1, _ = manager.step(frame, 1)
+    assert obs1 is not None
+    assert obs1.confirmed is True
+
+    detector.detections_by_tile = {}
+    obs2, _ = manager.step(frame, 2)
+    assert obs2 is None
+    assert manager.stats["track_resets"] == 1
+    assert manager.recoverable_track is not None
+
+    detector.detections_by_tile = {
+        global_roi: [
+            {"bbox_xyxy": [108, 60, 116, 68], "score": 0.90},
+        ]
+    }
+    obs3, _ = manager.step(frame, 3)
+    assert obs3 is not None
+    assert obs3.track_id == first_track_id
+    assert manager.stats["raw_track_resets"] == 1
+    assert manager.stats["net_track_resets"] == 0
+    assert manager.stats["track_resets"] == 0
+    assert manager.stats["track_rejoins"] == 1
+    assert manager.recoverable_track is None
+
+
+def test_rejoin_rejects_opposite_direction_candidate():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector(
+        {
+            global_roi: [
+                {"bbox_xyxy": [100, 60, 108, 68], "score": 0.88},
+            ]
+        }
+    )
+    manager = _manager(
+        detector,
+        max_prediction_gap=0,
+        max_possession_gap=0,
+        min_conf_for_possession=1.0,
+        rejoin_max_gap_frames=3,
+        rejoin_max_dist_px=80.0,
+        rejoin_max_size_ratio=2.0,
+        rejoin_direction_min_speed_px=4.0,
+        rejoin_direction_cos_min=0.25,
+    )
+    frame = _frame()
+
+    obs0, _ = manager.step(frame, 0)
+    assert obs0 is not None
+    first_track_id = obs0.track_id
+
+    detector.detections_by_tile = {
+        global_roi: [
+            {"bbox_xyxy": [120, 60, 128, 68], "score": 0.90},
+        ]
+    }
+    obs1, _ = manager.step(frame, 1)
+    assert obs1 is not None
+    assert obs1.track_id == first_track_id
+
+    detector.detections_by_tile = {}
+    obs2, _ = manager.step(frame, 2)
+    assert obs2 is None
+    assert manager.recoverable_track is not None
+
+    detector.detections_by_tile = {
+        global_roi: [
+            {"bbox_xyxy": [104, 60, 112, 68], "score": 0.91},
+        ]
+    }
+    obs3, _ = manager.step(frame, 3)
+    assert obs3 is not None
+    assert obs3.track_id != first_track_id
+    assert manager.stats["raw_track_resets"] == 1
+    assert manager.stats["net_track_resets"] == 1
+    assert manager.stats["track_rejoins"] == 0
+
+
+def test_local_roi_expands_after_miss_and_recovers_candidate_outside_base_roi():
+    global_roi = (0, 0, 300, 200)
+    expanded_local_roi = (4, 0, 204, 154)
+    detector = FakeDetector(
+        {
+            global_roi: [
+                {"bbox_xyxy": [100, 60, 108, 68], "score": 0.88},
+            ]
+        }
+    )
+    manager = _manager(detector)
+    frame = _frame()
+
+    obs0, _ = manager.step(frame, 0)
+    assert obs0 is not None
+    obs1, _ = manager.step(frame, 1)
+    assert obs1 is not None
+    assert obs1.confirmed is True
+
+    detector.detections_by_tile.clear()
+    obs2, debug2 = manager.step(frame, 2)
+    assert obs2 is not None
+    assert obs2.mode == TrackMode.SHORT_OCCLUSION
+    assert tuple(int(round(v)) for v in debug2["active_search_xyxy"]) == (44, 4, 164, 124)
+
+    detector.detections_by_tile = {
+        expanded_local_roi: [
+            {"bbox_xyxy": [172, 70, 180, 78], "score": 0.82},
+        ]
+    }
+    obs3, debug3 = manager.step(frame, 3)
+    assert obs3 is not None
+    assert obs3.source == "detection"
+    assert obs3.search_mode == "local"
+    assert obs3.search_scope == "local"
+    assert tuple(int(round(v)) for v in debug3["active_search_xyxy"]) == expanded_local_roi
+    assert manager.stats["expanded_local_searches"] >= 1
+
+
+def test_cold_start_full_frame_fallback_acquires_ball_after_interval():
+    base_roi = (0, 0, 150, 100)
+    full_frame_roi = (0, 0, 300, 200)
+    detector = FakeDetector(
+        {
+            full_frame_roi: [
+                {"bbox_xyxy": [220, 120, 228, 128], "score": 0.83},
+            ]
+        }
+    )
+    manager = _manager(
+        detector,
+        base_roi_x1=0.5,
+        base_roi_y1=0.5,
+        full_frame_fallback_enabled=True,
+        full_frame_cold_start_interval=2,
+        full_frame_tile_rows=1,
+        full_frame_tile_cols=1,
+        full_frame_tile_upscale=1.0,
+        full_frame_score_min=0.27,
+        fallback_probation_frames=1,
+    )
+    frame = _frame()
+
+    obs0, debug0 = manager.step(frame, 0)
+    assert obs0 is None
+    assert debug0["search_scope"] == "global_tiles_roi"
+    assert tuple(int(round(v)) for v in debug0["active_search_xyxy"]) == base_roi
+
+    obs1, _ = manager.step(frame, 1)
+    assert obs1 is None
+
+    obs2, debug2 = manager.step(frame, 2)
+    assert obs2 is not None
+    assert obs2.search_scope == "global_tiles_full_frame"
+    assert debug2["search_scope"] == "global_tiles_full_frame"
+    assert tuple(int(round(v)) for v in debug2["active_search_xyxy"]) == full_frame_roi
+    assert manager.stats["full_frame_sweeps"] == 1
+    assert manager.stats["cold_start_full_frame_hits"] == 1
+    assert manager.stats["fallback_frames"] == 1
+
+
+def test_full_frame_reacquire_recovers_same_track_after_roi_failure():
+    base_roi = (0, 0, 150, 200)
+    full_frame_roi = (0, 0, 300, 200)
+    detector = FakeDetector(
+        {
+            base_roi: [
+                {"bbox_xyxy": [96, 60, 104, 68], "score": 0.88},
+            ]
+        }
+    )
+    manager = _manager(
+        detector,
+        base_roi_x1=0.5,
+        global_reacquire_starts_new_track=False,
+        full_frame_fallback_enabled=True,
+        full_frame_reacquire_after_misses=1,
+        full_frame_tile_rows=1,
+        full_frame_tile_cols=1,
+        full_frame_tile_upscale=1.0,
+        full_frame_score_min=0.27,
+        fallback_probation_frames=1,
+    )
+    frame = _frame()
+
+    obs0, _ = manager.step(frame, 0)
+    assert obs0 is not None
+    first_track_id = obs0.track_id
+
+    obs1, _ = manager.step(frame, 1)
+    assert obs1 is not None
+    assert obs1.confirmed is True
+
+    detector.detections_by_tile = {}
+    obs2, debug2 = manager.step(frame, 2)
+    assert obs2 is not None
+    assert obs2.mode == TrackMode.SHORT_OCCLUSION
+    assert debug2["search_scope"] == "local"
+
+    detector.detections_by_tile = {
+        full_frame_roi: [
+            {"bbox_xyxy": [216, 60, 224, 68], "score": 0.90},
+        ]
+    }
+    obs3, debug3 = manager.step(frame, 3)
+    assert obs3 is not None
+    assert obs3.track_id == first_track_id
+    assert obs3.mode == TrackMode.REACQUIRE
+    assert obs3.search_scope == "global_tiles_full_frame"
+    assert debug3["search_scope"] == "global_tiles_full_frame"
+    assert tuple(int(round(v)) for v in debug3["active_search_xyxy"]) == full_frame_roi
+    assert manager.stats["full_frame_reacquire_successes"] == 1
+    assert manager.stats["fallback_frames"] == 1
+
+
+def test_cold_start_full_frame_probation_requires_second_confirmation():
+    base_roi = (0, 0, 150, 100)
+    full_frame_roi = (0, 0, 300, 200)
+    local_roi = (164, 64, 284, 184)
+    detector = FakeDetector(
+        {
+            full_frame_roi: [
+                {"bbox_xyxy": [220, 120, 228, 128], "score": 0.84},
+            ],
+            local_roi: [
+                {"bbox_xyxy": [221, 121, 229, 129], "score": 0.86},
+            ],
+        }
+    )
+    manager = _manager(
+        detector,
+        base_roi_x1=0.5,
+        base_roi_y1=0.5,
+        full_frame_fallback_enabled=True,
+        full_frame_cold_start_interval=2,
+        full_frame_tile_rows=1,
+        full_frame_tile_cols=1,
+        full_frame_tile_upscale=1.0,
+        full_frame_score_min=0.27,
+        fallback_probation_frames=2,
+        fallback_probation_max_dist_px=20.0,
+    )
+    frame = _frame()
+
+    obs0, _ = manager.step(frame, 0)
+    assert obs0 is None
+
+    obs1, _ = manager.step(frame, 1)
+    assert obs1 is None
+
+    obs2, debug2 = manager.step(frame, 2)
+    assert obs2 is None
+    assert debug2["search_scope"] == "global_tiles_full_frame"
+    assert debug2["fallback_probation_active"] is True
+    assert manager.pending_fallback is not None
+    assert manager.stats["cold_start_full_frame_hits"] == 0
+
+    obs3, debug3 = manager.step(frame, 3)
+    assert obs3 is not None
+    assert obs3.search_scope == "local"
+    assert debug3["fallback_probation_active"] is False
+    assert tuple(int(round(v)) for v in debug3["active_search_xyxy"]) == local_roi
+    assert manager.pending_fallback is None
+    assert manager.stats["cold_start_full_frame_hits"] == 1
+    assert manager.stats["full_frame_sweeps"] == 1
+
+
+def test_reacquire_ranking_bias_prefers_same_track_candidate_over_far_jump():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector(
+        {
+            global_roi: [
+                {"bbox_xyxy": [50, 40, 58, 48], "score": 0.88},
+                {"bbox_xyxy": [106, 40, 114, 48], "score": 0.87},
+            ]
+        }
+    )
+    manager = _manager(
+        detector,
+        max_assoc_dist_px=160.0,
+        reacquire_reseed_dist_px=70.0,
+        reacquire_same_track_bonus=0.18,
+        reacquire_new_track_penalty=0.20,
+    )
+    frame = _frame()
+
+    obs0, _ = manager.step(frame, 0)
+    assert obs0 is not None
+    obs1, _ = manager.step(frame, 1)
+    assert obs1 is not None
+
+    predicted_center = manager._predict_center()
+    assert predicted_center is not None
+
+    near_candidate = BallCandidate(
+        bbox_xyxy=np.asarray([136, 40, 144, 48], dtype=np.float32),
+        score=0.55,
+        center_xy=np.asarray([140, 44], dtype=np.float32),
+        size_wh=np.asarray([8, 8], dtype=np.float32),
+        area_px2=64.0,
+        motion_score=0.0,
+        source="detection",
+        tile_id="r0c0",
+    )
+    far_candidate = BallCandidate(
+        bbox_xyxy=np.asarray([236, 40, 244, 48], dtype=np.float32),
+        score=0.95,
+        center_xy=np.asarray([240, 44], dtype=np.float32),
+        size_wh=np.asarray([8, 8], dtype=np.float32),
+        area_px2=64.0,
+        motion_score=0.0,
+        source="detection",
+        tile_id="r0c1",
+    )
+
+    selected = manager._rank_for_update(
+        [far_candidate, near_candidate],
+        predicted_center=predicted_center,
+        misses=1,
+        reacquire=True,
+    )
+
+    assert selected is not None
+    assert np.allclose(selected.center_xy, near_candidate.center_xy)
+
+
+def test_reacquire_ranking_prefers_directionally_consistent_candidate():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector(
+        {
+            global_roi: [
+                {"bbox_xyxy": [100, 60, 108, 68], "score": 0.88},
+            ]
+        }
+    )
+    manager = _manager(
+        detector,
+        max_assoc_dist_px=160.0,
+        reacquire_direction_min_speed_px=4.0,
+        reacquire_direction_bonus=0.20,
+        reacquire_opposite_direction_penalty=0.12,
+    )
+    frame = _frame()
+
+    obs0, _ = manager.step(frame, 0)
+    assert obs0 is not None
+
+    detector.detections_by_tile = {
+        global_roi: [
+            {"bbox_xyxy": [120, 60, 128, 68], "score": 0.87},
+        ]
+    }
+    obs1, _ = manager.step(frame, 1)
+    assert obs1 is not None
+
+    predicted_center = manager._predict_center()
+    assert predicted_center is not None
+
+    forward_candidate = BallCandidate(
+        bbox_xyxy=np.asarray([136, 60, 144, 68], dtype=np.float32),
+        score=0.55,
+        center_xy=np.asarray([140, 64], dtype=np.float32),
+        size_wh=np.asarray([8, 8], dtype=np.float32),
+        area_px2=64.0,
+        motion_score=0.0,
+        source="detection",
+        tile_id="r0c0",
+    )
+    backward_candidate = BallCandidate(
+        bbox_xyxy=np.asarray([120, 60, 128, 68], dtype=np.float32),
+        score=0.55,
+        center_xy=np.asarray([124, 64], dtype=np.float32),
+        size_wh=np.asarray([8, 8], dtype=np.float32),
+        area_px2=64.0,
+        motion_score=0.0,
+        source="detection",
+        tile_id="r0c1",
+    )
+
+    selected = manager._rank_for_update(
+        [backward_candidate, forward_candidate],
+        predicted_center=predicted_center,
+        misses=1,
+        reacquire=True,
+    )
+
+    assert selected is not None
+    assert np.allclose(selected.center_xy, forward_candidate.center_xy)

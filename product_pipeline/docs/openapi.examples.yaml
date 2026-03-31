@@ -1,0 +1,174 @@
+openapi: 3.0.3
+info:
+  title: Product Pipeline API Examples
+  version: "0.1.0"
+  description: Example request/response contracts for frontend integration.
+servers:
+  - url: http://localhost:8080
+paths:
+  /healthz:
+    get:
+      summary: Health check
+      responses:
+        "200":
+          description: API is alive
+          content:
+            application/json:
+              example:
+                status: ok
+  /v1/jobs/presign-uploads:
+    post:
+      summary: Generate pre-signed upload URLs for required inputs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              job_id: game_001
+              left_video_filename: left.mp4
+              right_video_filename: right.mp4
+              calibration_points_filename: calibration_points.yaml
+              field_spec_filename: field_spec.yaml
+              left_video_content_type: video/mp4
+              right_video_content_type: video/mp4
+              calibration_points_content_type: application/x-yaml
+              field_spec_content_type: application/x-yaml
+      responses:
+        "200":
+          description: Upload URLs and suggested create-job payload
+          content:
+            application/json:
+              example:
+                job_id: game_001
+                upload_targets:
+                  left_video:
+                    bucket: my-bucket
+                    key: uploads/game_001/left/left.mp4
+                    content_type: video/mp4
+                    s3_uri: s3://my-bucket/uploads/game_001/left/left.mp4
+                    upload_url: https://s3-presigned-url-for-left
+                  right_video:
+                    bucket: my-bucket
+                    key: uploads/game_001/right/right.mp4
+                    content_type: video/mp4
+                    s3_uri: s3://my-bucket/uploads/game_001/right/right.mp4
+                    upload_url: https://s3-presigned-url-for-right
+                  calibration_points:
+                    bucket: my-bucket
+                    key: uploads/game_001/calibration/calibration_points.yaml
+                    content_type: application/x-yaml
+                    s3_uri: s3://my-bucket/uploads/game_001/calibration/calibration_points.yaml
+                    upload_url: https://s3-presigned-url-for-calibration
+                  field_spec:
+                    bucket: my-bucket
+                    key: uploads/game_001/field/field_spec.yaml
+                    content_type: application/x-yaml
+                    s3_uri: s3://my-bucket/uploads/game_001/field/field_spec.yaml
+                    upload_url: https://s3-presigned-url-for-field-spec
+                suggested_create_job_payload:
+                  job_id: game_001
+                  input:
+                    left_video_s3_uri: s3://my-bucket/uploads/game_001/left/left.mp4
+                    right_video_s3_uri: s3://my-bucket/uploads/game_001/right/right.mp4
+                    calibration_points_s3_uri: s3://my-bucket/uploads/game_001/calibration/calibration_points.yaml
+                    field_spec_s3_uri: s3://my-bucket/uploads/game_001/field/field_spec.yaml
+                    right_offset_frames: 0
+                  output_s3_uri: s3://my-bucket/jobs/game_001
+                  settings: {}
+  /v1/jobs:
+    post:
+      summary: Create processing job and enqueue worker task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              job_id: game_001
+              input:
+                left_video_s3_uri: s3://my-bucket/uploads/game_001/left/left.mp4
+                right_video_s3_uri: s3://my-bucket/uploads/game_001/right/right.mp4
+                calibration_points_s3_uri: s3://my-bucket/uploads/game_001/calibration/calibration_points.yaml
+                field_spec_s3_uri: s3://my-bucket/uploads/game_001/field/field_spec.yaml
+                right_offset_frames: 0
+              output_s3_uri: s3://my-bucket/jobs/game_001
+              settings:
+                detection_mode: model
+                model_name: rfdetr-large
+                gap_fill_max_frames: 45
+                calibration_rmse_hard_fail_m: 0.5
+                field_map_trail_frames: 30
+                field_map_pixels_per_meter: 28.0
+      responses:
+        "200":
+          description: Job accepted into queue
+          content:
+            application/json:
+              example:
+                job_id: game_001
+                status: QUEUED
+                queue_message_id: msg-123
+                output_s3_uri: s3://my-bucket/jobs/game_001
+                status_s3_uri: s3://my-bucket/jobs/game_001/job_status.json
+        "422":
+          description: Invalid payload
+          content:
+            application/json:
+              example:
+                detail: "missing input fields: left_video_s3_uri"
+  /v1/jobs/{job_id}:
+    get:
+      summary: Fetch job status and artifacts
+      parameters:
+        - in: path
+          name: job_id
+          required: true
+          schema:
+            type: string
+          example: game_001
+        - in: query
+          name: output_s3_uri
+          required: false
+          schema:
+            type: string
+          example: s3://my-bucket/jobs/game_001
+        - in: query
+          name: include_download_urls
+          required: false
+          schema:
+            type: boolean
+          example: true
+      responses:
+        "200":
+          description: Job status and outputs
+          content:
+            application/json:
+              example:
+                job_id: game_001
+                status: SUCCEEDED
+                updated_at_utc: "2026-02-22T06:20:00.000000+00:00"
+                detail:
+                  queue_message_id: msg-123
+                status_s3_uri: s3://my-bucket/jobs/game_001/job_status.json
+                output_s3_uri: s3://my-bucket/jobs/game_001
+                artifacts:
+                  - name: field_map_overlay.mp4
+                    key: jobs/game_001/outputs/field_map_overlay.mp4
+                    s3_uri: s3://my-bucket/jobs/game_001/outputs/field_map_overlay.mp4
+                    download_url: https://s3-presigned-download
+                  - name: field_map_timeline.json
+                    key: jobs/game_001/outputs/field_map_timeline.json
+                    s3_uri: s3://my-bucket/jobs/game_001/outputs/field_map_timeline.json
+                    download_url: https://s3-presigned-download
+                  - name: run_manifest.json
+                    key: jobs/game_001/outputs/run_manifest.json
+                    s3_uri: s3://my-bucket/jobs/game_001/outputs/run_manifest.json
+                    download_url: https://s3-presigned-download
+                manifest:
+                  counts:
+                    player_metrics_rows: 20
+        "404":
+          description: Unknown job
+          content:
+            application/json:
+              example:
+                detail: "job status not found for job_id=game_001"

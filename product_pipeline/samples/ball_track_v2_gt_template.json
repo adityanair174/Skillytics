@@ -1,0 +1,22 @@
+{
+  "video": "/abs/path/clip.mp4",
+  "notes": "Frame-level visibility labels for BallTrackV2 GT evaluation.",
+  "frames": [
+    {
+      "frame_index": 0,
+      "visibility": "visible",
+      "bbox_xyxy": [100, 60, 108, 68],
+      "notes": "Ball clearly visible."
+    },
+    {
+      "frame_index": 1,
+      "visibility": "occluded",
+      "notes": "Ball hidden behind player."
+    },
+    {
+      "frame_index": 2,
+      "visibility": "out_of_frame",
+      "notes": "Ball outside camera view."
+    }
+  ]
+}

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Skillytics Calibration Tool</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="bg-layer"></div>
+    <main class="app-shell">
+      <header class="app-header">
+        <div class="eyebrow">Skillytics</div>
+        <h1>Two-Camera Calibration Builder</h1>
+        <p>Load cone layout YAML, click cone positions on cam0 (left) and cam1 (right), then export calibration files.</p>
+      </header>
+
+      <section class="panel file-panel">
+        <h2>Inputs</h2>
+        <div class="grid two">
+          <label>
+            Cone Layout YAML
+            <input id="coneLayoutFile" type="file" accept=".yaml,.yml,text/yaml,application/x-yaml" />
+          </label>
+          <label>
+            Existing Click Payload (optional)
+            <input id="clickPayloadFile" type="file" accept=".json,application/json,.yaml,.yml" />
+          </label>
+          <label>
+            Left Frame Image (cam0)
+            <input id="leftImageFile" type="file" accept="image/*" />
+          </label>
+          <label>
+            Right Frame Image (cam1)
+            <input id="rightImageFile" type="file" accept="image/*" />
+          </label>
+        </div>
+      </section>
+
+      <section class="panel controls-panel">
+        <h2>Controls</h2>
+        <div class="button-row">
+          <button id="btnPrevCone" class="secondary">Prev Cone</button>
+          <button id="btnNextCone" class="secondary">Next Cone</button>
+          <button id="btnClearLeft" class="secondary">Clear Left Point</button>
+          <button id="btnClearRight" class="secondary">Clear Right Point</button>
+          <button id="btnClearAll" class="secondary">Clear All</button>
+        </div>
+        <div class="button-row">
+          <button id="btnExportClickJson">Export Click Payload JSON</button>
+          <button id="btnExportCalibrationYaml">Export calibration_points.yaml</button>
+        </div>
+      </section>
+
+      <section class="panel status-panel">
+        <h2>Status</h2>
+        <div class="status-grid">
+          <div>
+            <div class="key">Selected Cone</div>
+            <div id="selectedCone" class="value mono">-</div>
+          </div>
+          <div>
+            <div class="key">Field</div>
+            <div id="fieldDimensions" class="value mono">-</div>
+          </div>
+          <div>
+            <div class="key">Matched Points</div>
+            <div id="matchedCount" class="value mono">0</div>
+          </div>
+        </div>
+        <pre id="statusLog"></pre>
+      </section>
+
+      <section class="panel cones-panel">
+        <h2>Cone Table</h2>
+        <div class="table-wrap">
+          <table id="coneTable">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Cone ID</th>
+                <th>x_m</th>
+                <th>y_m</th>
+                <th>Left (u,v)</th>
+                <th>Right (u,v)</th>
+              </tr>
+            </thead>
+            <tbody id="coneTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel canvas-panel">
+        <h2>Click Points</h2>
+        <div class="canvas-grid">
+          <article>
+            <h3>Cam0 Left</h3>
+            <canvas id="leftCanvas"></canvas>
+          </article>
+          <article>
+            <h3>Cam1 Right</h3>
+            <canvas id="rightCanvas"></canvas>
+          </article>
+        </div>
+      </section>
+    </main>
+    <script src="./app.js"></script>
+  </body>
+</html>

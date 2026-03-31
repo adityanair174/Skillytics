@@ -54,3 +54,21 @@ data/**/*.avi
 *.bak
 *.swp
 *~
+
+# Local archives and generated outputs
+_archive/
+data_output/
+
+# Local datasets, videos, and training workspaces
+data/finetune/
+data/test_videos/
+data/datasets/
+datasets/
+models/
+
+# Local research / legacy workspaces kept outside the canonical pipeline
+metric_conversion/
+notebooks/
+pipelines/
+src/
+third_party/

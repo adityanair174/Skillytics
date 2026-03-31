@@ -1,0 +1,7 @@
+classes:
+  person:
+    aliases: ["person", "player"]
+    role: player
+  sports ball:
+    aliases: ["sports ball", "ball"]
+    role: ball

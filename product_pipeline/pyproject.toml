@@ -25,6 +25,9 @@ product-cli = "product_pipeline.cli:main"
 product-worker = "product_pipeline.job_worker:main"
 product-api = "product_pipeline.api_server:main"
 product-ball-track-v2 = "product_pipeline.run_ball_track_v2:main"
+product-ball-track-v2-benchmark = "product_pipeline.benchmark_ball_track_v2:main"
+product-ball-track-v2-gt-eval = "product_pipeline.evaluate_ball_track_v2_gt:main"
+product-ball-track-v2-sweep = "product_pipeline.sweep_ball_track_v2:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

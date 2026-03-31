@@ -1,0 +1,13 @@
+{
+  "required_outputs": [
+    "player_metrics.csv",
+    "player_metrics.json",
+    "global_track_map.csv",
+    "global_tracks_timeline.json",
+    "field_positions_timeline.json",
+    "detections_left_tracks.json",
+    "detections_right_tracks.json",
+    "global_overlay.mp4",
+    "run_manifest.json"
+  ]
+}

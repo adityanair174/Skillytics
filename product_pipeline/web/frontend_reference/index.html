@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Skillytics Pipeline Frontend Reference</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="bg-layer"></div>
+    <main class="app-shell">
+      <header class="app-header">
+        <div class="eyebrow">Skillytics</div>
+        <h1>Two-Camera Pipeline Demo Client</h1>
+        <p>
+          Browser reference for the canonical flow: presign uploads, upload files, enqueue job, and poll status.
+        </p>
+      </header>
+
+      <section class="panel config-panel">
+        <h2>Connection</h2>
+        <div class="grid two">
+          <label>
+            API Base URL
+            <input id="apiBaseUrl" type="text" value="http://localhost:8080" />
+          </label>
+          <label>
+            Job ID (optional)
+            <input id="jobId" type="text" placeholder="game_001" />
+          </label>
+        </div>
+        <div class="grid three">
+          <label>
+            Right Offset Frames
+            <input id="rightOffsetFrames" type="number" value="0" />
+          </label>
+          <label>
+            Poll Interval (s)
+            <input id="pollIntervalSec" type="number" value="5" />
+          </label>
+          <label>
+            Max Polls
+            <input id="maxPolls" type="number" value="120" />
+          </label>
+        </div>
+        <label>
+          Output S3 URI Override (optional)
+          <input id="outputS3UriOverride" type="text" placeholder="s3://my-bucket/jobs/custom_game_001" />
+        </label>
+      </section>
+
+      <section class="panel files-panel">
+        <h2>Input Files</h2>
+        <div class="grid two">
+          <label>
+            Left Video
+            <input id="leftVideo" type="file" accept="video/mp4,video/*" />
+          </label>
+          <label>
+            Right Video
+            <input id="rightVideo" type="file" accept="video/mp4,video/*" />
+          </label>
+          <label>
+            Calibration Points YAML
+            <input id="calibrationPoints" type="file" accept=".yaml,.yml,text/yaml,application/x-yaml" />
+          </label>
+          <label>
+            Field Spec YAML
+            <input id="fieldSpec" type="file" accept=".yaml,.yml,text/yaml,application/x-yaml" />
+          </label>
+        </div>
+      </section>
+
+      <section class="panel settings-panel">
+        <h2>Pipeline Settings JSON</h2>
+        <textarea id="settingsJson" spellcheck="false">{
+  "model_name": "rfdetr-large",
+  "detection_mode": "model",
+  "gap_fill_max_frames": 45,
+  "calibration_rmse_hard_fail_m": 0.5
+}</textarea>
+      </section>
+
+      <section class="panel action-panel">
+        <h2>Flow Actions</h2>
+        <div class="button-row">
+          <button id="btnPresign">1) Presign Uploads</button>
+          <button id="btnUpload" disabled>2) Upload Files</button>
+          <button id="btnCreateJob" disabled>3) Create Job</button>
+          <button id="btnPoll" disabled>4) Poll Status</button>
+          <button id="btnFullFlow">Run Full Flow</button>
+          <button id="btnStopPoll" class="secondary" disabled>Stop Poll</button>
+          <button id="btnReset" class="secondary">Reset</button>
+        </div>
+      </section>
+
+      <section class="panel status-panel">
+        <h2>Status</h2>
+        <div class="status-grid">
+          <div>
+            <div class="key">Current Job ID</div>
+            <div id="currentJobId" class="value mono">-</div>
+          </div>
+          <div>
+            <div class="key">Current State</div>
+            <div id="currentState" class="value">IDLE</div>
+          </div>
+          <div>
+            <div class="key">Output S3 URI</div>
+            <div id="currentOutputS3" class="value mono">-</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel output-panel">
+        <h2>Responses</h2>
+        <div class="grid two">
+          <article>
+            <h3>Presign Response</h3>
+            <pre id="presignResponse">{}</pre>
+          </article>
+          <article>
+            <h3>Create Job Response</h3>
+            <pre id="createResponse">{}</pre>
+          </article>
+        </div>
+        <article>
+          <h3>Latest Status Response</h3>
+          <pre id="statusResponse">{}</pre>
+        </article>
+      </section>
+
+      <section class="panel artifacts-panel">
+        <h2>Artifacts</h2>
+        <ul id="artifactList"></ul>
+      </section>
+
+      <section class="panel logs-panel">
+        <h2>Activity Log</h2>
+        <pre id="activityLog"></pre>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

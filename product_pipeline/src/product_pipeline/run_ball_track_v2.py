@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import fields
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,6 +38,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model-name", type=str, default="rfdetr-base")
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--run-tag", type=str, default="balltrack_v2")
+    parser.add_argument(
+        "--config-json",
+        type=Path,
+        default=None,
+        help="Optional JSON file with partial BallTrackConfig overrides.",
+    )
+    parser.add_argument(
+        "--config-override",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="Override a BallTrackConfig field. Can be passed multiple times.",
+    )
     parser.add_argument("--no-draw-base-roi", action="store_true")
     parser.add_argument("--no-draw-active-search", action="store_true")
     parser.add_argument("--no-draw-trace", action="store_true")
@@ -53,11 +67,76 @@ def _coco_image(frame_index: int, width: int, height: int, stem: str) -> Dict[st
     }
 
 
+def _config_defaults() -> Dict[str, Any]:
+    return {field.name: field.default for field in fields(BallTrackConfig)}
+
+
+def _coerce_config_value(key: str, raw_value: Any) -> Any:
+    defaults = _config_defaults()
+    if key not in defaults:
+        raise ValueError(f"Unknown BallTrackConfig field: {key}")
+
+    target = defaults[key]
+    target_type = type(target)
+
+    if isinstance(raw_value, target_type):
+        return raw_value
+
+    if target_type is bool:
+        if isinstance(raw_value, str):
+            lowered = raw_value.strip().lower()
+            if lowered in {"1", "true", "yes", "on"}:
+                return True
+            if lowered in {"0", "false", "no", "off"}:
+                return False
+        raise ValueError(f"Invalid boolean override for {key}: {raw_value!r}")
+
+    if target_type is int:
+        if isinstance(raw_value, bool):
+            raise ValueError(f"Invalid integer override for {key}: {raw_value!r}")
+        return int(raw_value)
+
+    if target_type is float:
+        if isinstance(raw_value, bool):
+            raise ValueError(f"Invalid float override for {key}: {raw_value!r}")
+        return float(raw_value)
+
+    if target_type is str:
+        return str(raw_value)
+
+    raise TypeError(f"Unsupported BallTrackConfig field type for {key}: {target_type}")
+
+
+def load_ball_track_config(
+    config_json: Optional[Path] = None,
+    config_overrides: Optional[list[str]] = None,
+) -> BallTrackConfig:
+    values = _config_defaults()
+
+    if config_json is not None:
+        with config_json.open("r", encoding="utf-8") as f:
+            payload = json.load(f)
+        if not isinstance(payload, dict):
+            raise ValueError(f"Config JSON must contain an object: {config_json}")
+        for key, raw_value in payload.items():
+            values[key] = _coerce_config_value(str(key), raw_value)
+
+    for override in config_overrides or []:
+        if "=" not in override:
+            raise ValueError(f"Invalid --config-override '{override}'. Expected KEY=VALUE.")
+        key, raw_value = override.split("=", 1)
+        values[key] = _coerce_config_value(key, raw_value)
+
+    return BallTrackConfig(**values)
+
+
 def run(args: argparse.Namespace) -> Dict[str, Any]:
     if not args.input_video.exists():
         raise FileNotFoundError(f"Input video not found: {args.input_video}")
     if not args.weights.exists():
         raise FileNotFoundError(f"Model weights not found: {args.weights}")
+    if args.config_json is not None and not args.config_json.exists():
+        raise FileNotFoundError(f"Config JSON not found: {args.config_json}")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     local_output_path = args.output_dir / f"annotated_{args.run_tag}.mp4"
@@ -78,8 +157,12 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         cap.release()
         raise RuntimeError(f"Failed to open output video for writing: {local_output_path}")
 
+    config = load_ball_track_config(
+        config_json=args.config_json,
+        config_overrides=args.config_override,
+    )
     detector = RFDETRRoiBallDetector(model_name=args.model_name, pretrain_weights=str(args.weights))
-    manager = BallTrackManagerV2(detector=detector, frame_width=frame_width, frame_height=frame_height, config=BallTrackConfig())
+    manager = BallTrackManagerV2(detector=detector, frame_width=frame_width, frame_height=frame_height, config=config)
 
     coco_data = {
         "info": {
@@ -147,6 +230,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
                     "track_id": int(observation.track_id),
                     "source": observation.source,
                     "search_mode": observation.search_mode,
+                    "search_scope": observation.search_scope,
                     "mode": observation.mode.value,
                     "center_xy": [float(v) for v in observation.center_xy],
                     "confirmed": bool(observation.confirmed),
@@ -183,7 +267,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "frames_with_prediction": frames_with_prediction,
         "coverage_ratio": (frames_with_ball / len(coco_data["images"])) if coco_data["images"] else 0.0,
         "manager_stats": manager.stats,
-        "config": BallTrackConfig().__dict__,
+        "config": config.__dict__,
     }
     with local_meta_json_path.open("w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
@@ -203,4 +287,3 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

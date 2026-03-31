@@ -1,0 +1,30 @@
+model_name: rfdetr-large
+detection_mode: model
+
+detection_threshold: 0.35
+class_filter:
+  - person
+  - sports ball
+
+tracker:
+  activation_threshold: 0.5
+  high_conf_threshold: 0.5
+  lost_buffer: 90
+
+association:
+  distance_threshold_m: 1.8
+  min_matches: 3
+
+distance_metrics:
+  fusion_mode: confidence_weighted
+  gap_fill_max_frames: 45
+  min_step_m: 0.03
+  max_speed_mps: 11.0
+  calibration_rmse_hard_fail_m: 0.5
+
+overlay:
+  scale: 0.6
+
+field_map:
+  trail_frames: 30
+  pixels_per_meter: 28.0
