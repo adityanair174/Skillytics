@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Dict, Tuple
+
+import cv2
+import numpy as np
+
+from .io_models import AlignmentPlan
+
+
+def _color_for_global_id(global_id: int) -> Tuple[int, int, int]:
+    rng = np.random.default_rng(global_id)
+    bgr = rng.integers(60, 255, size=3)
+    return int(bgr[0]), int(bgr[1]), int(bgr[2])
+
+
+def _draw_tracks(frame: np.ndarray, tracks: list[dict], camera_name: str) -> None:
+    cv2.putText(frame, camera_name, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+
+    for track in tracks:
+        bbox = track.get("bbox_xyxy")
+        if not bbox:
+            continue
+        x1, y1, x2, y2 = [int(v) for v in bbox]
+        class_name = str(track.get("class_name", "unknown"))
+        local_id = int(track.get("local_track_id", -1))
+        gid = track.get("global_player_id")
+
+        if class_name == "person" and gid is not None:
+            color = _color_for_global_id(int(gid))
+            label = f"G:{int(gid)} L:{local_id}"
+        elif class_name == "sports ball":
+            color = (30, 180, 255)
+            label = f"BALL L:{local_id}"
+        else:
+            color = (180, 180, 180)
+            label = f"{class_name} L:{local_id}"
+
+        cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+        cv2.putText(
+            frame,
+            label,
+            (x1, max(0, y1 - 6)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            color,
+            2,
+        )
+
+
+def export_global_overlay(
+    left_video: Path,
+    right_video: Path,
+    left_detections: Dict[str, Any],
+    right_detections: Dict[str, Any],
+    alignment: AlignmentPlan,
+    out_path: Path,
+    scale: float = 0.6,
+) -> Dict[str, Any]:
+    cap_left = cv2.VideoCapture(str(left_video))
+    cap_right = cv2.VideoCapture(str(right_video))
+    if not cap_left.isOpened() or not cap_right.isOpened():
+        raise RuntimeError("Failed to open one of the source videos for overlay")
+
+    cap_left.set(cv2.CAP_PROP_POS_FRAMES, alignment.left_start_frame)
+    cap_right.set(cv2.CAP_PROP_POS_FRAMES, alignment.right_start_frame)
+
+    ok_left, frame_left = cap_left.read()
+    ok_right, frame_right = cap_right.read()
+    if not ok_left or not ok_right:
+        cap_left.release()
+        cap_right.release()
+        raise RuntimeError("Failed to read first aligned frames for overlay")
+
+    fps = float(left_detections.get("video_meta", {}).get("fps", 30.0) or 30.0)
+
+    h, w = frame_left.shape[:2]
+    out_w = int(w * scale) * 2
+    out_h = int(h * scale)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    writer = cv2.VideoWriter(
+        str(out_path),
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        fps,
+        (out_w, out_h),
+    )
+    if not writer.isOpened():
+        cap_left.release()
+        cap_right.release()
+        raise RuntimeError(f"Failed to open overlay writer: {out_path}")
+
+    cap_left.set(cv2.CAP_PROP_POS_FRAMES, alignment.left_start_frame)
+    cap_right.set(cv2.CAP_PROP_POS_FRAMES, alignment.right_start_frame)
+
+    for i in range(alignment.aligned_frames):
+        ok_left, frame_left = cap_left.read()
+        ok_right, frame_right = cap_right.read()
+        if not ok_left or not ok_right:
+            break
+
+        left_idx = alignment.left_start_frame + i
+        right_idx = alignment.right_start_frame + i
+
+        left_tracks = left_detections["frames"][left_idx].get("tracks", [])
+        right_tracks = right_detections["frames"][right_idx].get("tracks", [])
+
+        _draw_tracks(frame_left, left_tracks, f"LEFT frame={left_idx}")
+        _draw_tracks(frame_right, right_tracks, f"RIGHT frame={right_idx}")
+
+        left_small = cv2.resize(frame_left, (int(w * scale), int(h * scale)))
+        right_small = cv2.resize(frame_right, (int(w * scale), int(h * scale)))
+        combined = np.hstack([left_small, right_small])
+        writer.write(combined)
+
+    cap_left.release()
+    cap_right.release()
+    writer.release()
+
+    return {
+        "path": str(out_path),
+        "fps": fps,
+        "frames": alignment.aligned_frames,
+    }

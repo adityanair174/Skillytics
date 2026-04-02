@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+from typing import Any, Dict, List
+
+
+REQUIRED_OUTPUTS = [
+    "player_metrics.csv",
+    "player_metrics.json",
+    "global_track_map.csv",
+    "global_tracks_timeline.json",
+    "field_positions_timeline.json",
+    "detections_left_tracks.json",
+    "detections_right_tracks.json",
+    "global_overlay.mp4",
+    "run_manifest.json",
+]
+
+
+def _write_json(path: Path, data: Any) -> None:
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _write_csv(path: Path, rows: List[Dict[str, Any]], fieldnames: List[str]) -> None:
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({k: row.get(k) for k in fieldnames})
+
+
+def _build_field_positions_timeline(global_timeline: Dict[str, Any]) -> Dict[str, Any]:
+    frames_out: List[Dict[str, Any]] = []
+    for frame in global_timeline.get("frames", []):
+        players: List[Dict[str, Any]] = []
+        for track in frame.get("tracks", []):
+            gid = track.get("global_player_id")
+            xy = track.get("field_xy_m")
+            if gid is None or not xy:
+                continue
+            players.append(
+                {
+                    "global_player_id": int(gid),
+                    "camera_id": str(track.get("camera_id", "unknown")),
+                    "x_m": float(xy[0]),
+                    "y_m": float(xy[1]),
+                    "score": float(track.get("score", 0.0)),
+                }
+            )
+
+        frames_out.append(
+            {
+                "aligned_frame_index": int(frame.get("aligned_frame_index", -1)),
+                "left_frame_index": int(frame.get("left_frame_index", -1)),
+                "right_frame_index": int(frame.get("right_frame_index", -1)),
+                "players": players,
+            }
+        )
+
+    return {
+        "alignment": global_timeline.get("alignment", {}),
+        "frames": frames_out,
+    }
+
+
+def export_output_bundle(
+    output_dir: Path,
+    left_detections: Dict[str, Any],
+    right_detections: Dict[str, Any],
+    global_track_map: List[Dict[str, Any]],
+    global_timeline: Dict[str, Any],
+    player_metrics: List[Dict[str, Any]],
+    field_map_timeline: Dict[str, Any] | None,
+    field_map_overlay_path: Path | None,
+    manifest: Dict[str, Any],
+) -> Dict[str, str]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    left_path = output_dir / "detections_left_tracks.json"
+    right_path = output_dir / "detections_right_tracks.json"
+    map_csv_path = output_dir / "global_track_map.csv"
+    timeline_path = output_dir / "global_tracks_timeline.json"
+    field_positions_path = output_dir / "field_positions_timeline.json"
+    field_map_timeline_path = output_dir / "field_map_timeline.json"
+    metrics_csv_path = output_dir / "player_metrics.csv"
+    metrics_json_path = output_dir / "player_metrics.json"
+    manifest_path = output_dir / "run_manifest.json"
+
+    _write_json(left_path, left_detections)
+    _write_json(right_path, right_detections)
+    _write_json(timeline_path, global_timeline)
+    _write_json(field_positions_path, _build_field_positions_timeline(global_timeline))
+    _write_json(metrics_json_path, player_metrics)
+    if field_map_timeline is not None:
+        _write_json(field_map_timeline_path, field_map_timeline)
+
+    _write_csv(
+        map_csv_path,
+        global_track_map,
+        [
+            "global_player_id",
+            "left_track_id",
+            "left_frames",
+            "right_track_id",
+            "right_frames",
+            "match_count",
+            "median_distance_m",
+            "camera_support",
+        ],
+    )
+
+    _write_csv(
+        metrics_csv_path,
+        player_metrics,
+        [
+            "global_player_id",
+            "frames_seen",
+            "duration_s",
+            "distance_m",
+            "avg_speed_mps",
+            "max_speed_mps",
+            "camera_support",
+        ],
+    )
+
+    manifest["outputs"] = {
+        "player_metrics_csv": str(metrics_csv_path),
+        "player_metrics_json": str(metrics_json_path),
+        "global_track_map_csv": str(map_csv_path),
+        "global_timeline_json": str(timeline_path),
+        "field_positions_timeline_json": str(field_positions_path),
+        "detections_left_json": str(left_path),
+        "detections_right_json": str(right_path),
+        "overlay_mp4": str(output_dir / "global_overlay.mp4"),
+        "run_manifest_json": str(manifest_path),
+    }
+    if field_map_timeline is not None:
+        manifest["outputs"]["field_map_timeline_json"] = str(field_map_timeline_path)
+    if field_map_overlay_path is not None:
+        manifest["outputs"]["field_map_overlay_mp4"] = str(field_map_overlay_path)
+    manifest["required_outputs"] = REQUIRED_OUTPUTS
+
+    _write_json(manifest_path, manifest)
+
+    out = {name: str(output_dir / name) for name in REQUIRED_OUTPUTS}
+    if field_map_timeline is not None:
+        out["field_map_timeline.json"] = str(field_map_timeline_path)
+    if field_map_overlay_path is not None:
+        out["field_map_overlay.mp4"] = str(field_map_overlay_path)
+    return out

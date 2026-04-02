@@ -1,0 +1,379 @@
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+
+from .io_models import now_utc_iso
+from .run_game import build_parser as build_run_game_parser
+from .run_game import run_pipeline
+
+
+@dataclass(frozen=True)
+class JobInputs:
+    left_video_s3_uri: str
+    right_video_s3_uri: str
+    calibration_points_s3_uri: str
+    field_spec_s3_uri: str
+    right_offset_frames: int
+
+
+@dataclass(frozen=True)
+class JobOutput:
+    bucket: str
+    prefix: str
+
+
+@dataclass(frozen=True)
+class PipelineJob:
+    job_id: str
+    inputs: JobInputs
+    output: JobOutput
+    settings: Dict[str, Any]
+
+
+def parse_s3_uri(s3_uri: str) -> Tuple[str, str]:
+    if not s3_uri.startswith("s3://"):
+        raise ValueError(f"Invalid S3 URI: {s3_uri}")
+    suffix = s3_uri[len("s3://") :]
+    if "/" not in suffix:
+        raise ValueError(f"Missing object key in S3 URI: {s3_uri}")
+    bucket, key = suffix.split("/", 1)
+    if not bucket or not key:
+        raise ValueError(f"Invalid S3 URI: {s3_uri}")
+    return bucket, key
+
+
+def _resolve_output(payload: Dict[str, Any]) -> JobOutput:
+    output = payload.get("output") or {}
+    if not isinstance(output, dict):
+        raise ValueError("output must be an object")
+
+    s3_uri = output.get("s3_uri")
+    if s3_uri:
+        bucket, prefix = parse_s3_uri(str(s3_uri))
+        return JobOutput(bucket=bucket, prefix=prefix.rstrip("/"))
+
+    bucket = str(output.get("bucket", "")).strip()
+    prefix = str(output.get("prefix", "")).strip().rstrip("/")
+    if not bucket or not prefix:
+        raise ValueError("output must provide s3_uri or (bucket and prefix)")
+    return JobOutput(bucket=bucket, prefix=prefix)
+
+
+def parse_job_message(body: str) -> PipelineJob:
+    payload = json.loads(body)
+    if not isinstance(payload, dict):
+        raise ValueError("job message must be a JSON object")
+
+    job_id = str(payload.get("job_id", "")).strip()
+    if not job_id:
+        raise ValueError("job_id is required")
+
+    input_payload = payload.get("input") or {}
+    if not isinstance(input_payload, dict):
+        raise ValueError("input must be an object")
+
+    left_video = str(
+        input_payload.get("left_video_s3_uri") or input_payload.get("left_video", "")
+    ).strip()
+    right_video = str(
+        input_payload.get("right_video_s3_uri") or input_payload.get("right_video", "")
+    ).strip()
+    calibration = str(
+        input_payload.get("calibration_points_s3_uri") or input_payload.get("calibration_points", "")
+    ).strip()
+    field_spec = str(
+        input_payload.get("field_spec_s3_uri") or input_payload.get("field_spec", "")
+    ).strip()
+
+    if not left_video or not right_video or not calibration or not field_spec:
+        raise ValueError(
+            "input must include left_video_s3_uri, right_video_s3_uri, "
+            "calibration_points_s3_uri, and field_spec_s3_uri"
+        )
+
+    right_offset = int(input_payload.get("right_offset_frames", 0))
+    settings = payload.get("settings") or {}
+    if not isinstance(settings, dict):
+        raise ValueError("settings must be an object when provided")
+
+    return PipelineJob(
+        job_id=job_id,
+        inputs=JobInputs(
+            left_video_s3_uri=left_video,
+            right_video_s3_uri=right_video,
+            calibration_points_s3_uri=calibration,
+            field_spec_s3_uri=field_spec,
+            right_offset_frames=right_offset,
+        ),
+        output=_resolve_output(payload),
+        settings=settings,
+    )
+
+
+def _settings_to_cli_args(settings: Dict[str, Any]) -> List[str]:
+    mapping = {
+        "model_name": "--model-name",
+        "detection_mode": "--detection-mode",
+        "detection_threshold": "--detection-threshold",
+        "assoc_distance_threshold_m": "--assoc-distance-threshold-m",
+        "assoc_min_matches": "--assoc-min-matches",
+        "min_step_m": "--min-step-m",
+        "max_speed_mps": "--max-speed-mps",
+        "gap_fill_max_frames": "--gap-fill-max-frames",
+        "calibration_rmse_hard_fail_m": "--calibration-rmse-hard-fail-m",
+        "overlay_scale": "--overlay-scale",
+        "field_map_trail_frames": "--field-map-trail-frames",
+        "field_map_pixels_per_meter": "--field-map-pixels-per-meter",
+    }
+
+    args: List[str] = []
+    for key, cli_flag in mapping.items():
+        if key not in settings or settings[key] is None:
+            continue
+        args.extend([cli_flag, str(settings[key])])
+
+    class_filter = settings.get("class_filter")
+    if isinstance(class_filter, list):
+        args.extend(["--class-filter", ",".join(str(item) for item in class_filter)])
+    elif isinstance(class_filter, str) and class_filter.strip():
+        args.extend(["--class-filter", class_filter.strip()])
+
+    return args
+
+
+def build_run_game_argv(
+    job: PipelineJob,
+    left_video_path: Path,
+    right_video_path: Path,
+    calibration_points_path: Path,
+    field_spec_path: Path,
+    output_dir: Path,
+) -> List[str]:
+    argv: List[str] = [
+        "--left-video",
+        str(left_video_path),
+        "--right-video",
+        str(right_video_path),
+        "--calibration-points",
+        str(calibration_points_path),
+        "--field-spec",
+        str(field_spec_path),
+        "--right-offset-frames",
+        str(job.inputs.right_offset_frames),
+        "--output-dir",
+        str(output_dir),
+    ]
+    argv.extend(_settings_to_cli_args(job.settings))
+    return argv
+
+
+def _download_s3_file(s3_client: Any, s3_uri: str, out_path: Path) -> Path:
+    bucket, key = parse_s3_uri(s3_uri)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    s3_client.download_file(bucket, key, str(out_path))
+    return out_path
+
+
+def _upload_directory_to_s3(
+    s3_client: Any,
+    source_dir: Path,
+    bucket: str,
+    prefix: str,
+) -> List[str]:
+    uploaded: List[str] = []
+    for file_path in sorted(source_dir.rglob("*")):
+        if not file_path.is_file():
+            continue
+        rel = file_path.relative_to(source_dir).as_posix()
+        key = f"{prefix.rstrip('/')}/outputs/{rel}"
+        s3_client.upload_file(str(file_path), bucket, key)
+        uploaded.append(f"s3://{bucket}/{key}")
+    return uploaded
+
+
+def _put_status(
+    s3_client: Any,
+    job: PipelineJob,
+    status: str,
+    detail: Dict[str, Any],
+) -> None:
+    payload = {
+        "job_id": job.job_id,
+        "status": status,
+        "updated_at_utc": now_utc_iso(),
+        "detail": detail,
+    }
+    key = f"{job.output.prefix.rstrip('/')}/job_status.json"
+    s3_client.put_object(
+        Bucket=job.output.bucket,
+        Key=key,
+        Body=json.dumps(payload, indent=2).encode("utf-8"),
+        ContentType="application/json",
+    )
+
+
+def _run_pipeline_from_argv(argv: List[str]) -> Dict[str, Any]:
+    parser = build_run_game_parser()
+    args = parser.parse_args(argv)
+    return run_pipeline(args)
+
+
+def process_job(job: PipelineJob, s3_client: Any, work_root: Path) -> Dict[str, Any]:
+    job_dir = work_root / job.job_id
+    if job_dir.exists():
+        shutil.rmtree(job_dir)
+    input_dir = job_dir / "inputs"
+    output_dir = job_dir / "outputs"
+    input_dir.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    left_path = _download_s3_file(s3_client, job.inputs.left_video_s3_uri, input_dir / "left.mp4")
+    right_path = _download_s3_file(s3_client, job.inputs.right_video_s3_uri, input_dir / "right.mp4")
+    calib_path = _download_s3_file(
+        s3_client,
+        job.inputs.calibration_points_s3_uri,
+        input_dir / "calibration_points.yaml",
+    )
+    field_path = _download_s3_file(
+        s3_client,
+        job.inputs.field_spec_s3_uri,
+        input_dir / "field_spec.yaml",
+    )
+
+    _put_status(
+        s3_client,
+        job,
+        status="RUNNING",
+        detail={"message": "Inputs downloaded. Pipeline execution started."},
+    )
+
+    argv = build_run_game_argv(
+        job=job,
+        left_video_path=left_path,
+        right_video_path=right_path,
+        calibration_points_path=calib_path,
+        field_spec_path=field_path,
+        output_dir=output_dir,
+    )
+    manifest = _run_pipeline_from_argv(argv)
+    uploaded = _upload_directory_to_s3(
+        s3_client=s3_client,
+        source_dir=output_dir,
+        bucket=job.output.bucket,
+        prefix=job.output.prefix,
+    )
+
+    _put_status(
+        s3_client,
+        job,
+        status="SUCCEEDED",
+        detail={
+            "uploaded_outputs": uploaded,
+            "counts": manifest.get("counts", {}),
+        },
+    )
+    return manifest
+
+
+def run_worker_loop(
+    queue_url: str,
+    region: str,
+    work_root: Path,
+    wait_time_seconds: int,
+    visibility_timeout_seconds: int,
+    max_messages: int,
+    once: bool,
+) -> int:
+    import boto3
+
+    sqs = boto3.client("sqs", region_name=region)
+    s3 = boto3.client("s3", region_name=region)
+
+    work_root.mkdir(parents=True, exist_ok=True)
+
+    while True:
+        response = sqs.receive_message(
+            QueueUrl=queue_url,
+            MaxNumberOfMessages=max_messages,
+            WaitTimeSeconds=wait_time_seconds,
+            VisibilityTimeout=visibility_timeout_seconds,
+        )
+        messages = response.get("Messages", [])
+        if not messages:
+            if once:
+                return 0
+            continue
+
+        for message in messages:
+            receipt_handle = message["ReceiptHandle"]
+            body = message.get("Body", "")
+
+            try:
+                job = parse_job_message(body)
+                process_job(job=job, s3_client=s3, work_root=work_root)
+                sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=receipt_handle)
+                print(
+                    json.dumps(
+                        {"job_id": job.job_id, "status": "SUCCEEDED", "time_utc": now_utc_iso()},
+                        indent=2,
+                    )
+                )
+            except Exception as exc:
+                try:
+                    job = parse_job_message(body)
+                    _put_status(
+                        s3,
+                        job,
+                        status="FAILED",
+                        detail={"error": str(exc)},
+                    )
+                except Exception:
+                    pass
+                print(
+                    json.dumps(
+                        {"status": "FAILED", "error": str(exc), "time_utc": now_utc_iso()},
+                        indent=2,
+                    )
+                )
+
+        if once:
+            return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="SQS -> S3 -> run_game EC2 worker")
+    parser.add_argument("--queue-url", type=str, required=True)
+    parser.add_argument("--region", type=str, default="us-east-1")
+    parser.add_argument("--work-root", type=Path, default=Path("/tmp/product_pipeline_jobs"))
+    parser.add_argument("--wait-time-seconds", type=int, default=20)
+    parser.add_argument("--visibility-timeout-seconds", type=int, default=900)
+    parser.add_argument("--max-messages", type=int, default=1)
+    parser.add_argument("--once", action="store_true", help="Process at most one receive loop then exit")
+    return parser
+
+
+def main(argv: List[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    start = time.time()
+    rc = run_worker_loop(
+        queue_url=args.queue_url,
+        region=args.region,
+        work_root=args.work_root,
+        wait_time_seconds=args.wait_time_seconds,
+        visibility_timeout_seconds=args.visibility_timeout_seconds,
+        max_messages=args.max_messages,
+        once=bool(args.once),
+    )
+    print(json.dumps({"status": "worker_exit", "runtime_s": time.time() - start}, indent=2))
+    return rc
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

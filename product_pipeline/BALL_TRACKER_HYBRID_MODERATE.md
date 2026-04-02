@@ -108,6 +108,46 @@ GT template:
 Evaluator:
 - [evaluate_ball_track_v2_gt.py](/Users/adityanair/Dev/skillytics/product_pipeline/src/product_pipeline/evaluate_ball_track_v2_gt.py)
 
+## Bootstrap the recommended GT pack
+
+This creates a lightweight GT workspace for the current 3-clip validation set:
+- cam1 canonical
+- cam1 hard
+- cam0 paired January 19
+
+```bash
+cd /Users/adityanair/Dev/skillytics/product_pipeline
+
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.bootstrap_ball_track_v2_gt_pack \
+  --out-dir /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/validated_set_v1
+```
+
+The generated GT files are seeded with:
+- `sparse_sample` frames across the clip
+- `focus_window_top_*` frames around the current longest tracker no-ball gaps
+
+Bootstrapper:
+- [bootstrap_ball_track_v2_gt_pack.py](/Users/adityanair/Dev/skillytics/product_pipeline/src/product_pipeline/bootstrap_ball_track_v2_gt_pack.py)
+
+## Evaluate the whole GT pack
+
+After replacing `todo` with real labels in the generated GT JSON files:
+
+```bash
+cd /Users/adityanair/Dev/skillytics/product_pipeline
+
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.evaluate_ball_track_v2_gt_pack \
+  --manifest-json /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/validated_set_v1/manifest.json
+```
+
+This writes:
+- per-clip GT eval reports under `reports/`
+- one combined `gt_pack_summary.json`
+- ranked visible-miss windows so miss mining is focused on the worst windows first
+
+Pack evaluator:
+- [evaluate_ball_track_v2_gt_pack.py](/Users/adityanair/Dev/skillytics/product_pipeline/src/product_pipeline/evaluate_ball_track_v2_gt_pack.py)
+
 ## When to use the generic runner
 
 Use the generic runner when you want to:
@@ -150,16 +190,17 @@ Do not go straight back into detector retraining.
 
 The next priority is lightweight GT + miss mining:
 - use the frozen `hybrid_moderate` baseline
-- label 3 clips:
+- bootstrap the recommended GT pack
+- label the 3 seeded clips:
   - canonical cam1
   - hard cam1
   - one paired cam0 clip
-- label frames as:
+- replace `todo` with:
   - `visible`
   - `occluded`
   - `out_of_frame`
-- run the GT evaluator
-- inspect the longest visible-miss windows
+- run the GT pack evaluator
+- inspect the longest visible-miss windows in `gt_pack_summary.json`
 
 Decision rule:
 - if the ball is visible but repeatedly missed, that points to detector improvement

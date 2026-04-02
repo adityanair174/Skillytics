@@ -72,3 +72,9 @@ notebooks/
 pipelines/
 src/
 third_party/
+
+# Keep the canonical pipeline source visible to git.
+!product_pipeline/src/
+!product_pipeline/src/**
+product_pipeline/src/**/__pycache__/
+product_pipeline/src/**/*.pyc

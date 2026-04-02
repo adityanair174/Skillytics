@@ -20,3 +20,23 @@ Start there first.
 - older legacy folders may exist locally, but they are not the starting point
 
 If you return to this repo later, begin with [product_pipeline/README.md](/Users/adityanair/Dev/skillytics/product_pipeline/README.md).
+
+## Codex Skill
+
+This repo includes a visible top-level skill file here:
+
+- `SKILLYTICS_PRODUCT_PIPELINE.skill.md`
+
+The installable Codex skill bundle lives here:
+
+- `skills/skillytics-product-pipeline`
+
+Install it into your local Codex skills directory with:
+
+```bash
+cd /Users/adityanair/Dev/skillytics
+
+./scripts/install_codex_skill.sh
+```
+
+Use `--copy` if you prefer a copied install instead of a symlink.

@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Dict, List
+
+import cv2
+import numpy as np
+
+
+class VideoDetectorTracker:
+    """Per-camera detector + tracker with model and mock modes."""
+
+    def __init__(
+        self,
+        model_name: str,
+        detection_threshold: float,
+        class_filter: List[str],
+        tracker_activation_threshold: float,
+        tracker_high_conf_threshold: float,
+        tracker_lost_buffer: int,
+        detection_mode: str = "model",
+    ):
+        self.model_name = model_name
+        self.detection_threshold = float(detection_threshold)
+        self.class_filter = [c.strip().lower() for c in class_filter if c.strip()]
+        self.tracker_activation_threshold = float(tracker_activation_threshold)
+        self.tracker_high_conf_threshold = float(tracker_high_conf_threshold)
+        self.tracker_lost_buffer = int(tracker_lost_buffer)
+        self.detection_mode = detection_mode
+
+        self._sv = None
+        self._coco_classes = None
+        self._class_ids = None
+        self._model = None
+
+        if self.detection_mode == "model":
+            self._init_model()
+
+    def _init_model(self) -> None:
+        import supervision as sv
+        from rfdetr import RFDETRBase, RFDETRLarge, RFDETRNano
+        from rfdetr.util.coco_classes import COCO_CLASSES
+
+        model_key = self.model_name.lower()
+        if model_key == "rfdetr-nano":
+            model = RFDETRNano()
+        elif model_key == "rfdetr-large":
+            model = RFDETRLarge()
+        elif model_key == "rfdetr-base":
+            model = RFDETRBase()
+        else:
+            raise ValueError(
+                f"Unsupported model '{self.model_name}'. Use rfdetr-nano, rfdetr-base, or rfdetr-large"
+            )
+
+        coco_lower = [name.lower() for name in COCO_CLASSES]
+        class_ids: List[int] = []
+        for class_name in self.class_filter:
+            if class_name in coco_lower:
+                class_ids.append(coco_lower.index(class_name))
+
+        if not class_ids:
+            raise ValueError(
+                f"No valid COCO classes in class_filter={self.class_filter}. "
+                "Use values like 'person' and 'sports ball'."
+            )
+
+        self._model = model
+        self._sv = sv
+        self._coco_classes = COCO_CLASSES
+        self._class_ids = class_ids
+
+    def _new_tracker(self):
+        from trackers import ByteTrackTracker
+
+        return ByteTrackTracker(
+            track_activation_threshold=self.tracker_activation_threshold,
+            high_conf_det_threshold=self.tracker_high_conf_threshold,
+            lost_track_buffer=self.tracker_lost_buffer,
+        )
+
+    @staticmethod
+    def _bottom_center(box_xyxy: List[float]) -> List[float]:
+        x1, y1, x2, y2 = box_xyxy
+        return [float((x1 + x2) / 2.0), float(y2)]
+
+    def _predict_tracks_model(self, frame_bgr: np.ndarray, tracker) -> List[Dict[str, Any]]:
+        frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        detections = self._model.predict(frame_rgb, threshold=self.detection_threshold)
+
+        if not isinstance(detections, self._sv.Detections):
+            detections = self._sv.Detections.from_transformers(detections)
+
+        if detections is None or len(detections) == 0:
+            return []
+
+        mask = np.isin(detections.class_id, self._class_ids)
+        detections = detections[mask]
+        if detections is None or len(detections) == 0:
+            return []
+
+        tracked = tracker.update(detections)
+        if tracked is None or len(tracked) == 0:
+            return []
+
+        results: List[Dict[str, Any]] = []
+        tracker_ids = tracked.tracker_id if tracked.tracker_id is not None else [None] * len(tracked)
+
+        for box, class_id, score, track_id in zip(
+            tracked.xyxy,
+            tracked.class_id,
+            tracked.confidence,
+            tracker_ids,
+        ):
+            class_name = self._coco_classes[int(class_id)]
+            bbox = [float(v) for v in box]
+            results.append(
+                {
+                    "local_track_id": int(track_id) if track_id is not None else -1,
+                    "class_name": class_name,
+                    "score": float(score),
+                    "bbox_xyxy": bbox,
+                    "bottom_center_px": self._bottom_center(bbox),
+                    "field_xy_m": None,
+                    "global_player_id": None,
+                }
+            )
+
+        return results
+
+    def _predict_tracks_mock(
+        self,
+        frame_index: int,
+        width: int,
+        height: int,
+        camera_id: str,
+    ) -> List[Dict[str, Any]]:
+        tracks: List[Dict[str, Any]] = []
+
+        x_shift = 18 if camera_id == "right" else 0
+        person_x = int(20 + x_shift + (frame_index * 3) % max(40, (width - 70)))
+        person_y = int(height * 0.45)
+        person_bbox = [person_x, person_y, person_x + 42, person_y + 96]
+
+        ball_x = min(width - 12, person_x + 20 + (frame_index % 8))
+        ball_y = min(height - 12, person_y + 75 - (frame_index % 6))
+        ball_bbox = [ball_x, ball_y, ball_x + 10, ball_y + 10]
+
+        wanted = set(self.class_filter)
+        if "person" in wanted:
+            tracks.append(
+                {
+                    "local_track_id": 1,
+                    "class_name": "person",
+                    "score": 0.99,
+                    "bbox_xyxy": [float(v) for v in person_bbox],
+                    "bottom_center_px": self._bottom_center(person_bbox),
+                    "field_xy_m": None,
+                    "global_player_id": None,
+                }
+            )
+
+        if "sports ball" in wanted:
+            tracks.append(
+                {
+                    "local_track_id": 2,
+                    "class_name": "sports ball",
+                    "score": 0.97,
+                    "bbox_xyxy": [float(v) for v in ball_bbox],
+                    "bottom_center_px": self._bottom_center(ball_bbox),
+                    "field_xy_m": None,
+                    "global_player_id": None,
+                }
+            )
+
+        return tracks
+
+    def process_video(self, video_path: Path, camera_id: str) -> Dict[str, Any]:
+        cap = cv2.VideoCapture(str(video_path))
+        if not cap.isOpened():
+            raise RuntimeError(f"Failed to open video: {video_path}")
+
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+
+        tracker = self._new_tracker() if self.detection_mode == "model" else None
+
+        frames: List[Dict[str, Any]] = []
+        frame_index = 0
+
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+
+            if self.detection_mode == "model":
+                tracks = self._predict_tracks_model(frame, tracker)
+            elif self.detection_mode == "mock":
+                tracks = self._predict_tracks_mock(frame_index, width, height, camera_id)
+            else:
+                cap.release()
+                raise ValueError(f"Unsupported detection_mode: {self.detection_mode}")
+
+            frames.append(
+                {
+                    "frame_index": frame_index,
+                    "timestamp_s": (frame_index / fps) if fps > 0 else 0.0,
+                    "tracks": tracks,
+                }
+            )
+            frame_index += 1
+
+        cap.release()
+
+        return {
+            "camera_id": camera_id,
+            "video_meta": {
+                "source_path": str(video_path),
+                "fps": fps,
+                "width": width,
+                "height": height,
+                "num_frames": frame_count if frame_count > 0 else frame_index,
+            },
+            "frames": frames,
+        }

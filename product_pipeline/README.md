@@ -146,6 +146,22 @@ GT JSON format:
 Template:
 - [samples/ball_track_v2_gt_template.json](/Users/adityanair/Dev/skillytics/product_pipeline/samples/ball_track_v2_gt_template.json)
 
+Bootstrap the recommended 3-clip GT workspace:
+
+```bash
+python -m product_pipeline.bootstrap_ball_track_v2_gt_pack \
+  --out-dir /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/validated_set_v1
+```
+
+Then evaluate the whole GT workspace:
+
+```bash
+python -m product_pipeline.evaluate_ball_track_v2_gt_pack \
+  --manifest-json /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/validated_set_v1/manifest.json
+```
+
+The GT workspace seeds sparse samples and focus windows around the current longest no-ball gaps so miss mining starts from the most informative windows first.
+
 The sweep runner executes these presets by default:
 - `baseline`
 - `continuity`

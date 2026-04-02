@@ -143,3 +143,55 @@ def test_evaluate_run_streaks_break_on_unlabeled_gaps(tmp_path: Path):
 
     assert report["visible_frame_metrics"]["visible_misses"] == 2
     assert report["visible_frame_metrics"]["longest_visible_miss_streak_labeled_frames"] == 1
+
+
+def test_evaluate_run_ignores_todo_frames_and_exposes_miss_windows(tmp_path: Path):
+    meta_path = tmp_path / "meta.json"
+    coco_path = tmp_path / "coco.json"
+    gt_path = tmp_path / "gt.json"
+
+    _write_json(meta_path, {"fps": 20.0})
+    _write_json(
+        coco_path,
+        {
+            "images": [
+                {"id": 1, "frame_index": 0},
+                {"id": 2, "frame_index": 1},
+                {"id": 3, "frame_index": 2},
+                {"id": 4, "frame_index": 3},
+                {"id": 5, "frame_index": 4},
+            ],
+            "annotations": [
+                {
+                    "image_id": 1,
+                    "bbox": [10, 10, 8, 8],
+                    "score": 0.9,
+                    "track_id": 100001,
+                    "source": "detection",
+                    "search_scope": "local",
+                }
+            ],
+        },
+    )
+    _write_json(
+        gt_path,
+        {
+            "frames": [
+                {"frame_index": 0, "visibility": "visible"},
+                {"frame_index": 1, "visibility": "visible"},
+                {"frame_index": 2, "visibility": "todo", "notes": "not labeled yet"},
+                {"frame_index": 3, "visibility": "visible"},
+                {"frame_index": 4, "visibility": "visible"},
+            ]
+        },
+    )
+
+    report = evaluate_run(meta_path, coco_path, gt_path)
+
+    assert report["gt_info"]["frame_entry_count_total"] == 5
+    assert report["gt_info"]["labeled_frame_count"] == 4
+    assert report["gt_info"]["todo_frame_count"] == 1
+    assert report["visible_frame_metrics"]["visible_misses"] == 3
+    assert report["visible_frame_metrics"]["longest_visible_miss_streak_labeled_frames"] == 2
+    assert report["visible_frame_metrics"]["visible_miss_windows_head"][0]["start_frame_index"] == 3
+    assert report["visible_frame_metrics"]["visible_miss_windows_head"][0]["end_frame_index"] == 4
