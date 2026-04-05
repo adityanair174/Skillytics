@@ -153,7 +153,14 @@ def compute_player_metrics_with_quality(
 
         distance_m = 0.0
         speeds: List[float] = []
+        accelerations: List[float] = []
         clamp_events = 0
+
+        # Speed zone accumulators (distance in each zone)
+        walk_m = 0.0    # < 2 m/s
+        jog_m = 0.0     # 2-4 m/s
+        run_m = 0.0     # 4-6 m/s
+        sprint_m = 0.0  # > 6 m/s
 
         for segment in segments:
             points = [item[1] for item in segment]
@@ -184,6 +191,21 @@ def compute_player_metrics_with_quality(
                 distance_m += step
                 speeds.append(speed)
 
+                # Acceleration: change in speed over time
+                if len(speeds) >= 2 and dt > 0:
+                    accel = (speeds[-1] - speeds[-2]) / dt
+                    accelerations.append(accel)
+
+                # Speed zone classification
+                if speed < 2.0:
+                    walk_m += step
+                elif speed < 4.0:
+                    jog_m += step
+                elif speed < 6.0:
+                    run_m += step
+                else:
+                    sprint_m += step
+
         quality["distance_clamp_events_total"] += int(clamp_events)
 
         observed_frames = [int(frame_idx) for frame_idx, _xy, is_observed in observed_seq if is_observed]
@@ -202,6 +224,12 @@ def compute_player_metrics_with_quality(
                 "distance_m": float(distance_m),
                 "avg_speed_mps": float(distance_m / duration_s) if duration_s > 0 else 0.0,
                 "max_speed_mps": float(max(speeds)) if speeds else 0.0,
+                "max_accel_mps2": float(max(accelerations)) if accelerations else 0.0,
+                "max_decel_mps2": float(min(accelerations)) if accelerations else 0.0,
+                "walk_distance_m": float(walk_m),
+                "jog_distance_m": float(jog_m),
+                "run_distance_m": float(run_m),
+                "sprint_distance_m": float(sprint_m),
                 "camera_support": support_by_gid.get(gid, "unknown"),
             }
         )

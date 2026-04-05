@@ -159,6 +159,7 @@ def export_field_map_overlay(
     trail_frames: int = 30,
     pixels_per_meter: float = 28.0,
     margin_px: int = 42,
+    ball_timeline: List[Dict[str, Any]] | None = None,
 ) -> Dict[str, Any]:
     frames = list(field_map_timeline.get("frames", []))
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -179,7 +180,15 @@ def export_field_map_overlay(
     if not writer.isOpened():
         raise RuntimeError(f"Failed to open field-map video writer: {out_path}")
 
+    # Index ball timeline by aligned frame for quick lookup
+    ball_by_frame: Dict[int, Dict[str, Any]] = {}
+    if ball_timeline:
+        for bf in ball_timeline:
+            if bf.get("ball_detected"):
+                ball_by_frame[int(bf.get("aligned_frame_index", -1))] = bf
+
     track_histories: Dict[int, Dict[str, Any]] = {}
+    ball_trail: List[Tuple[int, int]] = []
     trail_frames = max(1, int(trail_frames))
 
     for frame_i, frame in enumerate(frames):
@@ -232,7 +241,22 @@ def export_field_map_overlay(
                 2,
             )
 
+        # Draw ball
         aligned_idx = int(frame.get("aligned_frame_index", -1))
+        ball_frame = ball_by_frame.get(aligned_idx)
+        if ball_frame:
+            bx_m, by_m = ball_frame["ball_xy_m"]
+            bpx, bpy = _field_to_pixel(bx_m, by_m, field_spec, margin_px, pixels_per_meter)
+            ball_trail.append((bpx, bpy))
+            if len(ball_trail) > trail_frames:
+                ball_trail = ball_trail[-trail_frames:]
+            # Draw ball trail in white
+            if len(ball_trail) >= 2:
+                cv2.polylines(canvas, [np.asarray(ball_trail, dtype=np.int32)], False, (255, 255, 255), 1)
+            # Draw ball as white filled circle
+            cv2.circle(canvas, (bpx, bpy), 4, (255, 255, 255), -1)
+            cv2.circle(canvas, (bpx, bpy), 5, (30, 180, 255), 2)
+
         cv2.putText(
             canvas,
             f"Aligned frame: {aligned_idx}",

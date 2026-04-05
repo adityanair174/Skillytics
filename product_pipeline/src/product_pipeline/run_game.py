@@ -12,14 +12,21 @@ import numpy as np
 import yaml
 
 from .associate_global import associate_global_tracks, build_alignment_plan
+from .ball_tracking import (
+    fuse_ball_timelines,
+    load_ball_track_config,
+    run_ball_tracking_single_camera,
+)
 from .calibrate_field import load_field_spec, solve_field_calibration
 from .detect_track import VideoDetectorTracker
 from .distance_metrics import compute_player_metrics_with_quality
 from .field_map_export import build_field_map_timeline, export_field_map_overlay
+from .game_analytics import compute_game_analytics
 from .io_models import now_utc_iso
 from .metric_projection import project_detections_to_field
 from .overlay_export import export_global_overlay
 from .report_export import export_output_bundle
+from .team_detection import detect_teams
 
 
 def _load_yaml(path: Path) -> Dict[str, Any]:
@@ -60,6 +67,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--overlay-scale", type=float, default=None)
     parser.add_argument("--field-map-trail-frames", type=int, default=None)
     parser.add_argument("--field-map-pixels-per-meter", type=float, default=None)
+
+    # Ball tracking (optional — requires weights)
+    parser.add_argument("--ball-weights", type=Path, default=None, help="Path to RF-DETR ball detector checkpoint. Enables ball tracking when provided.")
+    parser.add_argument("--ball-model-name", type=str, default="rfdetr-base")
+    parser.add_argument("--ball-config", type=Path, default=None, help="Ball tracker config JSON (default: hybrid_moderate).")
+    parser.add_argument("--ball-proximity-m", type=float, default=2.0, help="Proximity threshold for possession assignment.")
+    parser.add_argument("--skip-team-detection", action="store_true", help="Skip jersey color team detection.")
 
     return parser
 
@@ -210,6 +224,88 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     )
     timings["distance_metrics"] = time.time() - t0
 
+    # --- Ball tracking (optional) ---
+    ball_timeline = None
+    ball_stats = {}
+    if getattr(args, "ball_weights", None) and args.ball_weights:
+        t0 = time.time()
+        ball_config = load_ball_track_config(getattr(args, "ball_config", None))
+        left_ball = run_ball_tracking_single_camera(
+            video_path=args.left_video,
+            camera_id="left",
+            weights_path=args.ball_weights,
+            model_name=getattr(args, "ball_model_name", "rfdetr-base"),
+            homography_img_to_field=left_h,
+            field_spec=field_spec,
+            config=ball_config,
+        )
+        right_ball = run_ball_tracking_single_camera(
+            video_path=args.right_video,
+            camera_id="right",
+            weights_path=args.ball_weights,
+            model_name=getattr(args, "ball_model_name", "rfdetr-base"),
+            homography_img_to_field=right_h,
+            field_spec=field_spec,
+            config=ball_config,
+        )
+        ball_timeline = fuse_ball_timelines(
+            left_ball=left_ball,
+            right_ball=right_ball,
+            alignment_left_start=alignment.left_start_frame,
+            alignment_right_start=alignment.right_start_frame,
+            aligned_frames=alignment.aligned_frames,
+        )
+        ball_stats = {
+            "left_ball_frames_detected": sum(1 for f in left_ball.get("frames", []) if f.get("ball_detected")),
+            "right_ball_frames_detected": sum(1 for f in right_ball.get("frames", []) if f.get("ball_detected")),
+            "fused_ball_frames_detected": sum(1 for f in ball_timeline if f.get("ball_detected")),
+        }
+        timings["ball_tracking"] = time.time() - t0
+
+    # --- Team detection (optional) ---
+    team_map: Dict[int, int] = {}
+    if not getattr(args, "skip_team_detection", False):
+        t0 = time.time()
+        team_map = detect_teams(
+            left_detections=left_detections,
+            right_detections=right_detections,
+            left_video=args.left_video,
+            right_video=args.right_video,
+            global_track_map=association["global_track_map"],
+        )
+        # Merge team_id into player_metrics
+        for row in player_metrics:
+            gid = int(row["global_player_id"])
+            row["team_id"] = team_map.get(gid)
+        timings["team_detection"] = time.time() - t0
+
+    # --- Game analytics (possession, passes, touches) ---
+    game_analytics_result = None
+    if ball_timeline is not None:
+        t0 = time.time()
+        game_analytics_result = compute_game_analytics(
+            ball_timeline=ball_timeline,
+            field_map_timeline=build_field_map_timeline(
+                global_timeline=association["timeline"],
+                camera_rmse_m={"left": left_rmse, "right": right_rmse},
+            ),
+            team_map=team_map,
+            fps=fps,
+            proximity_m=getattr(args, "ball_proximity_m", 2.0),
+        )
+        # Merge per-player analytics into player_metrics
+        pa = game_analytics_result.get("player_analytics", {})
+        for row in player_metrics:
+            gid = int(row["global_player_id"])
+            analytics = pa.get(gid, {})
+            row["possession_time_s"] = analytics.get("possession_time_s", 0.0)
+            row["possession_pct"] = analytics.get("possession_pct", 0.0)
+            row["touches"] = analytics.get("touches", 0)
+            row["passes_attempted"] = analytics.get("passes_attempted", 0)
+            row["passes_completed"] = analytics.get("passes_completed", 0)
+            row["pass_accuracy_pct"] = analytics.get("pass_accuracy_pct", 0.0)
+        timings["game_analytics"] = time.time() - t0
+
     t0 = time.time()
     overlay_path = args.output_dir / "global_overlay.mp4"
     overlay_info = export_global_overlay(
@@ -236,6 +332,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         fps=fps,
         trail_frames=int(settings["field_map_trail_frames"]),
         pixels_per_meter=float(settings["field_map_pixels_per_meter"]),
+        ball_timeline=ball_timeline,
     )
     timings["field_map_export"] = time.time() - t0
 
@@ -274,6 +371,15 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         "hardware": _hardware_info(),
     }
 
+    # Add ball and analytics data to manifest
+    if ball_timeline is not None:
+        manifest["ball_tracking"] = ball_stats
+    if game_analytics_result is not None:
+        manifest["game_analytics_summary"] = game_analytics_result.get("summary", {})
+        manifest["team_stats"] = game_analytics_result.get("team_stats", {})
+    if team_map:
+        manifest["counts"]["teams_detected"] = len(set(team_map.values()))
+
     export_output_bundle(
         output_dir=args.output_dir,
         left_detections=left_detections,
@@ -284,6 +390,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         field_map_timeline=field_map_timeline,
         field_map_overlay_path=field_map_overlay_path,
         manifest=manifest,
+        ball_timeline=ball_timeline,
+        game_analytics=game_analytics_result,
     )
 
     return manifest

@@ -75,6 +75,8 @@ def export_output_bundle(
     field_map_timeline: Dict[str, Any] | None,
     field_map_overlay_path: Path | None,
     manifest: Dict[str, Any],
+    ball_timeline: List[Dict[str, Any]] | None = None,
+    game_analytics: Dict[str, Any] | None = None,
 ) -> Dict[str, str]:
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -111,19 +113,45 @@ def export_output_bundle(
         ],
     )
 
-    _write_csv(
-        metrics_csv_path,
-        player_metrics,
-        [
-            "global_player_id",
-            "frames_seen",
-            "duration_s",
-            "distance_m",
-            "avg_speed_mps",
-            "max_speed_mps",
-            "camera_support",
-        ],
-    )
+    metrics_fieldnames = [
+        "global_player_id",
+        "team_id",
+        "frames_seen",
+        "duration_s",
+        "distance_m",
+        "avg_speed_mps",
+        "max_speed_mps",
+        "max_accel_mps2",
+        "max_decel_mps2",
+        "walk_distance_m",
+        "jog_distance_m",
+        "run_distance_m",
+        "sprint_distance_m",
+        "possession_time_s",
+        "possession_pct",
+        "touches",
+        "passes_attempted",
+        "passes_completed",
+        "pass_accuracy_pct",
+        "camera_support",
+    ]
+    # Only include fields that exist in the data
+    available_fields = set()
+    for row in player_metrics:
+        available_fields.update(row.keys())
+    active_fieldnames = [f for f in metrics_fieldnames if f in available_fields]
+
+    _write_csv(metrics_csv_path, player_metrics, active_fieldnames)
+
+    # Export ball timeline
+    ball_timeline_path = output_dir / "ball_timeline.json"
+    if ball_timeline is not None:
+        _write_json(ball_timeline_path, ball_timeline)
+
+    # Export game analytics
+    analytics_path = output_dir / "game_analytics.json"
+    if game_analytics is not None:
+        _write_json(analytics_path, game_analytics)
 
     manifest["outputs"] = {
         "player_metrics_csv": str(metrics_csv_path),
@@ -140,6 +168,10 @@ def export_output_bundle(
         manifest["outputs"]["field_map_timeline_json"] = str(field_map_timeline_path)
     if field_map_overlay_path is not None:
         manifest["outputs"]["field_map_overlay_mp4"] = str(field_map_overlay_path)
+    if ball_timeline is not None:
+        manifest["outputs"]["ball_timeline_json"] = str(ball_timeline_path)
+    if game_analytics is not None:
+        manifest["outputs"]["game_analytics_json"] = str(analytics_path)
     manifest["required_outputs"] = REQUIRED_OUTPUTS
 
     _write_json(manifest_path, manifest)
