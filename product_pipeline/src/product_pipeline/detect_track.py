@@ -53,11 +53,18 @@ class VideoDetectorTracker:
                 f"Unsupported model '{self.model_name}'. Use rfdetr-nano, rfdetr-base, or rfdetr-large"
             )
 
-        coco_lower = [name.lower() for name in COCO_CLASSES]
+        # COCO_CLASSES is a dict {int_id: name_str} in newer rfdetr versions
+        if isinstance(COCO_CLASSES, dict):
+            id_to_name = {k: v.lower() for k, v in COCO_CLASSES.items()}
+        else:
+            id_to_name = {i: name.lower() for i, name in enumerate(COCO_CLASSES)}
+
         class_ids: List[int] = []
         for class_name in self.class_filter:
-            if class_name in coco_lower:
-                class_ids.append(coco_lower.index(class_name))
+            for cid, cname in id_to_name.items():
+                if cname == class_name:
+                    class_ids.append(cid)
+                    break
 
         if not class_ids:
             raise ValueError(
