@@ -1,7 +1,13 @@
 import json
 from pathlib import Path
 
-from product_pipeline.bootstrap_ball_track_v2_gt_pack import ClipSpec, bootstrap_gt_pack
+from product_pipeline.bootstrap_ball_track_v2_gt_pack import (
+    DEFAULT_BENCHMARK_SET,
+    ClipSpec,
+    bootstrap_gt_pack,
+    clip_specs_for_benchmark,
+    default_clip_specs,
+)
 
 
 def _write_json(path: Path, payload) -> None:
@@ -67,3 +73,19 @@ def test_bootstrap_gt_pack_creates_manifest_and_todo_labels(tmp_path: Path):
     assert gt_payload["frames"]
     assert gt_payload["frames"][0]["visibility"] == "todo"
     assert "tracker_artifacts" in gt_payload
+
+
+def test_default_clip_specs_switch_to_paired_benchmark_v2():
+    specs = default_clip_specs()
+
+    assert DEFAULT_BENCHMARK_SET == "paired_benchmark_v2"
+    assert len(specs) == 10
+    assert [spec.clip_id for spec in specs[:2]] == ["anchor_jan19_cam0", "anchor_jan19_cam1"]
+    assert specs[-1].clip_id == "night_cam1"
+
+
+def test_clip_specs_for_benchmark_keeps_legacy_set_available():
+    specs = clip_specs_for_benchmark("validated_set_v1")
+
+    assert len(specs) == 3
+    assert specs[0].clip_id == "cam1_canonical_jan19"

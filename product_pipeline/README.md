@@ -146,21 +146,70 @@ GT JSON format:
 Template:
 - [samples/ball_track_v2_gt_template.json](/Users/adityanair/Dev/skillytics/product_pipeline/samples/ball_track_v2_gt_template.json)
 
-Bootstrap the recommended 3-clip GT workspace:
+Run the paired trimmed GT benchmark inputs:
+
+```bash
+./scripts/run_ball_track_v2_paired_benchmark_v2.sh \
+  --weights /Users/adityanair/Dev/skillytics/data/finetune/cam1_open_ground_v1/trained_artifacts/for_colab/cam1_open_ground_v1_phase1_hardneg20_best_ema.pth
+```
+
+This suite uses the current `hybrid_moderate` baseline on 10 paired benchmark clips:
+- January 19 anchor `105-150s`: `cam0`, `cam1`
+- January 19 Game 2 trim `0:35-1:20`: `cam0`, `cam1`
+- Pro Kick QF-1 trim `1:15-2:00`: `cam0`, `cam1`
+- Pro Kick Game1 trim `1:15-2:00`: `cam0`, `cam1`
+- Night Game trim `9:00-9:45`: `cam0`, `cam1`
+
+If the trimmed benchmark videos are missing, the runner prepares them automatically from
+`~/Desktop/Footy-videos-Adi/Game Data`.
+
+You can also prepare them directly:
+
+```bash
+./scripts/prepare_ball_track_v2_paired_benchmark_v2.sh
+```
+
+Bootstrap the recommended paired GT workspace after those runs exist:
 
 ```bash
 python -m product_pipeline.bootstrap_ball_track_v2_gt_pack \
-  --out-dir /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/validated_set_v1
+  --benchmark-set paired_benchmark_v2 \
+  --out-dir /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/paired_benchmark_v2
 ```
 
 Then evaluate the whole GT workspace:
 
 ```bash
 python -m product_pipeline.evaluate_ball_track_v2_gt_pack \
-  --manifest-json /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/validated_set_v1/manifest.json
+  --manifest-json /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/paired_benchmark_v2/manifest.json
 ```
 
-The GT workspace seeds sparse samples and focus windows around the current longest no-ball gaps so miss mining starts from the most informative windows first.
+The GT workspace seeds sparse samples and per-camera focus windows around the current longest no-ball gaps so miss mining starts from the most informative windows first.
+
+Export GT still frames for easier labeling:
+
+```bash
+python -m product_pipeline.export_ball_track_v2_gt_frames \
+  --manifest-json /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/paired_benchmark_v2/manifest.json
+```
+
+The older January 30 hard clip and `tricks.mp4` remain useful diagnostics, but they are not part of the primary paired GT benchmark.
+
+After the GT pass, the next detector/data step is the targeted January 19 anchor hard-example loop.
+Runbook:
+- [/Users/adityanair/Dev/skillytics/data/finetune/cam1_open_ground_v1/ANCHOR_HARDNEG_PASS.md](/Users/adityanair/Dev/skillytics/data/finetune/cam1_open_ground_v1/ANCHOR_HARDNEG_PASS.md)
+
+Core commands:
+
+```bash
+./scripts/prepare_anchor_ball_hard_mining_pass.sh
+```
+
+```bash
+./scripts/evaluate_ball_track_v2_paired_benchmark_candidate.sh \
+  --weights /abs/path/candidate_best_ema.pth \
+  --run-id phase2d_anchor_pair_tinyfar_v1
+```
 
 The sweep runner executes these presets by default:
 - `baseline`

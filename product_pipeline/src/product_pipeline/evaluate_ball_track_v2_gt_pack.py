@@ -29,6 +29,43 @@ def _load_manifest(path: Path) -> Dict[str, Any]:
     return payload
 
 
+def _group_evaluated_clips(rows: List[Dict[str, Any]], key: str) -> List[Dict[str, Any]]:
+    grouped: Dict[str, List[Dict[str, Any]]] = {}
+    for row in rows:
+        if row.get("status") != "evaluated":
+            continue
+        group_value = str(row.get(key, "unknown"))
+        grouped.setdefault(group_value, []).append(row)
+
+    out: List[Dict[str, Any]] = []
+    for group_value, items in sorted(grouped.items()):
+        out.append(
+            {
+                key: group_value,
+                "clip_count": int(len(items)),
+                "visible_recall_stats": _stats([float(item["visible_recall"]) for item in items]),
+                "longest_visible_miss_stats": _stats(
+                    [float(item["longest_visible_miss_streak_labeled_frames"]) for item in items]
+                ),
+                "non_visible_false_positive_rate_stats": _stats(
+                    [float(item["non_visible_false_positive_rate"]) for item in items]
+                ),
+                "clips": [
+                    {
+                        "clip_id": str(item["clip_id"]),
+                        "label": str(item["label"]),
+                        "visible_recall": float(item["visible_recall"]),
+                        "longest_visible_miss_streak_labeled_frames": int(
+                            item["longest_visible_miss_streak_labeled_frames"]
+                        ),
+                    }
+                    for item in sorted(items, key=lambda item: str(item["clip_id"]))
+                ],
+            }
+        )
+    return out
+
+
 def evaluate_gt_pack(manifest_json: Path) -> Dict[str, Any]:
     manifest = _load_manifest(manifest_json)
     clips = manifest.get("clips", [])
@@ -145,6 +182,7 @@ def evaluate_gt_pack(manifest_json: Path) -> Dict[str, Any]:
     summary = {
         "manifest_json": str(manifest_json),
         "workspace_dir": str(manifest.get("workspace_dir", "")),
+        "benchmark_set": str(manifest.get("benchmark_set", "")),
         "preset": str(manifest.get("preset", "")),
         "clip_count_total": int(len(clips)),
         "evaluated_clip_count": int(len(evaluated)),
@@ -155,6 +193,10 @@ def evaluate_gt_pack(manifest_json: Path) -> Dict[str, Any]:
         "clips": clip_summaries,
         "rankings": {
             "worst_visible_recall_first": evaluated,
+        },
+        "group_stats": {
+            "by_camera": _group_evaluated_clips(evaluated, "camera"),
+            "by_scenario": _group_evaluated_clips(evaluated, "scenario"),
         },
         "top_visible_miss_windows": top_visible_miss_windows[:15],
         "top_false_positive_windows": top_false_positive_windows[:15],

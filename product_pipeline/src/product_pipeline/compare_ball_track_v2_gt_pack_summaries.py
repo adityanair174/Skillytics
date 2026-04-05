@@ -1,0 +1,166 @@
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+
+PRIMARY_CLIP_IDS = {
+    "anchor_jan19_cam0",
+    "anchor_jan19_cam1",
+    "jan19_g2_cam0",
+    "jan19_g2_cam1",
+}
+
+
+def _load_json(path: Path) -> Dict[str, Any]:
+    with path.open("r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _clip_map(summary: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    out: Dict[str, Dict[str, Any]] = {}
+    for row in summary.get("clips", []):
+        if str(row.get("status")) != "evaluated":
+            continue
+        out[str(row.get("clip_id", ""))] = row
+    return out
+
+
+def compare_gt_pack_summaries(
+    *,
+    baseline_summary_json: Path,
+    candidate_summary_json: Path,
+) -> Dict[str, Any]:
+    baseline = _load_json(baseline_summary_json)
+    candidate = _load_json(candidate_summary_json)
+    baseline_clips = _clip_map(baseline)
+    candidate_clips = _clip_map(candidate)
+
+    all_clip_ids = sorted(set(baseline_clips) | set(candidate_clips))
+    clip_deltas: List[Dict[str, Any]] = []
+    primary_anchor_improvements: List[float] = []
+    primary_holdout_improvements: List[float] = []
+    regressions: List[str] = []
+
+    for clip_id in all_clip_ids:
+        base = baseline_clips.get(clip_id)
+        cand = candidate_clips.get(clip_id)
+        if base is None or cand is None:
+            clip_deltas.append(
+                {
+                    "clip_id": clip_id,
+                    "status": "missing_in_one_summary",
+                    "baseline_present": bool(base is not None),
+                    "candidate_present": bool(cand is not None),
+                }
+            )
+            continue
+
+        visible_recall_delta = float(cand["visible_recall"]) - float(base["visible_recall"])
+        miss_delta = int(cand["longest_visible_miss_streak_labeled_frames"]) - int(
+            base["longest_visible_miss_streak_labeled_frames"]
+        )
+        fp_delta = float(cand["non_visible_false_positive_rate"]) - float(base["non_visible_false_positive_rate"])
+        delta = {
+            "clip_id": clip_id,
+            "label": str(cand.get("label", base.get("label", clip_id))),
+            "camera": str(cand.get("camera", base.get("camera", "unknown"))),
+            "scenario": str(cand.get("scenario", base.get("scenario", "unknown"))),
+            "baseline_visible_recall": float(base["visible_recall"]),
+            "candidate_visible_recall": float(cand["visible_recall"]),
+            "visible_recall_delta": visible_recall_delta,
+            "baseline_longest_visible_miss": int(base["longest_visible_miss_streak_labeled_frames"]),
+            "candidate_longest_visible_miss": int(cand["longest_visible_miss_streak_labeled_frames"]),
+            "longest_visible_miss_delta": miss_delta,
+            "baseline_non_visible_false_positive_rate": float(base["non_visible_false_positive_rate"]),
+            "candidate_non_visible_false_positive_rate": float(cand["non_visible_false_positive_rate"]),
+            "non_visible_false_positive_rate_delta": fp_delta,
+        }
+        clip_deltas.append(delta)
+
+        if clip_id in {"anchor_jan19_cam0", "anchor_jan19_cam1"}:
+            primary_anchor_improvements.append(visible_recall_delta)
+        elif clip_id in {"jan19_g2_cam0", "jan19_g2_cam1"}:
+            primary_holdout_improvements.append(visible_recall_delta)
+
+        if visible_recall_delta < -1e-6:
+            regressions.append(clip_id)
+
+    baseline_mean = float(baseline.get("visible_recall_stats", {}).get("mean", 0.0))
+    candidate_mean = float(candidate.get("visible_recall_stats", {}).get("mean", 0.0))
+    mean_delta = candidate_mean - baseline_mean
+    anchor_mean_delta = (
+        sum(primary_anchor_improvements) / len(primary_anchor_improvements) if primary_anchor_improvements else 0.0
+    )
+    holdout_mean_delta = (
+        sum(primary_holdout_improvements) / len(primary_holdout_improvements) if primary_holdout_improvements else 0.0
+    )
+
+    decision = {
+        "anchor_pair_improved": bool(anchor_mean_delta > 0.0),
+        "same_family_holdout_non_regression": bool(holdout_mean_delta >= -0.01),
+        "full_pack_mean_non_regression": bool(mean_delta >= -0.01),
+        "advance_candidate": bool(anchor_mean_delta > 0.0 and holdout_mean_delta >= -0.01 and mean_delta >= -0.01),
+    }
+
+    return {
+        "baseline_summary_json": str(baseline_summary_json),
+        "candidate_summary_json": str(candidate_summary_json),
+        "baseline_visible_recall_mean": baseline_mean,
+        "candidate_visible_recall_mean": candidate_mean,
+        "visible_recall_mean_delta": mean_delta,
+        "anchor_pair_visible_recall_mean_delta": anchor_mean_delta,
+        "same_family_holdout_visible_recall_mean_delta": holdout_mean_delta,
+        "regressed_clip_ids": regressions,
+        "clip_deltas": clip_deltas,
+        "decision": decision,
+    }
+
+
+def _print_summary(summary: Dict[str, Any]) -> None:
+    print("== BallTrackV2 GT Pack Compare ==")
+    print(
+        f"visible_recall_mean_delta={summary['visible_recall_mean_delta']:+.3f} "
+        f"anchor_pair_delta={summary['anchor_pair_visible_recall_mean_delta']:+.3f} "
+        f"same_family_holdout_delta={summary['same_family_holdout_visible_recall_mean_delta']:+.3f}"
+    )
+    print(f"advance_candidate={summary['decision']['advance_candidate']}")
+    if summary["regressed_clip_ids"]:
+        print(f"regressed_clips={','.join(summary['regressed_clip_ids'])}")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Compare two BallTrackV2 GT pack summary JSON files.")
+    parser.add_argument("--baseline-summary-json", type=Path, required=True, help="Baseline gt_pack_summary.json.")
+    parser.add_argument("--candidate-summary-json", type=Path, required=True, help="Candidate gt_pack_summary.json.")
+    parser.add_argument("--out-json", type=Path, default=None, help="Optional output comparison JSON.")
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.baseline_summary_json.exists():
+        raise FileNotFoundError(f"Baseline summary not found: {args.baseline_summary_json}")
+    if not args.candidate_summary_json.exists():
+        raise FileNotFoundError(f"Candidate summary not found: {args.candidate_summary_json}")
+
+    summary = compare_gt_pack_summaries(
+        baseline_summary_json=args.baseline_summary_json,
+        candidate_summary_json=args.candidate_summary_json,
+    )
+    _print_summary(summary)
+
+    out_json = args.out_json or args.candidate_summary_json.with_name(
+        args.candidate_summary_json.stem + ".compare_vs_baseline.json"
+    )
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    out_json.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(f"Saved comparison: {out_json}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

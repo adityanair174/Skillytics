@@ -8,6 +8,9 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 
+DEFAULT_BENCHMARK_SET = "paired_benchmark_v2"
+
+
 @dataclass(frozen=True)
 class ClipSpec:
     clip_id: str
@@ -15,6 +18,7 @@ class ClipSpec:
     camera: str
     scenario: str
     run_dir: Path
+    input_video: Optional[Path] = None
 
 
 def _repo_root() -> Path:
@@ -25,7 +29,11 @@ def _product_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
-def default_clip_specs() -> List[ClipSpec]:
+def _default_game_data_root() -> Path:
+    return Path.home() / "Desktop" / "Footy-videos-Adi" / "Game Data"
+
+
+def validated_set_v1_clip_specs() -> List[ClipSpec]:
     repo_root = _repo_root()
     base = repo_root / "data_output" / "ball_track_v2_runs"
     return [
@@ -51,6 +59,117 @@ def default_clip_specs() -> List[ClipSpec]:
             run_dir=base / "cam0" / "cam0_2026-01-19_18-59-13_105_150_direction_sweep",
         ),
     ]
+
+
+def paired_benchmark_v2_clip_specs() -> List[ClipSpec]:
+    repo_root = _repo_root()
+    video_root = repo_root / "data" / "test_videos" / "paired_benchmark_v2"
+    run_root = repo_root / "data_output" / "ball_track_v2_runs" / "paired_benchmark_v2"
+    return [
+        ClipSpec(
+            clip_id="anchor_jan19_cam0",
+            label="Jan 19 anchor 105-150 cam0",
+            camera="cam0",
+            scenario="regression_anchor",
+            run_dir=run_root / "anchor_jan19_cam0",
+            input_video=video_root / "anchor_jan19_cam0.mp4",
+        ),
+        ClipSpec(
+            clip_id="anchor_jan19_cam1",
+            label="Jan 19 anchor 105-150 cam1",
+            camera="cam1",
+            scenario="regression_anchor",
+            run_dir=run_root / "anchor_jan19_cam1",
+            input_video=video_root / "anchor_jan19_cam1.mp4",
+        ),
+        ClipSpec(
+            clip_id="jan19_g2_cam0",
+            label="Jan 19 Game 2 trim cam0",
+            camera="cam0",
+            scenario="same_family_holdout",
+            run_dir=run_root / "jan19_g2_cam0",
+            input_video=video_root / "jan19_g2_cam0.mp4",
+        ),
+        ClipSpec(
+            clip_id="jan19_g2_cam1",
+            label="Jan 19 Game 2 trim cam1",
+            camera="cam1",
+            scenario="same_family_holdout",
+            run_dir=run_root / "jan19_g2_cam1",
+            input_video=video_root / "jan19_g2_cam1.mp4",
+        ),
+        ClipSpec(
+            clip_id="qf1_cam0",
+            label="Pro Kick QF-1 trim cam0",
+            camera="cam0",
+            scenario="daylight_holdout",
+            run_dir=run_root / "qf1_cam0",
+            input_video=video_root / "qf1_cam0.mp4",
+        ),
+        ClipSpec(
+            clip_id="qf1_cam1",
+            label="Pro Kick QF-1 trim cam1",
+            camera="cam1",
+            scenario="daylight_holdout",
+            run_dir=run_root / "qf1_cam1",
+            input_video=video_root / "qf1_cam1.mp4",
+        ),
+        ClipSpec(
+            clip_id="prokick_game1_cam0",
+            label="Pro Kick Game1 trim cam0",
+            camera="cam0",
+            scenario="daylight_holdout",
+            run_dir=run_root / "prokick_game1_cam0",
+            input_video=video_root / "prokick_game1_cam0.mp4",
+        ),
+        ClipSpec(
+            clip_id="prokick_game1_cam1",
+            label="Pro Kick Game1 trim cam1",
+            camera="cam1",
+            scenario="daylight_holdout",
+            run_dir=run_root / "prokick_game1_cam1",
+            input_video=video_root / "prokick_game1_cam1.mp4",
+        ),
+        ClipSpec(
+            clip_id="night_cam0",
+            label="Night Game trim cam0",
+            camera="cam0",
+            scenario="night_domain",
+            run_dir=run_root / "night_cam0",
+            input_video=video_root / "night_cam0.mp4",
+        ),
+        ClipSpec(
+            clip_id="night_cam1",
+            label="Night Game trim cam1",
+            camera="cam1",
+            scenario="night_domain",
+            run_dir=run_root / "night_cam1",
+            input_video=video_root / "night_cam1.mp4",
+        ),
+    ]
+
+
+def benchmark_set_names() -> List[str]:
+    return [
+        "paired_benchmark_v2",
+        "validated_set_v1",
+    ]
+
+
+def clip_specs_for_benchmark(benchmark_set: str) -> List[ClipSpec]:
+    normalized = str(benchmark_set).strip().lower()
+    if normalized == "paired_benchmark_v2":
+        return paired_benchmark_v2_clip_specs()
+    if normalized == "validated_set_v1":
+        return validated_set_v1_clip_specs()
+    raise ValueError(
+        f"Unknown benchmark set '{benchmark_set}'. "
+        f"Expected one of: {', '.join(sorted(benchmark_set_names()))}"
+    )
+
+
+def default_clip_specs() -> List[ClipSpec]:
+    return clip_specs_for_benchmark(DEFAULT_BENCHMARK_SET)
 
 
 def _safe_int(value: Any, default: int = 0) -> int:
@@ -222,11 +341,23 @@ def _build_gt_template(
     }
 
 
-def _write_workspace_readme(out_dir: Path, manifest_path: Path) -> None:
+def _write_workspace_readme(
+    out_dir: Path,
+    manifest_path: Path,
+    benchmark_set: str,
+    clip_specs: Sequence[ClipSpec],
+) -> None:
     product_root = _product_root()
+    clip_lines = "\n".join(f"- `{spec.clip_id}`: {spec.label}" for spec in clip_specs)
     readme = f"""# BallTrackV2 GT Pack
 
 This workspace was generated from the validated `hybrid_moderate` runs.
+
+Benchmark set:
+- `{benchmark_set}`
+
+Clips:
+{clip_lines}
 
 ## What to do
 
@@ -257,6 +388,7 @@ def bootstrap_gt_pack(
     *,
     out_dir: Path,
     preset: str,
+    benchmark_set: str,
     clip_specs: Sequence[ClipSpec],
     sample_every: int,
     focus_sample_every: int,
@@ -284,10 +416,11 @@ def bootstrap_gt_pack(
             focus_padding=focus_padding,
         )
         gt_path = gt_dir / f"{spec.clip_id}.gt.json"
+        resolved_input_video = Path(str(meta.get("input_video", ""))) if meta.get("input_video") else spec.input_video or Path("")
         gt_payload = _build_gt_template(
             clip_id=spec.clip_id,
             label=spec.label,
-            input_video=Path(str(meta.get("input_video", ""))),
+            input_video=resolved_input_video,
             frame_count=frame_count,
             fps=fps,
             meta_json=artifacts["meta_json"],
@@ -305,7 +438,8 @@ def bootstrap_gt_pack(
                 "camera": spec.camera,
                 "scenario": spec.scenario,
                 "run_dir": str(spec.run_dir),
-                "input_video": str(meta.get("input_video", "")),
+                "expected_input_video": str(spec.input_video) if spec.input_video is not None else "",
+                "input_video": str(resolved_input_video),
                 "meta_json": str(artifacts["meta_json"]),
                 "coco_json": str(artifacts["coco_json"]),
                 "benchmark_report_json": str(artifacts["benchmark_report_json"]),
@@ -318,7 +452,8 @@ def bootstrap_gt_pack(
         )
 
     manifest = {
-        "name": "ball_track_v2_gt_pack",
+        "name": f"ball_track_v2_gt_pack_{benchmark_set}",
+        "benchmark_set": benchmark_set,
         "preset": preset,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "workspace_dir": str(out_dir),
@@ -327,7 +462,7 @@ def bootstrap_gt_pack(
     }
     manifest_path = out_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    _write_workspace_readme(out_dir, manifest_path)
+    _write_workspace_readme(out_dir, manifest_path, benchmark_set=benchmark_set, clip_specs=clip_specs)
     return manifest
 
 
@@ -335,6 +470,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Bootstrap a lightweight BallTrackV2 GT labeling workspace.")
     parser.add_argument("--out-dir", type=Path, required=True, help="Workspace directory to create.")
     parser.add_argument("--preset", default="hybrid_moderate", help="Tracker preset artifact suffix to use.")
+    parser.add_argument(
+        "--benchmark-set",
+        default=DEFAULT_BENCHMARK_SET,
+        choices=benchmark_set_names(),
+        help="Named GT benchmark set to bootstrap when custom run dirs are not supplied.",
+    )
     parser.add_argument("--sample-every", type=int, default=30, help="Global sparse label sampling stride in frames.")
     parser.add_argument("--focus-sample-every", type=int, default=5, help="Sampling stride inside focus windows.")
     parser.add_argument("--focus-padding", type=int, default=10, help="Extra padding around focus windows in frames.")
@@ -343,7 +484,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--run-dir",
         action="append",
         default=[],
-        help="Optional custom run directory. Repeat to override the default validated clip set.",
+        help="Optional custom run directory. Repeat to override the named benchmark set.",
     )
     return parser
 
@@ -353,6 +494,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     if args.run_dir:
+        benchmark_set = "custom"
         clip_specs = [
             ClipSpec(
                 clip_id=Path(run_dir).name,
@@ -364,11 +506,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             for run_dir in args.run_dir
         ]
     else:
-        clip_specs = default_clip_specs()
+        benchmark_set = args.benchmark_set
+        clip_specs = clip_specs_for_benchmark(benchmark_set)
 
     manifest = bootstrap_gt_pack(
         out_dir=args.out_dir,
         preset=args.preset,
+        benchmark_set=benchmark_set,
         clip_specs=clip_specs,
         sample_every=args.sample_every,
         focus_sample_every=args.focus_sample_every,
@@ -378,7 +522,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     print("== BallTrackV2 GT Pack Bootstrap ==")
     print(f"workspace={manifest['workspace_dir']}")
-    print(f"clips={len(manifest['clips'])} preset={manifest['preset']}")
+    print(f"benchmark_set={manifest['benchmark_set']} clips={len(manifest['clips'])} preset={manifest['preset']}")
     for clip in manifest["clips"]:
         print(
             f"{clip['clip_id']}: seeded_frames={clip['seeded_frame_entries']} "

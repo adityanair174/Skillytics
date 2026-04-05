@@ -28,7 +28,12 @@ product-ball-track-v2 = "product_pipeline.run_ball_track_v2:main"
 product-ball-track-v2-benchmark = "product_pipeline.benchmark_ball_track_v2:main"
 product-ball-track-v2-gt-eval = "product_pipeline.evaluate_ball_track_v2_gt:main"
 product-ball-track-v2-gt-bootstrap = "product_pipeline.bootstrap_ball_track_v2_gt_pack:main"
+product-ball-track-v2-gt-frame-export = "product_pipeline.export_ball_track_v2_gt_frames:main"
+product-ball-track-v2-gt-miss-review = "product_pipeline.export_ball_track_v2_gt_miss_review_pack:main"
 product-ball-track-v2-gt-pack-eval = "product_pipeline.evaluate_ball_track_v2_gt_pack:main"
+product-ball-track-v2-gt-pack-reuse = "product_pipeline.reuse_ball_track_v2_gt_pack_labels:main"
+product-ball-track-v2-gt-pack-compare = "product_pipeline.compare_ball_track_v2_gt_pack_summaries:main"
+product-ball-track-v2-anchor-mining-bootstrap = "product_pipeline.bootstrap_anchor_ball_hard_mining_pack:main"
 product-ball-track-v2-sweep = "product_pipeline.sweep_ball_track_v2:main"
 
 [tool.setuptools]

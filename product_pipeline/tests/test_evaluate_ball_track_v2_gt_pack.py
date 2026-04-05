@@ -96,3 +96,8 @@ def test_evaluate_gt_pack_summarizes_evaluated_and_pending_clips(tmp_path: Path)
     assert report_done_path.exists()
     pending = next(row for row in summary["clips"] if row["clip_id"] == "clip_pending")
     assert pending["status"] == "pending_labels"
+    by_camera = summary["group_stats"]["by_camera"]
+    by_scenario = summary["group_stats"]["by_scenario"]
+    assert by_camera[0]["camera"] == "cam1"
+    assert by_camera[0]["visible_recall_stats"]["mean"] == 0.5
+    assert by_scenario[0]["scenario"] == "canonical"

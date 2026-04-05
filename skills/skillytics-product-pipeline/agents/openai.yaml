@@ -1,0 +1,4 @@
+interface:
+  display_name: "Skillytics Product Pipeline"
+  short_description: "Onboard and work through the canonical Skillytics product and ball-tracker workflows"
+  default_prompt: "Use $skillytics-product-pipeline to orient on this repo, follow the canonical product path, and use the current hybrid_moderate ball-tracker and GT-evaluation workflow."
