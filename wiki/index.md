@@ -3,15 +3,15 @@ title: Skillytics Wiki
 page_type: moc
 status: canonical
 updated: 2026-04-06
-summary: Root map of the Skillytics internal wiki, organized for fast human and agent onboarding.
+summary: Root map of the Skillytics internal wiki, organized for fast onboarding and durable auditability.
 source_paths:
   - README.md
   - SKILLYTICS_PRODUCT_PIPELINE.skill.md
   - product_pipeline/README.md
   - product_pipeline/PRODUCT_DECISIONS.md
+  - wiki/audit/index.md
 artifact_paths:
   - product_pipeline/calibration/calibration_points.yaml
-  - output/smoke_test_10pt/run_manifest.json
 source_urls:
   - https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f
   - https://github.com/agenticnotetaking/arscontexta
@@ -28,16 +28,19 @@ This wiki is the knowledge layer above the repo. The repo itself remains the raw
 
 1. [[agent-start-here]]
 2. [[current-state]]
-3. [[core/index|Core System]]
-4. [[research/index|Research Memory]]
-5. [[catalogs/index|Artifact Catalogs]]
+3. [[wiki/audit/index|Audit And Traceability]]
+4. [[wiki/core/index|Core System]]
+5. [[wiki/research/index|Research Memory]]
+6. [[wiki/catalogs/index|Artifact Catalogs]]
 
 ## What This Vault Optimizes For
 
 - fast answer to what Skillytics is building now
+- durable traceability for major product and infra decisions
 - clear separation between canonical product truth and historical experiments
 - explicit inventories for local-only weights, datasets, GT packs, and run outputs
 - enough context that a fresh agent can orient itself from the wiki before reading code
+- enough audit structure that major changes leave a decision trail instead of disappearing into chat history
 
 ## Status Legend
 
@@ -54,19 +57,25 @@ This wiki is the knowledge layer above the repo. The repo itself remains the raw
 - [[agent-start-here]]: shortest path for a new agent or engineer
 - [[current-state]]: the current project state and active workspace signals
 - [[glossary]]: fast definitions for recurring Skillytics terms
+- [[wiki/audit/decision-register|Decision Register]]: durable record of accepted defaults and governing decisions
 
 ## Section Hubs
 
-- [[core/index|Core System]]: the current product, architecture, pipeline, calibration, and contracts
-- [[research/index|Research Memory]]: how the repo evolved and what experiments already taught us
-- [[catalogs/index|Artifact Catalogs]]: weights, datasets, benchmarks, and local artifact trees
-- [[maintenance/index|Maintenance]]: schema, update workflow, and wiki log
+- [[wiki/audit/index|Audit And Traceability]]: ADRs, product changelog, infra changelog, and capture workflow
+- [[wiki/core/index|Core System]]: the current product, architecture, pipeline, calibration, and contracts
+- [[wiki/research/index|Research Memory]]: how the repo evolved and what experiments already taught us
+- [[wiki/catalogs/index|Artifact Catalogs]]: weights, datasets, benchmarks, and local artifact trees
+- [[wiki/maintenance/index|Maintenance]]: schema, update workflow, and wiki log
 
 ## Suggested Reading Paths
 
 ### If you need product context
 
 Read [[agent-start-here]], then [[product-overview]], then [[architecture-and-finalized-approach]].
+
+### If you need the last major decisions or infra changes
+
+Read [[wiki/audit/index|Audit And Traceability]], then [[wiki/audit/decision-register|Decision Register]], then the product and infra change logs.
 
 ### If you need to run or debug the main system
 
@@ -78,11 +87,18 @@ Read [[ball-tracker-and-game-analytics]], then [[ball-tracker-program]], then [[
 
 ### If you need to understand local files and artifacts
 
-Start at [[catalogs/index|Artifact Catalogs]], then open [[repo-map]], [[models-and-weights]], and [[local-artifact-index]].
+Start at [[wiki/catalogs/index|Artifact Catalogs]], then open [[repo-map]], [[models-and-weights]], and [[local-artifact-index]].
 
 ### If you need to update this wiki
 
-Read [[maintenance/wiki-maintainer-schema]] and [[maintenance/wiki-update-playbook]] before editing.
+Read [[wiki/maintenance/wiki-maintainer-schema]] and [[wiki/maintenance/wiki-update-playbook]] before editing.
+
+## Read Next
+
+- [[agent-start-here]]
+- [[current-state]]
+- [[wiki/audit/index|Audit And Traceability]]
+- [[wiki/core/index|Core System]]
 
 ## Source Anchors
 

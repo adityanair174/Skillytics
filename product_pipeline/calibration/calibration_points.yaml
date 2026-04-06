@@ -3,6 +3,20 @@ field:
   width_m: 27.750
 
 left_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  cone_ids:
+    - C01
+    - C02
+    - C03
+    - C04
+    - C05
+    - C06
+    - C07
+    - C08
+    - C09
+    - C15
   image_points:
     - [544.790, 355.470]
     - [689.080, 334.910]
@@ -27,6 +41,20 @@ left_camera:
     - [18.630, 6.940]
 
 right_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  cone_ids:
+    - C01
+    - C02
+    - C03
+    - C04
+    - C05
+    - C06
+    - C07
+    - C08
+    - C09
+    - C15
   image_points:
     - [8.830, 314.340]
     - [176.690, 299.650]

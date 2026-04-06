@@ -2,7 +2,14 @@ from __future__ import annotations
 
 import argparse
 
-from . import calibrate_field, calibration_builder, run_game
+from . import (
+    calibrate_field,
+    calibration_builder,
+    calibration_debug,
+    calibration_forensics,
+    calibration_rebuild,
+    run_game,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -15,6 +22,9 @@ def main(argv: list[str] | None = None) -> int:
         "build-calibration",
         help="Build calibration_points.yaml from cone layout + click payload",
     )
+    sub.add_parser("calibration-debug", help="Export calibration reprojection and projection QA overlays")
+    sub.add_parser("calibration-forensics", help="Audit a suspect calibration YAML against the accepted baseline")
+    sub.add_parser("calibration-rebuild", help="Evaluate one repeated-click calibration rebuild candidate")
     sub.add_parser("run-worker", help="Run SQS worker for cloud jobs")
     sub.add_parser("run-api", help="Run FastAPI backend for job orchestration")
 
@@ -26,6 +36,12 @@ def main(argv: list[str] | None = None) -> int:
         return calibrate_field.main(remaining)
     if args.command == "build-calibration":
         return calibration_builder.main(remaining)
+    if args.command == "calibration-debug":
+        return calibration_debug.main(remaining)
+    if args.command == "calibration-forensics":
+        return calibration_forensics.main(remaining)
+    if args.command == "calibration-rebuild":
+        return calibration_rebuild.main(remaining)
     if args.command == "run-worker":
         from . import job_worker
 

@@ -18,6 +18,7 @@ from .ball_tracking import (
     run_ball_tracking_single_camera,
 )
 from .calibrate_field import load_field_spec, solve_field_calibration
+from .calibration_guidance import validate_candidate_calibration_points
 from .detect_track import VideoDetectorTracker
 from .distance_metrics import compute_player_metrics_with_quality
 from .field_map_export import build_field_map_timeline, export_field_map_overlay
@@ -151,6 +152,36 @@ def _hardware_info() -> Dict[str, Any]:
     return info
 
 
+def _maybe_load_calibration_guidance_summary(calibration_points_path: Path) -> Dict[str, Any] | None:
+    guidance_path = calibration_points_path.parent / "calibration_guidance.json"
+    if not guidance_path.exists():
+        return None
+
+    try:
+        guidance_payload = json.loads(guidance_path.read_text(encoding="utf-8"))
+        report = validate_candidate_calibration_points(
+            guidance_payload=guidance_payload,
+            candidate_calibration_points_path=calibration_points_path,
+        )
+    except Exception as exc:  # pragma: no cover - defensive manifest reporting only
+        return {
+            "guidance_json": str(guidance_path),
+            "status": "error",
+            "error": str(exc),
+        }
+
+    candidate_summary = report.get("candidate_summary") or {}
+    return {
+        "guidance_json": str(guidance_path),
+        "status": str(report.get("status", "unknown")),
+        "quality_vs_seed": report.get("quality_vs_seed"),
+        "matched_cone_ids": report.get("matched_cone_ids", []),
+        "suspicious_count": int(report.get("suspicious_count", 0)),
+        "quality_warnings": candidate_summary.get("quality_warnings", []),
+        "notes": report.get("notes", []),
+    }
+
+
 def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     _validate_inputs(args)
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -173,6 +204,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             f"left_rmse_m={left_rmse:.4f}, right_rmse_m={right_rmse:.4f}, "
             f"threshold_m={rmse_threshold:.4f}."
         )
+    calibration_quality = dict(calibration.get("quality") or {})
+    calibration_guidance_summary = _maybe_load_calibration_guidance_summary(args.calibration_points)
 
     t0 = time.time()
     detector = VideoDetectorTracker(
@@ -229,12 +262,16 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     ball_stats = {}
     if getattr(args, "ball_weights", None) and args.ball_weights:
         t0 = time.time()
+        ball_config_path = getattr(args, "ball_config", None)
+        if ball_config_path is None:
+            ball_config_path = Path(__file__).resolve().parents[2] / "configs" / "ball_track_v2.hybrid_moderate.json"
+        ball_model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
         ball_config = load_ball_track_config(getattr(args, "ball_config", None))
         left_ball = run_ball_tracking_single_camera(
             video_path=args.left_video,
             camera_id="left",
             weights_path=args.ball_weights,
-            model_name=getattr(args, "ball_model_name", "rfdetr-base"),
+            model_name=ball_model_name,
             homography_img_to_field=left_h,
             field_spec=field_spec,
             config=ball_config,
@@ -243,7 +280,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             video_path=args.right_video,
             camera_id="right",
             weights_path=args.ball_weights,
-            model_name=getattr(args, "ball_model_name", "rfdetr-base"),
+            model_name=ball_model_name,
             homography_img_to_field=right_h,
             field_spec=field_spec,
             config=ball_config,
@@ -256,6 +293,9 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             aligned_frames=alignment.aligned_frames,
         )
         ball_stats = {
+            "weights_path": str(args.ball_weights),
+            "model_name": ball_model_name,
+            "config_path": str(ball_config_path),
             "left_ball_frames_detected": sum(1 for f in left_ball.get("frames", []) if f.get("ball_detected")),
             "right_ball_frames_detected": sum(1 for f in right_ball.get("frames", []) if f.get("ball_detected")),
             "fused_ball_frames_detected": sum(1 for f in ball_timeline if f.get("ball_detected")),
@@ -362,6 +402,45 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             "left_rmse_m": left_rmse,
             "right_rmse_m": right_rmse,
             "rmse_threshold_m": rmse_threshold,
+            "player_projection_point_px": "bottom_center_px",
+            "matched_point_count": int(calibration_quality.get("matched_point_count", 0)),
+            "matched_cone_ids": calibration_quality.get("matched_cone_ids", []),
+            "field_point_spread": calibration_quality.get("field_point_spread", {}),
+            "quality_warnings": calibration_quality.get("warnings", []),
+            "left_inliers": int(calibration["left_camera"].get("inliers", 0)),
+            "right_inliers": int(calibration["right_camera"].get("inliers", 0)),
+            "left_inlier_ratio": float(calibration["left_camera"].get("inlier_ratio", 0.0)),
+            "right_inlier_ratio": float(calibration["right_camera"].get("inlier_ratio", 0.0)),
+            "calibration_image_sizes_px": {
+                "left_camera": calibration["left_camera"].get("image_size_px"),
+                "right_camera": calibration["right_camera"].get("image_size_px"),
+            },
+            "runtime_video_sizes_px": {
+                "left_camera": {
+                    "width_px": int(left_detections.get("video_meta", {}).get("width", 0)),
+                    "height_px": int(left_detections.get("video_meta", {}).get("height", 0)),
+                },
+                "right_camera": {
+                    "width_px": int(right_detections.get("video_meta", {}).get("width", 0)),
+                    "height_px": int(right_detections.get("video_meta", {}).get("height", 0)),
+                },
+            },
+            "calibration_image_size_matches_runtime": {
+                "left_camera": calibration["left_camera"].get("image_size_px")
+                == {
+                    "width_px": int(left_detections.get("video_meta", {}).get("width", 0)),
+                    "height_px": int(left_detections.get("video_meta", {}).get("height", 0)),
+                }
+                if calibration["left_camera"].get("image_size_px")
+                else None,
+                "right_camera": calibration["right_camera"].get("image_size_px")
+                == {
+                    "width_px": int(right_detections.get("video_meta", {}).get("width", 0)),
+                    "height_px": int(right_detections.get("video_meta", {}).get("height", 0)),
+                }
+                if calibration["right_camera"].get("image_size_px")
+                else None,
+            },
             "gap_fill_max_frames": int(settings["gap_fill_max_frames"]),
             "interpolated_points_total": int(distance_quality["interpolated_points_total"]),
             "segments_split_count": int(distance_quality["segments_split_count"]),
@@ -370,6 +449,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         "timings_s": timings,
         "hardware": _hardware_info(),
     }
+    if calibration_guidance_summary is not None:
+        manifest["distance_quality"]["guidance_validation"] = calibration_guidance_summary
 
     # Add ball and analytics data to manifest
     if ball_timeline is not None:

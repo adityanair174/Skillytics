@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, List, Tuple
 
 import cv2
 import numpy as np
@@ -20,7 +20,28 @@ def _load_yaml(path: Path) -> Dict[str, Any]:
     return data
 
 
-def _validate_points(camera_key: str, payload: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
+def load_calibration_points_payload(path: Path) -> Dict[str, Any]:
+    return _load_yaml(path)
+
+
+def _parse_image_size_px(camera_key: str, camera_data: Dict[str, Any]) -> Dict[str, int] | None:
+    raw = camera_data.get("image_size_px")
+    if raw is None:
+        return None
+    if isinstance(raw, dict):
+        width = int(raw.get("width_px"))
+        height = int(raw.get("height_px"))
+    elif isinstance(raw, (list, tuple)) and len(raw) == 2:
+        width = int(raw[0])
+        height = int(raw[1])
+    else:
+        raise ValueError(f"{camera_key}.image_size_px must be a mapping or [width, height]")
+    if width <= 0 or height <= 0:
+        raise ValueError(f"{camera_key}.image_size_px must be positive")
+    return {"width_px": width, "height_px": height}
+
+
+def _validate_points(camera_key: str, payload: Dict[str, Any]) -> Tuple[np.ndarray, np.ndarray, Dict[str, Any]]:
     if camera_key not in payload:
         raise ValueError(f"Missing camera section: {camera_key}")
 
@@ -41,21 +62,145 @@ def _validate_points(camera_key: str, payload: Dict[str, Any]) -> Tuple[np.ndarr
     if image_np.shape[1] != 2 or field_np.shape[1] != 2:
         raise ValueError(f"{camera_key} points must be Nx2 arrays")
 
-    return image_np, field_np
+    cone_ids_raw = camera_data.get("cone_ids")
+    cone_ids: List[str] | None = None
+    if cone_ids_raw is not None:
+        if not isinstance(cone_ids_raw, list):
+            raise ValueError(f"{camera_key}.cone_ids must be a list when provided")
+        if len(cone_ids_raw) != len(image_points):
+            raise ValueError(f"{camera_key}.cone_ids must match image_points length")
+        cone_ids = [str(value).strip() for value in cone_ids_raw]
+        if any(not value for value in cone_ids):
+            raise ValueError(f"{camera_key}.cone_ids must not contain empty values")
+
+    metadata = {
+        "cone_ids": cone_ids,
+        "image_size_px": _parse_image_size_px(camera_key, camera_data),
+        "matched_point_count": int(len(image_points)),
+    }
+
+    return image_np, field_np, metadata
 
 
-def _solve_homography(image_points: np.ndarray, field_points: np.ndarray) -> Tuple[np.ndarray, float, int]:
+def _project_image_points(image_points: np.ndarray, homography_img_to_field: np.ndarray) -> np.ndarray:
+    return cv2.perspectiveTransform(image_points.reshape(-1, 1, 2), homography_img_to_field).reshape(-1, 2)
+
+
+def analyze_homography_fit(
+    image_points: np.ndarray,
+    field_points: np.ndarray,
+    point_labels: List[str] | None = None,
+) -> Dict[str, Any]:
     H, inliers = cv2.findHomography(image_points, field_points, cv2.RANSAC, 3.0)
     if H is None:
         H, inliers = cv2.findHomography(image_points, field_points, 0)
     if H is None:
         raise RuntimeError("Failed to solve homography")
 
-    projected = cv2.perspectiveTransform(image_points.reshape(-1, 1, 2), H).reshape(-1, 2)
+    projected = _project_image_points(image_points, H)
     errors = np.linalg.norm(projected - field_points, axis=1)
     rmse = float(np.sqrt(np.mean(np.square(errors))))
-    inlier_count = int(inliers.sum()) if inliers is not None else len(image_points)
-    return H, rmse, inlier_count
+    if point_labels is None:
+        point_labels = [f"P{idx + 1:02d}" for idx in range(len(image_points))]
+    if len(point_labels) != len(image_points):
+        raise ValueError("point_labels must match image_points length")
+
+    inlier_mask = (
+        [bool(value) for value in inliers.reshape(-1).tolist()]
+        if inliers is not None
+        else [True] * len(image_points)
+    )
+    per_point_fit: List[Dict[str, Any]] = []
+    for idx, label in enumerate(point_labels):
+        per_point_fit.append(
+            {
+                "cone_id": str(label),
+                "image_xy": [float(image_points[idx][0]), float(image_points[idx][1])],
+                "field_xy_m": [float(field_points[idx][0]), float(field_points[idx][1])],
+                "projected_field_xy_m": [float(projected[idx][0]), float(projected[idx][1])],
+                "reprojection_error_m": float(errors[idx]),
+                "is_inlier": bool(inlier_mask[idx]),
+            }
+        )
+
+    inlier_labels = [row["cone_id"] for row in per_point_fit if row["is_inlier"]]
+    outlier_labels = [row["cone_id"] for row in per_point_fit if not row["is_inlier"]]
+    inlier_count = int(sum(inlier_mask))
+    return {
+        "homography_img_to_field": H.tolist(),
+        "reprojection_rmse_m": rmse,
+        "inliers": inlier_count,
+        "inlier_ratio": float(inlier_count / len(image_points)),
+        "inlier_mask": inlier_mask,
+        "inlier_cone_ids": inlier_labels,
+        "outlier_cone_ids": outlier_labels,
+        "per_point_fit": per_point_fit,
+    }
+
+
+def _solve_homography(image_points: np.ndarray, field_points: np.ndarray) -> Tuple[np.ndarray, float, int]:
+    details = analyze_homography_fit(image_points, field_points)
+    return (
+        np.asarray(details["homography_img_to_field"], dtype=np.float64),
+        float(details["reprojection_rmse_m"]),
+        int(details["inliers"]),
+    )
+
+
+def summarize_field_point_spread(field_points: np.ndarray, field_spec: FieldSpec) -> Dict[str, Any]:
+    points = np.asarray(field_points, dtype=np.float32).reshape(-1, 2)
+    xs = sorted({round(float(value), 3) for value in points[:, 0].tolist()})
+    ys = sorted({round(float(value), 3) for value in points[:, 1].tolist()})
+    x_min = float(np.min(points[:, 0]))
+    x_max = float(np.max(points[:, 0]))
+    y_min = float(np.min(points[:, 1]))
+    y_max = float(np.max(points[:, 1]))
+    x_span = float(x_max - x_min)
+    y_span = float(y_max - y_min)
+    return {
+        "matched_point_count": int(points.shape[0]),
+        "unique_x_values_m": xs,
+        "unique_y_values_m": ys,
+        "column_count": int(len(xs)),
+        "row_count": int(len(ys)),
+        "x_min_m": x_min,
+        "x_max_m": x_max,
+        "y_min_m": y_min,
+        "y_max_m": y_max,
+        "x_span_m": x_span,
+        "y_span_m": y_span,
+        "x_span_ratio": float(x_span / field_spec.length_m) if field_spec.length_m > 0 else 0.0,
+        "y_span_ratio": float(y_span / field_spec.width_m) if field_spec.width_m > 0 else 0.0,
+    }
+
+
+def build_calibration_quality_warnings(
+    *,
+    matched_point_count: int,
+    left_rmse_m: float,
+    right_rmse_m: float,
+    left_inlier_ratio: float,
+    right_inlier_ratio: float,
+    field_point_spread: Dict[str, Any],
+) -> List[str]:
+    warnings: List[str] = []
+    if int(matched_point_count) < 8:
+        warnings.append("sparse_matched_points")
+    if float(left_inlier_ratio) < 0.8:
+        warnings.append("left_low_inlier_ratio")
+    if float(right_inlier_ratio) < 0.8:
+        warnings.append("right_low_inlier_ratio")
+    if float(field_point_spread.get("column_count", 0)) < 4:
+        warnings.append("limited_length_anchor_variety")
+    if float(field_point_spread.get("row_count", 0)) < 3:
+        warnings.append("limited_width_anchor_variety")
+    if float(field_point_spread.get("x_span_ratio", 0.0)) < 0.8:
+        warnings.append("limited_length_coverage")
+    if float(field_point_spread.get("y_span_ratio", 0.0)) < 0.6:
+        warnings.append("limited_width_coverage")
+    if max(float(left_rmse_m), float(right_rmse_m)) > 0.4:
+        warnings.append("rmse_near_gate_threshold")
+    return warnings
 
 
 def load_field_spec(field_spec_path: Path) -> FieldSpec:
@@ -68,10 +213,7 @@ def load_field_spec(field_spec_path: Path) -> FieldSpec:
     return FieldSpec(length_m=length, width_m=width)
 
 
-def solve_field_calibration(calibration_points_path: Path, field_spec_path: Path) -> Dict[str, Any]:
-    points_payload = _load_yaml(calibration_points_path)
-    field_spec = load_field_spec(field_spec_path)
-
+def solve_field_calibration_payload(points_payload: Dict[str, Any], field_spec: FieldSpec) -> Dict[str, Any]:
     field_from_points = points_payload.get("field", {})
     if field_from_points:
         p_length = float(field_from_points.get("length_m", field_spec.length_m))
@@ -81,25 +223,79 @@ def solve_field_calibration(calibration_points_path: Path, field_spec_path: Path
                 "Field dimensions mismatch between calibration points and field spec"
             )
 
-    left_img, left_field = _validate_points("left_camera", points_payload)
-    right_img, right_field = _validate_points("right_camera", points_payload)
+    left_img, left_field, left_meta = _validate_points("left_camera", points_payload)
+    right_img, right_field, right_meta = _validate_points("right_camera", points_payload)
 
-    left_h, left_rmse, left_inliers = _solve_homography(left_img, left_field)
-    right_h, right_rmse, right_inliers = _solve_homography(right_img, right_field)
+    if left_field.shape != right_field.shape or not np.allclose(left_field, right_field):
+        raise ValueError("left_camera and right_camera field_points_m must match exactly")
+
+    if left_meta["cone_ids"] and right_meta["cone_ids"] and left_meta["cone_ids"] != right_meta["cone_ids"]:
+        raise ValueError("left_camera.cone_ids and right_camera.cone_ids must match exactly")
+
+    point_labels = list(left_meta["cone_ids"] or right_meta["cone_ids"] or [f"P{idx + 1:02d}" for idx in range(len(left_field))])
+    left_fit = analyze_homography_fit(left_img, left_field, point_labels=point_labels)
+    right_fit = analyze_homography_fit(right_img, right_field, point_labels=point_labels)
+    left_h = np.asarray(left_fit["homography_img_to_field"], dtype=np.float64)
+    right_h = np.asarray(right_fit["homography_img_to_field"], dtype=np.float64)
+    left_rmse = float(left_fit["reprojection_rmse_m"])
+    right_rmse = float(right_fit["reprojection_rmse_m"])
+    left_inliers = int(left_fit["inliers"])
+    right_inliers = int(right_fit["inliers"])
+    matched_point_count = int(len(left_field))
+    left_inlier_ratio = float(left_inliers / matched_point_count)
+    right_inlier_ratio = float(right_inliers / matched_point_count)
+    field_point_spread = summarize_field_point_spread(left_field, field_spec)
+    matched_cone_ids = left_meta["cone_ids"] or right_meta["cone_ids"] or []
+    warnings = build_calibration_quality_warnings(
+        matched_point_count=matched_point_count,
+        left_rmse_m=left_rmse,
+        right_rmse_m=right_rmse,
+        left_inlier_ratio=left_inlier_ratio,
+        right_inlier_ratio=right_inlier_ratio,
+        field_point_spread=field_point_spread,
+    )
 
     return {
         "field": field_spec.to_dict(),
+        "quality": {
+            "matched_point_count": matched_point_count,
+            "matched_cone_ids": matched_cone_ids,
+            "field_point_spread": field_point_spread,
+            "warnings": warnings,
+        },
         "left_camera": {
             "homography_img_to_field": left_h.tolist(),
             "reprojection_rmse_m": left_rmse,
             "inliers": left_inliers,
+            "inlier_ratio": left_inlier_ratio,
+            "matched_point_count": matched_point_count,
+            "cone_ids": left_meta["cone_ids"],
+            "image_size_px": left_meta["image_size_px"],
+            "inlier_mask": left_fit["inlier_mask"],
+            "inlier_cone_ids": left_fit["inlier_cone_ids"],
+            "outlier_cone_ids": left_fit["outlier_cone_ids"],
+            "per_point_fit": left_fit["per_point_fit"],
         },
         "right_camera": {
             "homography_img_to_field": right_h.tolist(),
             "reprojection_rmse_m": right_rmse,
             "inliers": right_inliers,
+            "inlier_ratio": right_inlier_ratio,
+            "matched_point_count": matched_point_count,
+            "cone_ids": right_meta["cone_ids"],
+            "image_size_px": right_meta["image_size_px"],
+            "inlier_mask": right_fit["inlier_mask"],
+            "inlier_cone_ids": right_fit["inlier_cone_ids"],
+            "outlier_cone_ids": right_fit["outlier_cone_ids"],
+            "per_point_fit": right_fit["per_point_fit"],
         },
     }
+
+
+def solve_field_calibration(calibration_points_path: Path, field_spec_path: Path) -> Dict[str, Any]:
+    points_payload = load_calibration_points_payload(calibration_points_path)
+    field_spec = load_field_spec(field_spec_path)
+    return solve_field_calibration_payload(points_payload, field_spec)
 
 
 def save_calibration_result(result: Dict[str, Any], out_path: Path) -> None:

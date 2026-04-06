@@ -3,6 +3,14 @@ field:
   width_m: 30.0
 
 left_camera:
+  image_size_px:
+    width_px: 320
+    height_px: 240
+  cone_ids:
+    - C01
+    - C02
+    - C03
+    - C04
   image_points:
     - [20.0, 20.0]
     - [300.0, 20.0]
@@ -15,6 +23,14 @@ left_camera:
     - [0.0, 30.0]
 
 right_camera:
+  image_size_px:
+    width_px: 320
+    height_px: 240
+  cone_ids:
+    - C01
+    - C02
+    - C03
+    - C04
   image_points:
     - [38.0, 20.0]
     - [318.0, 20.0]

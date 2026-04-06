@@ -1,0 +1,364 @@
+{
+  "generated_at_utc": "2026-04-06T19:47:41.175306+00:00",
+  "inputs": {
+    "baseline_calibration_points": "/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml",
+    "suspect_calibration_points": "/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml",
+    "field_spec": "/Users/adityanair/Dev/skillytics/product_pipeline/calibration/field_37_25x27_75.yaml",
+    "alignment_threshold_px": 50.0
+  },
+  "field": {
+    "length_m": 37.25,
+    "width_m": 27.75
+  },
+  "baseline_summary": {
+    "matched_cone_ids": [
+      "C01",
+      "C02",
+      "C03",
+      "C04",
+      "C05",
+      "C06",
+      "C07",
+      "C08",
+      "C09",
+      "C15"
+    ],
+    "left_rmse_m": 0.2488834261894226,
+    "right_rmse_m": 0.34165987372398376,
+    "left_inlier_ratio": 1.0,
+    "right_inlier_ratio": 1.0
+  },
+  "suspect_summary": {
+    "matched_cone_ids": [
+      "C01",
+      "C02",
+      "C03",
+      "C04",
+      "C05",
+      "C06",
+      "C07",
+      "C08",
+      "C09",
+      "C10",
+      "C11",
+      "C12",
+      "C13",
+      "C14",
+      "C15",
+      "C16"
+    ],
+    "left_rmse_m": 30.49376678466797,
+    "right_rmse_m": 28.906103134155273,
+    "left_inlier_ratio": 0.3125,
+    "right_inlier_ratio": 0.3125,
+    "left_inlier_cone_ids": [
+      "C01",
+      "C06",
+      "C09",
+      "C12",
+      "C15"
+    ],
+    "right_inlier_cone_ids": [
+      "C01",
+      "C06",
+      "C09",
+      "C12",
+      "C15"
+    ],
+    "left_outlier_cone_ids": [
+      "C02",
+      "C03",
+      "C04",
+      "C05",
+      "C07",
+      "C08",
+      "C10",
+      "C11",
+      "C13",
+      "C14",
+      "C16"
+    ],
+    "right_outlier_cone_ids": [
+      "C02",
+      "C03",
+      "C04",
+      "C05",
+      "C07",
+      "C08",
+      "C10",
+      "C11",
+      "C13",
+      "C14",
+      "C16"
+    ],
+    "warnings": [
+      "left_low_inlier_ratio",
+      "right_low_inlier_ratio",
+      "rmse_near_gate_threshold"
+    ]
+  },
+  "overlap_analysis": {
+    "shared_cone_ids": [
+      "C01",
+      "C02",
+      "C03",
+      "C04",
+      "C05",
+      "C06",
+      "C07",
+      "C08",
+      "C09",
+      "C15"
+    ],
+    "aligned_shared_cone_ids": [
+      "C02",
+      "C03",
+      "C04",
+      "C06",
+      "C08"
+    ],
+    "corrupted_shared_cone_ids": [
+      "C01",
+      "C05",
+      "C07",
+      "C09",
+      "C15"
+    ],
+    "rows": [
+      {
+        "cone_id": "C01",
+        "baseline_left_image_xy": [
+          544.79,
+          355.47
+        ],
+        "suspect_left_image_xy": [
+          1266.26,
+          399.54
+        ],
+        "left_delta_px": 722.8147243934645,
+        "baseline_right_image_xy": [
+          8.83,
+          314.34
+        ],
+        "suspect_right_image_xy": [
+          768.59,
+          393.66
+        ],
+        "right_delta_px": 763.8893375352218,
+        "max_camera_delta_px": 763.8893375352218,
+        "status": "corrupted_shared_id"
+      },
+      {
+        "cone_id": "C02",
+        "baseline_left_image_xy": [
+          689.08,
+          334.91
+        ],
+        "suspect_left_image_xy": [
+          689.08,
+          334.91
+        ],
+        "left_delta_px": 0.0,
+        "baseline_right_image_xy": [
+          176.69,
+          299.65
+        ],
+        "suspect_right_image_xy": [
+          176.69,
+          299.65
+        ],
+        "right_delta_px": 0.0,
+        "max_camera_delta_px": 0.0,
+        "status": "aligned_shared_id"
+      },
+      {
+        "cone_id": "C03",
+        "baseline_left_image_xy": [
+          803.93,
+          318.75
+        ],
+        "suspect_left_image_xy": [
+          803.93,
+          318.75
+        ],
+        "left_delta_px": 0.0,
+        "baseline_right_image_xy": [
+          297.42,
+          290.84
+        ],
+        "suspect_right_image_xy": [
+          297.42,
+          290.84
+        ],
+        "right_delta_px": 0.0,
+        "max_camera_delta_px": 0.0,
+        "status": "aligned_shared_id"
+      },
+      {
+        "cone_id": "C04",
+        "baseline_left_image_xy": [
+          936.44,
+          305.53
+        ],
+        "suspect_left_image_xy": [
+          936.44,
+          305.53
+        ],
+        "left_delta_px": 0.0,
+        "baseline_right_image_xy": [
+          438.77,
+          284.96
+        ],
+        "suspect_right_image_xy": [
+          438.77,
+          284.96
+        ],
+        "right_delta_px": 0.0,
+        "max_camera_delta_px": 0.0,
+        "status": "aligned_shared_id"
+      },
+      {
+        "cone_id": "C05",
+        "baseline_left_image_xy": [
+          1036.56,
+          290.84
+        ],
+        "suspect_left_image_xy": [
+          1719.75,
+          696.25
+        ],
+        "left_delta_px": 794.421704260401,
+        "baseline_right_image_xy": [
+          533.01,
+          276.15
+        ],
+        "suspect_right_image_xy": [
+          1213.25,
+          672.75
+        ],
+        "right_delta_px": 787.4122285055015,
+        "max_camera_delta_px": 794.421704260401,
+        "status": "corrupted_shared_id"
+      },
+      {
+        "cone_id": "C06",
+        "baseline_left_image_xy": [
+          577.18,
+          684.5
+        ],
+        "suspect_left_image_xy": [
+          577.18,
+          684.5
+        ],
+        "left_delta_px": 0.0,
+        "baseline_right_image_xy": [
+          61.84,
+          716.82
+        ],
+        "suspect_right_image_xy": [
+          61.84,
+          716.82
+        ],
+        "right_delta_px": 0.0,
+        "max_camera_delta_px": 0.0,
+        "status": "aligned_shared_id"
+      },
+      {
+        "cone_id": "C07",
+        "baseline_left_image_xy": [
+          986.5,
+          575.8
+        ],
+        "suspect_left_image_xy": [
+          1722.7,
+          293.78
+        ],
+        "left_delta_px": 788.3690255204095,
+        "baseline_right_image_xy": [
+          521.23,
+          575.8
+        ],
+        "suspect_right_image_xy": [
+          1219.14,
+          312.87
+        ],
+        "right_delta_px": 745.7952487110655,
+        "max_camera_delta_px": 788.3690255204095,
+        "status": "corrupted_shared_id"
+      },
+      {
+        "cone_id": "C08",
+        "baseline_left_image_xy": [
+          1283.93,
+          495.02
+        ],
+        "suspect_left_image_xy": [
+          1283.93,
+          495.02
+        ],
+        "left_delta_px": 0.0,
+        "baseline_right_image_xy": [
+          789.2,
+          492.08
+        ],
+        "suspect_right_image_xy": [
+          789.2,
+          492.08
+        ],
+        "right_delta_px": 0.0,
+        "max_camera_delta_px": 0.0,
+        "status": "aligned_shared_id"
+      },
+      {
+        "cone_id": "C09",
+        "baseline_left_image_xy": [
+          1525.4,
+          440.67
+        ],
+        "suspect_left_image_xy": [
+          1899.39,
+          399.54
+        ],
+        "left_delta_px": 376.2448630878567,
+        "baseline_right_image_xy": [
+          992.39,
+          443.6
+        ],
+        "suspect_right_image_xy": [
+          1389.94,
+          409.82
+        ],
+        "right_delta_px": 398.98256966940306,
+        "max_camera_delta_px": 398.98256966940306,
+        "status": "corrupted_shared_id"
+      },
+      {
+        "cone_id": "C15",
+        "baseline_left_image_xy": [
+          918.77,
+          387.79
+        ],
+        "suspect_left_image_xy": [
+          1693.25,
+          395.13
+        ],
+        "left_delta_px": 774.5147810080838,
+        "baseline_right_image_xy": [
+          429.94,
+          370.16
+        ],
+        "suspect_right_image_xy": [
+          1177.91,
+          403.94
+        ],
+        "right_delta_px": 748.7324016629707,
+        "max_camera_delta_px": 774.5147810080838,
+        "status": "corrupted_shared_id"
+      }
+    ]
+  },
+  "conclusion": {
+    "status": "reject_suspect_artifact",
+    "reason": "Shared cone IDs move to materially different image locations in the suspect calibration, so the 16-point file is an internally corrupted audit specimen and must not be used as rebuild input."
+  }
+}

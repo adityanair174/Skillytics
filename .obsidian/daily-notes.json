@@ -1,0 +1,6 @@
+{
+  "folder": "wiki/audit/daily",
+  "format": "YYYY-MM-DD",
+  "template": "wiki/templates/daily-capture-template.md",
+  "autorun": false
+}

@@ -55,10 +55,10 @@ def load_cone_layout(path: Path) -> Dict[str, Any]:
     }
 
 
-def load_click_points(path: Path) -> Dict[str, Dict[str, List[float]]]:
+def load_click_points(path: Path) -> Dict[str, Any]:
     payload = _load_yaml(path)
 
-    out: Dict[str, Dict[str, List[float]]] = {"left_camera": {}, "right_camera": {}}
+    out: Dict[str, Any] = {"left_camera": {}, "right_camera": {}, "image_sizes": {}}
     for camera_key in ("left_camera", "right_camera"):
         entries = payload.get(camera_key)
         if not isinstance(entries, list):
@@ -78,6 +78,27 @@ def load_click_points(path: Path) -> Dict[str, Dict[str, List[float]]]:
             camera_points[cone_id] = [u, v]
         out[camera_key] = camera_points
 
+    image_sizes = payload.get("image_sizes")
+    if image_sizes is not None:
+        if not isinstance(image_sizes, dict):
+            raise ValueError("image_sizes must be a mapping when provided")
+        parsed_sizes: Dict[str, Dict[str, int]] = {}
+        for camera_key in ("left_camera", "right_camera"):
+            camera_size = image_sizes.get(camera_key)
+            if camera_size is None:
+                continue
+            if not isinstance(camera_size, dict):
+                raise ValueError(f"image_sizes.{camera_key} must be a mapping")
+            width = int(camera_size.get("width_px"))
+            height = int(camera_size.get("height_px"))
+            if width <= 0 or height <= 0:
+                raise ValueError(f"image_sizes.{camera_key} must be positive")
+            parsed_sizes[camera_key] = {
+                "width_px": width,
+                "height_px": height,
+            }
+        out["image_sizes"] = parsed_sizes
+
     return out
 
 
@@ -95,6 +116,7 @@ def build_calibration_points_payload(
 
     left_points = dict(click_points["left_camera"])
     right_points = dict(click_points["right_camera"])
+    image_sizes = dict(click_points.get("image_sizes", {}))
 
     left_ids = set(left_points.keys())
     right_ids = set(right_points.keys())
@@ -126,29 +148,46 @@ def build_calibration_points_payload(
     return {
         "field": field,
         "left_camera": {
+            "cone_ids": list(use_ids),
             "image_points": left_image_points,
             "field_points_m": field_points,
-            "cone_ids": use_ids,
+            "image_size_px": image_sizes.get("left_camera"),
         },
         "right_camera": {
+            "cone_ids": list(use_ids),
             "image_points": right_image_points,
             "field_points_m": field_points,
-            "cone_ids": use_ids,
+            "image_size_px": image_sizes.get("right_camera"),
         },
     }
+
+
+def _saved_camera_payload(camera_payload: Dict[str, Any]) -> Dict[str, Any]:
+    out = {
+        "image_points": payload_list(camera_payload["image_points"]),
+        "field_points_m": payload_list(camera_payload["field_points_m"]),
+    }
+    cone_ids = camera_payload.get("cone_ids")
+    if cone_ids:
+        out["cone_ids"] = [str(value) for value in cone_ids]
+    image_size = camera_payload.get("image_size_px")
+    if image_size:
+        out["image_size_px"] = {
+            "width_px": int(image_size["width_px"]),
+            "height_px": int(image_size["height_px"]),
+        }
+    return out
+
+
+def payload_list(values: List[List[float]]) -> List[List[float]]:
+    return [[float(row[0]), float(row[1])] for row in values]
 
 
 def _strip_non_contract_fields(payload: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "field": payload["field"],
-        "left_camera": {
-            "image_points": payload["left_camera"]["image_points"],
-            "field_points_m": payload["left_camera"]["field_points_m"],
-        },
-        "right_camera": {
-            "image_points": payload["right_camera"]["image_points"],
-            "field_points_m": payload["right_camera"]["field_points_m"],
-        },
+        "left_camera": _saved_camera_payload(payload["left_camera"]),
+        "right_camera": _saved_camera_payload(payload["right_camera"]),
     }
 
 

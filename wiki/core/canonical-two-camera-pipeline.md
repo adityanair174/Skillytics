@@ -1,0 +1,133 @@
+---
+title: Canonical Two-Camera Pipeline
+page_type: workflow
+status: canonical
+updated: 2026-04-06
+summary: End-to-end explanation of the canonical `run_game` product flow.
+source_paths:
+  - product_pipeline/README.md
+  - product_pipeline/PRODUCT_DECISIONS.md
+  - product_pipeline/src/product_pipeline/run_game.py
+  - product_pipeline/src/product_pipeline/detect_track.py
+  - product_pipeline/src/product_pipeline/associate_global.py
+  - product_pipeline/src/product_pipeline/distance_metrics.py
+  - product_pipeline/src/product_pipeline/ball_tracking.py
+  - product_pipeline/src/product_pipeline/team_detection.py
+  - product_pipeline/src/product_pipeline/game_analytics.py
+  - product_pipeline/tests/test_e2e_smoke.py
+  - product_pipeline/tests/test_game_analytics.py
+  - product_pipeline/tests/test_global_association.py
+  - product_pipeline/tests/test_calibration_gate.py
+---
+
+# Canonical Two-Camera Pipeline
+
+## What This Page Answers
+
+This page answers how the main product run works from input videos to final artifacts, including where calibration, association, distance, and optional ball/game analytics plug in.
+
+## Current Truth
+
+The canonical product run is `python -m product_pipeline.run_game`. It expects two videos, one calibration-points YAML, one field specification, and an output directory. The result is a reproducible artifact bundle centered on player movement in metric field space.
+
+## Why This Approach Won
+
+This flow won because it keeps the run deterministic and inspectable:
+
+- each stage has a concrete input and output
+- calibration can fail fast before expensive downstream work is trusted
+- tracking and association remain debuggable per camera and in fused field space
+- outputs are export-first, which works well for local debugging and worker jobs
+
+## Main Entrypoints
+
+- `python -m product_pipeline.run_game`
+- `product_pipeline/scripts/run_game.sh`
+- packaged CLI alias: `product-run`
+
+## Inputs
+
+Required inputs:
+
+- `--left-video`
+- `--right-video`
+- `--calibration-points`
+- `--field-spec`
+- `--output-dir`
+
+Common runtime controls:
+
+- `--right-offset-frames`
+- detection model and threshold settings
+- association thresholds
+- distance cleanup thresholds
+- calibration hard-fail threshold
+
+Optional additive inputs:
+
+- `--ball-weights`
+- `--ball-model-name`
+- `--ball-config`
+- `--ball-proximity-m`
+- `--skip-team-detection`
+
+## Current Run Flow
+
+1. Validate input paths and resolve effective configuration.
+2. Solve per-camera image-to-field homographies from the calibration points.
+3. Enforce the calibration RMSE hard-fail gate.
+4. Run RF-DETR plus ByteTrack independently on left and right videos.
+5. Project detections to metric field coordinates.
+6. Compute the aligned frame window between the two cameras.
+7. Associate left and right player tracks into global player IDs.
+8. Smooth and segment player trajectories, interpolate short gaps, and clamp implausible motion before accumulating distance.
+9. Optionally run per-camera ball tracking, fuse the aligned ball timeline, detect teams, and compute possession/pass analytics.
+10. Export the artifact bundle and the run manifest.
+
+## Outputs
+
+Core outputs:
+
+- `player_metrics.csv`
+- `player_metrics.json`
+- `global_track_map.csv`
+- `global_tracks_timeline.json`
+- `field_positions_timeline.json`
+- `detections_left_tracks.json`
+- `detections_right_tracks.json`
+- `global_overlay.mp4`
+- `run_manifest.json`
+
+Current canonical runs also export:
+
+- `field_map_timeline.json`
+- `field_map_overlay.mp4`
+
+Optional integrated outputs:
+
+- `ball_timeline.json`
+- `game_analytics.json`
+
+## Important Files
+
+- [../../product_pipeline/src/product_pipeline/run_game.py](../../product_pipeline/src/product_pipeline/run_game.py)
+- [../../product_pipeline/src/product_pipeline/detect_track.py](../../product_pipeline/src/product_pipeline/detect_track.py)
+- [../../product_pipeline/src/product_pipeline/associate_global.py](../../product_pipeline/src/product_pipeline/associate_global.py)
+- [../../product_pipeline/src/product_pipeline/distance_metrics.py](../../product_pipeline/src/product_pipeline/distance_metrics.py)
+- [../../product_pipeline/src/product_pipeline/ball_tracking.py](../../product_pipeline/src/product_pipeline/ball_tracking.py)
+- [../../product_pipeline/src/product_pipeline/team_detection.py](../../product_pipeline/src/product_pipeline/team_detection.py)
+- [../../product_pipeline/src/product_pipeline/game_analytics.py](../../product_pipeline/src/product_pipeline/game_analytics.py)
+
+## Key Constraints
+
+- this is the system of record for the product, not a notebook convenience path
+- calibration failure is a hard stop
+- distances are for `person` tracks only
+- same-frame dual-camera evidence is fused rather than double-counted
+- optional ball features should not be assumed unless ball weights were provided
+
+## Read Next
+
+- [[calibration]]
+- [[outputs-and-data-contract]]
+- [[api-and-worker-flow]]

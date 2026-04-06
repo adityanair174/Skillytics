@@ -193,7 +193,7 @@ function parseConeLayoutYaml(text) {
 }
 
 function normalizeClickPayload(obj) {
-  const out = { left_camera: {}, right_camera: {} };
+  const out = { left_camera: {}, right_camera: {}, image_sizes: {} };
   for (const cameraKey of ["left_camera", "right_camera"]) {
     const arr = obj[cameraKey];
     if (!Array.isArray(arr)) {
@@ -207,6 +207,23 @@ function normalizeClickPayload(obj) {
         throw new Error(`Invalid click entry in ${cameraKey}`);
       }
       out[cameraKey][coneId] = { u, v };
+    }
+  }
+  if (obj.image_sizes && typeof obj.image_sizes === "object") {
+    for (const cameraKey of ["left_camera", "right_camera"]) {
+      const size = obj.image_sizes[cameraKey];
+      if (!size || typeof size !== "object") {
+        continue;
+      }
+      const widthPx = Number(size.width_px);
+      const heightPx = Number(size.height_px);
+      if (!Number.isFinite(widthPx) || !Number.isFinite(heightPx) || widthPx <= 0 || heightPx <= 0) {
+        throw new Error(`image_sizes.${cameraKey} must contain positive width_px and height_px`);
+      }
+      out.image_sizes[cameraKey] = {
+        width_px: Math.round(widthPx),
+        height_px: Math.round(heightPx),
+      };
     }
   }
   return out;
@@ -967,6 +984,16 @@ function buildClickPayloadObject() {
     }
   }
   return {
+    image_sizes: {
+      left_camera: {
+        width_px: el.leftCanvas.width,
+        height_px: el.leftCanvas.height,
+      },
+      right_camera: {
+        width_px: el.rightCanvas.width,
+        height_px: el.rightCanvas.height,
+      },
+    },
     left_camera: leftRows,
     right_camera: rightRows,
   };
@@ -1039,12 +1066,22 @@ function createCalibrationYaml() {
   lines.push(`  width_m: ${fmt(state.coneLayout.field.width_m)}`);
   lines.push("");
   lines.push("left_camera:");
+  lines.push("  image_size_px:");
+  lines.push(`    width_px: ${Math.round(el.leftCanvas.width)}`);
+  lines.push(`    height_px: ${Math.round(el.leftCanvas.height)}`);
+  lines.push("  cone_ids:");
+  matched.forEach((row) => lines.push(`    - ${row.cone_id}`));
   lines.push("  image_points:");
   matched.forEach((row) => lines.push(`    - [${fmt(row.left_u)}, ${fmt(row.left_v)}]`));
   lines.push("  field_points_m:");
   matched.forEach((row) => lines.push(`    - [${fmt(row.x_m)}, ${fmt(row.y_m)}]`));
   lines.push("");
   lines.push("right_camera:");
+  lines.push("  image_size_px:");
+  lines.push(`    width_px: ${Math.round(el.rightCanvas.width)}`);
+  lines.push(`    height_px: ${Math.round(el.rightCanvas.height)}`);
+  lines.push("  cone_ids:");
+  matched.forEach((row) => lines.push(`    - ${row.cone_id}`));
   lines.push("  image_points:");
   matched.forEach((row) => lines.push(`    - [${fmt(row.right_u)}, ${fmt(row.right_v)}]`));
   lines.push("  field_points_m:");

@@ -9,6 +9,7 @@ import numpy as np
 from product_pipeline.calibration_builder import load_cone_layout
 from product_pipeline.calibration_guidance import (
     prepare_guidance_payload,
+    validate_candidate_calibration_points,
     validate_candidate_clicks,
 )
 
@@ -235,6 +236,91 @@ def test_real_asset_guidance_rejects_noisy_16_point_payload() -> None:
 
     assert report["suspicious_count"] >= 1
     assert report["quality_vs_seed"] == "degraded"
+
+
+def test_validate_candidate_calibration_points_uses_cone_ids_for_per_cone_validation(tmp_path: Path) -> None:
+    cone_layout = tmp_path / "cone_layout.yaml"
+    field_spec = tmp_path / "field.yaml"
+    seed_clicks = tmp_path / "seed_clicks.json"
+    left_image = tmp_path / "left.png"
+    right_image = tmp_path / "right.png"
+    candidate = tmp_path / "candidate.yaml"
+
+    _write_synthetic_layout(cone_layout)
+    _write_synthetic_field_spec(field_spec)
+    _write_synthetic_seed_clicks(seed_clicks)
+    _write_image(left_image, width=200, height=120)
+    _write_image(right_image, width=200, height=120)
+
+    guidance = prepare_guidance_payload(
+        cone_layout_path=cone_layout,
+        seed_click_points_path=seed_clicks,
+        field_spec_path=field_spec,
+        left_image_path=left_image,
+        right_image_path=right_image,
+        edge_margin_px=30.0,
+        warning_radius_px=20.0,
+        bad_radius_px=40.0,
+    )
+
+    candidate.write_text(
+        """
+field:
+  length_m: 100.0
+  width_m: 60.0
+left_camera:
+  image_size_px:
+    width_px: 200
+    height_px: 120
+  cone_ids:
+    - C01
+    - C02
+    - C03
+    - C04
+    - C05
+  image_points:
+    - [20.0, 10.0]
+    - [180.0, 10.0]
+    - [180.0, 110.0]
+    - [20.0, 110.0]
+    - [100.0, 60.0]
+  field_points_m:
+    - [0.0, 0.0]
+    - [50.0, 0.0]
+    - [50.0, 30.0]
+    - [0.0, 30.0]
+    - [25.0, 15.0]
+right_camera:
+  image_size_px:
+    width_px: 200
+    height_px: 120
+  cone_ids:
+    - C01
+    - C02
+    - C03
+    - C04
+    - C05
+  image_points:
+    - [20.0, 10.0]
+    - [180.0, 10.0]
+    - [180.0, 110.0]
+    - [20.0, 110.0]
+    - [100.0, 60.0]
+  field_points_m:
+    - [0.0, 0.0]
+    - [50.0, 0.0]
+    - [50.0, 30.0]
+    - [0.0, 30.0]
+    - [25.0, 15.0]
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+
+    report = validate_candidate_calibration_points(guidance, candidate)
+    assert report["quality_vs_seed"] == "improved"
+    assert "Per-cone validation derived from calibration YAML cone_ids." in report["notes"]
+    assert report["matched_cone_ids"] == ["C01", "C02", "C03", "C04", "C05"]
 
 
 def _load_candidate_from_full_yaml(path: Path, layout: dict) -> dict:

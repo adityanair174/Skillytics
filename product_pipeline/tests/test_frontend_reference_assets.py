@@ -30,3 +30,5 @@ def test_calibration_tool_mentions_guidance_inputs_and_export_guard() -> None:
     assert "parseGuidancePayloadText" in js
     assert "collectSuspiciousCones" in js
     assert "findNextTargetIndex" in js
+    assert "image_sizes" in js
+    assert "cone_ids" in js

@@ -2,6 +2,22 @@
 
 The canonical pipeline requires manual field-plane calibration for both cameras.
 
+## Current Baseline
+
+Use [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml) as the current working baseline.
+
+Observed solve quality on April 6, 2026:
+- current 10-point baseline: left/right RMSE `0.249m / 0.342m`, inlier ratio `1.0 / 1.0`
+- old 5-point seed: left/right RMSE `0.345m / 0.476m`, inlier ratio `1.0 / 1.0`
+- [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml): left/right RMSE `30.49m / 28.91m`, inlier ratio `0.31 / 0.31`
+
+Important:
+- the 16-point set is a known degraded reference, not a fallback
+- more points are not automatically better
+- prefer `8-10` clean, guidance-consistent cones over a noisy wide set
+- the current `limited_width_coverage` warning is not about the visible top far sideline; the accepted 10-point baseline already uses `C01-C05`
+- the missing width coverage is the other field-width band, mainly the lower-row anchors `C10-C14` and `C16`
+
 ## Inputs
 
 Provide a calibration YAML with:
@@ -11,7 +27,7 @@ Provide a calibration YAML with:
 
 Minimum: 4 point pairs per camera.
 
-For production with fixed cameras, use 12-16 cone correspondences spread across near/mid/far field.
+For production with fixed cameras, target clean correspondences spread across near/mid/far field, but do not add a cone unless both cameras can place it confidently and the solve remains improved.
 
 ## Canonical Venue Templates
 
@@ -99,6 +115,12 @@ Practical recommendation:
 - prefer 8-10 high-confidence points over a noisy 16-point set
 - treat far-sideline cones as non-targets unless guidance explicitly marks them usable
 
+Current recommended additions from the checked-in guidance are:
+- `C05`
+- `C07`
+- `C09`
+- `C15`
+
 3. Optional CLI conversion from click payload to canonical YAML:
 
 ```bash
@@ -116,6 +138,98 @@ python -m product_pipeline.calibration_builder \
   --field-spec /abs/path/field_template.yaml \
   --out /abs/path/output/calibration_solution.json
 ```
+
+## Projection Debug Workflow
+
+Use the calibration QA workflow when the field-map projection looks biased or one-sided:
+
+```bash
+cd /Users/adityanair/Dev/skillytics/product_pipeline
+
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.calibration_debug \
+  --left-video /abs/path/cam0.mp4 \
+  --right-video /abs/path/cam1.mp4 \
+  --frame-index 300 \
+  --calibration-points /Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml \
+  --field-spec /Users/adityanair/Dev/skillytics/product_pipeline/calibration/field_37_25x27_75.yaml \
+  --out-dir /tmp/skillytics_calibration_debug \
+  --detection-mode mock
+```
+
+Outputs:
+- `left_reprojection_debug.png`
+- `right_reprojection_debug.png`
+- `field_map_probe.png`
+- `projection_probe_report.json`
+
+This report is the fastest way to answer:
+- are the clicked calibration anchors themselves drifting?
+- is the homography solve geometrically narrow or degraded?
+- do player bottom-center projections land plausibly on the field map?
+
+If you run this on still images with `--detection-mode none`, the field map probe is expected to contain no player points. Use that output only for anchor proof, not for player projection proof.
+
+## 16-Point Forensics
+
+Use the forensics report to prove why the old 16-point artifact is rejected:
+
+```bash
+cd /Users/adityanair/Dev/skillytics/product_pipeline
+
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.calibration_forensics \
+  --baseline-calibration-points /Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml \
+  --suspect-calibration-points /Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml \
+  --field-spec /Users/adityanair/Dev/skillytics/product_pipeline/calibration/field_37_25x27_75.yaml \
+  --out-json /Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.audit.json
+```
+
+This report records:
+- overlapping cone IDs shared with the good 10-point baseline
+- per-camera pixel deltas for those shared IDs
+- aligned shared IDs vs corrupted shared IDs
+- inlier and outlier cone IDs in the suspect solve
+
+## Controlled Width-Coverage Rebuild
+
+Do not reuse coordinates from the old 16-point file.
+
+Rebuild from the accepted 10-point baseline only, one cone at a time, using repeated clicks and median selection.
+
+Template payload:
+- [repeatability_payload.template.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/repeatability_payload.template.yaml)
+
+Recommended candidate order:
+1. `C16`
+2. `C12`
+3. `C11`
+4. `C13`
+5. `C10`
+6. `C14`
+
+Evaluate one candidate cone:
+
+```bash
+cd /Users/adityanair/Dev/skillytics/product_pipeline
+
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.calibration_rebuild \
+  --baseline-calibration-points /Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml \
+  --cone-layout /Users/adityanair/Dev/skillytics/product_pipeline/calibration/cone_layout.template.yaml \
+  --field-spec /Users/adityanair/Dev/skillytics/product_pipeline/calibration/field_37_25x27_75.yaml \
+  --repeatability-payload /abs/path/repeatability_payload.yaml \
+  --left-video /abs/path/cam0.mp4 \
+  --right-video /abs/path/cam1.mp4 \
+  --out-report-json /tmp/calibration_candidate_report.json \
+  --out-calibration-points /tmp/calibration_candidate.yaml
+```
+
+This evaluation enforces:
+- click repeatability (`<= 6 px` max deviation per camera)
+- RMSE and RMSE-delta gates
+- full inlier support
+- better width coverage
+- per-cone reprojection error checks
+- leave-one-out stability checks
+- runtime image-size consistency against the actual videos
 
 ## Coordinate Convention
 

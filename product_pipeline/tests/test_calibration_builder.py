@@ -6,6 +6,7 @@ from product_pipeline.calibration_builder import (
     build_calibration_points_payload,
     load_click_points,
     load_cone_layout,
+    save_calibration_points,
 )
 
 
@@ -233,3 +234,82 @@ right_camera:
     assert payload["left_camera"]["cone_ids"] == ["C02", "C01", "C03", "C04"]
     assert payload["left_camera"]["image_points"][0] == [102.0, 202.0]
     assert payload["left_camera"]["field_points_m"][0] == [20.0, 10.0]
+
+
+def test_build_calibration_points_preserves_cone_ids_and_image_sizes_in_saved_artifact(tmp_path: Path) -> None:
+    cone_layout_path = tmp_path / "cone_layout.yaml"
+    click_path = tmp_path / "clicks.yaml"
+    out_path = tmp_path / "calibration_points.yaml"
+
+    cone_layout_path.write_text(
+        """
+field:
+  length_m: 50.0
+  width_m: 30.0
+cones:
+  - cone_id: C01
+    x_m: 0.0
+    y_m: 0.0
+  - cone_id: C02
+    x_m: 50.0
+    y_m: 0.0
+  - cone_id: C03
+    x_m: 50.0
+    y_m: 30.0
+  - cone_id: C04
+    x_m: 0.0
+    y_m: 30.0
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    click_path.write_text(
+        """
+image_sizes:
+  left_camera:
+    width_px: 1920
+    height_px: 1080
+  right_camera:
+    width_px: 1920
+    height_px: 1080
+left_camera:
+  - cone_id: C01
+    u: 100
+    v: 200
+  - cone_id: C02
+    u: 200
+    v: 200
+  - cone_id: C03
+    u: 200
+    v: 300
+  - cone_id: C04
+    u: 100
+    v: 300
+right_camera:
+  - cone_id: C01
+    u: 120
+    v: 210
+  - cone_id: C02
+    u: 220
+    v: 210
+  - cone_id: C03
+    u: 220
+    v: 310
+  - cone_id: C04
+    u: 120
+    v: 310
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+
+    layout = load_cone_layout(cone_layout_path)
+    clicks = load_click_points(click_path)
+    payload = build_calibration_points_payload(layout, clicks, min_points=4, require_matching_ids=True)
+    save_calibration_points(payload, out_path)
+
+    saved = out_path.read_text(encoding="utf-8")
+    assert "cone_ids:" in saved
+    assert "image_size_px:" in saved
+    assert "C01" in saved
+    assert "width_px: 1920" in saved

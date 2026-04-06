@@ -9,13 +9,17 @@ import cv2
 import numpy as np
 import yaml
 
-from .calibrate_field import load_field_spec
+from .calibrate_field import (
+    build_calibration_quality_warnings,
+    load_field_spec,
+    summarize_field_point_spread,
+)
 from .calibration_builder import (
     build_calibration_points_payload,
     load_click_points,
     load_cone_layout,
 )
-from .io_models import now_utc_iso
+from .io_models import FieldSpec, now_utc_iso
 
 
 def _repo_root() -> Path:
@@ -362,10 +366,36 @@ def _load_candidate_calibration_points(path: Path) -> Dict[str, Any]:
     return payload
 
 
+def _candidate_click_points_from_calibration_payload(payload: Dict[str, Any]) -> Dict[str, Dict[str, List[float]]] | None:
+    left = payload.get("left_camera") or {}
+    right = payload.get("right_camera") or {}
+    left_image = left.get("image_points")
+    right_image = right.get("image_points")
+    left_ids = left.get("cone_ids")
+    right_ids = right.get("cone_ids")
+    if not all(isinstance(value, list) for value in (left_image, right_image, left_ids, right_ids)):
+        return None
+    if len(left_image) != len(left_ids) or len(right_image) != len(right_ids):
+        return None
+    if [str(value) for value in left_ids] != [str(value) for value in right_ids]:
+        return None
+    return {
+        "left_camera": {
+            str(cone_id): [float(left_image[idx][0]), float(left_image[idx][1])]
+            for idx, cone_id in enumerate(left_ids)
+        },
+        "right_camera": {
+            str(cone_id): [float(right_image[idx][0]), float(right_image[idx][1])]
+            for idx, cone_id in enumerate(right_ids)
+        },
+    }
+
+
 def _summarize_candidate_solve(
     left_image_points: List[List[float]],
     right_image_points: List[List[float]],
     field_points: List[List[float]],
+    field_spec: FieldSpec,
 ) -> Dict[str, Any]:
     left_image = np.asarray(left_image_points, dtype=np.float32)
     right_image = np.asarray(right_image_points, dtype=np.float32)
@@ -373,16 +403,28 @@ def _summarize_candidate_solve(
     left_h, left_rmse, left_inliers = _solve_homography(left_image, field_np)
     right_h, right_rmse, right_inliers = _solve_homography(right_image, field_np)
     matched_count = int(len(field_points))
+    left_inlier_ratio = float(left_inliers / matched_count)
+    right_inlier_ratio = float(right_inliers / matched_count)
+    field_point_spread = summarize_field_point_spread(field_np, field_spec)
     return {
         "matched_count": matched_count,
         "left_rmse_m": float(left_rmse),
         "right_rmse_m": float(right_rmse),
         "left_inliers": int(left_inliers),
         "right_inliers": int(right_inliers),
-        "left_inlier_ratio": float(left_inliers / matched_count),
-        "right_inlier_ratio": float(right_inliers / matched_count),
+        "left_inlier_ratio": left_inlier_ratio,
+        "right_inlier_ratio": right_inlier_ratio,
         "left_homography_img_to_field": left_h.tolist(),
         "right_homography_img_to_field": right_h.tolist(),
+        "field_point_spread": field_point_spread,
+        "quality_warnings": build_calibration_quality_warnings(
+            matched_point_count=matched_count,
+            left_rmse_m=float(left_rmse),
+            right_rmse_m=float(right_rmse),
+            left_inlier_ratio=left_inlier_ratio,
+            right_inlier_ratio=right_inlier_ratio,
+            field_point_spread=field_point_spread,
+        ),
     }
 
 
@@ -422,6 +464,11 @@ def validate_candidate_clicks(
     candidate_click_points: Dict[str, Dict[str, List[float]]],
     min_points: int = 4,
 ) -> Dict[str, Any]:
+    field = guidance_payload.get("field") or {}
+    field_spec = FieldSpec(
+        length_m=float(field["length_m"]),
+        width_m=float(field["width_m"]),
+    )
     cone_map = _guidance_cone_map(guidance_payload)
     suspicious_cones: List[Dict[str, Any]] = []
     per_cone: List[Dict[str, Any]] = []
@@ -504,6 +551,7 @@ def validate_candidate_clicks(
             left_image_points=candidate_payload["left_camera"]["image_points"],
             right_image_points=candidate_payload["right_camera"]["image_points"],
             field_points=candidate_payload["left_camera"]["field_points_m"],
+            field_spec=field_spec,
         )
         candidate_summary["matched_cone_ids"] = matched_ids
     else:
@@ -534,12 +582,28 @@ def validate_candidate_calibration_points(
     candidate_calibration_points_path: Path,
 ) -> Dict[str, Any]:
     payload = _load_candidate_calibration_points(candidate_calibration_points_path)
+    candidate_click_points = _candidate_click_points_from_calibration_payload(payload)
+    if candidate_click_points is not None:
+        report = validate_candidate_clicks(
+            guidance_payload=guidance_payload,
+            candidate_click_points=candidate_click_points,
+            min_points=4,
+        )
+        report["notes"].append("Per-cone validation derived from calibration YAML cone_ids.")
+        return report
+
+    field = guidance_payload.get("field") or {}
+    field_spec = FieldSpec(
+        length_m=float(field["length_m"]),
+        width_m=float(field["width_m"]),
+    )
     left = payload["left_camera"]
     right = payload["right_camera"]
     candidate_summary = _summarize_candidate_solve(
         left_image_points=list(left["image_points"]),
         right_image_points=list(right["image_points"]),
         field_points=list(left["field_points_m"]),
+        field_spec=field_spec,
     )
     return {
         "status": "ok",

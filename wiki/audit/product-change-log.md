@@ -1,0 +1,77 @@
+---
+title: Product Change Log
+page_type: log
+status: canonical
+updated: 2026-04-06
+summary: Append-only log of major product, pipeline, calibration, model, and benchmark changes.
+source_paths:
+  - product_pipeline/PRODUCT_DECISIONS.md
+  - product_pipeline/README.md
+  - product_pipeline/src/product_pipeline/run_game.py
+  - product_pipeline/src/product_pipeline/calibration_guidance.py
+  - product_pipeline/tests/test_e2e_smoke.py
+artifact_paths:
+  - product_pipeline/calibration/calibration_guidance.json
+  - product_pipeline/calibration/calibration_points.yaml
+
+---
+
+# Product Change Log
+
+## What This Page Answers
+
+This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-04-06] baseline | Canonical two-camera batch decision backfilled
+
+- change_type: `product`
+- summary: Recorded the existing locked decision that Skillytics ships a two-camera batch pipeline in shared field space and does not use stitching as the canonical path.
+- affected_areas: [[wiki/core/product-overview]], [[wiki/core/architecture-and-finalized-approach]], [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0001-canonical-two-camera-batch-no-stitching]]
+- evidence: [product_pipeline/PRODUCT_DECISIONS.md](../../product_pipeline/PRODUCT_DECISIONS.md), [product_pipeline/README.md](../../product_pipeline/README.md)
+
+## [2026-04-06] ball-governance | Ball baseline and benchmark of record backfilled
+
+- change_type: `benchmark`
+- summary: Recorded the frozen `hybrid_moderate` detector baseline and `paired_benchmark_v2` as the decision surface for ball-tracker promotion.
+- affected_areas: [[wiki/core/ball-tracker-and-game-analytics]], [[wiki/research/ball-tracker-program]], [[wiki/catalogs/models-and-weights]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0003-frozen-hybrid-moderate-ball-baseline]], [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
+- evidence: [product_pipeline/BALL_TRACKER_HYBRID_MODERATE.md](../../product_pipeline/BALL_TRACKER_HYBRID_MODERATE.md), [paired_benchmark_v2 gt summary](../../data_output/ball_track_v2_gt/paired_benchmark_v2/gt_pack_summary.json)
+
+## [2026-04-06] calibration | Seeded-guidance workflow backfilled
+
+- change_type: `calibration`
+- summary: Recorded seeded guidance and validation as the calibration workflow of record, with a preference for high-confidence minimally sufficient points.
+- affected_areas: [[wiki/core/calibration]], [[wiki/research/calibration-evolution]], [[wiki/current-state]]
+- decision_refs: [[wiki/audit/decisions/ADR-0005-seeded-guidance-calibration-workflow]]
+- evidence: [calibration_guidance.py](../../product_pipeline/src/product_pipeline/calibration_guidance.py), [calibration_guidance.json](../../product_pipeline/calibration/calibration_guidance.json), [calibration_points.yaml](../../product_pipeline/calibration/calibration_points.yaml)
+
+## [2026-04-06] manifest | Ball provenance added to integrated manifests
+
+- change_type: `product`
+- summary: Added explicit ball weight, model name, and config-path provenance to integrated `run_manifest.json` output whenever ball tracking is enabled.
+- affected_areas: [[wiki/core/outputs-and-data-contract]], [[wiki/current-state]], [[wiki/catalogs/models-and-weights]]
+- decision_refs: none
+- evidence: [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [test_e2e_smoke.py](../../product_pipeline/tests/test_e2e_smoke.py)
+
+## [2026-04-06] candidate-weight | Phase2d candidate checkpoint normalized into the artifact tree
+
+- change_type: `model`
+- summary: Installed the `phase2d_anchor_pair_tinyfar_v1` candidate checkpoint into the normal `trained_artifacts` tree and rewired the candidate benchmark outputs to the tracked path.
+- affected_areas: [[wiki/catalogs/models-and-weights]], [[wiki/research/ball-tracker-program]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [phase2d candidate checkpoint](../../data/finetune/cam1_open_ground_v1/trained_artifacts/phase2d_anchor_pair_tinyfar_v1_run1/checkpoint_best_total.pth), [candidate benchmark detections](../../data_output/ball_track_v2_runs/paired_benchmark_v2_phase2d_anchor_pair_tinyfar_v1/anchor_jan19_cam0/detections_coco_hybrid_moderate.json)
+
+## [2026-04-06] audit-auto-draft | Added review-gated auto-draft workflow for major changes
+
+- change_type: `process`
+- summary: Added a safe auto-maintenance layer that generates draft audit notes for major changes and keeps the authoritative wiki and audit pages review-gated.
+- affected_areas: [[wiki/audit/index]], [[wiki/audit/drafts/index]], [[wiki/maintenance/change-classification]], [[wiki/maintenance/definition-of-done]]
+- decision_refs: [[wiki/audit/decisions/ADR-0006-review-gated-auto-audit-drafts]]
+- evidence: [wiki_audit_autodraft.py](../../product_pipeline/src/product_pipeline/wiki_audit_autodraft.py), [generate_wiki_audit_draft.py](../../scripts/generate_wiki_audit_draft.py), [install_wiki_audit_hooks.sh](../../scripts/install_wiki_audit_hooks.sh)
+
+## Read Next
+
+- [[wiki/audit/decision-register]]
+- [[wiki/audit/infra-change-log]]
+- [[wiki/current-state]]

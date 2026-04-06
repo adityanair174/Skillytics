@@ -49,6 +49,33 @@ python -m product_pipeline.run_game \
 ./scripts/run_game.sh --left-video ... --right-video ... --calibration-points ... --field-spec ... --output-dir ...
 ```
 
+## Calibration Notes
+
+Use [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml) as the current best checked-in calibration baseline.
+
+Do not use [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml) for runtime. It is a known degraded solve.
+
+The current coverage warning is about the missing lower width-band anchors, not the visible top far sideline. The accepted 10-point baseline already covers `C01-C05`.
+
+When player projections look biased on the field map, run the calibration QA workflow before touching detector logic:
+
+```bash
+cd /Users/adityanair/Dev/skillytics/product_pipeline
+
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.calibration_debug \
+  --left-video /abs/path/cam0.mp4 \
+  --right-video /abs/path/cam1.mp4 \
+  --frame-index 300 \
+  --calibration-points /Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml \
+  --field-spec /Users/adityanair/Dev/skillytics/product_pipeline/calibration/field_37_25x27_75.yaml \
+  --out-dir /tmp/skillytics_calibration_debug \
+  --detection-mode mock
+```
+
+Detailed workflow:
+- [calibration/README.md](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/README.md)
+- 16-point audit artifact: [calibration_points_16pt.audit.json](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.audit.json)
+
 ## Experimental Ball Tracker V2
 
 This path is separate from the canonical two-camera player pipeline. It is intended for

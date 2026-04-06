@@ -1,0 +1,16 @@
+# Record one candidate cone clicked 3 times per camera.
+# Use the median of these repeats as the candidate image point.
+
+candidate_cone_id: C16
+
+left_camera:
+  repeats:
+    - [1200.0, 700.0]
+    - [1202.0, 699.0]
+    - [1199.0, 701.0]
+
+right_camera:
+  repeats:
+    - [980.0, 705.0]
+    - [982.0, 704.0]
+    - [979.0, 706.0]
