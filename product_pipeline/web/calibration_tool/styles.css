@@ -87,6 +87,18 @@ label {
   font-size: 0.9rem;
 }
 
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.checkbox-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+}
+
 input[type="file"] {
   border: 1px solid rgba(191, 229, 203, 0.35);
   border-radius: 8px;
@@ -182,11 +194,51 @@ tbody tr.active {
   background: rgba(200, 243, 107, 0.2);
 }
 
+tbody tr.suggested {
+  background: rgba(200, 243, 107, 0.08);
+}
+
+tbody tr.blocked {
+  opacity: 0.72;
+}
+
+tbody tr.seeded {
+  background: rgba(103, 213, 255, 0.08);
+}
+
 tbody td.ok {
   color: #9cf89d;
 }
 
 tbody td.missing {
+  color: var(--danger);
+}
+
+tbody td.guide-seed {
+  color: #7ee3ff;
+}
+
+tbody td.guide-recommended {
+  color: var(--action);
+}
+
+tbody td.guide-optional {
+  color: #ffd166;
+}
+
+tbody td.guide-unusable {
+  color: var(--danger);
+}
+
+tbody td.validation-good {
+  color: #9cf89d;
+}
+
+tbody td.validation-warning {
+  color: #ffd166;
+}
+
+tbody td.validation-bad {
   color: var(--danger);
 }
 

@@ -54,7 +54,7 @@ def run_ball_tracking_single_camera(
 
     detector = RFDETRRoiBallDetector(
         model_name=model_name,
-        weights_path=weights_path,
+        pretrain_weights=str(weights_path),
     )
     manager = BallTrackManagerV2(
         detector=detector,
@@ -84,7 +84,7 @@ def run_ball_tracking_single_camera(
 
     cap.release()
 
-    stats = manager.stats()
+    stats = manager.stats
     return {
         "camera_id": camera_id,
         "fps": fps,

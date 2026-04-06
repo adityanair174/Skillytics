@@ -19,6 +19,44 @@ def _median_filter_xy(points: List[np.ndarray]) -> List[np.ndarray]:
     return out
 
 
+def _smooth_positions(points: List[np.ndarray], window: int = 5) -> List[np.ndarray]:
+    """Apply moving-average smoothing to position sequence.
+
+    Uses a centered window with edge-padding so the output length matches
+    the input.  This removes high-frequency jitter that causes noisy speed
+    and acceleration estimates while preserving the overall trajectory shape.
+    """
+    if len(points) < window:
+        return points
+
+    arr = np.stack(points, axis=0)  # (N, 2)
+    half = window // 2
+    padded = np.vstack([
+        np.repeat(arr[0:1], half, axis=0),
+        arr,
+        np.repeat(arr[-1:], half, axis=0),
+    ])
+    kernel = np.ones(window) / window
+    smoothed_x = np.convolve(padded[:, 0], kernel, mode="valid")
+    smoothed_y = np.convolve(padded[:, 1], kernel, mode="valid")
+    return [np.array([smoothed_x[i], smoothed_y[i]]) for i in range(len(points))]
+
+
+def _smooth_speeds(speeds: List[float], window: int = 5) -> List[float]:
+    """Apply moving-average smoothing to speed signal before acceleration."""
+    if len(speeds) < window:
+        return speeds
+    arr = np.array(speeds)
+    half = window // 2
+    padded = np.concatenate([
+        np.repeat(arr[0], half).reshape(-1),
+        arr,
+        np.repeat(arr[-1], half).reshape(-1),
+    ])
+    kernel = np.ones(window) / window
+    return list(np.convolve(padded, kernel, mode="valid"))
+
+
 def _fuse_observations_by_frame(
     timeline: Dict[str, Any],
     fusion_mode: str,
@@ -164,10 +202,18 @@ def compute_player_metrics_with_quality(
 
         for segment in segments:
             points = [item[1] for item in segment]
-            smoothed = _median_filter_xy(points)
+            # Two-stage smoothing: median filter removes outlier spikes,
+            # then moving-average suppresses the jitter that causes noisy
+            # speed and acceleration.
+            stage1 = _median_filter_xy(points)
+            smoothed = _smooth_positions(stage1, window=5)
             smoothed_segment = [
                 (segment[idx][0], smoothed[idx], segment[idx][2]) for idx in range(len(segment))
             ]
+
+            seg_speeds: List[float] = []
+            seg_steps: List[float] = []
+            seg_dts: List[float] = []
 
             for i in range(1, len(smoothed_segment)):
                 prev_frame, prev_xy, _ = smoothed_segment[i - 1]
@@ -189,22 +235,31 @@ def compute_player_metrics_with_quality(
                     clamp_events += 1
 
                 distance_m += step
-                speeds.append(speed)
+                seg_speeds.append(speed)
+                seg_steps.append(step)
+                seg_dts.append(dt)
 
-                # Acceleration: change in speed over time
-                if len(speeds) >= 2 and dt > 0:
-                    accel = (speeds[-1] - speeds[-2]) / dt
+            speeds.extend(seg_speeds)
+
+            # Smooth the speed signal before computing acceleration to
+            # prevent single-frame jitter from producing 300+ m/s² spikes.
+            smooth_spd = _smooth_speeds(seg_speeds, window=5)
+            for j in range(1, len(smooth_spd)):
+                dt_j = seg_dts[j] if j < len(seg_dts) else seg_dts[-1]
+                if dt_j > 0:
+                    accel = (smooth_spd[j] - smooth_spd[j - 1]) / dt_j
                     accelerations.append(accel)
 
-                # Speed zone classification
-                if speed < 2.0:
-                    walk_m += step
-                elif speed < 4.0:
-                    jog_m += step
-                elif speed < 6.0:
-                    run_m += step
+            # Speed zone classification from per-step data
+            for spd, stp in zip(seg_speeds, seg_steps):
+                if spd < 2.0:
+                    walk_m += stp
+                elif spd < 4.0:
+                    jog_m += stp
+                elif spd < 6.0:
+                    run_m += stp
                 else:
-                    sprint_m += step
+                    sprint_m += stp
 
         quality["distance_clamp_events_total"] += int(clamp_events)
 

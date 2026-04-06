@@ -42,6 +42,63 @@ Then open `http://localhost:5174` and:
 - click cone IDs on both camera views
 - export `calibration_points.yaml`
 
+### Guided Minimal-Click Workflow
+
+When the raw images make cone identity ambiguous, start from a trusted seed click payload and generate guidance first.
+
+Prepare guidance JSON and optional annotated guide images:
+
+```bash
+cd /Users/adityanair/Dev/skillytics/product_pipeline
+
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.calibration_guidance prepare \
+  --left-image /Users/adityanair/Dev/skillytics/product_pipeline/calibration/cam0_marking_frame.png \
+  --right-image /Users/adityanair/Dev/skillytics/product_pipeline/calibration/cam1_marking_frame.png \
+  --out-json /tmp/calibration_guidance.json \
+  --left-guide-image /tmp/cam0_guide.png \
+  --right-guide-image /tmp/cam1_guide.png
+```
+
+Defaults for this helper:
+- cone layout: `calibration/cone_layout.template.yaml`
+- field spec: `calibration/field_37_25x27_75.yaml`
+- trusted seed clicks: `calibration/existing_clicks.json`
+
+Then in the browser tool:
+- load the cone layout YAML
+- load the seed click payload
+- load the guidance JSON
+- load the left/right images
+- use `Next Target` to jump only through recommended missing cones
+
+The tool now:
+- keeps the same cone selected until both cameras are clicked
+- overlays predicted positions from the seed calibration
+- warns when a click is far from the predicted position
+- blocks export on suspicious clicks unless you explicitly enable the override checkbox
+
+Validate a candidate click payload before trusting it:
+
+```bash
+cd /Users/adityanair/Dev/skillytics/product_pipeline
+
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.calibration_guidance validate \
+  --guidance-json /tmp/calibration_guidance.json \
+  --candidate-click-points /abs/path/calibration_click_points.json
+```
+
+This reports:
+- matched cone IDs
+- suspicious cones
+- outlier distances from the seed prediction
+- whether the expanded set improves, keeps, or degrades the provisional solve
+
+Practical recommendation:
+- start from the trusted 5-point seed
+- add only recommended visible cones
+- prefer 8-10 high-confidence points over a noisy 16-point set
+- treat far-sideline cones as non-targets unless guidance explicitly marks them usable
+
 3. Optional CLI conversion from click payload to canonical YAML:
 
 ```bash

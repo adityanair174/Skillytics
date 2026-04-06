@@ -29,6 +29,10 @@
             <input id="coneLayoutFile" type="file" accept=".yaml,.yml,text/yaml,application/x-yaml" />
           </label>
           <label>
+            Guidance JSON (optional)
+            <input id="guidanceFile" type="file" accept=".json,application/json" />
+          </label>
+          <label>
             Existing Click Payload (optional)
             <input id="clickPayloadFile" type="file" accept=".json,application/json,.yaml,.yml" />
           </label>
@@ -48,6 +52,7 @@
         <div class="button-row">
           <button id="btnPrevCone" class="secondary">Prev Cone</button>
           <button id="btnNextCone" class="secondary">Next Cone</button>
+          <button id="btnNextTarget" class="secondary">Next Target</button>
           <button id="btnClearLeft" class="secondary">Clear Left Point</button>
           <button id="btnClearRight" class="secondary">Clear Right Point</button>
           <button id="btnClearAll" class="secondary">Clear All</button>
@@ -56,6 +61,10 @@
           <button id="btnExportClickJson">Export Click Payload JSON</button>
           <button id="btnExportCalibrationYaml">Export calibration_points.yaml</button>
         </div>
+        <label class="checkbox-row">
+          <input id="allowBadExport" type="checkbox" />
+          Allow export even if guidance marks some clicks as suspicious
+        </label>
       </section>
 
       <section class="panel status-panel">
@@ -73,6 +82,14 @@
             <div class="key">Matched Points</div>
             <div id="matchedCount" class="value mono">0</div>
           </div>
+          <div>
+            <div class="key">Guidance</div>
+            <div id="guidanceSummary" class="value mono">None</div>
+          </div>
+          <div>
+            <div class="key">Validation</div>
+            <div id="validationSummary" class="value mono">-</div>
+          </div>
         </div>
         <pre id="statusLog"></pre>
       </section>
@@ -89,6 +106,8 @@
                 <th>y_m</th>
                 <th>Left (u,v)</th>
                 <th>Right (u,v)</th>
+                <th>Guide</th>
+                <th>Validation</th>
               </tr>
             </thead>
             <tbody id="coneTableBody"></tbody>

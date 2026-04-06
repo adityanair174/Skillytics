@@ -2,6 +2,7 @@
 
 const state = {
   coneLayout: null,
+  guidance: null,
   selectedConeIndex: 0,
   points: {
     left_camera: {},
@@ -15,19 +16,24 @@ const state = {
 
 const el = {
   coneLayoutFile: document.getElementById("coneLayoutFile"),
+  guidanceFile: document.getElementById("guidanceFile"),
   clickPayloadFile: document.getElementById("clickPayloadFile"),
   leftImageFile: document.getElementById("leftImageFile"),
   rightImageFile: document.getElementById("rightImageFile"),
   btnPrevCone: document.getElementById("btnPrevCone"),
   btnNextCone: document.getElementById("btnNextCone"),
+  btnNextTarget: document.getElementById("btnNextTarget"),
   btnClearLeft: document.getElementById("btnClearLeft"),
   btnClearRight: document.getElementById("btnClearRight"),
   btnClearAll: document.getElementById("btnClearAll"),
   btnExportClickJson: document.getElementById("btnExportClickJson"),
   btnExportCalibrationYaml: document.getElementById("btnExportCalibrationYaml"),
+  allowBadExport: document.getElementById("allowBadExport"),
   selectedCone: document.getElementById("selectedCone"),
   fieldDimensions: document.getElementById("fieldDimensions"),
   matchedCount: document.getElementById("matchedCount"),
+  guidanceSummary: document.getElementById("guidanceSummary"),
+  validationSummary: document.getElementById("validationSummary"),
   statusLog: document.getElementById("statusLog"),
   coneTableBody: document.getElementById("coneTableBody"),
   leftCanvas: document.getElementById("leftCanvas"),
@@ -275,6 +281,141 @@ function parseClickPayloadText(text) {
   return parseClickPayloadYaml(trimmed);
 }
 
+function normalizePredictedUv(value) {
+  if (!Array.isArray(value) || value.length !== 2) {
+    return null;
+  }
+  const u = Number(value[0]);
+  const v = Number(value[1]);
+  if (!Number.isFinite(u) || !Number.isFinite(v)) {
+    return null;
+  }
+  return [u, v];
+}
+
+function normalizeCameraGuidance(obj, defaults) {
+  const source = obj && typeof obj === "object" ? obj : {};
+  const predictedUv = normalizePredictedUv(source.predicted_uv);
+  const visibilityRaw = String(source.visibility || (predictedUv ? "visible" : "unusable")).trim();
+  const visibility = ["visible", "near_edge", "unusable"].includes(visibilityRaw)
+    ? visibilityRaw
+    : (predictedUv ? "visible" : "unusable");
+  const warningRadius = Number(source.warning_radius_px);
+  const badRadius = Number(source.bad_radius_px);
+  const distanceToEdge = Number(source.distance_to_edge_px);
+  return {
+    predicted_uv: predictedUv,
+    visibility,
+    warning_radius_px: Number.isFinite(warningRadius) ? warningRadius : defaults.warning_radius_px,
+    bad_radius_px: Number.isFinite(badRadius) ? badRadius : defaults.bad_radius_px,
+    distance_to_edge_px: Number.isFinite(distanceToEdge) ? distanceToEdge : null,
+  };
+}
+
+function normalizeGuidancePayload(obj) {
+  if (!obj || typeof obj !== "object" || !Array.isArray(obj.cones)) {
+    throw new Error("Guidance JSON must contain a cones array");
+  }
+
+  const defaultWarning = Number(obj.validation && obj.validation.warning_radius_px);
+  const defaultBad = Number(obj.validation && obj.validation.bad_radius_px);
+  const defaults = {
+    warning_radius_px: Number.isFinite(defaultWarning) ? defaultWarning : 28,
+    bad_radius_px: Number.isFinite(defaultBad)
+      ? defaultBad
+      : (Number.isFinite(defaultWarning) ? defaultWarning * 2 : 56),
+  };
+
+  const cones = obj.cones.map((row, idx) => {
+    if (!row || typeof row !== "object") {
+      throw new Error(`guidance.cones[${idx}] must be an object`);
+    }
+    const coneId = String(row.cone_id || "").trim();
+    if (!coneId) {
+      throw new Error(`guidance.cones[${idx}].cone_id is required`);
+    }
+    const field = Array.isArray(row.field_xy_m) ? row.field_xy_m : [row.x_m, row.y_m];
+    const fieldX = Number(field[0]);
+    const fieldY = Number(field[1]);
+    if (!Number.isFinite(fieldX) || !Number.isFinite(fieldY)) {
+      throw new Error(`guidance.cones[${idx}] must include field coordinates`);
+    }
+    const overallRaw = String(row.overall_status || "").trim();
+    const overallStatus = ["seed", "recommended", "optional", "unusable"].includes(overallRaw)
+      ? overallRaw
+      : "optional";
+    return {
+      cone_id: coneId,
+      field_xy_m: [fieldX, fieldY],
+      overall_status: overallStatus,
+      left_camera: normalizeCameraGuidance(row.left_camera, defaults),
+      right_camera: normalizeCameraGuidance(row.right_camera, defaults),
+    };
+  });
+
+  const recommendedOrder = Array.isArray(obj.recommended_click_order)
+    ? obj.recommended_click_order.map((value) => String(value))
+    : cones.filter((row) => row.overall_status === "recommended").map((row) => row.cone_id);
+
+  return {
+    version: Number(obj.version || 1),
+    field: obj.field || null,
+    seed: obj.seed || null,
+    validation: defaults,
+    recommended_click_order: recommendedOrder,
+    cones,
+  };
+}
+
+function parseGuidancePayloadText(text) {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    throw new Error("Guidance JSON file is empty");
+  }
+  return normalizeGuidancePayload(JSON.parse(trimmed));
+}
+
+function layoutCones() {
+  return state.coneLayout ? state.coneLayout.cones : [];
+}
+
+function cameraPointMap(cameraKey) {
+  return cameraKey === "left" ? state.points.left_camera : state.points.right_camera;
+}
+
+function cameraFieldName(cameraKey) {
+  return cameraKey === "left" ? "left_camera" : "right_camera";
+}
+
+function selectedCone() {
+  const cones = layoutCones();
+  if (cones.length === 0) {
+    return null;
+  }
+  const idx = Math.max(0, Math.min(state.selectedConeIndex, cones.length - 1));
+  return cones[idx];
+}
+
+function findConeIndexById(coneId) {
+  const cones = layoutCones();
+  return cones.findIndex((cone) => cone.cone_id === coneId);
+}
+
+function guidanceForCone(coneId) {
+  if (!state.guidance) {
+    return null;
+  }
+  return state.guidance.cones.find((cone) => cone.cone_id === coneId) || null;
+}
+
+function cameraGuidanceForCone(coneId, cameraKey) {
+  const guide = guidanceForCone(coneId);
+  if (!guide) {
+    return null;
+  }
+  return guide[cameraFieldName(cameraKey)] || null;
+}
+
 function formatPoint(point) {
   if (!point) {
     return "-";
@@ -283,11 +424,9 @@ function formatPoint(point) {
 }
 
 function countMatchedPoints() {
-  if (!state.coneLayout) {
-    return 0;
-  }
+  const cones = layoutCones();
   let count = 0;
-  for (const cone of state.coneLayout.cones) {
+  for (const cone of cones) {
     const cid = cone.cone_id;
     if (state.points.left_camera[cid] && state.points.right_camera[cid]) {
       count += 1;
@@ -296,35 +435,270 @@ function countMatchedPoints() {
   return count;
 }
 
-function selectedCone() {
-  if (!state.coneLayout || state.coneLayout.cones.length === 0) {
-    return null;
+function isConeComplete(coneId) {
+  return Boolean(state.points.left_camera[coneId] && state.points.right_camera[coneId]);
+}
+
+function isConeBlocked(coneId) {
+  const guide = guidanceForCone(coneId);
+  return Boolean(guide && guide.overall_status === "unusable");
+}
+
+function recommendedConeIds() {
+  const cones = layoutCones();
+  const validIds = new Set(cones.map((cone) => cone.cone_id));
+  if (!state.guidance) {
+    return [];
   }
-  const idx = Math.max(0, Math.min(state.selectedConeIndex, state.coneLayout.cones.length - 1));
-  return state.coneLayout.cones[idx];
+  return state.guidance.recommended_click_order.filter((coneId) => validIds.has(coneId));
+}
+
+function findBestStartingIndex() {
+  const cones = layoutCones();
+  if (cones.length === 0) {
+    return 0;
+  }
+
+  for (const coneId of recommendedConeIds()) {
+    if (!isConeComplete(coneId)) {
+      return findConeIndexById(coneId);
+    }
+  }
+
+  for (let idx = 0; idx < cones.length; idx += 1) {
+    const coneId = cones[idx].cone_id;
+    if (!isConeBlocked(coneId) && !isConeComplete(coneId)) {
+      return idx;
+    }
+  }
+
+  return 0;
+}
+
+function findNextTargetIndex(fromIndex) {
+  const cones = layoutCones();
+  if (cones.length === 0) {
+    return 0;
+  }
+
+  const currentCone = cones[Math.max(0, Math.min(fromIndex, cones.length - 1))];
+  const currentId = currentCone ? currentCone.cone_id : "";
+  const recommended = recommendedConeIds();
+  if (recommended.length > 0) {
+    const currentRecommendedIdx = recommended.indexOf(currentId);
+    for (let step = 1; step <= recommended.length; step += 1) {
+      const candidateId = recommended[(Math.max(currentRecommendedIdx, -1) + step) % recommended.length];
+      if (!isConeComplete(candidateId)) {
+        const idx = findConeIndexById(candidateId);
+        if (idx >= 0) {
+          return idx;
+        }
+      }
+    }
+  }
+
+  for (let step = 1; step <= cones.length; step += 1) {
+    const idx = (fromIndex + step + cones.length) % cones.length;
+    const candidateId = cones[idx].cone_id;
+    if (!isConeBlocked(candidateId) && !isConeComplete(candidateId)) {
+      return idx;
+    }
+  }
+
+  for (let step = 1; step <= cones.length; step += 1) {
+    const idx = (fromIndex + step + cones.length) % cones.length;
+    const candidateId = cones[idx].cone_id;
+    if (!isConeBlocked(candidateId)) {
+      return idx;
+    }
+  }
+
+  return fromIndex;
+}
+
+function stepCone(delta) {
+  const cones = layoutCones();
+  if (cones.length === 0) {
+    return;
+  }
+  state.selectedConeIndex = (state.selectedConeIndex + delta + cones.length) % cones.length;
+  renderAll();
+}
+
+function jumpToNextTarget() {
+  if (!state.coneLayout) {
+    return;
+  }
+  state.selectedConeIndex = findNextTargetIndex(state.selectedConeIndex);
+  renderAll();
+}
+
+function validationDistance(point, predictedUv) {
+  const dx = point.u - predictedUv[0];
+  const dy = point.v - predictedUv[1];
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function evaluateCameraClick(coneId, cameraKey) {
+  const point = cameraPointMap(cameraKey)[coneId];
+  const guide = cameraGuidanceForCone(coneId, cameraKey);
+
+  if (!point) {
+    return { status: "missing", label: "-", short_label: "-", distance_px: null };
+  }
+
+  if (!guide || !guide.predicted_uv) {
+    return { status: "manual", label: "manual", short_label: "manual", distance_px: null };
+  }
+
+  if (guide.visibility === "unusable") {
+    return { status: "bad", label: "bad blocked", short_label: "bad", distance_px: null };
+  }
+
+  const dist = validationDistance(point, guide.predicted_uv);
+  if (dist <= guide.warning_radius_px) {
+    return {
+      status: "good",
+      label: `good ${dist.toFixed(1)}px`,
+      short_label: `good ${dist.toFixed(1)}px`,
+      distance_px: dist,
+    };
+  }
+  if (dist <= guide.bad_radius_px) {
+    return {
+      status: "warning",
+      label: `warn ${dist.toFixed(1)}px`,
+      short_label: `warn ${dist.toFixed(1)}px`,
+      distance_px: dist,
+    };
+  }
+  return {
+    status: "bad",
+    label: `bad ${dist.toFixed(1)}px`,
+    short_label: `bad ${dist.toFixed(1)}px`,
+    distance_px: dist,
+  };
+}
+
+function aggregateValidationForCone(coneId) {
+  const left = evaluateCameraClick(coneId, "left");
+  const right = evaluateCameraClick(coneId, "right");
+  const statuses = [left.status, right.status];
+  let overall = "none";
+  if (statuses.includes("bad")) {
+    overall = "bad";
+  } else if (statuses.includes("warning")) {
+    overall = "warning";
+  } else if (statuses.includes("good")) {
+    overall = "good";
+  } else if (statuses.includes("manual")) {
+    overall = "manual";
+  }
+  return {
+    status: overall,
+    left,
+    right,
+    label:
+      left.status === "missing" && right.status === "missing"
+        ? "-"
+        : `L ${left.short_label} | R ${right.short_label}`,
+  };
+}
+
+function formatGuideStatus(coneId) {
+  const guide = guidanceForCone(coneId);
+  if (!guide) {
+    return { text: "manual", class_name: "" };
+  }
+  switch (guide.overall_status) {
+    case "seed":
+      return { text: "seed", class_name: "guide-seed" };
+    case "recommended":
+      return { text: "recommended", class_name: "guide-recommended" };
+    case "unusable":
+      return { text: "outside usable view", class_name: "guide-unusable" };
+    default: {
+      const leftVisibility = guide.left_camera.visibility;
+      const rightVisibility = guide.right_camera.visibility;
+      if (leftVisibility === "near_edge" || rightVisibility === "near_edge") {
+        return { text: "near edge", class_name: "guide-optional" };
+      }
+      return { text: "optional", class_name: "guide-optional" };
+    }
+  }
+}
+
+function updateStatusSummary() {
+  const cones = layoutCones();
+  if (cones.length === 0) {
+    el.selectedCone.textContent = "-";
+    el.fieldDimensions.textContent = "-";
+    el.matchedCount.textContent = "0";
+    el.guidanceSummary.textContent = "None";
+    el.validationSummary.textContent = "-";
+    return;
+  }
+
+  const selected = selectedCone();
+  el.selectedCone.textContent = selected ? selected.cone_id : "-";
+  el.fieldDimensions.textContent = `${state.coneLayout.field.length_m} x ${state.coneLayout.field.width_m} m`;
+  el.matchedCount.textContent = String(countMatchedPoints());
+
+  if (!state.guidance) {
+    el.guidanceSummary.textContent = "None";
+  } else {
+    const counts = { seed: 0, recommended: 0, optional: 0, unusable: 0 };
+    for (const cone of state.guidance.cones) {
+      counts[cone.overall_status] = (counts[cone.overall_status] || 0) + 1;
+    }
+    el.guidanceSummary.textContent = `${counts.recommended} targets / ${counts.seed} seed / ${counts.unusable} blocked`;
+  }
+
+  if (!state.guidance) {
+    el.validationSummary.textContent = "-";
+  } else {
+    let bad = 0;
+    let warning = 0;
+    for (const cone of cones) {
+      const aggregate = aggregateValidationForCone(cone.cone_id);
+      if (aggregate.status === "bad") {
+        bad += 1;
+      } else if (aggregate.status === "warning") {
+        warning += 1;
+      }
+    }
+    el.validationSummary.textContent = `bad ${bad} / warn ${warning}`;
+  }
 }
 
 function renderConeTable() {
   el.coneTableBody.innerHTML = "";
-  const layout = state.coneLayout;
-  if (!layout) {
-    el.selectedCone.textContent = "-";
-    el.fieldDimensions.textContent = "-";
-    el.matchedCount.textContent = "0";
+  const cones = layoutCones();
+  updateStatusSummary();
+  if (cones.length === 0) {
     return;
   }
 
-  el.fieldDimensions.textContent = `${layout.field.length_m} x ${layout.field.width_m} m`;
-  el.matchedCount.textContent = String(countMatchedPoints());
-
-  layout.cones.forEach((cone, idx) => {
-    const leftPoint = state.points.left_camera[cone.cone_id];
-    const rightPoint = state.points.right_camera[cone.cone_id];
+  cones.forEach((cone, idx) => {
+    const cid = cone.cone_id;
+    const leftPoint = state.points.left_camera[cid];
+    const rightPoint = state.points.right_camera[cid];
+    const guide = formatGuideStatus(cid);
+    const validation = aggregateValidationForCone(cid);
 
     const tr = document.createElement("tr");
     if (idx === state.selectedConeIndex) {
       tr.classList.add("active");
-      el.selectedCone.textContent = cone.cone_id;
+    }
+    const rawGuide = guidanceForCone(cid);
+    if (rawGuide && rawGuide.overall_status === "recommended" && !isConeComplete(cid)) {
+      tr.classList.add("suggested");
+    }
+    if (rawGuide && rawGuide.overall_status === "seed") {
+      tr.classList.add("seeded");
+    }
+    if (rawGuide && rawGuide.overall_status === "unusable") {
+      tr.classList.add("blocked");
     }
     tr.addEventListener("click", () => {
       state.selectedConeIndex = idx;
@@ -333,17 +707,32 @@ function renderConeTable() {
 
     const cells = [
       String(idx + 1),
-      cone.cone_id,
+      cid,
       cone.x_m.toFixed(2),
       cone.y_m.toFixed(2),
       formatPoint(leftPoint),
       formatPoint(rightPoint),
+      guide.text,
+      validation.label,
     ];
+
     cells.forEach((val, cellIdx) => {
       const td = document.createElement("td");
       td.textContent = val;
       if (cellIdx === 4 || cellIdx === 5) {
         td.className = val === "-" ? "missing" : "ok";
+      }
+      if (cellIdx === 6 && guide.class_name) {
+        td.classList.add(guide.class_name);
+      }
+      if (cellIdx === 7) {
+        if (validation.status === "good") {
+          td.classList.add("validation-good");
+        } else if (validation.status === "warning") {
+          td.classList.add("validation-warning");
+        } else if (validation.status === "bad") {
+          td.classList.add("validation-bad");
+        }
       }
       tr.appendChild(td);
     });
@@ -351,10 +740,24 @@ function renderConeTable() {
   });
 }
 
-function drawMarker(context, coneId, point, active) {
+function markerColor(status, active) {
+  if (active) {
+    return "#f7ff80";
+  }
+  if (status === "warning") {
+    return "#ffd166";
+  }
+  if (status === "bad") {
+    return "#ff7f6f";
+  }
+  return "#84f5a4";
+}
+
+function drawMarker(context, coneId, point, active, validationStatus) {
+  context.save();
   context.beginPath();
   context.arc(point.u, point.v, active ? 8 : 6, 0, Math.PI * 2);
-  context.fillStyle = active ? "#f7ff80" : "#84f5a4";
+  context.fillStyle = markerColor(validationStatus, active);
   context.fill();
   context.lineWidth = 2;
   context.strokeStyle = "rgba(6, 23, 15, 0.95)";
@@ -362,6 +765,63 @@ function drawMarker(context, coneId, point, active) {
   context.font = "15px 'IBM Plex Mono', monospace";
   context.fillStyle = "#0b2319";
   context.fillText(coneId, point.u + 10, point.v - 10);
+  context.restore();
+}
+
+function guidanceColor(overallStatus) {
+  if (overallStatus === "seed") {
+    return "#7ee3ff";
+  }
+  if (overallStatus === "recommended") {
+    return "#ff7f6f";
+  }
+  if (overallStatus === "unusable") {
+    return "#ff7f6f";
+  }
+  return "#ffd166";
+}
+
+function drawPredictedMarker(context, coneId, coneGuide, cameraGuide, active) {
+  if (!cameraGuide.predicted_uv || cameraGuide.visibility === "unusable") {
+    return;
+  }
+
+  const [u, v] = cameraGuide.predicted_uv;
+  const color = guidanceColor(coneGuide.overall_status);
+  const labelSuffix =
+    coneGuide.overall_status === "seed"
+      ? "seed"
+      : coneGuide.overall_status === "recommended"
+        ? "target"
+        : cameraGuide.visibility === "near_edge"
+          ? "edge"
+          : "";
+
+  context.save();
+  context.strokeStyle = color;
+  context.lineWidth = active ? 3 : 2;
+  context.beginPath();
+  context.moveTo(u - 9, v);
+  context.lineTo(u + 9, v);
+  context.moveTo(u, v - 9);
+  context.lineTo(u, v + 9);
+  context.stroke();
+
+  if (active) {
+    context.setLineDash([6, 4]);
+    context.beginPath();
+    context.arc(u, v, cameraGuide.warning_radius_px, 0, Math.PI * 2);
+    context.stroke();
+    context.setLineDash([]);
+  }
+
+  if (coneGuide.overall_status !== "optional" || active) {
+    context.font = "14px 'IBM Plex Mono', monospace";
+    context.fillStyle = color;
+    const label = labelSuffix ? `${coneId} ${labelSuffix}` : coneId;
+    context.fillText(label, u + 12, v - 12);
+  }
+  context.restore();
 }
 
 function drawCanvas(cameraKey) {
@@ -377,18 +837,47 @@ function drawCanvas(cameraKey) {
   context.clearRect(0, 0, canvas.width, canvas.height);
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
 
-  if (!state.coneLayout) {
+  const cones = layoutCones();
+  if (cones.length === 0) {
     return;
   }
 
   const selected = selectedCone();
-  const cameraPoints = cameraKey === "left" ? state.points.left_camera : state.points.right_camera;
-  for (const cone of state.coneLayout.cones) {
-    const point = cameraPoints[cone.cone_id];
+
+  if (state.guidance) {
+    for (const cone of cones) {
+      const guide = guidanceForCone(cone.cone_id);
+      if (!guide) {
+        continue;
+      }
+      const cameraGuide = cameraGuidanceForCone(cone.cone_id, cameraKey);
+      if (!cameraGuide) {
+        continue;
+      }
+      drawPredictedMarker(
+        context,
+        cone.cone_id,
+        guide,
+        cameraGuide,
+        Boolean(selected && selected.cone_id === cone.cone_id),
+      );
+    }
+  }
+
+  const pointMap = cameraPointMap(cameraKey);
+  for (const cone of cones) {
+    const point = pointMap[cone.cone_id];
     if (!point) {
       continue;
     }
-    drawMarker(context, cone.cone_id, point, selected && selected.cone_id === cone.cone_id);
+    const validation = evaluateCameraClick(cone.cone_id, cameraKey);
+    drawMarker(
+      context,
+      cone.cone_id,
+      point,
+      Boolean(selected && selected.cone_id === cone.cone_id),
+      validation.status,
+    );
   }
 }
 
@@ -404,16 +893,29 @@ function setPoint(cameraKey, u, v) {
     logStatus("Load cone layout first.");
     return;
   }
-  const cameraMap = cameraKey === "left" ? state.points.left_camera : state.points.right_camera;
+
+  const currentIndex = state.selectedConeIndex;
+  const cameraMap = cameraPointMap(cameraKey);
   cameraMap[cone.cone_id] = {
     u: Number(u.toFixed(2)),
     v: Number(v.toFixed(2)),
   };
-  logStatus(`Set ${cameraKey} point for ${cone.cone_id} to (${u.toFixed(1)}, ${v.toFixed(1)}).`);
 
-  if (state.coneLayout && state.selectedConeIndex < state.coneLayout.cones.length - 1) {
-    state.selectedConeIndex += 1;
+  const validation = evaluateCameraClick(cone.cone_id, cameraKey);
+  const validationNote =
+    validation.status === "missing" || validation.status === "manual"
+      ? ""
+      : ` [${validation.label}]`;
+  logStatus(`Set ${cameraKey} point for ${cone.cone_id} to (${u.toFixed(1)}, ${v.toFixed(1)}).${validationNote}`);
+
+  if (isConeComplete(cone.cone_id)) {
+    if (state.guidance) {
+      state.selectedConeIndex = findNextTargetIndex(currentIndex);
+    } else if (state.coneLayout && currentIndex < state.coneLayout.cones.length - 1) {
+      state.selectedConeIndex = currentIndex + 1;
+    }
   }
+
   renderAll();
 }
 
@@ -470,9 +972,42 @@ function buildClickPayloadObject() {
   };
 }
 
+function collectSuspiciousCones() {
+  const out = [];
+  if (!state.guidance || !state.coneLayout) {
+    return out;
+  }
+
+  for (const cone of state.coneLayout.cones) {
+    const cid = cone.cone_id;
+    const guide = guidanceForCone(cid);
+    if (!guide || guide.overall_status === "seed") {
+      continue;
+    }
+    const left = evaluateCameraClick(cid, "left");
+    const right = evaluateCameraClick(cid, "right");
+    if (left.status === "bad" || right.status === "bad") {
+      out.push({
+        cone_id: cid,
+        left_status: left.status,
+        right_status: right.status,
+      });
+    }
+  }
+  return out;
+}
+
 function createCalibrationYaml() {
   if (!state.coneLayout) {
     throw new Error("Cone layout is not loaded.");
+  }
+
+  const suspicious = collectSuspiciousCones();
+  if (suspicious.length > 0 && !el.allowBadExport.checked) {
+    const coneIds = suspicious.map((row) => row.cone_id).join(", ");
+    throw new Error(
+      `Suspicious guided clicks detected for ${coneIds}. Review the clicks or enable the export override checkbox.`,
+    );
   }
 
   const matched = [];
@@ -534,9 +1069,16 @@ function clearCurrent(cameraKey) {
   if (!cone) {
     return;
   }
-  const target = cameraKey === "left" ? state.points.left_camera : state.points.right_camera;
+  const target = cameraPointMap(cameraKey);
   delete target[cone.cone_id];
   renderAll();
+}
+
+function resetSelectionToBestStart() {
+  if (!state.coneLayout) {
+    return;
+  }
+  state.selectedConeIndex = findBestStartingIndex();
 }
 
 function initialize() {
@@ -551,13 +1093,31 @@ function initialize() {
       }
       const text = await readFileText(file);
       state.coneLayout = parseConeLayoutYaml(text);
-      state.selectedConeIndex = 0;
       state.points.left_camera = {};
       state.points.right_camera = {};
+      resetSelectionToBestStart();
       logStatus(`Loaded cone layout with ${state.coneLayout.cones.length} cones.`);
       renderAll();
     } catch (err) {
       logStatus(`Cone layout error: ${err.message}`);
+    }
+  });
+
+  el.guidanceFile.addEventListener("change", async () => {
+    try {
+      const file = el.guidanceFile.files && el.guidanceFile.files[0];
+      if (!file) {
+        return;
+      }
+      const text = await readFileText(file);
+      state.guidance = parseGuidancePayloadText(text);
+      if (state.coneLayout) {
+        resetSelectionToBestStart();
+      }
+      logStatus(`Loaded guidance JSON with ${state.guidance.recommended_click_order.length} recommended targets.`);
+      renderAll();
+    } catch (err) {
+      logStatus(`Guidance error: ${err.message}`);
     }
   });
 
@@ -569,6 +1129,9 @@ function initialize() {
       }
       const text = await readFileText(file);
       state.points = parseClickPayloadText(text);
+      if (state.coneLayout) {
+        resetSelectionToBestStart();
+      }
       logStatus("Loaded click payload.");
       renderAll();
     } catch (err) {
@@ -589,25 +1152,15 @@ function initialize() {
     }
   });
 
-  el.btnPrevCone.addEventListener("click", () => {
-    if (!state.coneLayout) {
-      return;
-    }
-    state.selectedConeIndex = Math.max(0, state.selectedConeIndex - 1);
-    renderAll();
-  });
-  el.btnNextCone.addEventListener("click", () => {
-    if (!state.coneLayout) {
-      return;
-    }
-    state.selectedConeIndex = Math.min(state.coneLayout.cones.length - 1, state.selectedConeIndex + 1);
-    renderAll();
-  });
+  el.btnPrevCone.addEventListener("click", () => stepCone(-1));
+  el.btnNextCone.addEventListener("click", () => stepCone(1));
+  el.btnNextTarget.addEventListener("click", () => jumpToNextTarget());
   el.btnClearLeft.addEventListener("click", () => clearCurrent("left"));
   el.btnClearRight.addEventListener("click", () => clearCurrent("right"));
   el.btnClearAll.addEventListener("click", () => {
     state.points.left_camera = {};
     state.points.right_camera = {};
+    resetSelectionToBestStart();
     renderAll();
     logStatus("Cleared all click points.");
   });

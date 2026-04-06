@@ -1,0 +1,502 @@
+{
+  "version": 1,
+  "generated_at_utc": "2026-04-06T08:37:13.813760+00:00",
+  "field": {
+    "length_m": 37.25,
+    "width_m": 27.75
+  },
+  "inputs": {
+    "cone_layout": "/Users/adityanair/Dev/skillytics/product_pipeline/calibration/cone_layout.template.yaml",
+    "seed_click_points": "/Users/adityanair/Dev/skillytics/product_pipeline/calibration/existing_clicks.json",
+    "field_spec": "/Users/adityanair/Dev/skillytics/product_pipeline/calibration/field_37_25x27_75.yaml",
+    "left_image": "calibration/cam0_marking_frame.png",
+    "right_image": "calibration/cam1_marking_frame.png"
+  },
+  "seed": {
+    "matched_count": 5,
+    "cone_ids": [
+      "C02",
+      "C03",
+      "C04",
+      "C06",
+      "C08"
+    ],
+    "left_rmse_m": 0.34528470039367676,
+    "right_rmse_m": 0.4756382703781128,
+    "left_inliers": 5,
+    "right_inliers": 5,
+    "left_inlier_ratio": 1.0,
+    "right_inlier_ratio": 1.0
+  },
+  "validation": {
+    "edge_margin_px": 35.0,
+    "warning_radius_px": 28.0,
+    "bad_radius_px": 56.0
+  },
+  "image_sizes": {
+    "left_camera": {
+      "width_px": 1920,
+      "height_px": 1080
+    },
+    "right_camera": {
+      "width_px": 1920,
+      "height_px": 1080
+    }
+  },
+  "recommended_click_order": [
+    "C05",
+    "C07",
+    "C09",
+    "C15"
+  ],
+  "cones": [
+    {
+      "cone_id": "C01",
+      "field_xy_m": [
+        0.0,
+        0.0
+      ],
+      "overall_status": "optional",
+      "left_camera": {
+        "predicted_uv": [
+          543.699462890625,
+          354.4006652832031
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 354.4006652832031,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          6.905431270599365,
+          313.5437927246094
+        ],
+        "visibility": "near_edge",
+        "distance_to_edge_px": 6.905431270599365,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C02",
+      "field_xy_m": [
+        9.31,
+        0.0
+      ],
+      "overall_status": "seed",
+      "left_camera": {
+        "predicted_uv": [
+          685.1934204101562,
+          335.96746826171875
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 335.96746826171875,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          170.93385314941406,
+          301.5850830078125
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 170.93385314941406,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C03",
+      "field_xy_m": [
+        18.63,
+        0.0
+      ],
+      "overall_status": "seed",
+      "left_camera": {
+        "predicted_uv": [
+          813.18115234375,
+          319.2938232421875
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 319.2938232421875,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          310.0535583496094,
+          291.4423828125
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 291.4423828125,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C04",
+      "field_xy_m": [
+        27.94,
+        0.0
+      ],
+      "overall_status": "seed",
+      "left_camera": {
+        "predicted_uv": [
+          929.2703247070312,
+          304.17022705078125
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 304.17022705078125,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          429.2998352050781,
+          282.7485656738281
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 282.7485656738281,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C05",
+      "field_xy_m": [
+        37.25,
+        0.0
+      ],
+      "overall_status": "recommended",
+      "left_camera": {
+        "predicted_uv": [
+          1035.155029296875,
+          290.37603759765625
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 290.37603759765625,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          532.7507934570312,
+          275.2063293457031
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 275.2063293457031,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C06",
+      "field_xy_m": [
+        0.0,
+        13.88
+      ],
+      "overall_status": "seed",
+      "left_camera": {
+        "predicted_uv": [
+          576.5701904296875,
+          676.9384765625
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 402.0615234375,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          60.05427169799805,
+          703.0321655273438
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 60.05427169799805,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C07",
+      "field_xy_m": [
+        12.42,
+        13.88
+      ],
+      "overall_status": "recommended",
+      "left_camera": {
+        "predicted_uv": [
+          987.9686889648438,
+          574.6612548828125
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 504.3387451171875,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          518.6506958007812,
+          576.18896484375
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 502.81103515625,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C08",
+      "field_xy_m": [
+        24.83,
+        13.88
+      ],
+      "overall_status": "seed",
+      "left_camera": {
+        "predicted_uv": [
+          1292.481689453125,
+          498.95660400390625
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 498.95660400390625,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          801.0594482421875,
+          498.0775451660156
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 498.0775451660156,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C09",
+      "field_xy_m": [
+        37.25,
+        13.88
+      ],
+      "overall_status": "recommended",
+      "left_camera": {
+        "predicted_uv": [
+          1527.309814453125,
+          440.5762939453125
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 391.690185546875,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          992.712158203125,
+          445.0683288574219
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 445.0683288574219,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C10",
+      "field_xy_m": [
+        0.0,
+        27.75
+      ],
+      "overall_status": "unusable",
+      "left_camera": {
+        "predicted_uv": [
+          400.578857421875,
+          -1049.9423828125
+        ],
+        "visibility": "unusable",
+        "distance_to_edge_px": null,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          -173.36448669433594,
+          -1007.5204467773438
+        ],
+        "visibility": "unusable",
+        "distance_to_edge_px": null,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C11",
+      "field_xy_m": [
+        9.31,
+        27.75
+      ],
+      "overall_status": "unusable",
+      "left_camera": {
+        "predicted_uv": [
+          -774.655029296875,
+          -1466.07861328125
+        ],
+        "visibility": "unusable",
+        "distance_to_edge_px": null,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          -1592.6900634765625,
+          -1778.854248046875
+        ],
+        "visibility": "unusable",
+        "distance_to_edge_px": null,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C12",
+      "field_xy_m": [
+        18.63,
+        27.75
+      ],
+      "overall_status": "unusable",
+      "left_camera": {
+        "predicted_uv": [
+          -3521.98681640625,
+          -2438.875732421875
+        ],
+        "visibility": "unusable",
+        "distance_to_edge_px": null,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          -8438.896484375,
+          -5499.43115234375
+        ],
+        "visibility": "unusable",
+        "distance_to_edge_px": null,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C13",
+      "field_xy_m": [
+        27.94,
+        27.75
+      ],
+      "overall_status": "unusable",
+      "left_camera": {
+        "predicted_uv": [
+          -17277.822265625,
+          -7309.6513671875
+        ],
+        "visibility": "unusable",
+        "distance_to_edge_px": null,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          13476.1552734375,
+          6410.3232421875
+        ],
+        "visibility": "unusable",
+        "distance_to_edge_px": null,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C14",
+      "field_xy_m": [
+        37.25,
+        27.75
+      ],
+      "overall_status": "unusable",
+      "left_camera": {
+        "predicted_uv": [
+          23850.048828125,
+          7253.2333984375
+        ],
+        "visibility": "unusable",
+        "distance_to_edge_px": null,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          5694.759765625,
+          2181.51708984375
+        ],
+        "visibility": "unusable",
+        "distance_to_edge_px": null,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C15",
+      "field_xy_m": [
+        18.63,
+        6.94
+      ],
+      "overall_status": "recommended",
+      "left_camera": {
+        "predicted_uv": [
+          920.1679077148438,
+          387.36212158203125
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 387.36212158203125,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          428.3641052246094,
+          369.7513732910156
+        ],
+        "visibility": "visible",
+        "distance_to_edge_px": 369.7513732910156,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    },
+    {
+      "cone_id": "C16",
+      "field_xy_m": [
+        18.63,
+        20.81
+      ],
+      "overall_status": "unusable",
+      "left_camera": {
+        "predicted_uv": [
+          2011.45751953125,
+          1081.6746826171875
+        ],
+        "visibility": "unusable",
+        "distance_to_edge_px": null,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      },
+      "right_camera": {
+        "predicted_uv": [
+          1502.711181640625,
+          1080.854736328125
+        ],
+        "visibility": "unusable",
+        "distance_to_edge_px": null,
+        "warning_radius_px": 28.0,
+        "bad_radius_px": 56.0
+      }
+    }
+  ]
+}

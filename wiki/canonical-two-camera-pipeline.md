@@ -8,8 +8,11 @@ source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
   - product_pipeline/src/product_pipeline/run_game.py
   - product_pipeline/src/product_pipeline/associate_global.py
+  - product_pipeline/src/product_pipeline/ball_tracking.py
   - product_pipeline/src/product_pipeline/distance_metrics.py
+  - product_pipeline/src/product_pipeline/game_analytics.py
   - product_pipeline/tests/test_e2e_smoke.py
+  - product_pipeline/tests/test_game_analytics.py
   - product_pipeline/tests/test_calibration_gate.py
   - product_pipeline/tests/test_global_association.py
 ---
@@ -18,7 +21,7 @@ source_paths:
 
 ## What It Is
 
-The canonical pipeline is the `run_game` batch flow inside `product_pipeline`. It processes one left/right video pair, solves calibration for both cameras, tracks objects per camera, associates players globally, computes distance metrics in meters, and exports a complete artifact bundle.
+The canonical pipeline is the `run_game` batch flow inside `product_pipeline`. It processes one left/right video pair, solves calibration for both cameras, tracks objects per camera, associates players globally, computes movement metrics in meters, and can optionally fuse ball tracks plus lightweight game analytics before exporting the artifact bundle.
 
 ## Why It Exists
 
@@ -40,6 +43,14 @@ This is the product system of record. It is the path that the repo’s current d
 - `--right-offset-frames`: integer frame offset used during alignment
 - `--output-dir`: output directory for local artifacts
 
+Optional integrated analytics inputs:
+
+- `--ball-weights`: enables full-pipeline ball tracking
+- `--ball-model-name`: ball detector model name
+- `--ball-config`: ball tracker preset/config JSON
+- `--ball-proximity-m`: proximity threshold for possession assignment
+- `--skip-team-detection`: disables jersey-color team assignment
+
 Common override knobs:
 
 - detection model name, mode, threshold, and class filter
@@ -54,11 +65,13 @@ The pipeline exports:
 
 - per-camera detections and local tracks
 - global track map and aligned global timeline
-- player metrics in CSV and JSON
+- player metrics in CSV and JSON, now with richer movement fields when available
 - field position timeline
 - global overlay MP4
 - field-map artifacts
-- run manifest with counts, timings, hardware, settings, and quality counters
+- optional `ball_timeline.json`
+- optional `game_analytics.json`
+- run manifest with counts, timings, hardware, settings, and quality counters, plus optional ball/team/game summaries
 
 See [[outputs-and-data-contract]] for the detailed artifact contract.
 
@@ -72,7 +85,9 @@ See [[outputs-and-data-contract]] for the detailed artifact contract.
 6. Build the left/right alignment plan from video lengths and frame offset.
 7. Associate left and right player tracks into global player IDs using shared metric-space evidence.
 8. Fuse, smooth, interpolate, segment, and clamp player trajectories before distance accumulation.
-9. Export overlays, field-map artifacts, and the full output bundle.
+9. Optionally run ball tracking on each camera, fuse the aligned ball timeline, and compute possession/pass analytics.
+10. Optionally detect teams and merge `team_id` plus player-level game analytics into the player metrics.
+11. Export overlays, field-map artifacts, optional ball/game artifacts, and the full output bundle.
 
 ## Important Constraints
 
@@ -82,10 +97,13 @@ See [[outputs-and-data-contract]] for the detailed artifact contract.
 - Same-frame dual-camera observations are fused in shared field space.
 - Gaps longer than the configured limit split trajectory segments instead of being interpolated through.
 - Calibration fails hard when either camera exceeds the configured reprojection RMSE threshold.
+- Ball tracking is optional in the canonical run and only activates when `--ball-weights` is provided.
+- The cloud API/worker path is still documented primarily around the core batch inputs; newer local ball/team options are part of the code path but are not yet prominently surfaced in the API examples.
 
 ## Living Spec Signals
 
 - `test_e2e_smoke.py` asserts the main output bundle exists and includes field-map artifacts.
+- `test_game_analytics.py` covers possession, touches, passes, and team-level summary behavior.
 - `test_calibration_gate.py` asserts bad calibration hard-fails the run.
 - `test_global_association.py` asserts mutual-best global association behavior for paired tracks.
 
@@ -95,8 +113,10 @@ See [[outputs-and-data-contract]] for the detailed artifact contract.
 - [../product_pipeline/PRODUCT_DECISIONS.md](../product_pipeline/PRODUCT_DECISIONS.md)
 - [../product_pipeline/src/product_pipeline/run_game.py](../product_pipeline/src/product_pipeline/run_game.py)
 - [../product_pipeline/src/product_pipeline/associate_global.py](../product_pipeline/src/product_pipeline/associate_global.py)
+- [../product_pipeline/src/product_pipeline/ball_tracking.py](../product_pipeline/src/product_pipeline/ball_tracking.py)
 - [../product_pipeline/src/product_pipeline/distance_metrics.py](../product_pipeline/src/product_pipeline/distance_metrics.py)
+- [../product_pipeline/src/product_pipeline/game_analytics.py](../product_pipeline/src/product_pipeline/game_analytics.py)
 - [../product_pipeline/tests/test_e2e_smoke.py](../product_pipeline/tests/test_e2e_smoke.py)
+- [../product_pipeline/tests/test_game_analytics.py](../product_pipeline/tests/test_game_analytics.py)
 - [../product_pipeline/tests/test_calibration_gate.py](../product_pipeline/tests/test_calibration_gate.py)
 - [../product_pipeline/tests/test_global_association.py](../product_pipeline/tests/test_global_association.py)
-

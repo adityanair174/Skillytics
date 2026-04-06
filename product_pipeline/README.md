@@ -279,6 +279,25 @@ Use it by serving the folder:
 
 Then open `http://localhost:5174`.
 
+For a safer minimal-click calibration workflow, first generate seeded guidance from the trusted 5-point baseline:
+
+```bash
+cd /Users/adityanair/Dev/skillytics/product_pipeline
+
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.calibration_guidance prepare \
+  --left-image /Users/adityanair/Dev/skillytics/product_pipeline/calibration/cam0_marking_frame.png \
+  --right-image /Users/adityanair/Dev/skillytics/product_pipeline/calibration/cam1_marking_frame.png \
+  --out-json /tmp/calibration_guidance.json
+```
+
+Then load:
+- `calibration/cone_layout.template.yaml`
+- `calibration/existing_clicks.json`
+- `/tmp/calibration_guidance.json`
+- the left/right frame images
+
+Use `Next Target` to reclick only recommended visible cones and avoid far-field cones that are outside the usable view.
+
 ## AWS Notes
 
 Primary runtime target is AWS GPU instances. Default model is `rfdetr-large`.
