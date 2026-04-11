@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterable, List
 
 
 REQUIRED_OUTPUTS = [
@@ -31,14 +31,28 @@ def _write_csv(path: Path, rows: List[Dict[str, Any]], fieldnames: List[str]) ->
             writer.writerow({k: row.get(k) for k in fieldnames})
 
 
-def _build_field_positions_timeline(global_timeline: Dict[str, Any]) -> Dict[str, Any]:
+def _build_field_positions_timeline(
+    global_timeline: Dict[str, Any],
+    camera_filter: str | None = None,
+    allowed_projection_qualities: Iterable[str] | None = None,
+) -> Dict[str, Any]:
+    allowed = (
+        {str(value) for value in allowed_projection_qualities}
+        if allowed_projection_qualities is not None
+        else None
+    )
     frames_out: List[Dict[str, Any]] = []
     for frame in global_timeline.get("frames", []):
         players: List[Dict[str, Any]] = []
         for track in frame.get("tracks", []):
+            if camera_filter and str(track.get("camera_id", "unknown")) != camera_filter:
+                continue
             gid = track.get("global_player_id")
             xy = track.get("field_xy_m")
             if gid is None or not xy:
+                continue
+            quality = str(track.get("projection_quality") or "exact")
+            if allowed is not None and quality not in allowed:
                 continue
             players.append(
                 {
@@ -47,6 +61,13 @@ def _build_field_positions_timeline(global_timeline: Dict[str, Any]) -> Dict[str
                     "x_m": float(xy[0]),
                     "y_m": float(xy[1]),
                     "score": float(track.get("score", 0.0)),
+                    "x_m_unclamped": float(track["field_xy_m_unclamped"][0]) if track.get("field_xy_m_unclamped") else None,
+                    "y_m_unclamped": float(track["field_xy_m_unclamped"][1]) if track.get("field_xy_m_unclamped") else None,
+                    "projection_quality": quality,
+                    "projection_support_score": track.get("projection_support_score"),
+                    "inside_anchor_hull": track.get("inside_anchor_hull"),
+                    "distance_to_anchor_hull_px": track.get("distance_to_anchor_hull_px"),
+                    "below_anchor_band_px": track.get("below_anchor_band_px"),
                 }
             )
 
@@ -77,6 +98,8 @@ def export_output_bundle(
     manifest: Dict[str, Any],
     ball_timeline: List[Dict[str, Any]] | None = None,
     game_analytics: Dict[str, Any] | None = None,
+    field_positions_camera_filter: str | None = None,
+    field_positions_allowed_projection_qualities: Iterable[str] | None = None,
 ) -> Dict[str, str]:
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -93,7 +116,14 @@ def export_output_bundle(
     _write_json(left_path, left_detections)
     _write_json(right_path, right_detections)
     _write_json(timeline_path, global_timeline)
-    _write_json(field_positions_path, _build_field_positions_timeline(global_timeline))
+    _write_json(
+        field_positions_path,
+        _build_field_positions_timeline(
+            global_timeline,
+            camera_filter=field_positions_camera_filter,
+            allowed_projection_qualities=field_positions_allowed_projection_qualities,
+        ),
+    )
     _write_json(metrics_json_path, player_metrics)
     if field_map_timeline is not None:
         _write_json(field_map_timeline_path, field_map_timeline)

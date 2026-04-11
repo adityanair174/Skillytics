@@ -1,0 +1,100 @@
+---
+type: concept
+title: Calibration Evolution
+slug: wiki/research/calibration-evolution
+tags:
+- skillytics
+- wiki
+- research
+- mixed
+wiki_title: Calibration Evolution
+wiki_page_type: research
+wiki_status: mixed
+wiki_updated: 2026-04-06
+wiki_summary: How the repo moved from loose manual calibration toward seeded guidance and validation.
+wiki_source_paths:
+- product_pipeline/calibration/README.md
+- product_pipeline/src/product_pipeline/calibration_guidance.py
+- product_pipeline/web/calibration_tool/index.html
+- product_pipeline/tests/test_calibration_guidance.py
+wiki_artifact_paths:
+- product_pipeline/calibration/calibration_points_5pt_backup.yaml
+- product_pipeline/calibration/calibration_points_16pt.yaml
+- product_pipeline/calibration/calibration_points.yaml
+- product_pipeline/calibration/calibration_guidance.json
+- product_pipeline/calibration/existing_clicks.json
+wiki_source_path: wiki/research/calibration-evolution.md
+---
+
+# Calibration Evolution
+
+## What This Page Answers
+
+This page answers what the repo learned about calibration quality, why the workflow changed, and what the current “good calibration” philosophy really is.
+
+## Current Truth
+
+The repo now treats calibration as a guided reliability problem, not just a click-capture problem. The browser tool still records human clicks, but the workflow around it has changed substantially.
+
+## Earlier Pattern
+
+Earlier calibration behavior leaned toward:
+
+- collect more points
+- spread points across the field
+- trust coverage as a proxy for quality
+
+That sounds reasonable, but in practice it struggled with:
+
+- cone identity ambiguity
+- far-field visibility limits
+- warped perspective near edges
+- higher risk of clicking the wrong correspondence while still producing a formally solvable homography
+
+## Turning Point
+
+The workspace now preserves the turning point in artifacts:
+
+- `calibration_points_5pt_backup.yaml`: small but trusted seed
+- `calibration_points_16pt.yaml`: bigger but noisy set
+- `calibration_guidance.json`: projected guide data from the trusted seed
+
+This combination captures the repo’s lesson clearly: bigger point sets are not inherently better.
+
+## Current Workflow
+
+The current workflow adds two key ideas:
+
+### Seed first
+
+Start from trusted clicks and a seed homography.
+
+### Guide and validate
+
+Use the seed to project recommended cones into both images, then validate new clicks against prediction distance and provisional solve quality.
+
+This changed the browser tool from a generic point collector into a guided calibration assistant.
+
+## Current Workspace Result
+
+The active calibration in this workspace is now a validated 10-point set. It improved the solve relative to the trusted 5-point seed:
+
+- left RMSE `0.345m` -> `0.249m`
+- right RMSE `0.476m` -> `0.342m`
+
+That matters because it shows the new workflow is not just more restrictive; it is more effective.
+
+## Practical Calibration Philosophy Now
+
+The repo’s current calibration philosophy is:
+
+- trust seed quality over point count
+- add only the next cones the geometry actually supports
+- reject suspicious clicks explicitly
+- keep negative examples around so the lesson is visible
+
+## Read Next
+
+- [[calibration]]
+- [[experiment-history]]
+- [[current-state]]

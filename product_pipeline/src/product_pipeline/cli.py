@@ -8,6 +8,7 @@ from . import (
     calibration_debug,
     calibration_forensics,
     calibration_rebuild,
+    projection_audit,
     run_game,
 )
 
@@ -25,6 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("calibration-debug", help="Export calibration reprojection and projection QA overlays")
     sub.add_parser("calibration-forensics", help="Audit a suspect calibration YAML against the accepted baseline")
     sub.add_parser("calibration-rebuild", help="Evaluate one repeated-click calibration rebuild candidate")
+    sub.add_parser("projection-audit", help="Audit projected field truth against known marker clicks")
     sub.add_parser("run-worker", help="Run SQS worker for cloud jobs")
     sub.add_parser("run-api", help="Run FastAPI backend for job orchestration")
 
@@ -42,6 +44,8 @@ def main(argv: list[str] | None = None) -> int:
         return calibration_forensics.main(remaining)
     if args.command == "calibration-rebuild":
         return calibration_rebuild.main(remaining)
+    if args.command == "projection-audit":
+        return projection_audit.main(remaining)
     if args.command == "run-worker":
         from . import job_worker
 

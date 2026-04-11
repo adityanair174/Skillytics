@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Iterable, List, Tuple
 
 import cv2
 import numpy as np
@@ -22,12 +22,33 @@ def _camera_weight(camera_id: str, camera_rmse_m: Dict[str, float] | None) -> fl
     return 1.0 / max(rmse, 0.05)
 
 
+def _projection_quality_rank(value: str | None) -> int:
+    quality = str(value or "exact")
+    if quality == "exact":
+        return 2
+    if quality == "degraded":
+        return 1
+    return 0
+
+
+def _observation_weight(row: Dict[str, Any], camera_rmse_m: Dict[str, float] | None) -> float:
+    cam = str(row.get("camera_id", "unknown"))
+    score = max(float(row.get("score", 0.0)), 0.05)
+    support_score = max(float(row.get("projection_support_score", 1.0)), 0.05)
+    return _camera_weight(cam, camera_rmse_m) * score * support_score
+
+
 def _fuse_frame_tracks(
     tracks: List[Dict[str, Any]],
     camera_rmse_m: Dict[str, float] | None = None,
-) -> List[Dict[str, Any]]:
+    max_exact_fuse_distance_m: float = 2.0,
+    camera_filter: str | None = None,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     grouped: Dict[int, List[Dict[str, Any]]] = {}
     for track in tracks:
+        # If camera_filter is set, only keep tracks from that camera.
+        if camera_filter and str(track.get("camera_id", "")) != camera_filter:
+            continue
         gid = track.get("global_player_id")
         xy = track.get("field_xy_m")
         if gid is None or not xy:
@@ -37,54 +58,100 @@ def _fuse_frame_tracks(
         grouped.setdefault(int(gid), []).append(track)
 
     players: List[Dict[str, Any]] = []
+    exact_count = 0
+    degraded_count = 0
+    unsupported_count = 0
     for gid in sorted(grouped.keys()):
         obs = grouped[gid]
+        exact_obs = [row for row in obs if str(row.get("projection_quality") or "exact") == "exact"]
+        degraded_obs = [row for row in obs if str(row.get("projection_quality")) == "degraded"]
+
+        chosen_obs: List[Dict[str, Any]] = []
+        projection_quality = "unsupported"
+        if len(exact_obs) >= 2:
+            left_xy = np.asarray(exact_obs[0]["field_xy_m"], dtype=np.float64)
+            right_xy = np.asarray(exact_obs[1]["field_xy_m"], dtype=np.float64)
+            if float(np.linalg.norm(left_xy - right_xy)) <= float(max_exact_fuse_distance_m):
+                chosen_obs = exact_obs
+            else:
+                chosen_obs = [max(exact_obs, key=lambda row: _observation_weight(row, camera_rmse_m))]
+            projection_quality = "exact"
+        elif len(exact_obs) == 1:
+            chosen_obs = exact_obs
+            projection_quality = "exact"
+        elif len(degraded_obs) >= 1:
+            chosen_obs = [max(degraded_obs, key=lambda row: _observation_weight(row, camera_rmse_m))]
+            projection_quality = "degraded"
+
+        if not chosen_obs:
+            unsupported_count += 1
+            continue
+
         weights: List[float] = []
         xs: List[float] = []
         ys: List[float] = []
-        cameras: List[str] = []
-        for row in obs:
-            cam = str(row.get("camera_id", "unknown"))
-            score = max(float(row.get("score", 0.0)), 0.05)
-            w = _camera_weight(cam, camera_rmse_m) * score
+        source_cameras: List[str] = []
+        support_scores: List[float] = []
+        for row in chosen_obs:
+            w = _observation_weight(row, camera_rmse_m)
             x_m = float(row["field_xy_m"][0])
             y_m = float(row["field_xy_m"][1])
             weights.append(w)
             xs.append(x_m)
             ys.append(y_m)
-            cameras.append(cam)
+            source_cameras.append(str(row.get("camera_id", "unknown")))
+            support_scores.append(float(row.get("projection_support_score", 1.0)))
 
         total_w = float(sum(weights))
         if total_w <= 0.0:
+            unsupported_count += 1
             continue
         x_fused = float(sum(w * x for w, x in zip(weights, xs)) / total_w)
         y_fused = float(sum(w * y for w, y in zip(weights, ys)) / total_w)
-        camera_ids = sorted(set(cameras))
+        camera_ids = sorted(set(source_cameras))
         camera_support = "both" if len(camera_ids) > 1 else camera_ids[0]
+        fused_support_score = float(sum(w * s for w, s in zip(weights, support_scores)) / total_w)
+
+        if projection_quality == "exact":
+            exact_count += 1
+        else:
+            degraded_count += 1
 
         players.append(
             {
                 "global_player_id": int(gid),
                 "x_m": x_fused,
                 "y_m": y_fused,
+                "projection_quality": projection_quality,
+                "support_score": fused_support_score,
                 "camera_ids": camera_ids,
                 "camera_support": camera_support,
+                "source_cameras": camera_ids,
                 "observation_count": len(obs),
             }
         )
 
-    return players
+    return players, {
+        "exact": int(exact_count),
+        "degraded": int(degraded_count),
+        "unsupported": int(unsupported_count),
+        "total_groups": int(len(grouped)),
+    }
 
 
 def build_field_map_timeline(
     global_timeline: Dict[str, Any],
     camera_rmse_m: Dict[str, float] | None = None,
+    max_exact_fuse_distance_m: float = 2.0,
+    camera_filter: str | None = None,
 ) -> Dict[str, Any]:
     frames_out: List[Dict[str, Any]] = []
     for frame in global_timeline.get("frames", []):
-        players = _fuse_frame_tracks(
+        players, player_counts = _fuse_frame_tracks(
             tracks=list(frame.get("tracks", [])),
             camera_rmse_m=camera_rmse_m,
+            max_exact_fuse_distance_m=float(max_exact_fuse_distance_m),
+            camera_filter=camera_filter,
         )
         frames_out.append(
             {
@@ -92,6 +159,7 @@ def build_field_map_timeline(
                 "left_frame_index": int(frame.get("left_frame_index", -1)),
                 "right_frame_index": int(frame.get("right_frame_index", -1)),
                 "players": players,
+                "player_counts": player_counts,
             }
         )
 
@@ -99,9 +167,72 @@ def build_field_map_timeline(
         "alignment": global_timeline.get("alignment", {}),
         "frames": frames_out,
         "fusion": {
-            "mode": "confidence_weighted",
+            "mode": "support_aware_confidence_weighted",
             "camera_rmse_m": dict(camera_rmse_m or {}),
+            "max_exact_fuse_distance_m": float(max_exact_fuse_distance_m),
         },
+    }
+
+
+def filter_field_map_timeline(
+    field_map_timeline: Dict[str, Any],
+    allowed_qualities: Iterable[str],
+) -> Dict[str, Any]:
+    allowed = {str(value) for value in allowed_qualities}
+    frames_out: List[Dict[str, Any]] = []
+    for frame in field_map_timeline.get("frames", []):
+        players = [
+            dict(player)
+            for player in frame.get("players", [])
+            if str(player.get("projection_quality") or "exact") in allowed
+        ]
+        counts = {"exact": 0, "degraded": 0, "unsupported": int(frame.get("player_counts", {}).get("unsupported", 0))}
+        for player in players:
+            quality = str(player.get("projection_quality") or "exact")
+            counts[quality] = counts.get(quality, 0) + 1
+        frames_out.append(
+            {
+                "aligned_frame_index": int(frame.get("aligned_frame_index", -1)),
+                "left_frame_index": int(frame.get("left_frame_index", -1)),
+                "right_frame_index": int(frame.get("right_frame_index", -1)),
+                "players": players,
+                "player_counts": counts,
+            }
+        )
+    return {
+        "alignment": field_map_timeline.get("alignment", {}),
+        "frames": frames_out,
+        "fusion": dict(field_map_timeline.get("fusion", {})),
+    }
+
+
+def field_map_timeline_to_track_timeline(field_map_timeline: Dict[str, Any]) -> Dict[str, Any]:
+    frames_out: List[Dict[str, Any]] = []
+    for frame in field_map_timeline.get("frames", []):
+        tracks: List[Dict[str, Any]] = []
+        for player in frame.get("players", []):
+            tracks.append(
+                {
+                    "camera_id": str(player.get("camera_support", "fused")),
+                    "frame_index": int(frame.get("aligned_frame_index", -1)),
+                    "aligned_frame_index": int(frame.get("aligned_frame_index", -1)),
+                    "global_player_id": int(player["global_player_id"]),
+                    "field_xy_m": [float(player["x_m"]), float(player["y_m"])],
+                    "score": float(player.get("support_score", 1.0)),
+                    "projection_quality": str(player.get("projection_quality") or "exact"),
+                }
+            )
+        frames_out.append(
+            {
+                "aligned_frame_index": int(frame.get("aligned_frame_index", -1)),
+                "left_frame_index": int(frame.get("left_frame_index", -1)),
+                "right_frame_index": int(frame.get("right_frame_index", -1)),
+                "tracks": tracks,
+            }
+        )
+    return {
+        "alignment": field_map_timeline.get("alignment", {}),
+        "frames": frames_out,
     }
 
 
@@ -160,9 +291,11 @@ def export_field_map_overlay(
     pixels_per_meter: float = 28.0,
     margin_px: int = 42,
     ball_timeline: List[Dict[str, Any]] | None = None,
+    allowed_projection_qualities: Iterable[str] | None = ("exact",),
 ) -> Dict[str, Any]:
     frames = list(field_map_timeline.get("frames", []))
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    allowed = {str(value) for value in (allowed_projection_qualities or ("exact",))}
 
     base = _build_field_canvas(
         field_spec=field_spec,
@@ -197,6 +330,9 @@ def export_field_map_overlay(
 
         for player in players:
             gid = int(player["global_player_id"])
+            projection_quality = str(player.get("projection_quality") or "exact")
+            if projection_quality != "exact" or projection_quality not in allowed:
+                continue
             px, py = _field_to_pixel(
                 x_m=float(player["x_m"]),
                 y_m=float(player["y_m"]),
@@ -222,6 +358,9 @@ def export_field_map_overlay(
 
         for player in players:
             gid = int(player["global_player_id"])
+            projection_quality = str(player.get("projection_quality") or "exact")
+            if projection_quality not in allowed:
+                continue
             px, py = _field_to_pixel(
                 x_m=float(player["x_m"]),
                 y_m=float(player["y_m"]),
@@ -230,15 +369,25 @@ def export_field_map_overlay(
                 pixels_per_meter=pixels_per_meter,
             )
             color = _color_for_global_id(gid)
-            cv2.circle(canvas, (px, py), 6, color, -1)
+            if projection_quality == "degraded":
+                faded = tuple(int(0.45 * c + 90) for c in color)
+                cv2.circle(canvas, (px, py), 4, faded, -1)
+                label = f"G:{gid}?"
+                label_color = faded
+                thickness = 1
+            else:
+                cv2.circle(canvas, (px, py), 6, color, -1)
+                label = f"G:{gid}"
+                label_color = color
+                thickness = 2
             cv2.putText(
                 canvas,
-                f"G:{gid}",
+                label,
                 (px + 8, py - 8),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.5,
-                color,
-                2,
+                label_color,
+                thickness,
             )
 
         # Draw ball

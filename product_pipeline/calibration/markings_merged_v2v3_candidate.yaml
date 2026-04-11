@@ -1,0 +1,65 @@
+field:
+  length_m: 37.25
+  width_m: 27.75
+left_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  cone_ids:
+    - M_y00_x00
+    - M_y00_x30
+    - M_y00_x37_25
+    - M_y10_x05
+    - M_y10_x15
+    - M_y10_x25
+    - M_y20_x15
+    - M_y20_x25
+  image_points:
+    - [689.08, 331.97]     # M_y00_x00 — from v2 (left-side anchor)
+    - [1540.12, 282.03]    # M_y00_x30 — shared
+    - [1719.75, 287.90]    # M_y00_x37_25 — from v3 re-click (was outlier in v2)
+    - [653.74, 433.32]     # M_y10_x05 — from v2 (left-side anchor)
+    - [1036.56, 402.48]    # M_y10_x15 — shared
+    - [1490.06, 390.72]    # M_y10_x25 — shared
+    - [904.05, 708.00]     # M_y20_x15 — shared
+    - [1719.75, 693.32]    # M_y20_x25 — shared
+  field_points_m:
+    - [0.0, 0.0]
+    - [30.0, 0.0]
+    - [37.25, 0.0]
+    - [5.0, 10.0]
+    - [15.0, 10.0]
+    - [25.0, 10.0]
+    - [15.0, 20.0]
+    - [25.0, 20.0]
+right_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  cone_ids:
+    - M_y00_x00
+    - M_y00_x30
+    - M_y00_x37_25
+    - M_y10_x05
+    - M_y10_x15
+    - M_y10_x25
+    - M_y20_x15
+    - M_y20_x25
+  image_points:
+    - [176.69, 302.59]     # M_y00_x00 — from v2 (left-side anchor)
+    - [1042.45, 296.72]    # M_y00_x30 — shared
+    - [1216.20, 311.40]    # M_y00_x37_25 — from v3 re-click (was outlier in v2)
+    - [129.57, 418.63]     # M_y10_x05 — from v2 (left-side anchor)
+    - [533.01, 393.66]     # M_y10_x15 — shared
+    - [986.50, 396.60]     # M_y10_x25 — shared
+    - [397.55, 722.69]     # M_y20_x15 — shared
+    - [1213.25, 666.88]    # M_y20_x25 — shared
+  field_points_m:
+    - [0.0, 0.0]
+    - [30.0, 0.0]
+    - [37.25, 0.0]
+    - [5.0, 10.0]
+    - [15.0, 10.0]
+    - [25.0, 10.0]
+    - [15.0, 20.0]
+    - [25.0, 20.0]

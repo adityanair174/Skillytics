@@ -2,8 +2,8 @@
 title: Outputs And Data Contract
 page_type: workflow
 status: canonical
-updated: 2026-04-06
-summary: Stable meaning of the main artifacts produced by the canonical product run.
+updated: 2026-04-12
+summary: Stable meaning of the main artifacts produced by the canonical product run and how manifests feed the repo-local experiment brain.
 source_paths:
   - product_pipeline/README.md
   - product_pipeline/src/product_pipeline/report_export.py
@@ -81,6 +81,16 @@ When ball tracking is enabled, the `ball_tracking` section now records provenanc
 - `config_path`
 - per-camera and fused detected-frame totals
 
+## Brain Feed Semantics
+
+`run_manifest.json` is also the source record for Skillytics Brain v1. The manual `product-brain` workflow reads checked-in or freshly generated manifests and turns them into:
+
+- one run page per output directory under `brain/sources/pipeline-runs/`
+- rollup pages for calibration, model, and benchmark history under `brain/concepts/`
+- a searchable experiment-memory layer that stays outside the canonical runtime path
+
+This does not change the run output contract. The brain is downstream of the manifest, not part of the manifest-writing path.
+
 ## What To Read First When A Run Looks Wrong
 
 1. `distance_quality`
@@ -102,6 +112,7 @@ This order matters because a run can “finish” while still being analytically
 - the player metrics schema is partly dynamic and only includes columns that actually exist in the computed rows
 - optional ball/game outputs are presence-dependent; do not assume they exist in every run
 - the manifest is the main status surface for both humans and the worker/API flow
+- the manifest is also the stable import surface for `product-brain`; if its shape changes, the brain writer should be updated deliberately
 - exact ball-weight provenance is only guaranteed for runs produced after the 2026-04-06 manifest update
 - tests treat this artifact bundle as part of the living product contract
 

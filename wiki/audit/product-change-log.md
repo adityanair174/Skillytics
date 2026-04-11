@@ -2,8 +2,8 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-04-06
-summary: Append-only log of major product, pipeline, calibration, model, and benchmark changes.
+updated: 2026-04-12
+summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
   - product_pipeline/README.md
@@ -21,6 +21,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-04-12] brain-v1 | Added repo-local experiment brain workflow
+
+- change_type: `product`
+- summary: Added Skillytics Brain v1 as a generated experiment-memory layer driven by `run_manifest.json` plus a normalized mirror of selected wiki pages, while keeping `run_game.py` unchanged.
+- affected_areas: [[wiki/current-state]], [[wiki/core/outputs-and-data-contract]]
+- decision_refs: none
+- evidence: [brain_writer.py](../../product_pipeline/src/product_pipeline/brain_writer.py), [test_brain_writer.py](../../product_pipeline/tests/test_brain_writer.py), [product_pipeline README](../../product_pipeline/README.md)
 
 ## [2026-04-06] baseline | Canonical two-camera batch decision backfilled
 

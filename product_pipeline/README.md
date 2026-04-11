@@ -49,6 +49,31 @@ python -m product_pipeline.run_game \
 ./scripts/run_game.sh --left-video ... --right-video ... --calibration-points ... --field-spec ... --output-dir ...
 ```
 
+## Skillytics Brain V1
+
+The repo now includes a generated `brain/` layer for experiment memory. This does not change the canonical run path and does not add a runtime dependency to `run_game.py`.
+
+Use it like this:
+
+```bash
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.brain_writer bootstrap
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.brain_writer record-run \
+  --manifest /Users/adityanair/Dev/skillytics/output/smoke_30s/run_manifest.json
+```
+
+If Bun and gBrain are installed locally, import the generated pages with:
+
+```bash
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.brain_writer import-gbrain
+```
+
+The split of responsibility is:
+
+- `wiki/`: curated, canonical human knowledge
+- `brain/`: generated operational memory built from run manifests and selected wiki mirrors
+
+The current v1 brain mirrors a fixed allowlist of wiki pages and generates run pages plus rollups for calibration, model, and benchmark history.
+
 ## Calibration Notes
 
 Use [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml) as the current best checked-in calibration baseline.

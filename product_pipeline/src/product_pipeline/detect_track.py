@@ -42,12 +42,16 @@ class VideoDetectorTracker:
         from rfdetr.util.coco_classes import COCO_CLASSES
 
         model_key = self.model_name.lower()
+        init_kwargs: Dict[str, Any] = {}
+        local_pretrain = self._resolve_local_pretrain_weights(model_key)
+        if local_pretrain is not None:
+            init_kwargs["pretrain_weights"] = str(local_pretrain)
         if model_key == "rfdetr-nano":
-            model = RFDETRNano()
+            model = RFDETRNano(**init_kwargs)
         elif model_key == "rfdetr-large":
-            model = RFDETRLarge()
+            model = RFDETRLarge(**init_kwargs)
         elif model_key == "rfdetr-base":
-            model = RFDETRBase()
+            model = RFDETRBase(**init_kwargs)
         else:
             raise ValueError(
                 f"Unsupported model '{self.model_name}'. Use rfdetr-nano, rfdetr-base, or rfdetr-large"
@@ -76,6 +80,20 @@ class VideoDetectorTracker:
         self._sv = sv
         self._coco_classes = COCO_CLASSES
         self._class_ids = class_ids
+
+    @staticmethod
+    def _resolve_local_pretrain_weights(model_key: str) -> Path | None:
+        repo_root = Path(__file__).resolve().parents[3]
+        candidates_by_model = {
+            "rfdetr-large": ["rf-detr-large-2026.pth", "rf-detr-large.pth"],
+            "rfdetr-base": ["rf-detr-base-2026.pth", "rf-detr-base.pth"],
+            "rfdetr-nano": ["rf-detr-nano-2026.pth", "rf-detr-nano.pth"],
+        }
+        for name in candidates_by_model.get(model_key, []):
+            candidate = repo_root / name
+            if candidate.exists():
+                return candidate
+        return None
 
     def _new_tracker(self):
         from trackers import ByteTrackTracker

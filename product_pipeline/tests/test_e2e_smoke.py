@@ -50,16 +50,31 @@ def test_e2e_smoke(tmp_path: Path) -> None:
     assert manifest["distance_quality"]["runtime_video_sizes_px"]["left_camera"] == {"width_px": 320, "height_px": 240}
     assert manifest["distance_quality"]["calibration_image_size_matches_runtime"]["left_camera"] is True
     assert manifest["distance_quality"]["calibration_image_size_matches_runtime"]["right_camera"] is True
+    assert manifest["distance_quality"]["analytics_projection_quality"] == "exact_only"
+    assert "projection_support" in manifest
+    assert "exact_pct" in manifest["projection_support"]
+    assert "degraded_pct" in manifest["projection_support"]
+    assert "unsupported_pct" in manifest["projection_support"]
+    assert manifest["field_map"]["camera_filter"] == "left"
+    assert manifest["field_map"]["render_projection_qualities"] == ["exact"]
 
     field_positions = json.loads((out_dir / "field_positions_timeline.json").read_text(encoding="utf-8"))
     assert "frames" in field_positions
     assert field_positions["frames"]
     assert "players" in field_positions["frames"][0]
+    if field_positions["frames"][0]["players"]:
+        player = field_positions["frames"][0]["players"][0]
+        assert player["camera_id"] == "left"
+        assert "projection_quality" in player
+        assert "projection_support_score" in player
 
     field_map_timeline = json.loads((out_dir / "field_map_timeline.json").read_text(encoding="utf-8"))
     assert "frames" in field_map_timeline
     assert field_map_timeline["frames"]
     assert "players" in field_map_timeline["frames"][0]
+    assert "player_counts" in field_map_timeline["frames"][0]
+    if field_map_timeline["frames"][0]["players"]:
+        assert "projection_quality" in field_map_timeline["frames"][0]["players"][0]
 
     assert (out_dir / "global_overlay.mp4").stat().st_size > 0
     assert (out_dir / "field_map_overlay.mp4").stat().st_size > 0
@@ -80,8 +95,9 @@ def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypat
         homography_img_to_field,
         field_spec,
         config=None,
+        camera_intrinsics=None,
     ):
-        del video_path, weights_path, model_name, homography_img_to_field, field_spec, config
+        del video_path, weights_path, model_name, homography_img_to_field, field_spec, config, camera_intrinsics
         return {
             "camera_id": camera_id,
             "fps": 30.0,

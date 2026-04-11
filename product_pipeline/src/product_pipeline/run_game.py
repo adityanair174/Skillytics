@@ -17,14 +17,23 @@ from .ball_tracking import (
     load_ball_track_config,
     run_ball_tracking_single_camera,
 )
-from .calibrate_field import load_field_spec, solve_field_calibration
+from .calibrate_field import load_calibration_points_payload, load_field_spec, solve_field_calibration
 from .calibration_guidance import validate_candidate_calibration_points
 from .detect_track import VideoDetectorTracker
 from .distance_metrics import compute_player_metrics_with_quality
-from .field_map_export import build_field_map_timeline, export_field_map_overlay
+from .field_map_export import (
+    build_field_map_timeline,
+    export_field_map_overlay,
+    field_map_timeline_to_track_timeline,
+    filter_field_map_timeline,
+)
 from .game_analytics import compute_game_analytics
 from .io_models import now_utc_iso
-from .metric_projection import project_detections_to_field
+from .metric_projection import (
+    build_projection_support_reference,
+    project_detections_to_field,
+    summarize_projection_support,
+)
 from .overlay_export import export_global_overlay
 from .report_export import export_output_bundle
 from .team_detection import detect_teams
@@ -194,6 +203,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     t0 = time.time()
     field_spec = load_field_spec(args.field_spec)
     calibration = solve_field_calibration(args.calibration_points, args.field_spec)
+    calibration_points_payload = load_calibration_points_payload(args.calibration_points)
+    projection_support_reference = build_projection_support_reference(calibration_points_payload)
     timings["calibration_solve"] = time.time() - t0
     left_rmse = float(calibration["left_camera"]["reprojection_rmse_m"])
     right_rmse = float(calibration["right_camera"]["reprojection_rmse_m"])
@@ -224,8 +235,29 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     t0 = time.time()
     left_h = np.asarray(calibration["left_camera"]["homography_img_to_field"], dtype=np.float64)
     right_h = np.asarray(calibration["right_camera"]["homography_img_to_field"], dtype=np.float64)
-    project_detections_to_field(left_detections, left_h, field_spec, clamp=True)
-    project_detections_to_field(right_detections, right_h, field_spec, clamp=True)
+
+    # Load camera intrinsics for lens undistortion (if present alongside calibration)
+    intrinsics_path = args.calibration_points.parent / "camera_intrinsics.json"
+    camera_intrinsics: Dict[str, Any] = {}
+    if intrinsics_path.exists():
+        camera_intrinsics = json.loads(intrinsics_path.read_text(encoding="utf-8"))
+
+    project_detections_to_field(
+        left_detections,
+        left_h,
+        field_spec,
+        clamp=True,
+        support_reference=projection_support_reference.get("left_camera"),
+        camera_intrinsics=camera_intrinsics.get("left_camera"),
+    )
+    project_detections_to_field(
+        right_detections,
+        right_h,
+        field_spec,
+        clamp=True,
+        support_reference=projection_support_reference.get("right_camera"),
+        camera_intrinsics=camera_intrinsics.get("right_camera"),
+    )
     timings["project_field"] = time.time() - t0
 
     t0 = time.time()
@@ -245,8 +277,15 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
 
     t0 = time.time()
     fps = float(left_detections.get("video_meta", {}).get("fps", 30.0) or 30.0)
+    field_map_timeline = build_field_map_timeline(
+        global_timeline=association["timeline"],
+        camera_rmse_m={"left": left_rmse, "right": right_rmse},
+        camera_filter="left",
+    )
+    exact_field_map_timeline = filter_field_map_timeline(field_map_timeline, {"exact"})
+    exact_track_timeline = field_map_timeline_to_track_timeline(exact_field_map_timeline)
     player_metrics, distance_quality = compute_player_metrics_with_quality(
-        timeline=association["timeline"],
+        timeline=exact_track_timeline,
         global_track_map=association["global_track_map"],
         fps=fps,
         min_step_m=settings["min_step_m"],
@@ -275,6 +314,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             homography_img_to_field=left_h,
             field_spec=field_spec,
             config=ball_config,
+            camera_intrinsics=camera_intrinsics.get("left_camera"),
         )
         right_ball = run_ball_tracking_single_camera(
             video_path=args.right_video,
@@ -284,6 +324,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             homography_img_to_field=right_h,
             field_spec=field_spec,
             config=ball_config,
+            camera_intrinsics=camera_intrinsics.get("right_camera"),
         )
         ball_timeline = fuse_ball_timelines(
             left_ball=left_ball,
@@ -325,10 +366,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         t0 = time.time()
         game_analytics_result = compute_game_analytics(
             ball_timeline=ball_timeline,
-            field_map_timeline=build_field_map_timeline(
-                global_timeline=association["timeline"],
-                camera_rmse_m={"left": left_rmse, "right": right_rmse},
-            ),
+            field_map_timeline=exact_field_map_timeline,
             team_map=team_map,
             fps=fps,
             proximity_m=getattr(args, "ball_proximity_m", 2.0),
@@ -360,10 +398,6 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     timings["overlay_export"] = time.time() - t0
 
     t0 = time.time()
-    field_map_timeline = build_field_map_timeline(
-        global_timeline=association["timeline"],
-        camera_rmse_m={"left": left_rmse, "right": right_rmse},
-    )
     field_map_overlay_path = args.output_dir / "field_map_overlay.mp4"
     field_map_info = export_field_map_overlay(
         field_map_timeline=field_map_timeline,
@@ -373,6 +407,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         trail_frames=int(settings["field_map_trail_frames"]),
         pixels_per_meter=float(settings["field_map_pixels_per_meter"]),
         ball_timeline=ball_timeline,
+        allowed_projection_qualities={"exact"},
     )
     timings["field_map_export"] = time.time() - t0
 
@@ -396,7 +431,11 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             "player_metrics_rows": len(player_metrics),
         },
         "overlay": overlay_info,
-        "field_map": field_map_info,
+        "field_map": {
+            **field_map_info,
+            "camera_filter": "left",
+            "render_projection_qualities": ["exact"],
+        },
         "distance_quality": {
             "calibration_gate_passed": True,
             "left_rmse_m": left_rmse,
@@ -445,12 +484,17 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             "interpolated_points_total": int(distance_quality["interpolated_points_total"]),
             "segments_split_count": int(distance_quality["segments_split_count"]),
             "distance_clamp_events_total": int(distance_quality["distance_clamp_events_total"]),
+            "analytics_projection_quality": "exact_only",
         },
         "timings_s": timings,
         "hardware": _hardware_info(),
     }
     if calibration_guidance_summary is not None:
         manifest["distance_quality"]["guidance_validation"] = calibration_guidance_summary
+    manifest["projection_support"] = summarize_projection_support(
+        {"left": left_detections, "right": right_detections},
+        field_spec=field_spec,
+    )
 
     # Add ball and analytics data to manifest
     if ball_timeline is not None:
@@ -473,6 +517,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         manifest=manifest,
         ball_timeline=ball_timeline,
         game_analytics=game_analytics_result,
+        field_positions_camera_filter="left",
+        field_positions_allowed_projection_qualities={"exact", "degraded"},
     )
 
     return manifest

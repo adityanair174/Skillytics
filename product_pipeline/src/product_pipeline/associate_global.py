@@ -209,8 +209,15 @@ def _build_timeline(
                         "global_player_id": int(gid),
                         "local_track_id": int(track.get("local_track_id", -1)),
                         "field_xy_m": track.get("field_xy_m"),
+                        "field_xy_m_unclamped": track.get("field_xy_m_unclamped"),
                         "bbox_xyxy": track.get("bbox_xyxy"),
+                        "bottom_center_px": track.get("bottom_center_px"),
                         "score": float(track.get("score", 0.0)),
+                        "inside_anchor_hull": track.get("inside_anchor_hull"),
+                        "distance_to_anchor_hull_px": track.get("distance_to_anchor_hull_px"),
+                        "below_anchor_band_px": track.get("below_anchor_band_px"),
+                        "projection_quality": track.get("projection_quality"),
+                        "projection_support_score": track.get("projection_support_score"),
                     }
                 )
 

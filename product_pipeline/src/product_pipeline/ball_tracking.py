@@ -14,7 +14,7 @@ from .ball_track_manager_v2 import (
     RFDETRRoiBallDetector,
 )
 from .io_models import FieldSpec
-from .metric_projection import clamp_to_field, project_point_to_field
+from .metric_projection import clamp_to_field, project_point_to_field, undistort_point
 
 
 def load_ball_track_config(config_json: Optional[Path] = None) -> BallTrackConfig:
@@ -39,6 +39,7 @@ def run_ball_tracking_single_camera(
     homography_img_to_field: np.ndarray,
     field_spec: FieldSpec,
     config: Optional[BallTrackConfig] = None,
+    camera_intrinsics: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     """Run ball tracker on a single camera and return per-frame ball positions in metric coords."""
     if config is None:
@@ -78,6 +79,7 @@ def run_ball_tracking_single_camera(
             camera_id=camera_id,
             homography=homography_img_to_field,
             field_spec=field_spec,
+            camera_intrinsics=camera_intrinsics,
         )
         frames.append(entry)
         frame_index += 1
@@ -100,6 +102,7 @@ def _observation_to_frame_entry(
     camera_id: str,
     homography: np.ndarray,
     field_spec: FieldSpec,
+    camera_intrinsics: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     if observation is None or not observation.confirmed:
         return {
@@ -109,7 +112,12 @@ def _observation_to_frame_entry(
         }
 
     center = observation.center_xy
-    field_xy = project_point_to_field((center[0], center[1]), homography)
+    px, py = float(center[0]), float(center[1])
+    if camera_intrinsics:
+        K = np.asarray(camera_intrinsics["K"], dtype=np.float64)
+        dist = np.asarray(camera_intrinsics["dist"], dtype=np.float64)
+        px, py = undistort_point((px, py), K, dist)
+    field_xy = project_point_to_field((px, py), homography)
     field_xy = clamp_to_field(field_xy, field_spec)
 
     return {

@@ -189,6 +189,125 @@ This report records:
 - aligned shared IDs vs corrupted shared IDs
 - inlier and outlier cone IDs in the suspect solve
 
+## Projection Truth Audit
+
+Use the projection audit when the goal is not just a good homography fit, but proving that left-camera player mapping is metrically believable against known field markers.
+
+Template payload:
+- [projection_audit_markers.template.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/projection_audit_markers.template.yaml)
+- [markings_audit_subset_layout.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/markings_audit_subset_layout.yaml) for the browser-UI marking-video workflow
+
+Recommended capture setup:
+- same runtime camera position, resolution, and lens mode
+- empty pitch
+- one sharp still frame from each camera is enough
+- use large temporary markers for the lower-band anchors `C10-C14` and `C16`
+
+Run the audit:
+
+```bash
+cd /Users/adityanair/Dev/skillytics/product_pipeline
+
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.projection_audit \
+  --left-image /abs/path/cam0_calibration_frame.png \
+  --right-image /abs/path/cam1_calibration_frame.png \
+  --calibration-points /Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml \
+  --field-spec /Users/adityanair/Dev/skillytics/product_pipeline/calibration/field_37_25x27_75.yaml \
+  --marker-payload /abs/path/projection_audit_markers.yaml \
+  --out-dir /tmp/skillytics_projection_audit
+```
+
+Outputs:
+- `left_clicked_markers.png`
+- `right_clicked_markers.png`
+- `projection_audit.json`
+- `left_projection_audit.png`
+- `right_projection_audit.png`
+- `field_projection_audit.png`
+
+When the marker clicks are strong enough, the audit also exports a conservative RANSAC-based candidate calibration built from marker IDs that are inliers in **both** cameras:
+- `projection_audit_inlier_calibration_points.yaml`
+- `projection_audit_inlier_calibration_solution.json`
+
+Use this candidate as a triage artifact, not an automatic promotion:
+- it is useful when the audit proves that a subset of clicked markers is self-consistent
+- it is especially helpful for dense marking-grid videos where a few ambiguous markers can otherwise poison the whole solve
+
+Promotion rule:
+- keep the current baseline until a candidate passes the audit gate
+- the audit only recommends promotion when:
+  - left supported-region median error is `<= 0.75m`
+  - left supported-region p90 error is `<= 1.5m`
+  - absolute signed x-bias is `<= 0.5m`
+  - exact edge-saturated audit markers are `<= 2%`
+  - lower-band markers are present and do not show one-sided drift
+  - runtime image sizes match the calibration image sizes exactly
+
+### Markings.zip Audit via the Same Browser UI
+
+If you already have the fixed-camera marking videos with known field coordinates, you can use the same browser click tool instead of hand-writing a marker payload.
+
+Known-good first pass:
+- videos:
+  - `/Users/adityanair/Desktop/Footy-videos-Adi/Markings/cam0_2026-01-12_03-11-10.mp4`
+  - `/Users/adityanair/Desktop/Footy-videos-Adi/Markings/cam1_2026-01-12_03-11-10.mp4`
+- recommended first frame index: `480`
+- layout to load in the UI:
+  - [markings_audit_subset_layout.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/markings_audit_subset_layout.yaml)
+
+Why this layout:
+- it uses 12 markers with broad coverage, including 4 lower-band markers
+- marker IDs encode the original grid as `M_y??_x??`
+- the YAML already stores them in repo axis order `(x_m, y_m)`, so you do not need to swap coordinates manually
+
+First-pass marker set:
+- far/top row: `M_y00_x00`, `M_y00_x15`, `M_y00_x30`, `M_y00_x37_25`
+- middle row: `M_y10_x05`, `M_y10_x15`, `M_y10_x25`, `M_y10_x35`
+- lower band: `M_y20_x05`, `M_y20_x15`, `M_y20_x25`, `M_y20_x35`
+
+Workflow:
+1. Extract the frame pair from the marking videos:
+
+```bash
+cd /Users/adityanair/Dev/skillytics/product_pipeline
+
+./scripts/extract_calibration_frames.sh \
+  --left-video /Users/adityanair/Desktop/Footy-videos-Adi/Markings/cam0_2026-01-12_03-11-10.mp4 \
+  --right-video /Users/adityanair/Desktop/Footy-videos-Adi/Markings/cam1_2026-01-12_03-11-10.mp4 \
+  --frame-index 480 \
+  --out-dir /tmp/skillytics_markings_audit_frames
+```
+
+2. Open the browser UI and load:
+- cone layout YAML:
+  - [markings_audit_subset_layout.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/markings_audit_subset_layout.yaml)
+- left image:
+  - `/tmp/skillytics_markings_audit_frames/left_frame_000480.png`
+- right image:
+  - `/tmp/skillytics_markings_audit_frames/right_frame_000480.png`
+
+3. Click the 12 markers in both cameras and export the click payload JSON.
+
+4. Feed that exported click payload directly into `projection_audit`:
+
+```bash
+cd /Users/adityanair/Dev/skillytics/product_pipeline
+
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.projection_audit \
+  --left-image /tmp/skillytics_markings_audit_frames/left_frame_000480.png \
+  --right-image /tmp/skillytics_markings_audit_frames/right_frame_000480.png \
+  --calibration-points /Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml \
+  --field-spec /Users/adityanair/Dev/skillytics/product_pipeline/calibration/field_37_25x27_75.yaml \
+  --cone-layout /Users/adityanair/Dev/skillytics/product_pipeline/calibration/markings_audit_subset_layout.yaml \
+  --click-points /abs/path/exported_click_points.json \
+  --out-dir /tmp/skillytics_markings_projection_audit
+```
+
+This keeps the workflow simple:
+- use the same browser tool for clicking
+- let `projection_audit` convert the exported click payload into audit markers automatically
+- inspect the lower-band error before deciding whether a rebuild is worth it
+
 ## Controlled Width-Coverage Rebuild
 
 Do not reuse coordinates from the old 16-point file.

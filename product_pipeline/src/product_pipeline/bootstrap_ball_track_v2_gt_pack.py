@@ -388,7 +388,7 @@ def bootstrap_gt_pack(
     *,
     out_dir: Path,
     preset: str,
-    benchmark_set: str,
+    benchmark_set: str = "custom",
     clip_specs: Sequence[ClipSpec],
     sample_every: int,
     focus_sample_every: int,

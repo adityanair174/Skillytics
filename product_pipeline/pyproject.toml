@@ -22,9 +22,11 @@ dependencies = [
 [project.scripts]
 product-run = "product_pipeline.run_game:main"
 product-cli = "product_pipeline.cli:main"
+product-brain = "product_pipeline.brain_writer:main"
 product-calibration-debug = "product_pipeline.calibration_debug:main"
 product-calibration-forensics = "product_pipeline.calibration_forensics:main"
 product-calibration-rebuild = "product_pipeline.calibration_rebuild:main"
+product-projection-audit = "product_pipeline.projection_audit:main"
 product-worker = "product_pipeline.job_worker:main"
 product-api = "product_pipeline.api_server:main"
 product-ball-track-v2 = "product_pipeline.run_ball_track_v2:main"

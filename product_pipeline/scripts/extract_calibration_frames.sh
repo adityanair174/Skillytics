@@ -44,7 +44,22 @@ fi
 
 mkdir -p "$OUT_DIR"
 
-python - "$LEFT_VIDEO" "$RIGHT_VIDEO" "$FRAME_INDEX" "$OUT_DIR" <<'PY'
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PRODUCT_PIPELINE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+WORKSPACE_ROOT="$(cd "$PRODUCT_PIPELINE_ROOT/.." && pwd)"
+
+PYTHON_BIN="${PYTHON_BIN:-}"
+if [[ -z "$PYTHON_BIN" ]]; then
+  if [[ -n "${VIRTUAL_ENV:-}" && -x "${VIRTUAL_ENV}/bin/python" ]]; then
+    PYTHON_BIN="${VIRTUAL_ENV}/bin/python"
+  elif [[ -x "$WORKSPACE_ROOT/.vision/bin/python" ]]; then
+    PYTHON_BIN="$WORKSPACE_ROOT/.vision/bin/python"
+  else
+    PYTHON_BIN="$(command -v python3)"
+  fi
+fi
+
+"$PYTHON_BIN" - "$LEFT_VIDEO" "$RIGHT_VIDEO" "$FRAME_INDEX" "$OUT_DIR" <<'PY'
 from __future__ import annotations
 
 import json
