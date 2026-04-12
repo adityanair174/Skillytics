@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from product_pipeline.field_map_export import (
     build_field_map_timeline,
     export_field_map_overlay,
@@ -163,6 +165,124 @@ def test_build_field_map_timeline_prefers_exact_and_drops_unsupported() -> None:
 
     track_timeline = field_map_timeline_to_track_timeline(exact_only)
     assert track_timeline["frames"][0]["tracks"][0]["projection_quality"] == "exact"
+
+
+def test_dual_camera_fusion_right_fills_gap_when_left_absent() -> None:
+    """Right camera contributes a player that left camera doesn't see at all."""
+    timeline = {
+        "alignment": {"aligned_frames": 1},
+        "frames": [
+            {
+                "aligned_frame_index": 0,
+                "left_frame_index": 0,
+                "right_frame_index": 0,
+                "tracks": [
+                    # Left camera sees player 3 (exact).
+                    {
+                        "camera_id": "left",
+                        "global_player_id": 3,
+                        "field_xy_m": [5.0, 10.0],
+                        "score": 0.9,
+                        "projection_quality": "exact",
+                        "projection_support_score": 1.0,
+                    },
+                    # Right camera sees player 3 too (exact, close → should fuse).
+                    {
+                        "camera_id": "right",
+                        "global_player_id": 3,
+                        "field_xy_m": [5.2, 10.1],
+                        "score": 0.85,
+                        "projection_quality": "exact",
+                        "projection_support_score": 0.9,
+                    },
+                    # Right camera also sees player 9 — left camera cannot see this player.
+                    {
+                        "camera_id": "right",
+                        "global_player_id": 9,
+                        "field_xy_m": [30.0, 20.0],
+                        "score": 0.8,
+                        "projection_quality": "exact",
+                        "projection_support_score": 0.85,
+                    },
+                ],
+            }
+        ],
+    }
+
+    out = build_field_map_timeline(
+        global_timeline=timeline,
+        camera_rmse_m={"left": 0.313, "right": 0.141},
+    )
+
+    players = out["frames"][0]["players"]
+    assert len(players) == 2, "Both player 3 and player 9 should appear in the field map"
+
+    by_id = {p["global_player_id"]: p for p in players}
+
+    # Player 3: fused from both cameras (they agree within 2.0m).
+    p3 = by_id[3]
+    assert p3["projection_quality"] == "exact"
+    assert p3["fusion_decision"] == "fused_agree"
+    assert p3["camera_support"] == "both"
+    assert p3["agreement_distance_m"] is not None
+    assert p3["agreement_distance_m"] < 2.0
+
+    # Player 9: right camera fill — left camera has no observation for this player.
+    p9 = by_id[9]
+    assert p9["projection_quality"] == "exact"
+    assert p9["fusion_decision"] == "right_only"
+    assert p9["camera_support"] == "right"
+    assert abs(p9["x_m"] - 30.0) < 1e-9
+    assert p9["agreement_distance_m"] is None  # No second camera to compare
+
+    # Fusion metadata reflects dual-camera mode.
+    assert out["fusion"]["mode"] == "dual_camera_confidence_weighted"
+    assert out["fusion"]["active_cameras"] == 2
+
+
+def test_dual_camera_fusion_disagreement_prefers_lower_rmse_camera() -> None:
+    """When both cameras give exact but disagreeing positions, lower-RMSE camera wins."""
+    timeline = {
+        "alignment": {"aligned_frames": 1},
+        "frames": [
+            {
+                "aligned_frame_index": 0,
+                "left_frame_index": 0,
+                "right_frame_index": 0,
+                "tracks": [
+                    {
+                        "camera_id": "left",
+                        "global_player_id": 1,
+                        "field_xy_m": [5.0, 5.0],
+                        "score": 0.9,
+                        "projection_quality": "exact",
+                        "projection_support_score": 1.0,
+                    },
+                    # Right camera disagrees substantially (>2.0m apart).
+                    {
+                        "camera_id": "right",
+                        "global_player_id": 1,
+                        "field_xy_m": [15.0, 5.0],
+                        "score": 0.9,
+                        "projection_quality": "exact",
+                        "projection_support_score": 1.0,
+                    },
+                ],
+            }
+        ],
+    }
+
+    # Right has better RMSE (0.141 < 0.313), so right should win on disagreement.
+    out = build_field_map_timeline(
+        global_timeline=timeline,
+        camera_rmse_m={"left": 0.313, "right": 0.141},
+    )
+    player = out["frames"][0]["players"][0]
+    assert player["projection_quality"] == "exact"
+    assert player["fusion_decision"] == "best_by_weight"
+    assert player["agreement_distance_m"] == pytest.approx(10.0, abs=1e-6)
+    # Right camera wins: lower RMSE → higher weight → position closer to right's estimate.
+    assert abs(player["x_m"] - 15.0) < 1e-6
 
 
 def test_build_field_map_timeline_can_filter_single_camera() -> None:

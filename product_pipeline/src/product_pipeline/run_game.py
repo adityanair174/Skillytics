@@ -280,7 +280,6 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     field_map_timeline = build_field_map_timeline(
         global_timeline=association["timeline"],
         camera_rmse_m={"left": left_rmse, "right": right_rmse},
-        camera_filter="left",
     )
     exact_field_map_timeline = filter_field_map_timeline(field_map_timeline, {"exact"})
     exact_track_timeline = field_map_timeline_to_track_timeline(exact_field_map_timeline)

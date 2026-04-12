@@ -66,22 +66,42 @@ def _fuse_frame_tracks(
         exact_obs = [row for row in obs if str(row.get("projection_quality") or "exact") == "exact"]
         degraded_obs = [row for row in obs if str(row.get("projection_quality")) == "degraded"]
 
+        # Sort by camera_id for deterministic ordering (left before right alphabetically).
+        exact_obs.sort(key=lambda r: str(r.get("camera_id", "")))
+        degraded_obs.sort(key=lambda r: str(r.get("camera_id", "")))
+
         chosen_obs: List[Dict[str, Any]] = []
         projection_quality = "unsupported"
+        fusion_decision = "unsupported"
+        agreement_distance_m: float | None = None
+
         if len(exact_obs) >= 2:
-            left_xy = np.asarray(exact_obs[0]["field_xy_m"], dtype=np.float64)
-            right_xy = np.asarray(exact_obs[1]["field_xy_m"], dtype=np.float64)
-            if float(np.linalg.norm(left_xy - right_xy)) <= float(max_exact_fuse_distance_m):
+            # Both cameras have an exact projection — check spatial agreement.
+            xy0 = np.asarray(exact_obs[0]["field_xy_m"], dtype=np.float64)
+            xy1 = np.asarray(exact_obs[1]["field_xy_m"], dtype=np.float64)
+            dist = float(np.linalg.norm(xy0 - xy1))
+            agreement_distance_m = dist
+            if dist <= float(max_exact_fuse_distance_m):
+                # Cameras agree: weighted fusion of both.
                 chosen_obs = exact_obs
+                fusion_decision = "fused_agree"
             else:
+                # Cameras disagree: trust the higher-weight observation (lower RMSE wins).
                 chosen_obs = [max(exact_obs, key=lambda row: _observation_weight(row, camera_rmse_m))]
+                fusion_decision = "best_by_weight"
             projection_quality = "exact"
         elif len(exact_obs) == 1:
+            # Only one camera has exact coverage — use it directly.
             chosen_obs = exact_obs
             projection_quality = "exact"
+            cam = str(exact_obs[0].get("camera_id", "unknown"))
+            fusion_decision = f"{cam}_only"
         elif len(degraded_obs) >= 1:
+            # No exact coverage from either camera — take the best degraded observation.
             chosen_obs = [max(degraded_obs, key=lambda row: _observation_weight(row, camera_rmse_m))]
             projection_quality = "degraded"
+            cam = str(chosen_obs[0].get("camera_id", "unknown"))
+            fusion_decision = f"{cam}_degraded"
 
         if not chosen_obs:
             unsupported_count += 1
@@ -128,6 +148,9 @@ def _fuse_frame_tracks(
                 "camera_support": camera_support,
                 "source_cameras": camera_ids,
                 "observation_count": len(obs),
+                # Fusion audit fields: how was this position decided?
+                "fusion_decision": fusion_decision,
+                "agreement_distance_m": agreement_distance_m,
             }
         )
 
@@ -163,11 +186,15 @@ def build_field_map_timeline(
             }
         )
 
+    active_cameras = 1 if camera_filter else 2
+    mode = "single_camera_filtered" if camera_filter else "dual_camera_confidence_weighted"
     return {
         "alignment": global_timeline.get("alignment", {}),
         "frames": frames_out,
         "fusion": {
-            "mode": "support_aware_confidence_weighted",
+            "mode": mode,
+            "active_cameras": active_cameras,
+            "camera_filter": camera_filter,
             "camera_rmse_m": dict(camera_rmse_m or {}),
             "max_exact_fuse_distance_m": float(max_exact_fuse_distance_m),
         },
