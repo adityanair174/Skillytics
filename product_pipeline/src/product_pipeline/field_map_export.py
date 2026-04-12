@@ -201,6 +201,56 @@ def build_field_map_timeline(
     }
 
 
+def compute_fusion_stats(field_map_timeline: Dict[str, Any]) -> Dict[str, Any]:
+    """Aggregate per-frame fusion decisions across the entire timeline.
+
+    Returns a dict suitable for inclusion in run_manifest.json with counts for
+    each fusion_decision category and agreement_distance percentiles.
+    """
+    decision_counts: Dict[str, int] = {}
+    agreement_distances: List[float] = []
+    total_player_frames = 0
+
+    for frame in field_map_timeline.get("frames", []):
+        for player in frame.get("players", []):
+            decision = str(player.get("fusion_decision", "unknown"))
+            decision_counts[decision] = decision_counts.get(decision, 0) + 1
+            total_player_frames += 1
+            dist = player.get("agreement_distance_m")
+            if dist is not None:
+                agreement_distances.append(float(dist))
+
+    # Convenience top-level bucketing.
+    left_only = decision_counts.get("left_only", 0)
+    right_only = decision_counts.get("right_only", 0)
+    fused_agree = decision_counts.get("fused_agree", 0)
+    best_by_weight = decision_counts.get("best_by_weight", 0)
+    degraded = sum(v for k, v in decision_counts.items() if k.endswith("_degraded"))
+    unsupported = decision_counts.get("unsupported", 0)
+
+    # Agreement-distance statistics (only for fused_agree + best_by_weight frames).
+    median_agreement_m: float | None = None
+    p90_agreement_m: float | None = None
+    if agreement_distances:
+        arr = sorted(agreement_distances)
+        n = len(arr)
+        median_agreement_m = round(float(arr[n // 2]), 4)
+        p90_agreement_m = round(float(arr[int(n * 0.90)]), 4)
+
+    return {
+        "total_player_frames": int(total_player_frames),
+        "left_only": int(left_only),
+        "right_only": int(right_only),
+        "fused_agree": int(fused_agree),
+        "best_by_weight": int(best_by_weight),
+        "degraded": int(degraded),
+        "unsupported": int(unsupported),
+        "median_agreement_distance_m": median_agreement_m,
+        "p90_agreement_distance_m": p90_agreement_m,
+        "decision_counts": {k: int(v) for k, v in sorted(decision_counts.items())},
+    }
+
+
 def filter_field_map_timeline(
     field_map_timeline: Dict[str, Any],
     allowed_qualities: Iterable[str],

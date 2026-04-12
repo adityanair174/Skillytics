@@ -23,6 +23,7 @@ from .detect_track import VideoDetectorTracker
 from .distance_metrics import compute_player_metrics_with_quality
 from .field_map_export import (
     build_field_map_timeline,
+    compute_fusion_stats,
     export_field_map_overlay,
     field_map_timeline_to_track_timeline,
     filter_field_map_timeline,
@@ -432,9 +433,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         "overlay": overlay_info,
         "field_map": {
             **field_map_info,
-            "camera_filter": "left",
+            "fusion_mode": field_map_timeline.get("fusion", {}).get("mode", "unknown"),
             "render_projection_qualities": ["exact"],
         },
+        "fusion_stats": compute_fusion_stats(field_map_timeline),
         "distance_quality": {
             "calibration_gate_passed": True,
             "left_rmse_m": left_rmse,

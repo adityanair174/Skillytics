@@ -55,8 +55,10 @@ def test_e2e_smoke(tmp_path: Path) -> None:
     assert "exact_pct" in manifest["projection_support"]
     assert "degraded_pct" in manifest["projection_support"]
     assert "unsupported_pct" in manifest["projection_support"]
-    assert manifest["field_map"]["camera_filter"] == "left"
+    assert manifest["field_map"]["fusion_mode"] == "dual_camera_confidence_weighted"
     assert manifest["field_map"]["render_projection_qualities"] == ["exact"]
+    assert "fusion_stats" in manifest
+    assert manifest["fusion_stats"]["total_player_frames"] >= 0
 
     field_positions = json.loads((out_dir / "field_positions_timeline.json").read_text(encoding="utf-8"))
     assert "frames" in field_positions
@@ -64,7 +66,7 @@ def test_e2e_smoke(tmp_path: Path) -> None:
     assert "players" in field_positions["frames"][0]
     if field_positions["frames"][0]["players"]:
         player = field_positions["frames"][0]["players"][0]
-        assert player["camera_id"] == "left"
+        assert player["camera_id"] in {"left", "right", "both"}
         assert "projection_quality" in player
         assert "projection_support_score" in player
 
