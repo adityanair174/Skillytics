@@ -6,13 +6,13 @@ tags:
 - skillytics
 - brain
 - index
-run_count: 5
+run_count: 6
 wiki_mirror_count: 8
 ---
 
 # Skillytics Brain Index
 
-- `pipeline_run_pages`: `5`
+- `pipeline_run_pages`: `6`
 - `rollup_pages`: `3`
 - `wiki_mirror_pages`: `8`
 
@@ -24,6 +24,7 @@ wiki_mirror_count: 8
 
 ## Run Pages
 
+- [smoke_30s_fused](sources/pipeline-runs/smoke_30s_fused.md)
 - [smoke_30s_undistorted](sources/pipeline-runs/smoke_30s_undistorted.md)
 - [smoke_30s_left_only_v2](sources/pipeline-runs/smoke_30s_left_only_v2.md)
 - [smoke_30s_left_only](sources/pipeline-runs/smoke_30s_left_only.md)
@@ -43,6 +44,6 @@ wiki_mirror_count: 8
 
 ---
 
-## 2026-04-11T16:56:05.300291+00:00 | index-refresh
+## 2026-04-12T06:29:57.009814+00:00 | index-refresh
 
-- Indexed `5` run pages and `8` wiki mirrors.
+- Indexed `6` run pages and `8` wiki mirrors.

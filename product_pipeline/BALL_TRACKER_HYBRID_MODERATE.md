@@ -141,7 +141,8 @@ The primary GT benchmark is now `paired_benchmark_v2`, built from 5 paired `45s`
 - night domain: Night Game, trimmed `9:00-9:45`
 
 The benchmark runner can auto-prepare those trimmed videos from
-`~/Desktop/Footy-videos-Adi/Game Data`, then run the frozen `hybrid_moderate` preset across all 10 camera clips:
+`~/Desktop/Footy-videos-Adi/Game Data`, stage the trimmed set under
+`~/Desktop/Footy-videos-Adi/test_videos/paired_benchmark_v2`, then run the frozen `hybrid_moderate` preset across all 10 camera clips:
 
 ```bash
 cd /Users/adityanair/Dev/skillytics/product_pipeline
@@ -171,7 +172,9 @@ cd /Users/adityanair/Dev/skillytics/product_pipeline
 ```
 
 Prepared benchmark clips land here:
-- [paired_benchmark_v2](/Users/adityanair/Dev/skillytics/data/test_videos/paired_benchmark_v2)
+- `~/Desktop/Footy-videos-Adi/test_videos/paired_benchmark_v2`
+
+The paired benchmark scripts auto-resolve that Desktop archive by default. Set `SKILLYTICS_TEST_VIDEO_ROOT` if you need to point them somewhere else.
 
 ## Bootstrap the recommended GT pack
 

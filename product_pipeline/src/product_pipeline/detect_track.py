@@ -90,9 +90,9 @@ class VideoDetectorTracker:
             "rfdetr-nano": ["rf-detr-nano-2026.pth", "rf-detr-nano.pth"],
         }
         for name in candidates_by_model.get(model_key, []):
-            candidate = repo_root / name
-            if candidate.exists():
-                return candidate
+            for candidate in (repo_root / "models" / name, repo_root / name):
+                if candidate.exists():
+                    return candidate
         return None
 
     def _new_tracker(self):

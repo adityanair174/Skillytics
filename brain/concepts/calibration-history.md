@@ -6,7 +6,7 @@ tags:
 - skillytics
 - brain
 - calibration-history
-run_count: 5
+run_count: 6
 calibration_count: 2
 ---
 
@@ -15,7 +15,7 @@ calibration_count: 2
 | Calibration | Runs | Best Left RMSE | Best Right RMSE | Warning-Free Runs | Latest Run |
 | --- | ---: | ---: | ---: | ---: | --- |
 | `calibration_points.yaml` | 4 | 0.249m | 0.342m | 0 | `smoke_30s_left_only_v2` |
-| `calibration_undistorted_8pt.yaml` | 1 | 0.313m | 0.141m | 1 | `smoke_30s_undistorted` |
+| `calibration_undistorted_8pt.yaml` | 2 | 0.313m | 0.141m | 2 | `smoke_30s_fused` |
 
 ## `calibration_points.yaml`
 
@@ -26,11 +26,12 @@ calibration_count: 2
 
 ## `calibration_undistorted_8pt.yaml`
 
+- `smoke_30s_fused` | left `0.313m` | right `0.141m` | warnings `none`
 - `smoke_30s_undistorted` | left `0.313m` | right `0.141m` | warnings `none`
 
 ---
 
-## 2026-04-11T16:56:05.300291+00:00 | calibration-rollup
+## 2026-04-12T06:29:57.009814+00:00 | calibration-rollup
 
-- Aggregated `5` run manifests into calibration history.
+- Aggregated `6` run manifests into calibration history.
 - Unique calibration inputs tracked: `2`.

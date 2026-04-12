@@ -1,0 +1,21 @@
+field:
+  length_m: 50.0
+  width_m: 30.0
+
+markers:
+  - marker_id: C01
+    field_xy_m: [0.0, 0.0]
+    left_uv: [20.0, 20.0]
+    right_uv: [38.0, 20.0]
+  - marker_id: C02
+    field_xy_m: [50.0, 0.0]
+    left_uv: [300.0, 20.0]
+    right_uv: [318.0, 20.0]
+  - marker_id: C03
+    field_xy_m: [50.0, 30.0]
+    left_uv: [300.0, 220.0]
+    right_uv: [318.0, 220.0]
+  - marker_id: C04
+    field_xy_m: [0.0, 30.0]
+    left_uv: [20.0, 220.0]
+    right_uv: [38.0, 220.0]

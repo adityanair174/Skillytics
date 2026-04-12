@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+import product_pipeline.field_map_export as field_map_export_module
 from product_pipeline.field_map_export import (
     build_field_map_timeline,
     export_field_map_overlay,
@@ -224,6 +225,8 @@ def test_dual_camera_fusion_right_fills_gap_when_left_absent() -> None:
     assert p3["projection_quality"] == "exact"
     assert p3["fusion_decision"] == "fused_agree"
     assert p3["camera_support"] == "both"
+    assert p3["camera_ids"] == ["left", "right"]
+    assert "source_cameras" not in p3
     assert p3["agreement_distance_m"] is not None
     assert p3["agreement_distance_m"] < 2.0
 
@@ -232,6 +235,7 @@ def test_dual_camera_fusion_right_fills_gap_when_left_absent() -> None:
     assert p9["projection_quality"] == "exact"
     assert p9["fusion_decision"] == "right_only"
     assert p9["camera_support"] == "right"
+    assert p9["camera_ids"] == ["right"]
     assert abs(p9["x_m"] - 30.0) < 1e-9
     assert p9["agreement_distance_m"] is None  # No second camera to compare
 
@@ -325,3 +329,64 @@ def test_build_field_map_timeline_can_filter_single_camera() -> None:
     assert len(players) == 1
     assert players[0]["camera_support"] == "left"
     assert abs(players[0]["x_m"] - 1.0) < 1e-9
+
+
+def test_export_field_map_overlay_draws_trails_for_allowed_degraded_players(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 2},
+        "frames": [
+            {
+                "aligned_frame_index": 0,
+                "left_frame_index": 0,
+                "right_frame_index": 0,
+                "players": [
+                    {
+                        "global_player_id": 5,
+                        "x_m": 1.0,
+                        "y_m": 1.0,
+                        "projection_quality": "degraded",
+                    }
+                ],
+            },
+            {
+                "aligned_frame_index": 1,
+                "left_frame_index": 1,
+                "right_frame_index": 1,
+                "players": [
+                    {
+                        "global_player_id": 5,
+                        "x_m": 2.0,
+                        "y_m": 1.5,
+                        "projection_quality": "degraded",
+                    }
+                ],
+            },
+        ],
+    }
+    out_path = tmp_path / "field_map_degraded.mp4"
+    polylines_calls: list[int] = []
+
+    original_polylines = field_map_export_module.cv2.polylines
+
+    def _count_polylines(*args, **kwargs):
+        polylines_calls.append(1)
+        return original_polylines(*args, **kwargs)
+
+    monkeypatch.setattr(field_map_export_module.cv2, "polylines", _count_polylines)
+
+    export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=10.0, width_m=5.0),
+        out_path=out_path,
+        fps=5.0,
+        trail_frames=10,
+        pixels_per_meter=20.0,
+        allowed_projection_qualities={"degraded"},
+    )
+
+    assert out_path.exists()
+    assert out_path.stat().st_size > 0
+    assert polylines_calls, "Expected degraded player trails to be drawn when degraded quality is allowed"

@@ -37,6 +37,8 @@ This page answers which artifacts the canonical run produces, what they mean, an
 
 The canonical run is artifact-first. Its main contract is not a Python object in memory; it is the set of exported files plus `run_manifest.json`.
 
+For local human usage, the canonical launcher is now `./scripts/run_skillytics.sh`. It still delegates to `product_pipeline.run_game`, but it standardizes where the output bundle lands and then refreshes the repo brain on success.
+
 ## Why This Approach Won
 
 Artifact-first design works for both local debugging and cloud execution:
@@ -93,13 +95,21 @@ When ball tracking is enabled, the `ball_tracking` section now records provenanc
 
 ## Brain Feed Semantics
 
-`run_manifest.json` is also the source record for Skillytics Brain v1. The manual `product-brain` workflow reads checked-in or freshly generated manifests and turns them into:
+`run_manifest.json` is also the source record for Skillytics Brain v1. The canonical local launcher now records successful runs into the brain automatically, and the manual `product-brain` workflow still reads tracked manifests from `evidence/pipeline-runs/` first, then falls back to local `output/` manifests when needed. That process turns manifests into:
 
 - one run page per output directory under `brain/sources/pipeline-runs/`
 - rollup pages for calibration, model, and benchmark history under `brain/concepts/`
 - a searchable experiment-memory layer that stays outside the canonical runtime path
 
-This does not change the run output contract. The brain is downstream of the manifest, not part of the manifest-writing path.
+This does not change the run output contract. `wiki/` remains the canonical human-maintained record, the brain is downstream of manifests, and gBrain is only an optional retrieval layer on top.
+
+## Output Surface Split
+
+- root `output/`: canonical local destination for end-to-end product run bundles
+- `product_pipeline/output/`: local calibration and projection QA outputs
+- `data_output/`: ball-program research and benchmark evidence
+- `data/output/`: legacy scratch, not part of the live product contract
+- `~/Desktop/Footy-videos-Adi`: externalized bulk archive for raw videos, calibration captures, heavy ball-training subtrees, and archived legacy code
 
 ## What To Read First When A Run Looks Wrong
 

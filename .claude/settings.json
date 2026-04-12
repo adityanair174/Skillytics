@@ -1,12 +1,7 @@
 {
   "mcpServers": {
     "gbrain": {
-      "command": "/Users/adityanair/.bun/bin/bun",
-      "args": [
-        "run",
-        "/tmp/skillytics_repo_review/gbrain/gbrain-master/src/cli.ts",
-        "serve"
-      ]
+      "command": "/Users/adityanair/Dev/skillytics/scripts/run_gbrain_mcp.sh"
     }
   }
 }

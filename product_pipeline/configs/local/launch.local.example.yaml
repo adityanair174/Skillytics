@@ -1,0 +1,14 @@
+# Copy this file to launch.local.yaml and replace the placeholder paths with
+# machine-specific inputs. This file is intentionally ignored by git.
+
+left_video: /abs/path/to/left.mp4
+right_video: /abs/path/to/right.mp4
+calibration_points: product_pipeline/calibration/calibration_undistorted_8pt.yaml
+field_spec: product_pipeline/calibration/field_37_25x27_75.yaml
+right_offset_frames: 0
+ball_weights:
+ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.json
+skip_team_detection: false
+run_name_prefix: match_local
+output_root: output
+post_run_brain: true

@@ -5,8 +5,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PRODUCT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 WORKSPACE_ROOT="$(cd "${PRODUCT_ROOT}/.." && pwd)"
 
-GAME_DATA_ROOT="${HOME}/Desktop/Footy-videos-Adi/Game Data"
-OUTPUT_ROOT="${WORKSPACE_ROOT}/data/test_videos/paired_benchmark_v2"
+FOOTY_VIDEOS_ADI_ROOT="${FOOTY_VIDEOS_ADI_ROOT:-${HOME}/Desktop/Footy-videos-Adi}"
+TEST_VIDEO_ROOT_DEFAULT="${WORKSPACE_ROOT}/data/test_videos"
+if [[ -d "${TEST_VIDEO_ROOT_DEFAULT}" ]]; then
+  TEST_VIDEO_ROOT="${TEST_VIDEO_ROOT_DEFAULT}"
+else
+  TEST_VIDEO_ROOT="${FOOTY_VIDEOS_ADI_ROOT}/test_videos"
+fi
+TEST_VIDEO_ROOT="${SKILLYTICS_TEST_VIDEO_ROOT:-${TEST_VIDEO_ROOT}}"
+
+GAME_DATA_ROOT="${FOOTY_VIDEOS_ADI_ROOT}/Game Data"
+OUTPUT_ROOT="${TEST_VIDEO_ROOT}/paired_benchmark_v2"
 FORCE=0
 declare -a FILTER_CLIP_IDS=()
 
@@ -23,6 +32,9 @@ Options:
   --clip-id ID            Restrict to one clip id. Repeat to prepare multiple.
   --force                 Recreate outputs even if they already exist.
   --help                  Show this help.
+
+Default test-video root:
+  ${TEST_VIDEO_ROOT}
 EOF
 }
 
@@ -135,8 +147,8 @@ for entry in "${TRIMMED_CLIPS[@]}"; do
 done
 
 declare -a COPIED_CLIPS=(
-  "anchor_jan19_cam0|${WORKSPACE_ROOT}/data/test_videos/cam0_2026-01-19_18-59-13_105_150.mp4|${OUTPUT_ROOT}/anchor_jan19_cam0.mp4"
-  "anchor_jan19_cam1|${WORKSPACE_ROOT}/data/test_videos/cam1_2026-01-19_18-59-13_105_150.mp4|${OUTPUT_ROOT}/anchor_jan19_cam1.mp4"
+  "anchor_jan19_cam0|${TEST_VIDEO_ROOT}/cam0_2026-01-19_18-59-13_105_150.mp4|${OUTPUT_ROOT}/anchor_jan19_cam0.mp4"
+  "anchor_jan19_cam1|${TEST_VIDEO_ROOT}/cam1_2026-01-19_18-59-13_105_150.mp4|${OUTPUT_ROOT}/anchor_jan19_cam1.mp4"
 )
 
 for entry in "${COPIED_CLIPS[@]}"; do
@@ -150,4 +162,3 @@ for entry in "${COPIED_CLIPS[@]}"; do
   fi
   copy_clip "${clip_id}" "${input_video}" "${output_video}"
 done
-

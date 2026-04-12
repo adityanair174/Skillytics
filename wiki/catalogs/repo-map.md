@@ -2,7 +2,7 @@
 title: Repo Map
 page_type: catalog
 status: mixed
-updated: 2026-04-06
+updated: 2026-04-12
 summary: Map of the major repo areas with canonical, adjacent, legacy, and local-only labels.
 source_paths:
   - README.md
@@ -21,9 +21,21 @@ artifact_paths:
 
 The real product workspace. This is where the current two-camera batch system, calibration flow, API/worker path, configs, and tests live.
 
+### `scripts/`
+
+Repo-root operational entrypoints. `run_skillytics.sh` is now the canonical human-facing local launcher for end-to-end product runs.
+
 ### `wiki/`
 
 The synthesized knowledge and audit layer for humans and agents. It is not higher authority than code, but it is the fastest orientation path and now also the official decision and change record.
+
+### `brain/`
+
+The generated experiment-memory layer. It mirrors a fixed subset of wiki knowledge and summarizes tracked run manifests, but it is secondary to `wiki/`.
+
+### `evidence/`
+
+The tracked manifest seed set for canonical smoke and validation runs. This is the stable evidence surface that feeds the generated brain without requiring local `output/` bundles to be versioned.
 
 ### `.obsidian/`
 
@@ -35,10 +47,6 @@ Agent-orientation material aligned with the canonical product path.
 
 ## Adjacent
 
-### `pipelines/activity/`
-
-A separate but still meaningful product/R&D line around workouts, drills, virtual cones, and pose-based activity tracking.
-
 ### `notebooks/`
 
 Research memory and training notebooks, especially around RF-DETR and ball tracking. Useful context, but not the default execution layer.
@@ -48,6 +56,10 @@ Research memory and training notebooks, especially around RF-DETR and ball track
 Dataset and review utilities that support the ball-detector program. Important, but not the product run path itself.
 
 ## Legacy
+
+### `~/Desktop/Footy-videos-Adi/legacy_code/`
+
+Archived copies of the old activity pipeline plus the YOLOX and ByteTrack third-party trees. These are preserved for history, not as active runtime dependencies.
 
 ### `pipelines/stitching/`
 
@@ -65,7 +77,7 @@ Earlier tracker and detector utilities that predate the consolidated product wor
 
 ### `data/`
 
-Local videos, calibration assets, dataset workspaces, and finetune trees.
+Lightweight local clips plus smaller finetune and provenance material that still lives near the repo.
 
 ### `data_output/`
 
@@ -77,7 +89,15 @@ Local dataset snapshots such as `datasets/nairstats`.
 
 ### `output/`
 
-Recent local product runs, including the current `smoke_test_10pt` output bundle.
+Recent local product runs. This is now the canonical local destination for end-to-end run bundles launched through `./scripts/run_skillytics.sh`.
+
+### `product_pipeline/output/`
+
+Calibration and projection QA outputs. This remains separate from root `output/` in the current cleanup pass.
+
+### `~/Desktop/Footy-videos-Adi/`
+
+The external local archive for heavy raw videos, calibration captures, ball-training bulk, and legacy sidecar code. This is intentionally outside the canonical repo workspace.
 
 ## How To Re-enter Safely
 

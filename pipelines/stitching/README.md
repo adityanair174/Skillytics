@@ -1,5 +1,8 @@
 # Fisheye Video Stitching Pipeline
 
+> Historical note:
+> The large fisheye calibration workspace under `data/calibration_new/` was externalized to `~/Desktop/Footy-videos-Adi/calibration/frame_exports/calibration_new/` during the balanced repo cleanup. The commands below are preserved for history and need path overrides if you revive this flow.
+
 This directory contains tools for stitching videos from two fisheye cameras into a single panoramic video. The pipeline supports camera calibration, homography estimation, and multiple stitching methods.
 
 ## 📋 Table of Contents
@@ -353,4 +356,3 @@ python pipelines/stitching/extract_video_segment.py \
 ## 📄 License
 
 Part of the Skillytics project.
-

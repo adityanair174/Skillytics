@@ -22,6 +22,22 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-04-12] canonical-launch | Added one-command local launcher and cleaned the runtime surface
+
+- change_type: `product`
+- summary: Added a canonical repo-root local launcher, introduced a local launch-profile workflow, clarified the split between product outputs, QA outputs, and research artifacts, and refreshed current-truth docs around the undistorted 8-point fused runtime path.
+- affected_areas: [[wiki/current-state]], [[wiki/agent-start-here]], [[wiki/catalogs/repo-map]], [[wiki/catalogs/local-artifact-index]], [[wiki/core/outputs-and-data-contract]]
+- decision_refs: none
+- evidence: [run_skillytics.sh](../../scripts/run_skillytics.sh), [launch_local.py](../../product_pipeline/src/product_pipeline/launch_local.py), [launch.default.yaml](../../product_pipeline/configs/launch.default.yaml), [product_pipeline README](../../product_pipeline/README.md)
+
+## [2026-04-12] repo-hardening | Unified tracked evidence, fused field-map cleanup, and gBrain launcher
+
+- change_type: `product`
+- summary: Cleaned the fused field-map runtime path, added a tracked `evidence/pipeline-runs/` manifest seed surface, clarified that `wiki/` remains canonical while `brain/` stays generated memory, and replaced the brittle temporary gBrain MCP wiring with a repo-local launcher.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/repo-map]], [[wiki/catalogs/local-artifact-index]], [[wiki/core/outputs-and-data-contract]]
+- decision_refs: none
+- evidence: [field_map_export.py](../../product_pipeline/src/product_pipeline/field_map_export.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [brain_writer.py](../../product_pipeline/src/product_pipeline/brain_writer.py), [run_gbrain_mcp.sh](../../scripts/run_gbrain_mcp.sh)
+
 ## [2026-04-12] brain-v1 | Added repo-local experiment brain workflow
 
 - change_type: `product`

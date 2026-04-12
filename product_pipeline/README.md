@@ -29,7 +29,41 @@ python -m pip install -U pip
 python -m pip install -r requirements.txt
 ```
 
-2. Run one game:
+2. Create your local launch profile:
+
+```bash
+cp /Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.example.yaml \
+  /Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.yaml
+```
+
+3. Edit `launch.local.yaml` with your current left/right video paths. Then run the canonical local launcher:
+
+```bash
+cd /Users/adityanair/Dev/skillytics
+./scripts/run_skillytics.sh
+```
+
+Optional flags:
+
+```bash
+./scripts/run_skillytics.sh --run-name smoke_local
+./scripts/run_skillytics.sh --no-brain
+./scripts/run_skillytics.sh --dry-run
+```
+
+The launcher writes successful product runs into root `output/` and, by default, refreshes `brain/` plus gBrain after the run succeeds.
+
+Large non-runtime assets are intentionally split away from the repo workspace:
+
+- root `output/` stays the canonical destination for end-to-end product runs
+- `data_output/` stays the benchmark and evidence surface for the ball program
+- raw benchmark videos, calibration captures, merged detector datasets, and archived legacy code now live under `~/Desktop/Footy-videos-Adi`
+
+The helper scripts that still need those heavier assets now auto-resolve them from that Desktop archive. Use `FOOTY_VIDEOS_ADI_ROOT`, `SKILLYTICS_TEST_VIDEO_ROOT`, or `SKILLYTICS_BALL_TRAINING_ROOT` only when you want to override the default external root.
+
+## Low-Level Engine
+
+`product_pipeline.run_game` remains the system of record. Use it directly when you need explicit ad hoc control over every flag:
 
 ```bash
 python -m product_pipeline.run_game \
@@ -43,17 +77,11 @@ python -m product_pipeline.run_game \
   --output-dir /abs/path/output/game_001
 ```
 
-3. Use the shell wrapper (optional):
-
-```bash
-./scripts/run_game.sh --left-video ... --right-video ... --calibration-points ... --field-spec ... --output-dir ...
-```
-
 ## Skillytics Brain V1
 
-The repo now includes a generated `brain/` layer for experiment memory. This does not change the canonical run path and does not add a runtime dependency to `run_game.py`.
+The repo now includes a generated `brain/` layer for experiment memory plus a tracked `evidence/` seed set for canonical smoke manifests. This does not change the canonical run path and does not add a runtime dependency to `run_game.py`.
 
-Use it like this:
+The canonical launcher now calls the brain refresh automatically after a successful run. For manual maintenance or backfills, use the commands directly:
 
 ```bash
 PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.brain_writer bootstrap
@@ -61,26 +89,52 @@ PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pi
   --manifest /Users/adityanair/Dev/skillytics/output/smoke_30s/run_manifest.json
 ```
 
-If Bun and gBrain are installed locally, import the generated pages with:
+If gBrain is installed locally, import the generated pages with:
 
 ```bash
 PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.brain_writer import-gbrain
 ```
 
+For embedding-backed search, add `OPENAI_API_KEY` once to one of these local env files:
+
+- `~/.config/skillytics/gbrain.env` (recommended machine-level location)
+- `/Users/adityanair/Dev/skillytics/.env.gbrain.local` (repo-local fallback, ignored by git)
+
+The tracked example format lives at:
+
+- [.env.gbrain.example](/Users/adityanair/Dev/skillytics/.env.gbrain.example)
+
+After that, future runs of either command will pick the key up automatically:
+
+```bash
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.brain_writer import-gbrain --embed-stale
+/Users/adityanair/Dev/skillytics/scripts/run_gbrain_mcp.sh embed --stale
+```
+
+Existing embeddings stay stored in `~/.gbrain`, so you do not need to re-enter the key each time. The key just needs to remain available whenever you want to generate or refresh embeddings for new or changed pages.
+
+For Claude MCP usage in this repo, the launcher now lives at:
+
+- [scripts/run_gbrain_mcp.sh](/Users/adityanair/Dev/skillytics/scripts/run_gbrain_mcp.sh)
+
 The split of responsibility is:
 
 - `wiki/`: curated, canonical human knowledge
-- `brain/`: generated operational memory built from run manifests and selected wiki mirrors
+- `brain/`: generated operational memory built from tracked manifests and selected wiki mirrors
+- `evidence/`: tracked canonical manifest seed set for smoke and validation runs
+- `gBrain`: optional retrieval/search layer on top of `brain/`, not the source of truth
 
 The current v1 brain mirrors a fixed allowlist of wiki pages and generates run pages plus rollups for calibration, model, and benchmark history.
 
 ## Calibration Notes
 
-Use [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml) as the current best checked-in calibration baseline.
+Use [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_undistorted_8pt.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_undistorted_8pt.yaml) as the current best runtime calibration for integrated smoke and fused field-map runs.
+
+Keep [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml) as the older validated 10-point baseline for comparison and fallback.
 
 Do not use [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml) for runtime. It is a known degraded solve.
 
-The current coverage warning is about the missing lower width-band anchors, not the visible top far sideline. The accepted 10-point baseline already covers `C01-C05`.
+The current calibration direction is undistorted 8-point projection plus dual-camera fused field-map rendering. The older 10-point baseline remains useful evidence, but it is no longer the live default.
 
 When player projections look biased on the field map, run the calibration QA workflow before touching detector logic:
 
@@ -91,7 +145,7 @@ PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pi
   --left-video /abs/path/cam0.mp4 \
   --right-video /abs/path/cam1.mp4 \
   --frame-index 300 \
-  --calibration-points /Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml \
+  --calibration-points /Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_undistorted_8pt.yaml \
   --field-spec /Users/adityanair/Dev/skillytics/product_pipeline/calibration/field_37_25x27_75.yaml \
   --out-dir /tmp/skillytics_calibration_debug \
   --detection-mode mock
@@ -213,7 +267,8 @@ This suite uses the current `hybrid_moderate` baseline on 10 paired benchmark cl
 - Night Game trim `9:00-9:45`: `cam0`, `cam1`
 
 If the trimmed benchmark videos are missing, the runner prepares them automatically from
-`~/Desktop/Footy-videos-Adi/Game Data`.
+`~/Desktop/Footy-videos-Adi/Game Data` and stages the trimmed set under
+`~/Desktop/Footy-videos-Adi/test_videos/paired_benchmark_v2`.
 
 You can also prepare them directly:
 

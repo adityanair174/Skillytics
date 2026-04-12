@@ -24,7 +24,8 @@ Each generated run page includes:
 - calibration quality summary
 - model and config summary
 - counts and analytics summary
-- artifact links back to the exported outputs
+- one canonical manifest link into `evidence/pipeline-runs/` when tracked
+- optional links back to local exported outputs when those files exist in the workspace
 - one deterministic evidence entry in the timeline
 
 ## Wiki Mirror Contract

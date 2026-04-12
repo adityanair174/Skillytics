@@ -1,0 +1,55 @@
+field:
+  length_m: 37.25
+  width_m: 27.75
+
+# Markings-video audit subset.
+# Marker IDs encode the user's original grid order as M_y??_x??, but the repo
+# coordinates below are in canonical (x_m, y_m) order:
+#   repo x_m = field length  (0 -> 37.25)
+#   repo y_m = field width   (0 -> 27.75)
+#
+# This first-pass subset is intentionally broad rather than exhaustive:
+# - far/top row: left, center, right, far-right
+# - middle row: left, center-left, center-right, right
+# - lower band: left, center-left, center-right, right
+#
+# Use this layout with the browser calibration tool to export a click payload,
+# then feed that exported JSON directly into product_pipeline.projection_audit
+# via --cone-layout + --click-points.
+cones:
+  - cone_id: M_y00_x00
+    x_m: 0.0
+    y_m: 0.0
+  - cone_id: M_y00_x15
+    x_m: 15.0
+    y_m: 0.0
+  - cone_id: M_y00_x30
+    x_m: 30.0
+    y_m: 0.0
+  - cone_id: M_y00_x37_25
+    x_m: 37.25
+    y_m: 0.0
+  - cone_id: M_y10_x05
+    x_m: 5.0
+    y_m: 10.0
+  - cone_id: M_y10_x15
+    x_m: 15.0
+    y_m: 10.0
+  - cone_id: M_y10_x25
+    x_m: 25.0
+    y_m: 10.0
+  - cone_id: M_y10_x35
+    x_m: 35.0
+    y_m: 10.0
+  - cone_id: M_y20_x05
+    x_m: 5.0
+    y_m: 20.0
+  - cone_id: M_y20_x15
+    x_m: 15.0
+    y_m: 20.0
+  - cone_id: M_y20_x25
+    x_m: 25.0
+    y_m: 20.0
+  - cone_id: M_y20_x35
+    x_m: 35.0
+    y_m: 20.0

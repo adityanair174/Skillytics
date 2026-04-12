@@ -16,18 +16,21 @@ Pillow==10.4.0
 # ============================================================================
 # OPTIONAL: MediaPipe (for pose estimation / activity tracking)
 # ============================================================================
-# Uncomment if using pipelines/activity/ scripts
+# Uncomment if reviving the archived activity scripts from
+# ~/Desktop/Footy-videos-Adi/legacy_code/pipelines/activity
 # mediapipe==0.10.31
 # protobuf>=3.20.3,<5
 
 # ============================================================================
 # OPTIONAL: YOLOX / ByteTrack (for object tracking)
 # ============================================================================
-# Uncomment if using pipelines/tracking/ scripts
+# Uncomment if reviving the legacy tracking scripts.
+# The YOLOX / ByteTrack trees were externalized under
+# ~/Desktop/Footy-videos-Adi/legacy_code/third_party
 # NOTE: Do NOT pip-install ByteTrack as a package (it contains a `yolox/` too and can break imports).
 # Use ByteTrack via PYTHONPATH only when running tracking scripts.
 # After installing, also run:
-#   python -m pip install -e third_party/YOLOX
+#   python -m pip install -e ~/Desktop/Footy-videos-Adi/legacy_code/third_party/YOLOX
 
 # --- Core ML (for YOLOX) ---
 # torch==2.2.2

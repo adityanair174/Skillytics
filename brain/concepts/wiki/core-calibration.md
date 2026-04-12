@@ -23,6 +23,7 @@ wiki_source_paths:
 - product_pipeline/tests/test_calibration_gate.py
 - product_pipeline/tests/test_calibration_guidance.py
 wiki_artifact_paths:
+- product_pipeline/calibration/calibration_undistorted_8pt.yaml
 - product_pipeline/calibration/calibration_points.yaml
 - product_pipeline/calibration/calibration_points_5pt_backup.yaml
 - product_pipeline/calibration/calibration_points_16pt.yaml
@@ -52,7 +53,7 @@ The current philosophy is:
 - start from a trusted seed
 - project guidance from that seed
 - add only visible, high-confidence cones
-- prefer 8 to 10 clean points over a noisy 16-point spread
+- prefer an undistorted clean 8-point solve over larger noisy point spreads
 
 ## Current Workflow
 
@@ -62,7 +63,7 @@ The current philosophy is:
 4. Open the browser calibration tool and load images, seed clicks, and guidance JSON.
 5. Reclick only the recommended cones that are visible and geometrically sensible.
 6. Validate the result with `product_pipeline.calibration_guidance validate`.
-7. Use the resulting `calibration_points.yaml` in `run_game`.
+7. Use the resulting `calibration_undistorted_8pt.yaml` in `run_game`.
 
 ## Current Workspace State
 
@@ -72,16 +73,14 @@ The workspace currently contains a strong calibration narrative:
 - `existing_clicks.json`: the trusted seed click payload
 - `calibration_points_16pt.yaml`: noisy over-extended set kept as a negative example
 - `calibration_guidance.json`: seeded guidance output
-- `calibration_points.yaml`: current validated 10-point active calibration
+- `calibration_points.yaml`: older validated 10-point comparison baseline
+- `calibration_undistorted_8pt.yaml`: current live runtime calibration for fused field-map runs
 
-The current active 10-point set keeps the 5 seed cones and adds `C01`, `C05`, `C07`, `C09`, and `C15`.
+The current active path uses undistortion plus a tighter 8-point markings solve. The older 10-point set remains useful comparison evidence, but it is no longer the live default.
 
 ## Evidence From The Current Workspace
 
-The current active calibration improved the seed solve from:
-
-- left RMSE `0.345m` -> `0.249m`
-- right RMSE `0.476m` -> `0.342m`
+The current active calibration story is no longer just about lowering one aggregate RMSE number. The undistorted 8-point path materially improved the right-camera solve and widened usable field-map coverage compared with the older 10-point baseline.
 
 This is exactly why the wiki treats calibration as an evolving workflow rather than a one-time config file.
 

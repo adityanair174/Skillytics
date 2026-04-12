@@ -39,11 +39,17 @@ artifact_paths:
   - night separated into its own phase
   - cam0 excluded from the base dataset lineage
 
+Heavy subtrees from this workspace were externalized during the balanced cleanup pass. The repo now keeps the smaller runbooks, configs, and promoted weights nearby, while the large review and merge artifacts live under `~/Desktop/Footy-videos-Adi/ball_training/cam1_open_ground_v1/`.
+
 ### Important Subtrees
 
 #### `review_sets/`
 
 Seeded frame sets prepared for classification-style manual triage.
+
+Current default location after externalization:
+
+- `~/Desktop/Footy-videos-Adi/ball_training/cam1_open_ground_v1/review_sets/`
 
 Notable visible phases:
 
@@ -57,9 +63,17 @@ Notable visible phases:
 
 Reviewed frame exports and positive/negative triage outputs used before boxing or merge steps.
 
+Current default location after externalization:
+
+- `~/Desktop/Footy-videos-Adi/ball_training/cam1_open_ground_v1/reviewed/`
+
 #### `merged_dataset/`
 
 The most important lineage tree. It preserves how data sets were merged, negative subsets were reduced, and RF-DETR-ready packages were built.
+
+Current default location after externalization:
+
+- `~/Desktop/Footy-videos-Adi/ball_training/cam1_open_ground_v1/merged_dataset/`
 
 Key visible lineages:
 
@@ -72,6 +86,8 @@ Key visible lineages:
 #### `trained_artifacts/`
 
 Frozen exported checkpoints plus source-run checkpoints.
+
+The promoted `for_colab/` checkpoints remain in-repo. The raw `phase1_hardneg20_run1/` directory now lives under `~/Desktop/Footy-videos-Adi/ball_training/cam1_open_ground_v1/raw_runs/`.
 
 ## Other Local Dataset Trees
 
@@ -99,6 +115,8 @@ Frozen exported checkpoints plus source-run checkpoints.
 - `notebooks/RFDETR_BALL_FINETUNE_RUNBOOK.md`
 
 These runbooks matter because the code alone does not fully explain the intended human-in-the-loop dataset workflow.
+
+The helper scripts now auto-resolve `SKILLYTICS_BALL_TRAINING_ROOT` and fall back to `~/Desktop/Footy-videos-Adi/ball_training/cam1_open_ground_v1/` when the large in-repo subtrees are absent.
 
 ## Utility Scripts That Matter
 

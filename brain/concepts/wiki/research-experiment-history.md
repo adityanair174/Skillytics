@@ -18,7 +18,6 @@ wiki_source_paths:
 - product_pipeline/PRODUCT_DECISIONS.md
 - product_pipeline/BALL_TRACKER_HYBRID_MODERATE.md
 - pipelines/stitching/README.md
-- pipelines/activity/README.md
 - multi-cam-tracker/Association/README.md
 - notebooks/RFDETR_BALL_FINETUNE_RUNBOOK.md
 wiki_artifact_paths:
@@ -51,6 +50,8 @@ The repo also contains older tracking and association surfaces:
 - `pipelines/tracking/`
 - `pipelines/detection-tracking/`
 - `multi-cam-tracker/Association/`
+- archived `~/Desktop/Footy-videos-Adi/legacy_code/third_party/YOLOX/`
+- archived `~/Desktop/Footy-videos-Adi/legacy_code/third_party/ByteTrack/`
 
 These paths capture earlier detector/tracker utilities, older ByteTrack-centered experimentation, and a previous offline association flow. They are important historically because they contain the groundwork for what later moved into `product_pipeline/`.
 
@@ -92,6 +93,12 @@ The `data/finetune/cam1_open_ground_v1` tree shows the next maturity step:
 
 This is where the ball program began acting like a controlled detector-improvement program instead of loose notebook iteration.
 
+The balanced cleanup pass kept that history intact but moved the heaviest review, merge, and raw-run subtrees to `~/Desktop/Footy-videos-Adi/ball_training/` so the live repo workspace stays focused on the product path.
+
+## Phase 5.5: Sidecar Activity Pipeline Archive
+
+The old pose, drill, and activity line remains part of Skillytics history, but its working copy now lives under `~/Desktop/Footy-videos-Adi/legacy_code/pipelines/activity/` instead of the live repo root.
+
 ## Phase 6: Calibration Workflow Refinement
 
 Calibration also evolved. Older practice leaned toward broad manual clicking and larger point sets. The current repo state shows a more conservative pattern:
@@ -100,7 +107,7 @@ Calibration also evolved. Older practice leaned toward broad manual clicking and
 - seeded guidance JSON
 - browser validation logic
 - explicit negative example in the noisy 16-point file
-- improved active 10-point calibration now installed in the workspace
+- validated undistorted 8-point calibration now installed in the workspace, with the older 10-point set retained as comparison evidence
 
 ## Phase 7: Integrated Optional Ball And Game Analytics
 

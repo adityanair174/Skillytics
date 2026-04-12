@@ -5,6 +5,8 @@ import shutil
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from product_pipeline import brain_writer
@@ -17,10 +19,15 @@ def _copy_repo_fixtures(tmp_path: Path) -> Path:
     repo_root = tmp_path / "repo"
     repo_root.mkdir(parents=True, exist_ok=True)
 
-    for manifest_path in sorted((SOURCE_REPO_ROOT / "output").glob("*/run_manifest.json")):
+    for manifest_path in sorted((SOURCE_REPO_ROOT / "evidence" / "pipeline-runs").glob("*/run_manifest.json")):
         target = repo_root / manifest_path.relative_to(SOURCE_REPO_ROOT)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(manifest_path, target)
+        output_manifest = SOURCE_REPO_ROOT / "output" / manifest_path.parent.name / "run_manifest.json"
+        if output_manifest.exists():
+            output_target = repo_root / output_manifest.relative_to(SOURCE_REPO_ROOT)
+            output_target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(output_manifest, output_target)
 
     for source_rel in brain_writer.WIKI_MIRROR_ALLOWLIST:
         source = SOURCE_REPO_ROOT / source_rel
@@ -52,7 +59,7 @@ def test_bootstrap_builds_expected_brain_pages(tmp_path: Path) -> None:
     run_pages = sorted((repo_root / "brain" / "sources" / "pipeline-runs").glob("*.md"))
     wiki_pages = sorted((repo_root / "brain" / "concepts" / "wiki").glob("*.md"))
 
-    assert len(run_pages) == 5
+    assert len(run_pages) == 6
     assert len(wiki_pages) == 8
     assert repo_root / "brain" / "sources" / "pipeline-runs" / "smoke_30s_undistorted.md" in changed
 
@@ -61,11 +68,13 @@ def test_bootstrap_builds_expected_brain_pages(tmp_path: Path) -> None:
     )
     assert run_frontmatter["type"] == "source"
     assert run_frontmatter["slug"] == "smoke_30s_undistorted"
+    assert run_frontmatter["manifest_source_path"] == "evidence/pipeline-runs/smoke_30s_undistorted/run_manifest.json"
+    assert run_frontmatter["output_dir"] == "output/smoke_30s_undistorted"
 
 
 def test_record_run_is_idempotent(tmp_path: Path) -> None:
     repo_root = _copy_repo_fixtures(tmp_path)
-    manifest_path = repo_root / "output" / "smoke_30s_undistorted" / "run_manifest.json"
+    manifest_path = repo_root / "evidence" / "pipeline-runs" / "smoke_30s_undistorted" / "run_manifest.json"
 
     first_changed = brain_writer.record_run(repo_root, manifest_path)
     page_path = repo_root / "brain" / "sources" / "pipeline-runs" / "smoke_30s_undistorted.md"
@@ -131,7 +140,7 @@ def test_record_run_handles_missing_optional_sections(tmp_path: Path) -> None:
             "player_metrics_json": "output/minimal_run/player_metrics.json",
         },
     }
-    manifest_path = repo_root / "output" / "minimal_run" / "run_manifest.json"
+    manifest_path = repo_root / "evidence" / "pipeline-runs" / "minimal_run" / "run_manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
@@ -140,6 +149,66 @@ def test_record_run_handles_missing_optional_sections(tmp_path: Path) -> None:
     page_text = (repo_root / "brain" / "sources" / "pipeline-runs" / "minimal_run.md").read_text(encoding="utf-8")
     assert "Ball tracking and game analytics were not recorded for this run." in page_text
     assert "`minimal_run` used `calibration_points.yaml`" in page_text
+    assert "evidence/pipeline-runs/minimal_run/run_manifest.json" in page_text
+    assert "output/minimal_run/player_metrics.csv" not in page_text
+
+
+def test_collect_run_records_prefers_evidence_over_output_by_slug(tmp_path: Path) -> None:
+    repo_root = tmp_path / "repo"
+    (repo_root / "wiki" / "current-state.md").parent.mkdir(parents=True, exist_ok=True)
+
+    evidence_manifest = {
+        "created_at_utc": "2026-04-12T00:00:00+00:00",
+        "inputs": {"calibration_points": "product_pipeline/calibration/evidence.yaml"},
+        "settings": {"model_name": "evidence-model"},
+    }
+    output_manifest = {
+        "created_at_utc": "2026-04-12T00:00:00+00:00",
+        "inputs": {"calibration_points": "product_pipeline/calibration/output.yaml"},
+        "settings": {"model_name": "output-model"},
+    }
+
+    evidence_path = repo_root / "evidence" / "pipeline-runs" / "same_slug" / "run_manifest.json"
+    evidence_path.parent.mkdir(parents=True, exist_ok=True)
+    evidence_path.write_text(json.dumps(evidence_manifest), encoding="utf-8")
+
+    output_path = repo_root / "output" / "same_slug" / "run_manifest.json"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(output_manifest), encoding="utf-8")
+
+    record = brain_writer.collect_run_records(repo_root)[0]
+
+    assert record.manifest_rel == "evidence/pipeline-runs/same_slug/run_manifest.json"
+    assert record.manifest["settings"]["model_name"] == "evidence-model"
+    assert record.output_rel == "output/same_slug"
+
+
+def test_collect_run_records_prefers_explicit_manifest_over_evidence(tmp_path: Path) -> None:
+    repo_root = tmp_path / "repo"
+
+    evidence_manifest = {
+        "created_at_utc": "2026-04-12T00:00:00+00:00",
+        "inputs": {"calibration_points": "product_pipeline/calibration/evidence.yaml"},
+        "settings": {"model_name": "evidence-model"},
+    }
+    explicit_manifest = {
+        "created_at_utc": "2026-04-13T00:00:00+00:00",
+        "inputs": {"calibration_points": "product_pipeline/calibration/explicit.yaml"},
+        "settings": {"model_name": "explicit-model"},
+    }
+
+    evidence_path = repo_root / "evidence" / "pipeline-runs" / "same_slug" / "run_manifest.json"
+    evidence_path.parent.mkdir(parents=True, exist_ok=True)
+    evidence_path.write_text(json.dumps(evidence_manifest), encoding="utf-8")
+
+    explicit_path = repo_root / "manual_runs" / "same_slug" / "run_manifest.json"
+    explicit_path.parent.mkdir(parents=True, exist_ok=True)
+    explicit_path.write_text(json.dumps(explicit_manifest), encoding="utf-8")
+
+    record = brain_writer.collect_run_records(repo_root, extra_manifest=explicit_path)[0]
+
+    assert record.manifest_rel == "manual_runs/same_slug/run_manifest.json"
+    assert record.manifest["settings"]["model_name"] == "explicit-model"
 
 
 def test_render_wiki_mirror_normalizes_frontmatter_and_body(tmp_path: Path) -> None:
@@ -181,3 +250,50 @@ More detail
     assert frontmatter["wiki_summary"] == "Mirror me"
     assert frontmatter["wiki_source_paths"] == ["product_pipeline/src/product_pipeline/brain_writer.py"]
     assert "\n***\n" in mirrored
+
+
+def test_load_env_assignments_supports_export_and_quotes(tmp_path: Path) -> None:
+    env_path = tmp_path / "gbrain.env"
+    env_path.write_text(
+        """# comment
+export OPENAI_API_KEY="sk-test"
+GBRAIN_PROFILE='local'
+""",
+        encoding="utf-8",
+    )
+
+    assignments = brain_writer.load_env_assignments([env_path])
+
+    assert assignments["OPENAI_API_KEY"] == "sk-test"
+    assert assignments["GBRAIN_PROFILE"] == "local"
+
+
+def test_build_gbrain_environment_prefers_repo_local_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir(parents=True, exist_ok=True)
+
+    global_env_path = tmp_path / "home" / ".config" / "skillytics" / "gbrain.env"
+    global_env_path.parent.mkdir(parents=True, exist_ok=True)
+    global_env_path.write_text("OPENAI_API_KEY=global-key\n", encoding="utf-8")
+
+    repo_env_path = repo_root / ".env.gbrain.local"
+    repo_env_path.write_text("OPENAI_API_KEY=repo-key\n", encoding="utf-8")
+
+    monkeypatch.setattr(brain_writer, "GBRAIN_GLOBAL_ENV_PATH", global_env_path)
+
+    env, loaded_paths = brain_writer.build_gbrain_environment(repo_root)
+
+    assert env["OPENAI_API_KEY"] == "repo-key"
+    assert loaded_paths == [global_env_path, repo_env_path]
+
+
+def test_import_gbrain_embed_stale_requires_openai_api_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo_root = tmp_path / "repo"
+    (repo_root / "brain").mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(brain_writer, "resolve_gbrain_command", lambda: "/usr/bin/true")
+
+    with pytest.raises(SystemExit) as excinfo:
+        brain_writer.import_gbrain(repo_root, embed_stale=True)
+
+    assert "OPENAI_API_KEY is required for gBrain embeddings." in str(excinfo.value)

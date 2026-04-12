@@ -1,0 +1,240 @@
+{
+  "created_at_utc": "2026-04-06T20:45:24.694910+00:00",
+  "inputs": {
+    "left_video": "/Users/adityanair/Dev/skillytics/data/test_clips/cam0_30s_smoke.mp4",
+    "right_video": "/Users/adityanair/Dev/skillytics/data/test_clips/cam1_30s_smoke.mp4",
+    "calibration_points": "product_pipeline/calibration/calibration_points.yaml",
+    "field_spec": "product_pipeline/calibration/field_37_25x27_75.yaml",
+    "right_offset_frames": 0
+  },
+  "settings": {
+    "model_name": "rfdetr-large",
+    "detection_mode": "model",
+    "detection_threshold": 0.35,
+    "class_filter": [
+      "person",
+      "sports ball"
+    ],
+    "tracker_activation_threshold": 0.5,
+    "tracker_high_conf_threshold": 0.5,
+    "tracker_lost_buffer": 90,
+    "assoc_distance_threshold_m": 1.8,
+    "assoc_min_matches": 3,
+    "min_step_m": 0.03,
+    "max_speed_mps": 11.0,
+    "gap_fill_max_frames": 45,
+    "fusion_mode": "confidence_weighted",
+    "calibration_rmse_hard_fail_m": 0.5,
+    "overlay_scale": 0.6,
+    "field_map_trail_frames": 30,
+    "field_map_pixels_per_meter": 28.0
+  },
+  "field": {
+    "length_m": 37.25,
+    "width_m": 27.75
+  },
+  "alignment": {
+    "left_start_frame": 0,
+    "right_start_frame": 0,
+    "aligned_frames": 900,
+    "right_offset_frames": 0
+  },
+  "counts": {
+    "left_frames": 900,
+    "right_frames": 900,
+    "aligned_frames": 900,
+    "global_player_ids": 33,
+    "player_metrics_rows": 33,
+    "teams_detected": 2
+  },
+  "overlay": {
+    "path": "output/smoke_30s/global_overlay.mp4",
+    "fps": 30.0,
+    "frames": 900
+  },
+  "field_map": {
+    "path": "output/smoke_30s/field_map_overlay.mp4",
+    "frames": 900,
+    "fps": 30.0,
+    "trail_frames": 30,
+    "pixels_per_meter": 28.0
+  },
+  "distance_quality": {
+    "calibration_gate_passed": true,
+    "left_rmse_m": 0.2488834261894226,
+    "right_rmse_m": 0.34165987372398376,
+    "rmse_threshold_m": 0.5,
+    "player_projection_point_px": "bottom_center_px",
+    "matched_point_count": 10,
+    "matched_cone_ids": [
+      "C01",
+      "C02",
+      "C03",
+      "C04",
+      "C05",
+      "C06",
+      "C07",
+      "C08",
+      "C09",
+      "C15"
+    ],
+    "field_point_spread": {
+      "matched_point_count": 10,
+      "unique_x_values_m": [
+        0.0,
+        9.31,
+        12.42,
+        18.63,
+        24.83,
+        27.94,
+        37.25
+      ],
+      "unique_y_values_m": [
+        0.0,
+        6.94,
+        13.88
+      ],
+      "column_count": 7,
+      "row_count": 3,
+      "x_min_m": 0.0,
+      "x_max_m": 37.25,
+      "y_min_m": 0.0,
+      "y_max_m": 13.880000114440918,
+      "x_span_m": 37.25,
+      "y_span_m": 13.880000114440918,
+      "x_span_ratio": 1.0,
+      "y_span_ratio": 0.5001801843041772
+    },
+    "quality_warnings": [
+      "limited_width_coverage"
+    ],
+    "left_inliers": 10,
+    "right_inliers": 10,
+    "left_inlier_ratio": 1.0,
+    "right_inlier_ratio": 1.0,
+    "calibration_image_sizes_px": {
+      "left_camera": {
+        "width_px": 1920,
+        "height_px": 1080
+      },
+      "right_camera": {
+        "width_px": 1920,
+        "height_px": 1080
+      }
+    },
+    "runtime_video_sizes_px": {
+      "left_camera": {
+        "width_px": 1920,
+        "height_px": 1080
+      },
+      "right_camera": {
+        "width_px": 1920,
+        "height_px": 1080
+      }
+    },
+    "calibration_image_size_matches_runtime": {
+      "left_camera": true,
+      "right_camera": true
+    },
+    "gap_fill_max_frames": 45,
+    "interpolated_points_total": 332,
+    "segments_split_count": 0,
+    "distance_clamp_events_total": 20,
+    "guidance_validation": {
+      "guidance_json": "product_pipeline/calibration/calibration_guidance.json",
+      "status": "ok",
+      "quality_vs_seed": "improved",
+      "matched_cone_ids": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C07",
+        "C08",
+        "C09",
+        "C15"
+      ],
+      "suspicious_count": 0,
+      "quality_warnings": [
+        "limited_width_coverage"
+      ],
+      "notes": [
+        "Per-cone validation derived from calibration YAML cone_ids."
+      ]
+    }
+  },
+  "timings_s": {
+    "calibration_solve": 0.008183002471923828,
+    "detect_track": 221.3917589187622,
+    "project_field": 0.07082796096801758,
+    "associate_global": 0.4813220500946045,
+    "distance_metrics": 0.27494287490844727,
+    "ball_tracking": 640.9827330112457,
+    "team_detection": 0.3881969451904297,
+    "game_analytics": 0.05765080451965332,
+    "overlay_export": 14.698755979537964,
+    "field_map_export": 3.4771358966827393
+  },
+  "hardware": {
+    "platform": "macOS-26.2-arm64-arm-64bit",
+    "python": "3.11.14",
+    "processor": "arm",
+    "cuda_available": false,
+    "cuda_device_count": 0
+  },
+  "ball_tracking": {
+    "weights_path": "data/finetune/cam1_open_ground_v1/trained_artifacts/for_colab/cam1_open_ground_v1_phase1_hardneg20_best_ema.pth",
+    "model_name": "rfdetr-base",
+    "config_path": "product_pipeline/configs/ball_track_v2.hybrid_moderate.json",
+    "left_ball_frames_detected": 400,
+    "right_ball_frames_detected": 435,
+    "fused_ball_frames_detected": 445
+  },
+  "game_analytics_summary": {
+    "total_passes": 51,
+    "successful_passes": 33,
+    "turnovers": 18,
+    "total_touches": 57,
+    "ball_detected_frames": 445
+  },
+  "team_stats": {
+    "0": {
+      "possession_frames": 161,
+      "possession_time_s": 5.366666666666666,
+      "possession_pct": 82.56410256410255
+    },
+    "1": {
+      "possession_frames": 34,
+      "possession_time_s": 1.1333333333333333,
+      "possession_pct": 17.435897435897434
+    }
+  },
+  "outputs": {
+    "player_metrics_csv": "output/smoke_30s/player_metrics.csv",
+    "player_metrics_json": "output/smoke_30s/player_metrics.json",
+    "global_track_map_csv": "output/smoke_30s/global_track_map.csv",
+    "global_timeline_json": "output/smoke_30s/global_tracks_timeline.json",
+    "field_positions_timeline_json": "output/smoke_30s/field_positions_timeline.json",
+    "detections_left_json": "output/smoke_30s/detections_left_tracks.json",
+    "detections_right_json": "output/smoke_30s/detections_right_tracks.json",
+    "overlay_mp4": "output/smoke_30s/global_overlay.mp4",
+    "run_manifest_json": "output/smoke_30s/run_manifest.json",
+    "field_map_timeline_json": "output/smoke_30s/field_map_timeline.json",
+    "field_map_overlay_mp4": "output/smoke_30s/field_map_overlay.mp4",
+    "ball_timeline_json": "output/smoke_30s/ball_timeline.json",
+    "game_analytics_json": "output/smoke_30s/game_analytics.json"
+  },
+  "required_outputs": [
+    "player_metrics.csv",
+    "player_metrics.json",
+    "global_track_map.csv",
+    "global_tracks_timeline.json",
+    "field_positions_timeline.json",
+    "detections_left_tracks.json",
+    "detections_right_tracks.json",
+    "global_overlay.mp4",
+    "run_manifest.json"
+  ]
+}

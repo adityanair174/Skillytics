@@ -15,8 +15,12 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BRAIN_ROOT_NAME = "brain"
+EVIDENCE_ROOT_NAME = "evidence"
 OUTPUT_ROOT_NAME = "output"
 WIKI_ROOT_NAME = "wiki"
+GBRAIN_GLOBAL_ENV_PATH = Path.home() / ".config" / "skillytics" / "gbrain.env"
+GBRAIN_REPO_ENV_NAME = ".env.gbrain.local"
+GBRAIN_EXAMPLE_ENV_NAME = ".env.gbrain.example"
 
 WIKI_MIRROR_ALLOWLIST: tuple[str, ...] = (
     "wiki/current-state.md",
@@ -52,11 +56,14 @@ This brain is the experiment-memory layer for Skillytics. It is intentionally na
    Store generated rollups that summarize trends across runs, models, calibrations, and benchmarks.
 3. `brain/concepts/wiki/`
    Store normalized mirrors of selected curated wiki pages so gBrain can retrieve them without depending on Skillytics-specific frontmatter conventions.
+4. `evidence/pipeline-runs/`
+   Store the tracked manifest seed set for canonical smoke and validation runs. These manifests feed the generated brain and keep the repo truth stable even when local `output/` folders are absent.
 
 ## Boundaries
 
 - `wiki/` remains the canonical human-maintained knowledge layer.
 - `brain/` is a generated operational memory layer.
+- `evidence/` is a small tracked manifest seed set, not a replacement for the full local artifact bundles.
 - `run_game.py` stays the system of record for pipeline execution; this brain is updated after the fact through `product-brain`.
 """,
         "",
@@ -87,7 +94,8 @@ Each generated run page includes:
 - calibration quality summary
 - model and config summary
 - counts and analytics summary
-- artifact links back to the exported outputs
+- one canonical manifest link into `evidence/pipeline-runs/` when tracked
+- optional links back to local exported outputs when those files exist in the workspace
 - one deterministic evidence entry in the timeline
 
 ## Wiki Mirror Contract
@@ -135,8 +143,76 @@ def repo_root_for(path: Path | None = None) -> Path:
     return path.resolve() if path is not None else REPO_ROOT
 
 
+def gbrain_env_paths(repo_root: Path | None = None) -> tuple[Path, Path]:
+    resolved_root = repo_root_for(repo_root)
+    return (
+        GBRAIN_GLOBAL_ENV_PATH,
+        resolved_root / GBRAIN_REPO_ENV_NAME,
+    )
+
+
+def gbrain_example_env_path(repo_root: Path | None = None) -> Path:
+    return repo_root_for(repo_root) / GBRAIN_EXAMPLE_ENV_NAME
+
+
+def _strip_optional_quotes(value: str) -> str:
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+        return value[1:-1]
+    return value
+
+
+def load_env_assignments(paths: Iterable[Path]) -> dict[str, str]:
+    assignments: dict[str, str] = {}
+    for path in paths:
+        if not path.exists():
+            continue
+        for lineno, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[len("export ") :].strip()
+            if "=" not in line:
+                raise ValueError(f"Invalid env assignment in {path}:{lineno}: {raw_line}")
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = _strip_optional_quotes(value.strip())
+            if not key:
+                raise ValueError(f"Missing env key in {path}:{lineno}")
+            assignments[key] = value
+    return assignments
+
+
+def build_gbrain_environment(repo_root: Path | None = None) -> tuple[dict[str, str], list[Path]]:
+    paths = list(gbrain_env_paths(repo_root))
+    loaded_paths = [path for path in paths if path.exists()]
+    env = os.environ.copy()
+    env.update(load_env_assignments(paths))
+    return env, loaded_paths
+
+
+def gbrain_embedding_key_help(repo_root: Path | None = None) -> str:
+    global_env_path, repo_env_path = gbrain_env_paths(repo_root)
+    example_path = gbrain_example_env_path(repo_root)
+    return (
+        "OPENAI_API_KEY is required for gBrain embeddings.\n"
+        "Add it once to one of these local env files, then rerun:\n"
+        f"- {global_env_path} (recommended machine-level location)\n"
+        f"- {repo_env_path} (repo-local fallback, ignored by git)\n"
+        f"Use {example_path} as a format reference."
+    )
+
+
 def brain_root_for(repo_root: Path) -> Path:
     return repo_root / BRAIN_ROOT_NAME
+
+
+def evidence_root_for(repo_root: Path) -> Path:
+    return repo_root / EVIDENCE_ROOT_NAME
+
+
+def evidence_pipeline_runs_root_for(repo_root: Path) -> Path:
+    return evidence_root_for(repo_root) / "pipeline-runs"
 
 
 def output_root_for(repo_root: Path) -> Path:
@@ -205,45 +281,57 @@ def _ensure_scaffold(repo_root: Path) -> None:
     brain_root = brain_root_for(repo_root)
     for rel_path, builder in SCAFFOLD_FILES.items():
         path = brain_root / rel_path
-        if not path.exists():
-            _write_text(path, builder())
+        _write_text(path, builder())
     (brain_root / "sources" / "pipeline-runs").mkdir(parents=True, exist_ok=True)
     (brain_root / "concepts" / "wiki").mkdir(parents=True, exist_ok=True)
 
 
-def _manifest_paths(repo_root: Path, extra_manifest: Path | None = None) -> list[Path]:
-    output_root = output_root_for(repo_root)
-    manifest_paths = sorted(output_root.glob("**/run_manifest.json"))
+def _manifest_candidates(repo_root: Path, extra_manifest: Path | None = None) -> list[tuple[str, Path]]:
+    candidates: list[tuple[str, Path]] = []
     if extra_manifest is not None:
-        resolved = extra_manifest.resolve()
-        if resolved not in {path.resolve() for path in manifest_paths}:
-            manifest_paths.append(resolved)
-            manifest_paths.sort()
-    return manifest_paths
+        candidates.append(("explicit", extra_manifest.resolve()))
+
+    evidence_root = evidence_pipeline_runs_root_for(repo_root)
+    if evidence_root.exists():
+        candidates.extend(("evidence", path.resolve()) for path in sorted(evidence_root.glob("**/run_manifest.json")))
+
+    output_root = output_root_for(repo_root)
+    if output_root.exists():
+        candidates.extend(("output", path.resolve()) for path in sorted(output_root.glob("**/run_manifest.json")))
+
+    return candidates
 
 
 def collect_run_records(repo_root: Path, extra_manifest: Path | None = None) -> list[RunRecord]:
     records: list[RunRecord] = []
-    seen: dict[str, str] = {}
-    for manifest_path in _manifest_paths(repo_root, extra_manifest=extra_manifest):
-        output_dir = manifest_path.parent
-        slug = output_dir.name
+    seen_by_source: dict[tuple[str, str], str] = {}
+    selected_by_slug: dict[str, RunRecord] = {}
+    for source_kind, manifest_path in _manifest_candidates(repo_root, extra_manifest=extra_manifest):
+        slug = manifest_path.parent.name
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest_rel = _to_repo_relative(repo_root, manifest_path)
-        output_rel = _to_repo_relative(repo_root, output_dir)
-        if slug in seen and seen[slug] != manifest_rel:
-            raise ValueError(f"Duplicate run slug '{slug}' for manifests {seen[slug]} and {manifest_rel}")
-        seen[slug] = manifest_rel
-        records.append(
-            RunRecord(
-                slug=slug,
-                manifest_path=manifest_path.resolve(),
-                manifest_rel=manifest_rel,
-                output_dir=output_dir.resolve(),
-                output_rel=output_rel,
-                manifest=manifest,
+        source_key = (source_kind, slug)
+        if source_key in seen_by_source and seen_by_source[source_key] != manifest_rel:
+            raise ValueError(
+                f"Duplicate run slug '{slug}' within source '{source_kind}' for manifests "
+                f"{seen_by_source[source_key]} and {manifest_rel}"
             )
+        seen_by_source[source_key] = manifest_rel
+        if slug in selected_by_slug:
+            continue
+
+        local_output_dir = output_root_for(repo_root) / slug
+        output_dir = local_output_dir if local_output_dir.exists() else manifest_path.parent
+        output_rel = _to_repo_relative(repo_root, output_dir)
+        selected_by_slug[slug] = RunRecord(
+            slug=slug,
+            manifest_path=manifest_path.resolve(),
+            manifest_rel=manifest_rel,
+            output_dir=output_dir.resolve(),
+            output_rel=output_rel,
+            manifest=manifest,
         )
+    records.extend(selected_by_slug.values())
     records.sort(key=lambda record: (record.created_at, record.slug))
     return records
 
@@ -276,6 +364,16 @@ def _list_block(items: Iterable[str]) -> str:
 def _relative_artifact_link(page_path: Path, repo_root: Path, artifact: str) -> str:
     target = repo_root / artifact
     return _markdown_link(page_path, target, artifact)
+
+
+def _maybe_relative_artifact_link(page_path: Path, repo_root: Path, artifact: Any) -> str | None:
+    artifact_rel = _normalize_repo_pathish(repo_root, artifact)
+    if artifact_rel == "n/a":
+        return None
+    target = repo_root / artifact_rel
+    if not target.exists():
+        return None
+    return _markdown_link(page_path, target, artifact_rel)
 
 
 def _run_tags(record: RunRecord) -> list[str]:
@@ -343,7 +441,8 @@ def render_run_page(repo_root: Path, record: RunRecord) -> str:
     ball = manifest.get("ball_tracking", {}) or {}
     analytics = manifest.get("game_analytics_summary", {}) or {}
 
-    key_outputs = [
+    key_output_lines = [_relative_artifact_link(page_path, repo_root, record.manifest_rel)]
+    for artifact in (
         outputs.get("run_manifest_json"),
         outputs.get("player_metrics_csv"),
         outputs.get("player_metrics_json"),
@@ -351,11 +450,10 @@ def render_run_page(repo_root: Path, record: RunRecord) -> str:
         outputs.get("field_map_overlay_mp4"),
         outputs.get("ball_timeline_json"),
         outputs.get("game_analytics_json"),
-    ]
-    key_output_lines = []
-    for artifact in key_outputs:
-        if artifact:
-            key_output_lines.append(_relative_artifact_link(page_path, repo_root, str(artifact)))
+    ):
+        artifact_link = _maybe_relative_artifact_link(page_path, repo_root, artifact)
+        if artifact_link and artifact_link not in key_output_lines:
+            key_output_lines.append(artifact_link)
 
     compiled_truth = "\n\n".join(
         [
@@ -848,29 +946,40 @@ def record_run(repo_root: Path | None, manifest_path: Path) -> list[Path]:
     return changed
 
 
+def resolve_gbrain_command() -> str:
+    found = shutil.which("gbrain")
+    if found:
+        return found
+
+    bun_local = Path.home() / ".bun" / "bin" / "gbrain"
+    if bun_local.exists():
+        return str(bun_local)
+
+    raise SystemExit(
+        "Missing required tool for gBrain import: gbrain. "
+        "Install gBrain or make it available on PATH, then rerun `product-brain import-gbrain`."
+    )
+
+
 def import_gbrain(repo_root: Path | None = None, embed_stale: bool = False) -> None:
     resolved_root = repo_root_for(repo_root)
-    missing = [tool for tool in ("bun", "gbrain") if shutil.which(tool) is None]
-    if missing:
-        missing_list = ", ".join(missing)
-        raise SystemExit(
-            f"Missing required tools for gBrain import: {missing_list}. "
-            "Install Bun and gBrain first, then rerun `product-brain import-gbrain`."
-        )
-
+    gbrain_command = resolve_gbrain_command()
     brain_root = brain_root_for(resolved_root)
     if not brain_root.exists():
         raise SystemExit("brain/ does not exist yet. Run `product-brain bootstrap` first.")
+    env, _loaded_env_paths = build_gbrain_environment(resolved_root)
+    if embed_stale and not env.get("OPENAI_API_KEY"):
+        raise SystemExit(gbrain_embedding_key_help(resolved_root))
 
     commands = [
-        ["gbrain", "import", BRAIN_ROOT_NAME, "--no-embed"],
+        [gbrain_command, "import", BRAIN_ROOT_NAME, "--no-embed"],
     ]
     if embed_stale:
-        commands.append(["gbrain", "embed", "--stale"])
+        commands.append([gbrain_command, "embed", "--stale"])
 
     for command in commands:
         try:
-            subprocess.run(command, cwd=resolved_root, check=True)
+            subprocess.run(command, cwd=resolved_root, check=True, env=env)
         except subprocess.CalledProcessError as exc:
             raise SystemExit(f"Command failed with exit code {exc.returncode}: {' '.join(command)}") from exc
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter, deque
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Tuple
 
@@ -7,6 +8,20 @@ import cv2
 import numpy as np
 
 from .io_models import FieldSpec
+from .pipeline_constants import (
+    FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED,
+    FIELD_MAP_FUSION_MODE_SINGLE_CAMERA_FILTERED,
+    FUSION_DECISION_BEST_BY_WEIGHT,
+    FUSION_DECISION_FUSED_AGREE,
+    FUSION_DECISION_LEFT_ONLY,
+    FUSION_DECISION_RIGHT_ONLY,
+    FUSION_DECISION_UNSUPPORTED,
+    PROJECTION_QUALITY_DEGRADED,
+    PROJECTION_QUALITY_EXACT,
+    PROJECTION_QUALITY_UNSUPPORTED,
+    camera_degraded_fusion_decision,
+    camera_only_fusion_decision,
+)
 
 
 def _color_for_global_id(global_id: int) -> Tuple[int, int, int]:
@@ -23,10 +38,10 @@ def _camera_weight(camera_id: str, camera_rmse_m: Dict[str, float] | None) -> fl
 
 
 def _projection_quality_rank(value: str | None) -> int:
-    quality = str(value or "exact")
-    if quality == "exact":
+    quality = str(value or PROJECTION_QUALITY_EXACT)
+    if quality == PROJECTION_QUALITY_EXACT:
         return 2
-    if quality == "degraded":
+    if quality == PROJECTION_QUALITY_DEGRADED:
         return 1
     return 0
 
@@ -46,7 +61,6 @@ def _fuse_frame_tracks(
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     grouped: Dict[int, List[Dict[str, Any]]] = {}
     for track in tracks:
-        # If camera_filter is set, only keep tracks from that camera.
         if camera_filter and str(track.get("camera_id", "")) != camera_filter:
             continue
         gid = track.get("global_player_id")
@@ -63,45 +77,41 @@ def _fuse_frame_tracks(
     unsupported_count = 0
     for gid in sorted(grouped.keys()):
         obs = grouped[gid]
-        exact_obs = [row for row in obs if str(row.get("projection_quality") or "exact") == "exact"]
-        degraded_obs = [row for row in obs if str(row.get("projection_quality")) == "degraded"]
+        exact_obs = [row for row in obs if str(row.get("projection_quality") or PROJECTION_QUALITY_EXACT) == PROJECTION_QUALITY_EXACT]
+        degraded_obs = [row for row in obs if str(row.get("projection_quality")) == PROJECTION_QUALITY_DEGRADED]
 
-        # Sort by camera_id for deterministic ordering (left before right alphabetically).
-        exact_obs.sort(key=lambda r: str(r.get("camera_id", "")))
-        degraded_obs.sort(key=lambda r: str(r.get("camera_id", "")))
+        if len(exact_obs) > 1:
+            exact_obs.sort(key=lambda row: str(row.get("camera_id", "")))
+        if len(degraded_obs) > 1:
+            degraded_obs.sort(key=lambda row: str(row.get("camera_id", "")))
 
         chosen_obs: List[Dict[str, Any]] = []
-        projection_quality = "unsupported"
-        fusion_decision = "unsupported"
+        projection_quality = PROJECTION_QUALITY_UNSUPPORTED
+        fusion_decision = FUSION_DECISION_UNSUPPORTED
         agreement_distance_m: float | None = None
 
         if len(exact_obs) >= 2:
-            # Both cameras have an exact projection — check spatial agreement.
             xy0 = np.asarray(exact_obs[0]["field_xy_m"], dtype=np.float64)
             xy1 = np.asarray(exact_obs[1]["field_xy_m"], dtype=np.float64)
             dist = float(np.linalg.norm(xy0 - xy1))
             agreement_distance_m = dist
             if dist <= float(max_exact_fuse_distance_m):
-                # Cameras agree: weighted fusion of both.
                 chosen_obs = exact_obs
-                fusion_decision = "fused_agree"
+                fusion_decision = FUSION_DECISION_FUSED_AGREE
             else:
-                # Cameras disagree: trust the higher-weight observation (lower RMSE wins).
                 chosen_obs = [max(exact_obs, key=lambda row: _observation_weight(row, camera_rmse_m))]
-                fusion_decision = "best_by_weight"
-            projection_quality = "exact"
+                fusion_decision = FUSION_DECISION_BEST_BY_WEIGHT
+            projection_quality = PROJECTION_QUALITY_EXACT
         elif len(exact_obs) == 1:
-            # Only one camera has exact coverage — use it directly.
             chosen_obs = exact_obs
-            projection_quality = "exact"
+            projection_quality = PROJECTION_QUALITY_EXACT
             cam = str(exact_obs[0].get("camera_id", "unknown"))
-            fusion_decision = f"{cam}_only"
+            fusion_decision = camera_only_fusion_decision(cam)
         elif len(degraded_obs) >= 1:
-            # No exact coverage from either camera — take the best degraded observation.
             chosen_obs = [max(degraded_obs, key=lambda row: _observation_weight(row, camera_rmse_m))]
-            projection_quality = "degraded"
+            projection_quality = PROJECTION_QUALITY_DEGRADED
             cam = str(chosen_obs[0].get("camera_id", "unknown"))
-            fusion_decision = f"{cam}_degraded"
+            fusion_decision = camera_degraded_fusion_decision(cam)
 
         if not chosen_obs:
             unsupported_count += 1
@@ -110,7 +120,7 @@ def _fuse_frame_tracks(
         weights: List[float] = []
         xs: List[float] = []
         ys: List[float] = []
-        source_cameras: List[str] = []
+        camera_ids: List[str] = []
         support_scores: List[float] = []
         for row in chosen_obs:
             w = _observation_weight(row, camera_rmse_m)
@@ -119,7 +129,7 @@ def _fuse_frame_tracks(
             weights.append(w)
             xs.append(x_m)
             ys.append(y_m)
-            source_cameras.append(str(row.get("camera_id", "unknown")))
+            camera_ids.append(str(row.get("camera_id", "unknown")))
             support_scores.append(float(row.get("projection_support_score", 1.0)))
 
         total_w = float(sum(weights))
@@ -128,11 +138,11 @@ def _fuse_frame_tracks(
             continue
         x_fused = float(sum(w * x for w, x in zip(weights, xs)) / total_w)
         y_fused = float(sum(w * y for w, y in zip(weights, ys)) / total_w)
-        camera_ids = sorted(set(source_cameras))
+        camera_ids = sorted(set(camera_ids))
         camera_support = "both" if len(camera_ids) > 1 else camera_ids[0]
         fused_support_score = float(sum(w * s for w, s in zip(weights, support_scores)) / total_w)
 
-        if projection_quality == "exact":
+        if projection_quality == PROJECTION_QUALITY_EXACT:
             exact_count += 1
         else:
             degraded_count += 1
@@ -146,9 +156,7 @@ def _fuse_frame_tracks(
                 "support_score": fused_support_score,
                 "camera_ids": camera_ids,
                 "camera_support": camera_support,
-                "source_cameras": camera_ids,
                 "observation_count": len(obs),
-                # Fusion audit fields: how was this position decided?
                 "fusion_decision": fusion_decision,
                 "agreement_distance_m": agreement_distance_m,
             }
@@ -171,7 +179,7 @@ def build_field_map_timeline(
     frames_out: List[Dict[str, Any]] = []
     for frame in global_timeline.get("frames", []):
         players, player_counts = _fuse_frame_tracks(
-            tracks=list(frame.get("tracks", [])),
+            tracks=frame.get("tracks", []),
             camera_rmse_m=camera_rmse_m,
             max_exact_fuse_distance_m=float(max_exact_fuse_distance_m),
             camera_filter=camera_filter,
@@ -187,7 +195,7 @@ def build_field_map_timeline(
         )
 
     active_cameras = 1 if camera_filter else 2
-    mode = "single_camera_filtered" if camera_filter else "dual_camera_confidence_weighted"
+    mode = FIELD_MAP_FUSION_MODE_SINGLE_CAMERA_FILTERED if camera_filter else FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED
     return {
         "alignment": global_timeline.get("alignment", {}),
         "frames": frames_out,
@@ -202,40 +210,33 @@ def build_field_map_timeline(
 
 
 def compute_fusion_stats(field_map_timeline: Dict[str, Any]) -> Dict[str, Any]:
-    """Aggregate per-frame fusion decisions across the entire timeline.
-
-    Returns a dict suitable for inclusion in run_manifest.json with counts for
-    each fusion_decision category and agreement_distance percentiles.
-    """
-    decision_counts: Dict[str, int] = {}
+    """Aggregate per-frame fusion decisions across the entire timeline."""
+    decision_counts: Counter[str] = Counter()
     agreement_distances: List[float] = []
     total_player_frames = 0
 
     for frame in field_map_timeline.get("frames", []):
         for player in frame.get("players", []):
             decision = str(player.get("fusion_decision", "unknown"))
-            decision_counts[decision] = decision_counts.get(decision, 0) + 1
+            decision_counts[decision] += 1
             total_player_frames += 1
             dist = player.get("agreement_distance_m")
             if dist is not None:
                 agreement_distances.append(float(dist))
 
-    # Convenience top-level bucketing.
-    left_only = decision_counts.get("left_only", 0)
-    right_only = decision_counts.get("right_only", 0)
-    fused_agree = decision_counts.get("fused_agree", 0)
-    best_by_weight = decision_counts.get("best_by_weight", 0)
+    left_only = decision_counts.get(FUSION_DECISION_LEFT_ONLY, 0)
+    right_only = decision_counts.get(FUSION_DECISION_RIGHT_ONLY, 0)
+    fused_agree = decision_counts.get(FUSION_DECISION_FUSED_AGREE, 0)
+    best_by_weight = decision_counts.get(FUSION_DECISION_BEST_BY_WEIGHT, 0)
     degraded = sum(v for k, v in decision_counts.items() if k.endswith("_degraded"))
-    unsupported = decision_counts.get("unsupported", 0)
+    unsupported = decision_counts.get(FUSION_DECISION_UNSUPPORTED, 0)
 
-    # Agreement-distance statistics (only for fused_agree + best_by_weight frames).
     median_agreement_m: float | None = None
     p90_agreement_m: float | None = None
     if agreement_distances:
-        arr = sorted(agreement_distances)
-        n = len(arr)
-        median_agreement_m = round(float(arr[n // 2]), 4)
-        p90_agreement_m = round(float(arr[int(n * 0.90)]), 4)
+        percentiles = np.percentile(np.asarray(agreement_distances, dtype=np.float64), [50, 90])
+        median_agreement_m = round(float(percentiles[0]), 4)
+        p90_agreement_m = round(float(percentiles[1]), 4)
 
     return {
         "total_player_frames": int(total_player_frames),
@@ -258,14 +259,17 @@ def filter_field_map_timeline(
     allowed = {str(value) for value in allowed_qualities}
     frames_out: List[Dict[str, Any]] = []
     for frame in field_map_timeline.get("frames", []):
-        players = [
-            dict(player)
-            for player in frame.get("players", [])
-            if str(player.get("projection_quality") or "exact") in allowed
-        ]
-        counts = {"exact": 0, "degraded": 0, "unsupported": int(frame.get("player_counts", {}).get("unsupported", 0))}
-        for player in players:
-            quality = str(player.get("projection_quality") or "exact")
+        players: List[Dict[str, Any]] = []
+        counts = {
+            PROJECTION_QUALITY_EXACT: 0,
+            PROJECTION_QUALITY_DEGRADED: 0,
+            PROJECTION_QUALITY_UNSUPPORTED: int(frame.get("player_counts", {}).get("unsupported", 0)),
+        }
+        for player in frame.get("players", []):
+            quality = str(player.get("projection_quality") or PROJECTION_QUALITY_EXACT)
+            if quality not in allowed:
+                continue
+            players.append(dict(player))
             counts[quality] = counts.get(quality, 0) + 1
         frames_out.append(
             {
@@ -296,7 +300,7 @@ def field_map_timeline_to_track_timeline(field_map_timeline: Dict[str, Any]) -> 
                     "global_player_id": int(player["global_player_id"]),
                     "field_xy_m": [float(player["x_m"]), float(player["y_m"])],
                     "score": float(player.get("support_score", 1.0)),
-                    "projection_quality": str(player.get("projection_quality") or "exact"),
+                    "projection_quality": str(player.get("projection_quality") or PROJECTION_QUALITY_EXACT),
                 }
             )
         frames_out.append(
@@ -368,11 +372,12 @@ def export_field_map_overlay(
     pixels_per_meter: float = 28.0,
     margin_px: int = 42,
     ball_timeline: List[Dict[str, Any]] | None = None,
-    allowed_projection_qualities: Iterable[str] | None = ("exact",),
+    allowed_projection_qualities: Iterable[str] | None = (PROJECTION_QUALITY_EXACT,),
 ) -> Dict[str, Any]:
     frames = list(field_map_timeline.get("frames", []))
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    allowed = {str(value) for value in (allowed_projection_qualities or ("exact",))}
+    allowed = {str(value) for value in (allowed_projection_qualities or (PROJECTION_QUALITY_EXACT,))}
+    trail_frames = max(1, int(trail_frames))
 
     base = _build_field_canvas(
         field_spec=field_spec,
@@ -398,8 +403,8 @@ def export_field_map_overlay(
                 ball_by_frame[int(bf.get("aligned_frame_index", -1))] = bf
 
     track_histories: Dict[int, Dict[str, Any]] = {}
-    ball_trail: List[Tuple[int, int]] = []
-    trail_frames = max(1, int(trail_frames))
+    ball_trail: deque[Tuple[int, int]] = deque(maxlen=trail_frames)
+    color_cache: Dict[int, Tuple[int, int, int]] = {}
 
     for frame_i, frame in enumerate(frames):
         canvas = base.copy()
@@ -407,35 +412,7 @@ def export_field_map_overlay(
 
         for player in players:
             gid = int(player["global_player_id"])
-            projection_quality = str(player.get("projection_quality") or "exact")
-            if projection_quality != "exact" or projection_quality not in allowed:
-                continue
-            px, py = _field_to_pixel(
-                x_m=float(player["x_m"]),
-                y_m=float(player["y_m"]),
-                field_spec=field_spec,
-                margin_px=margin_px,
-                pixels_per_meter=pixels_per_meter,
-            )
-            state = track_histories.setdefault(gid, {"pts": [], "last_seen": -1})
-            pts = list(state["pts"])
-            pts.append((px, py))
-            if len(pts) > trail_frames:
-                pts = pts[-trail_frames:]
-            state["pts"] = pts
-            state["last_seen"] = frame_i
-
-        for gid, hist in track_histories.items():
-            if int(frame_i - int(hist["last_seen"])) > trail_frames:
-                continue
-            pts = list(hist["pts"])
-            if len(pts) >= 2:
-                color = _color_for_global_id(gid)
-                cv2.polylines(canvas, [np.asarray(pts, dtype=np.int32)], False, color, 2)
-
-        for player in players:
-            gid = int(player["global_player_id"])
-            projection_quality = str(player.get("projection_quality") or "exact")
+            projection_quality = str(player.get("projection_quality") or PROJECTION_QUALITY_EXACT)
             if projection_quality not in allowed:
                 continue
             px, py = _field_to_pixel(
@@ -445,8 +422,32 @@ def export_field_map_overlay(
                 margin_px=margin_px,
                 pixels_per_meter=pixels_per_meter,
             )
-            color = _color_for_global_id(gid)
-            if projection_quality == "degraded":
+            state = track_histories.setdefault(gid, {"pts": deque(maxlen=trail_frames), "last_seen": -1})
+            state["pts"].append((px, py))
+            state["last_seen"] = frame_i
+
+        for gid, hist in track_histories.items():
+            if int(frame_i - int(hist["last_seen"])) > trail_frames:
+                continue
+            pts = list(hist["pts"])
+            if len(pts) >= 2:
+                color = color_cache.setdefault(gid, _color_for_global_id(gid))
+                cv2.polylines(canvas, [np.asarray(pts, dtype=np.int32)], False, color, 2)
+
+        for player in players:
+            gid = int(player["global_player_id"])
+            projection_quality = str(player.get("projection_quality") or PROJECTION_QUALITY_EXACT)
+            if projection_quality not in allowed:
+                continue
+            px, py = _field_to_pixel(
+                x_m=float(player["x_m"]),
+                y_m=float(player["y_m"]),
+                field_spec=field_spec,
+                margin_px=margin_px,
+                pixels_per_meter=pixels_per_meter,
+            )
+            color = color_cache.setdefault(gid, _color_for_global_id(gid))
+            if projection_quality == PROJECTION_QUALITY_DEGRADED:
                 faded = tuple(int(0.45 * c + 90) for c in color)
                 cv2.circle(canvas, (px, py), 4, faded, -1)
                 label = f"G:{gid}?"
@@ -474,12 +475,8 @@ def export_field_map_overlay(
             bx_m, by_m = ball_frame["ball_xy_m"]
             bpx, bpy = _field_to_pixel(bx_m, by_m, field_spec, margin_px, pixels_per_meter)
             ball_trail.append((bpx, bpy))
-            if len(ball_trail) > trail_frames:
-                ball_trail = ball_trail[-trail_frames:]
-            # Draw ball trail in white
             if len(ball_trail) >= 2:
-                cv2.polylines(canvas, [np.asarray(ball_trail, dtype=np.int32)], False, (255, 255, 255), 1)
-            # Draw ball as white filled circle
+                cv2.polylines(canvas, [np.asarray(list(ball_trail), dtype=np.int32)], False, (255, 255, 255), 1)
             cv2.circle(canvas, (bpx, bpy), 4, (255, 255, 255), -1)
             cv2.circle(canvas, (bpx, bpy), 5, (30, 180, 255), 2)
 

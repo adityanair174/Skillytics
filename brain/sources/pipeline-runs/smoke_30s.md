@@ -12,7 +12,7 @@ tags:
 - ball-tracking
 - game-analytics
 run_slug: smoke_30s
-manifest_source_path: output/smoke_30s/run_manifest.json
+manifest_source_path: evidence/pipeline-runs/smoke_30s/run_manifest.json
 output_dir: output/smoke_30s
 created_at_utc: '2026-04-06T20:45:24.694910+00:00'
 ---
@@ -68,6 +68,7 @@ created_at_utc: '2026-04-06T20:45:24.694910+00:00'
 
 ## Key Outputs
 
+- [evidence/pipeline-runs/smoke_30s/run_manifest.json](../../../evidence/pipeline-runs/smoke_30s/run_manifest.json)
 - [output/smoke_30s/run_manifest.json](../../../output/smoke_30s/run_manifest.json)
 - [output/smoke_30s/player_metrics.csv](../../../output/smoke_30s/player_metrics.csv)
 - [output/smoke_30s/player_metrics.json](../../../output/smoke_30s/player_metrics.json)
@@ -78,7 +79,7 @@ created_at_utc: '2026-04-06T20:45:24.694910+00:00'
 
 ---
 
-## 2026-04-06T20:45:24.694910+00:00 | `output/smoke_30s/run_manifest.json`
+## 2026-04-06T20:45:24.694910+00:00 | `evidence/pipeline-runs/smoke_30s/run_manifest.json`
 
 - Imported manifest into the Skillytics Brain run history.
 - Calibration: left `0.249m`, right `0.342m`, warnings `limited_width_coverage`.

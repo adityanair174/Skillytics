@@ -29,9 +29,14 @@ Thumbs.db
 *.MOV
 *.avi
 *.mkv
+*.pth
+*.pt
+*.onnx
 
 # Large image files (keep calibration images, exclude debug/renders)
 data/**/debug*/
+data/calibration_new/
+data/calibration/debug/
 data/output/
 data/**/*.mp4
 data/**/*.mov
@@ -42,9 +47,6 @@ data/**/*.avi
 !data/calibration/**/*.npz
 !data/calibration/**/*.npy
 !data/calibration/**/*.jpg
-!data/calibration_new/**/*.npz
-!data/calibration_new/**/*.npy
-!data/calibration_new/**/*.jpg
 !data/datasets/**/*.yaml
 !data/datasets/**/*.json
 !data/datasets/**/*.txt
@@ -54,17 +56,30 @@ data/**/*.avi
 *.bak
 *.swp
 *~
+.env.gbrain.local
+product_pipeline/configs/local/launch.local.yaml
 
 # Local archives and generated outputs
 _archive/
-data_output/
+/output/**
+!/output/
+!/output/README.md
+/data_output/**
+!/data_output/
+!/data_output/README.md
+product_pipeline/output/
+.claude/worktrees/
+product_pipeline/web/*.zip
 
 # Local datasets, videos, and training workspaces
 data/finetune/
 data/test_videos/
+data/Phone Videos (Tricks)/
+data/Turf Videos (Tricks)/
 data/datasets/
 datasets/
 models/
+product_pipeline/Markings/
 
 # Local research / legacy workspaces kept outside the canonical pipeline
 metric_conversion/
@@ -78,3 +93,15 @@ third_party/
 !product_pipeline/src/**
 product_pipeline/src/**/__pycache__/
 product_pipeline/src/**/*.pyc
+product_pipeline/src/.DS_Store
+
+# Shared root-vault config stays tracked, but volatile wiki-vault state is local-only.
+wiki/.obsidian/graph.json
+wiki/.obsidian/workspace.json
+
+# Local research/reference material.
+wiki/research/*.pdf
+
+# Local calibration scratch files that are not part of the canonical workflow.
+product_pipeline/calibration/markings_anchor_check_layout.yaml
+product_pipeline/calibration/markings_anchor_check_seed_from_baseline.json

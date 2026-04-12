@@ -39,7 +39,8 @@ Skillytics is currently centered on a canonical two-camera football analytics pi
 
 ## Active Defaults
 
-- product path: `python -m product_pipeline.run_game`
+- human-facing local launcher: `./scripts/run_skillytics.sh`
+- system-of-record engine: `python -m product_pipeline.run_game`
 - detection model default: `rfdetr-large`
 - tracking stack: ByteTrack
 - calibration hard fail threshold: `0.5m` RMSE
@@ -61,31 +62,41 @@ These are current workspace facts, not timeless product rules:
 
 - the repo root is now the official Obsidian vault, with `.obsidian/` configured to use `wiki/templates/` and `wiki/audit/daily/`
 - `wiki/audit/` is now the official audit layer for major product, infra, model, benchmark, and process changes
-- `brain/` is now the generated experiment-memory layer built from `run_manifest.json` files and a fixed mirror of selected wiki pages
+- `brain/` is now the generated experiment-memory layer built from tracked manifests plus a fixed mirror of selected wiki pages
+- `evidence/pipeline-runs/` is now the tracked manifest seed surface for the canonical smoke and validation runs
+- root `output/` is now the canonical local destination for end-to-end product runs launched through `./scripts/run_skillytics.sh`
+- `product_pipeline/output/` remains the local calibration/projection QA surface for now
+- `data_output/` remains the local research and benchmark surface for the ball program
+- large raw videos, calibration captures, merged ball-training datasets, and archived legacy code have been externalized to `~/Desktop/Footy-videos-Adi`
 - local git hooks are now installed to auto-generate review-gated audit drafts after major commits and to verify the wiki/audit contract before push
-- `product_pipeline/calibration/calibration_points.yaml` is currently a validated 10-point calibration, expanded from the older trusted 5-point seed
+- `product_pipeline/calibration/calibration_undistorted_8pt.yaml` is currently the live runtime calibration for the fused field-map path
+- `product_pipeline/calibration/calibration_points.yaml` remains the older validated 10-point baseline for comparison and fallback
 - the older 5-point calibration is still preserved in `product_pipeline/calibration/calibration_points_5pt_backup.yaml`
 - the noisy 16-point calibration remains in `product_pipeline/calibration/calibration_points_16pt.yaml` as a negative example
 - seeded calibration guidance now exists in `product_pipeline/calibration/calibration_guidance.json`
-- repo-local brain refresh happens manually through `product-brain bootstrap` or `product-brain record-run --manifest ...`; the core pipeline does not call it directly in v1
-- the current run-memory seed set is the five checked-in smoke manifests under `output/`, including `smoke_30s_undistorted`
+- the core engine still does not call the brain directly, but the canonical local launcher now runs `product-brain record-run` and `product-brain import-gbrain --embed-stale` automatically after successful local runs
+- the current run-memory seed set is the six tracked manifests under `evidence/pipeline-runs/`, including `smoke_30s_fused`
 - successful integrated smoke runs exist under `output/smoke_30s*/`
-- `product_pipeline/src/product_pipeline/ball_tracking.py` and `product_pipeline/src/product_pipeline/distance_metrics.py` currently have local working-tree edits, so treat them as active implementation surfaces rather than frozen history
+- the paired benchmark and hard-mining helper scripts now auto-resolve externalized assets from `~/Desktop/Footy-videos-Adi` when the old in-repo trees are absent
+- `product_pipeline/src/product_pipeline/field_map_export.py`, `product_pipeline/src/product_pipeline/ball_tracking.py`, and `product_pipeline/src/product_pipeline/brain_writer.py` are active implementation surfaces in this workspace, so re-read them before assuming older docs match code
 - integrated runs now persist exact ball checkpoint provenance in `run_manifest.json`, which is also the source record for brain run pages
+- gBrain is an optional retrieval layer and is not yet the canonical source of truth for this repo
+- gBrain embeddings read `OPENAI_API_KEY` from `~/.config/skillytics/gbrain.env` or repo-local `.env.gbrain.local`; the MCP server itself does not require the key just to run
 
 ## Recent Evidence
 
-The latest checked-in undistorted smoke run in `output/smoke_30s_undistorted/run_manifest.json` shows:
+The latest tracked fused smoke run in `evidence/pipeline-runs/smoke_30s_fused/run_manifest.json` shows:
 
 - calibration gate passed
 - left RMSE `0.3132m`
 - right RMSE `0.1412m`
 - 30 global player IDs
-- 23 player metric rows
+- 25 player metric rows
+- field-map fusion mode `dual_camera_confidence_weighted`
 - optional ball tracking and `game_analytics.json` present
 - 2 teams detected
 
-This matters because it confirms the current workspace is not just theory; it already contains successful integrated runs, a stronger undistorted calibration candidate, and enough checked-in manifest evidence to seed the v1 experiment brain immediately.
+This matters because it confirms the current workspace is not just theory; it already contains successful integrated runs, a stronger undistorted calibration path, a validated fused field map, and enough tracked manifest evidence to seed the v1 experiment brain deterministically.
 
 ## Important Risks
 

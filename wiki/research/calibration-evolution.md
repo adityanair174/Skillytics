@@ -10,6 +10,7 @@ source_paths:
   - product_pipeline/web/calibration_tool/index.html
   - product_pipeline/tests/test_calibration_guidance.py
 artifact_paths:
+  - product_pipeline/calibration/calibration_undistorted_8pt.yaml
   - product_pipeline/calibration/calibration_points_5pt_backup.yaml
   - product_pipeline/calibration/calibration_points_16pt.yaml
   - product_pipeline/calibration/calibration_points.yaml
@@ -68,12 +69,7 @@ This changed the browser tool from a generic point collector into a guided calib
 
 ## Current Workspace Result
 
-The active calibration in this workspace is now a validated 10-point set. It improved the solve relative to the trusted 5-point seed:
-
-- left RMSE `0.345m` -> `0.249m`
-- right RMSE `0.476m` -> `0.342m`
-
-That matters because it shows the new workflow is not just more restrictive; it is more effective.
+The active calibration in this workspace is now the undistorted 8-point path. It matters because it kept the guidance-first philosophy, improved the right-camera solve materially, and expanded usable field-map coverage compared with the older 10-point baseline.
 
 ## Practical Calibration Philosophy Now
 

@@ -36,6 +36,7 @@ from .metric_projection import (
     summarize_projection_support,
 )
 from .overlay_export import export_global_overlay
+from .pipeline_constants import FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED
 from .report_export import export_output_bundle
 from .team_detection import detect_teams
 
@@ -301,11 +302,11 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     ball_stats = {}
     if getattr(args, "ball_weights", None) and args.ball_weights:
         t0 = time.time()
-        ball_config_path = getattr(args, "ball_config", None)
-        if ball_config_path is None:
-            ball_config_path = Path(__file__).resolve().parents[2] / "configs" / "ball_track_v2.hybrid_moderate.json"
+        ball_config_path = getattr(args, "ball_config", None) or (
+            Path(__file__).resolve().parents[2] / "configs" / "ball_track_v2.hybrid_moderate.json"
+        )
         ball_model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
-        ball_config = load_ball_track_config(getattr(args, "ball_config", None))
+        ball_config = load_ball_track_config(ball_config_path)
         left_ball = run_ball_tracking_single_camera(
             video_path=args.left_video,
             camera_id="left",
@@ -408,8 +409,9 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         pixels_per_meter=float(settings["field_map_pixels_per_meter"]),
         ball_timeline=ball_timeline,
         allowed_projection_qualities={"exact"},
-    )
+        )
     timings["field_map_export"] = time.time() - t0
+    field_map_fusion_mode = FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED
 
     manifest = {
         "created_at_utc": now_utc_iso(),
@@ -433,7 +435,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         "overlay": overlay_info,
         "field_map": {
             **field_map_info,
-            "fusion_mode": field_map_timeline.get("fusion", {}).get("mode", "unknown"),
+            "fusion_mode": field_map_fusion_mode,
             "render_projection_qualities": ["exact"],
         },
         "fusion_stats": compute_fusion_stats(field_map_timeline),

@@ -6,6 +6,11 @@ import cv2
 import numpy as np
 
 from .io_models import FieldSpec
+from .pipeline_constants import (
+    PROJECTION_QUALITY_DEGRADED,
+    PROJECTION_QUALITY_EXACT,
+    PROJECTION_QUALITY_UNSUPPORTED,
+)
 
 
 def undistort_point(
@@ -17,6 +22,17 @@ def undistort_point(
     pts = np.asarray([[[float(point_xy[0]), float(point_xy[1])]]], dtype=np.float64)
     undist = cv2.undistortPoints(pts, camera_matrix, dist_coeffs, P=camera_matrix)
     return float(undist[0, 0, 0]), float(undist[0, 0, 1])
+
+
+def parse_camera_intrinsics(
+    camera_intrinsics: Dict[str, Any] | None,
+) -> tuple[np.ndarray | None, np.ndarray | None]:
+    if not camera_intrinsics:
+        return None, None
+    return (
+        np.asarray(camera_intrinsics["K"], dtype=np.float64),
+        np.asarray(camera_intrinsics["dist"], dtype=np.float64),
+    )
 
 
 def project_point_to_field(point_xy: Tuple[float, float], homography: np.ndarray) -> Tuple[float, float]:
@@ -62,7 +78,7 @@ def classify_projection_support(
             "inside_anchor_hull": None,
             "distance_to_anchor_hull_px": None,
             "below_anchor_band_px": None,
-            "projection_quality": "exact",
+            "projection_quality": PROJECTION_QUALITY_EXACT,
             "projection_support_score": 1.0,
         }
 
@@ -72,7 +88,7 @@ def classify_projection_support(
     below_anchor_band_px = float(point[1] - float(support_reference.get("max_anchor_y_px", point[1])))
 
     if inside_anchor_hull and below_anchor_band_px <= float(exact_below_anchor_px):
-        quality = "exact"
+        quality = PROJECTION_QUALITY_EXACT
         support_score = 1.0
     elif (
         inside_anchor_hull
@@ -81,7 +97,7 @@ def classify_projection_support(
         (not inside_anchor_hull)
         and signed_distance_px >= -float(degraded_hull_distance_px)
     ):
-        quality = "degraded"
+        quality = PROJECTION_QUALITY_DEGRADED
         if inside_anchor_hull:
             overflow_px = max(0.0, below_anchor_band_px - float(exact_below_anchor_px))
             support_score = max(0.5, 1.0 - (overflow_px / max(float(degraded_below_anchor_px) - float(exact_below_anchor_px), 1.0)) * 0.5)
@@ -89,7 +105,7 @@ def classify_projection_support(
             outside_px = max(0.0, -signed_distance_px)
             support_score = max(0.25, 0.75 - (outside_px / max(float(degraded_hull_distance_px), 1.0)) * 0.5)
     else:
-        quality = "unsupported"
+        quality = PROJECTION_QUALITY_UNSUPPORTED
         support_score = 0.0
 
     return {
@@ -116,11 +132,7 @@ def project_detections_to_field(
     the homography.  This removes barrel/pincushion distortion and
     dramatically improves accuracy at the frame edges.
     """
-    K = None
-    dist = None
-    if camera_intrinsics:
-        K = np.asarray(camera_intrinsics["K"], dtype=np.float64)
-        dist = np.asarray(camera_intrinsics["dist"], dtype=np.float64)
+    K, dist = parse_camera_intrinsics(camera_intrinsics)
 
     frames = detections.get("frames", [])
     for frame in frames:

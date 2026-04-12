@@ -100,7 +100,13 @@ Current frozen weight:
 The repo also contains:
 
 - `best_regular`
-- raw run checkpoints under `trained_artifacts/phase1_hardneg20_run1/`
+- a raw `phase1_hardneg20_run1/` archive preserved under `~/Desktop/Footy-videos-Adi/ball_training/cam1_open_ground_v1/raw_runs/`
+
+The promoted `for_colab` checkpoints were verified against the raw phase1 run during the balanced cleanup pass:
+
+- EMA SHA256 match confirmed
+- regular SHA256 match confirmed
+- the raw run was externalized only after that equivalence check passed
 
 What the repo does not contain:
 

@@ -7,7 +7,16 @@ WORKSPACE_ROOT="$(cd "${PRODUCT_ROOT}/.." && pwd)"
 
 export PYTHONPATH="${PRODUCT_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
 
-VIDEO_ROOT="${WORKSPACE_ROOT}/data/test_videos/paired_benchmark_v2"
+FOOTY_VIDEOS_ADI_ROOT="${FOOTY_VIDEOS_ADI_ROOT:-${HOME}/Desktop/Footy-videos-Adi}"
+TEST_VIDEO_ROOT_DEFAULT="${WORKSPACE_ROOT}/data/test_videos"
+if [[ -d "${TEST_VIDEO_ROOT_DEFAULT}" ]]; then
+  TEST_VIDEO_ROOT="${TEST_VIDEO_ROOT_DEFAULT}"
+else
+  TEST_VIDEO_ROOT="${FOOTY_VIDEOS_ADI_ROOT}/test_videos"
+fi
+TEST_VIDEO_ROOT="${SKILLYTICS_TEST_VIDEO_ROOT:-${TEST_VIDEO_ROOT}}"
+
+VIDEO_ROOT="${TEST_VIDEO_ROOT}/paired_benchmark_v2"
 OUTPUT_ROOT="${WORKSPACE_ROOT}/data_output/ball_track_v2_runs/paired_benchmark_v2"
 WEIGHTS="${WORKSPACE_ROOT}/data/finetune/cam1_open_ground_v1/trained_artifacts/for_colab/cam1_open_ground_v1_phase1_hardneg20_best_ema.pth"
 DRY_RUN=0

@@ -2,7 +2,7 @@
 title: Agent Start Here
 page_type: moc
 status: canonical
-updated: 2026-04-06
+updated: 2026-04-12
 summary: Minimal viable context for a new agent entering the Skillytics repo.
 source_paths:
   - README.md
@@ -42,6 +42,8 @@ Treat these areas as the main product surface:
 
 ## Finalized Defaults
 
+- human-facing local launcher: `./scripts/run_skillytics.sh`
+- system-of-record engine: `python -m product_pipeline.run_game`
 - canonical path: two-camera batch, not stitching
 - detector/tracker stack: RF-DETR + ByteTrack per camera
 - cross-camera identity: association in shared field coordinates
@@ -78,7 +80,7 @@ Out of scope unless explicitly reopened:
 Still relevant but not the main product path:
 
 - single-camera ball-tracker experimentation
-- activity and drill tracking under `pipelines/activity/`
+- archived activity and drill tracking under `~/Desktop/Footy-videos-Adi/legacy_code/pipelines/activity/`
 - old stitching and older association utilities kept for history
 
 ## What Already Happened
@@ -86,7 +88,8 @@ Still relevant but not the main product path:
 - the repo moved away from fisheye stitching toward a simpler two-camera metric-space product
 - the ball tracker stabilized around `hybrid_moderate` and now uses GT-pack evaluation instead of blind preset tweaking
 - calibration moved from loose manual clicking toward seeded guidance plus validation
-- the current workspace contains an upgraded 10-point calibration and a successful integrated smoke run under `output/smoke_test_10pt/`
+- the current runtime direction is undistorted 8-point calibration plus dual-camera fused field-map rendering
+- the latest tracked fused smoke evidence lives under `evidence/pipeline-runs/smoke_30s_fused/` with the local artifact companion under `output/smoke_30s_fused/`
 
 ## Read Next
 

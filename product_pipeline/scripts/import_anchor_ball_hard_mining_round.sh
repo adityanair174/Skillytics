@@ -5,10 +5,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PRODUCT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 WORKSPACE_ROOT="$(cd "${PRODUCT_ROOT}/.." && pwd)"
 
+FOOTY_VIDEOS_ADI_ROOT="${FOOTY_VIDEOS_ADI_ROOT:-${HOME}/Desktop/Footy-videos-Adi}"
+BALL_TRAINING_ROOT_DEFAULT="${WORKSPACE_ROOT}/data/finetune/cam1_open_ground_v1"
+if [[ -d "${BALL_TRAINING_ROOT_DEFAULT}/review_sets" || -d "${BALL_TRAINING_ROOT_DEFAULT}/merged_dataset" ]]; then
+  BALL_TRAINING_ROOT="${BALL_TRAINING_ROOT_DEFAULT}"
+else
+  BALL_TRAINING_ROOT="${FOOTY_VIDEOS_ADI_ROOT}/ball_training/cam1_open_ground_v1"
+fi
+BALL_TRAINING_ROOT="${SKILLYTICS_BALL_TRAINING_ROOT:-${BALL_TRAINING_ROOT}}"
+
 PASS_ID="phase2d_anchor_pair_tinyfar_v1"
-REVIEW_SET_DIR="${WORKSPACE_ROOT}/data/finetune/cam1_open_ground_v1/review_sets/${PASS_ID}"
-REVIEWED_EXPORT_DIR="${WORKSPACE_ROOT}/data/finetune/cam1_open_ground_v1/reviewed/${PASS_ID}_triage_export"
-MERGED_DATASET_ROOT="${WORKSPACE_ROOT}/data/finetune/cam1_open_ground_v1/merged_dataset"
+REVIEW_SET_DIR="${BALL_TRAINING_ROOT}/review_sets/${PASS_ID}"
+REVIEWED_EXPORT_DIR="${BALL_TRAINING_ROOT}/reviewed/${PASS_ID}_triage_export"
+MERGED_DATASET_ROOT="${BALL_TRAINING_ROOT}/merged_dataset"
 BASE_DATASET_NAME="phase1_labeled_subset_v1_hardneg20"
 NEGATIVE_FRACTION="0.25"
 ROBOFLOW_ZIP=""
@@ -33,6 +42,9 @@ Options:
   --negative-fraction X   Fraction of negatives to keep after merge. Default: ${NEGATIVE_FRACTION}
   --clean                 Delete target output dirs before writing.
   --help                  Show this help.
+
+Default ball-training root:
+  ${BALL_TRAINING_ROOT}
 EOF
 }
 
@@ -44,8 +56,8 @@ while [[ $# -gt 0 ]]; do
       ;;
     --pass-id)
       PASS_ID="$2"
-      REVIEW_SET_DIR="${WORKSPACE_ROOT}/data/finetune/cam1_open_ground_v1/review_sets/${PASS_ID}"
-      REVIEWED_EXPORT_DIR="${WORKSPACE_ROOT}/data/finetune/cam1_open_ground_v1/reviewed/${PASS_ID}_triage_export"
+      REVIEW_SET_DIR="${BALL_TRAINING_ROOT}/review_sets/${PASS_ID}"
+      REVIEWED_EXPORT_DIR="${BALL_TRAINING_ROOT}/reviewed/${PASS_ID}_triage_export"
       shift 2
       ;;
     --review-set-dir)

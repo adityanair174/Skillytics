@@ -10,7 +10,7 @@ tags:
 - rfdetr-large
 - smoke-run
 run_slug: smoke_30s_support_aware
-manifest_source_path: output/smoke_30s_support_aware/run_manifest.json
+manifest_source_path: evidence/pipeline-runs/smoke_30s_support_aware/run_manifest.json
 output_dir: output/smoke_30s_support_aware
 created_at_utc: '2026-04-07T10:57:56.401869+00:00'
 ---
@@ -62,15 +62,16 @@ Ball tracking and game analytics were not recorded for this run.
 
 ## Key Outputs
 
-- [/Users/adityanair/Dev/skillytics/output/smoke_30s_support_aware/run_manifest.json](../../../output/smoke_30s_support_aware/run_manifest.json)
-- [/Users/adityanair/Dev/skillytics/output/smoke_30s_support_aware/player_metrics.csv](../../../output/smoke_30s_support_aware/player_metrics.csv)
-- [/Users/adityanair/Dev/skillytics/output/smoke_30s_support_aware/player_metrics.json](../../../output/smoke_30s_support_aware/player_metrics.json)
-- [/Users/adityanair/Dev/skillytics/output/smoke_30s_support_aware/field_map_timeline.json](../../../output/smoke_30s_support_aware/field_map_timeline.json)
-- [/Users/adityanair/Dev/skillytics/output/smoke_30s_support_aware/field_map_overlay.mp4](../../../output/smoke_30s_support_aware/field_map_overlay.mp4)
+- [evidence/pipeline-runs/smoke_30s_support_aware/run_manifest.json](../../../evidence/pipeline-runs/smoke_30s_support_aware/run_manifest.json)
+- [output/smoke_30s_support_aware/run_manifest.json](../../../output/smoke_30s_support_aware/run_manifest.json)
+- [output/smoke_30s_support_aware/player_metrics.csv](../../../output/smoke_30s_support_aware/player_metrics.csv)
+- [output/smoke_30s_support_aware/player_metrics.json](../../../output/smoke_30s_support_aware/player_metrics.json)
+- [output/smoke_30s_support_aware/field_map_timeline.json](../../../output/smoke_30s_support_aware/field_map_timeline.json)
+- [output/smoke_30s_support_aware/field_map_overlay.mp4](../../../output/smoke_30s_support_aware/field_map_overlay.mp4)
 
 ---
 
-## 2026-04-07T10:57:56.401869+00:00 | `output/smoke_30s_support_aware/run_manifest.json`
+## 2026-04-07T10:57:56.401869+00:00 | `evidence/pipeline-runs/smoke_30s_support_aware/run_manifest.json`
 
 - Imported manifest into the Skillytics Brain run history.
 - Calibration: left `0.249m`, right `0.342m`, warnings `limited_width_coverage`.

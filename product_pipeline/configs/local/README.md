@@ -1,0 +1,11 @@
+# Local Launch Config
+
+Use this directory for machine-specific launch profiles that should not be committed.
+
+Daily local workflow:
+
+1. Copy `launch.local.example.yaml` to `launch.local.yaml`
+2. Fill in the video paths for your current run
+3. Run `./scripts/run_skillytics.sh`
+
+The tracked `launch.default.yaml` file holds the repo-wide defaults for calibration, field spec, output root, and post-run brain refresh. `launch.local.yaml` is only for local path overrides and optional run naming preferences.

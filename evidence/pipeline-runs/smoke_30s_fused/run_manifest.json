@@ -1,0 +1,231 @@
+{
+  "created_at_utc": "2026-04-12T06:29:57.009814+00:00",
+  "inputs": {
+    "left_video": "data/test_clips/cam0_30s_smoke.mp4",
+    "right_video": "data/test_clips/cam1_30s_smoke.mp4",
+    "calibration_points": "product_pipeline/calibration/calibration_undistorted_8pt.yaml",
+    "field_spec": "product_pipeline/calibration/field_37_25x27_75.yaml",
+    "right_offset_frames": 0
+  },
+  "settings": {
+    "model_name": "rfdetr-large",
+    "detection_mode": "model",
+    "detection_threshold": 0.35,
+    "class_filter": [
+      "person",
+      "sports ball"
+    ],
+    "tracker_activation_threshold": 0.5,
+    "tracker_high_conf_threshold": 0.5,
+    "tracker_lost_buffer": 90,
+    "assoc_distance_threshold_m": 1.8,
+    "assoc_min_matches": 3,
+    "min_step_m": 0.03,
+    "max_speed_mps": 11.0,
+    "gap_fill_max_frames": 45,
+    "fusion_mode": "confidence_weighted",
+    "calibration_rmse_hard_fail_m": 0.5,
+    "overlay_scale": 0.6,
+    "field_map_trail_frames": 30,
+    "field_map_pixels_per_meter": 28.0
+  },
+  "field": {
+    "length_m": 37.25,
+    "width_m": 27.75
+  },
+  "alignment": {
+    "left_start_frame": 0,
+    "right_start_frame": 0,
+    "aligned_frames": 900,
+    "right_offset_frames": 0
+  },
+  "counts": {
+    "left_frames": 900,
+    "right_frames": 900,
+    "aligned_frames": 900,
+    "global_player_ids": 30,
+    "player_metrics_rows": 25,
+    "teams_detected": 2
+  },
+  "overlay": {
+    "path": "output/smoke_30s_fused/global_overlay.mp4",
+    "fps": 30.0,
+    "frames": 900
+  },
+  "field_map": {
+    "path": "output/smoke_30s_fused/field_map_overlay.mp4",
+    "frames": 900,
+    "fps": 30.0,
+    "trail_frames": 30,
+    "pixels_per_meter": 28.0,
+    "fusion_mode": "dual_camera_confidence_weighted",
+    "render_projection_qualities": [
+      "exact"
+    ]
+  },
+  "fusion_stats": {
+    "total_player_frames": 10796,
+    "left_only": 2204,
+    "right_only": 1090,
+    "fused_agree": 6488,
+    "best_by_weight": 34,
+    "degraded": 980,
+    "unsupported": 0,
+    "median_agreement_distance_m": 0.2475,
+    "p90_agreement_distance_m": 0.4201,
+    "decision_counts": {
+      "best_by_weight": 34,
+      "fused_agree": 6488,
+      "left_degraded": 8,
+      "left_only": 2204,
+      "right_degraded": 972,
+      "right_only": 1090
+    }
+  },
+  "distance_quality": {
+    "calibration_gate_passed": true,
+    "left_rmse_m": 0.31319761276245117,
+    "right_rmse_m": 0.14122995734214783,
+    "rmse_threshold_m": 0.5,
+    "player_projection_point_px": "bottom_center_px",
+    "matched_point_count": 8,
+    "matched_cone_ids": [
+      "M_y00_x00",
+      "M_y00_x30",
+      "M_y00_x37_25",
+      "M_y10_x05",
+      "M_y10_x15",
+      "M_y10_x25",
+      "M_y20_x15",
+      "M_y20_x25"
+    ],
+    "field_point_spread": {
+      "matched_point_count": 8,
+      "unique_x_values_m": [
+        0.0,
+        5.0,
+        15.0,
+        25.0,
+        30.0,
+        37.25
+      ],
+      "unique_y_values_m": [
+        0.0,
+        10.0,
+        20.0
+      ],
+      "column_count": 6,
+      "row_count": 3,
+      "x_min_m": 0.0,
+      "x_max_m": 37.25,
+      "y_min_m": 0.0,
+      "y_max_m": 20.0,
+      "x_span_m": 37.25,
+      "y_span_m": 20.0,
+      "x_span_ratio": 1.0,
+      "y_span_ratio": 0.7207207207207207
+    },
+    "quality_warnings": [],
+    "left_inliers": 8,
+    "right_inliers": 8,
+    "left_inlier_ratio": 1.0,
+    "right_inlier_ratio": 1.0,
+    "calibration_image_sizes_px": {
+      "left_camera": {
+        "width_px": 1920,
+        "height_px": 1080
+      },
+      "right_camera": {
+        "width_px": 1920,
+        "height_px": 1080
+      }
+    },
+    "runtime_video_sizes_px": {
+      "left_camera": {
+        "width_px": 1920,
+        "height_px": 1080
+      },
+      "right_camera": {
+        "width_px": 1920,
+        "height_px": 1080
+      }
+    },
+    "calibration_image_size_matches_runtime": {
+      "left_camera": true,
+      "right_camera": true
+    },
+    "gap_fill_max_frames": 45,
+    "interpolated_points_total": 288,
+    "segments_split_count": 0,
+    "distance_clamp_events_total": 64,
+    "analytics_projection_quality": "exact_only",
+    "guidance_validation": {
+      "guidance_json": "product_pipeline/calibration/calibration_guidance.json",
+      "status": "ok",
+      "quality_vs_seed": "insufficient_data",
+      "matched_cone_ids": [],
+      "suspicious_count": 0,
+      "quality_warnings": [],
+      "notes": [
+        "Need at least 4 matched cone IDs across both cameras for provisional solve.",
+        "Per-cone validation derived from calibration YAML cone_ids."
+      ]
+    }
+  },
+  "timings_s": {
+    "calibration_solve": 0.009483814239501953,
+    "detect_track": 227.94102597236633,
+    "project_field": 0.28397512435913086,
+    "associate_global": 0.3916318416595459,
+    "distance_metrics": 0.23812413215637207,
+    "team_detection": 0.3978240489959717,
+    "overlay_export": 14.678285121917725,
+    "field_map_export": 3.2421650886535645
+  },
+  "hardware": {
+    "platform": "macOS-26.2-arm64-arm-64bit",
+    "python": "3.11.14",
+    "processor": "arm",
+    "cuda_available": false,
+    "cuda_device_count": 0
+  },
+  "projection_support": {
+    "left_outside_hull_pct": 19.05697445972495,
+    "right_outside_hull_pct": 33.30247321782833,
+    "edge_saturated_pct": 2.016282695305734,
+    "exact_pct": 73.47999307119349,
+    "degraded_pct": 8.52243201108609,
+    "unsupported_pct": 17.997574917720424,
+    "left_person_tracks": 13743,
+    "right_person_tracks": 15122,
+    "total_person_tracks": 28865,
+    "notes": [
+      "Exact metric mapping is only trusted inside the calibrated upper/mid support region.",
+      "Degraded and unsupported projections are kept for display diagnostics, not exact field truth."
+    ]
+  },
+  "outputs": {
+    "player_metrics_csv": "output/smoke_30s_fused/player_metrics.csv",
+    "player_metrics_json": "output/smoke_30s_fused/player_metrics.json",
+    "global_track_map_csv": "output/smoke_30s_fused/global_track_map.csv",
+    "global_timeline_json": "output/smoke_30s_fused/global_tracks_timeline.json",
+    "field_positions_timeline_json": "output/smoke_30s_fused/field_positions_timeline.json",
+    "detections_left_json": "output/smoke_30s_fused/detections_left_tracks.json",
+    "detections_right_json": "output/smoke_30s_fused/detections_right_tracks.json",
+    "overlay_mp4": "output/smoke_30s_fused/global_overlay.mp4",
+    "run_manifest_json": "output/smoke_30s_fused/run_manifest.json",
+    "field_map_timeline_json": "output/smoke_30s_fused/field_map_timeline.json",
+    "field_map_overlay_mp4": "output/smoke_30s_fused/field_map_overlay.mp4"
+  },
+  "required_outputs": [
+    "player_metrics.csv",
+    "player_metrics.json",
+    "global_track_map.csv",
+    "global_tracks_timeline.json",
+    "field_positions_timeline.json",
+    "detections_left_tracks.json",
+    "detections_right_tracks.json",
+    "global_overlay.mp4",
+    "run_manifest.json"
+  ]
+}

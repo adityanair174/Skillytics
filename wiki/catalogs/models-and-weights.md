@@ -2,7 +2,7 @@
 title: Models And Weights
 page_type: catalog
 status: mixed
-updated: 2026-04-06
+updated: 2026-04-12
 summary: Inventory of the active model families and local checkpoints currently visible in the Skillytics workspace.
 source_paths:
   - product_pipeline/README.md
@@ -12,14 +12,10 @@ source_paths:
   - product_pipeline/BALL_TRACKER_HYBRID_MODERATE.md
   - data/finetune/cam1_open_ground_v1/ANCHOR_HARDNEG_PASS.md
 artifact_paths:
-  - rf-detr-large-2026.pth
+  - models/rf-detr-large-2026.pth
   - data/finetune/cam1_open_ground_v1/trained_artifacts/for_colab/cam1_open_ground_v1_phase1_hardneg20_best_ema.pth
   - data/finetune/cam1_open_ground_v1/trained_artifacts/for_colab/cam1_open_ground_v1_phase1_hardneg20_best_regular.pth
-  - data/finetune/cam1_open_ground_v1/trained_artifacts/phase1_hardneg20_run1/checkpoint_best_ema.pth
-  - data/finetune/cam1_open_ground_v1/trained_artifacts/phase1_hardneg20_run1/checkpoint_best_regular.pth
-  - data/finetune/cam1_open_ground_v1/trained_artifacts/phase1_hardneg20_run1/checkpoint_best_total.pth
   - data/finetune/cam1_open_ground_v1/trained_artifacts/phase2d_anchor_pair_tinyfar_v1_run1/checkpoint_best_total.pth
-  - /Users/adityanair/Downloads/cam1_open_ground_v1_phase2d_anchor_pair_tinyfar_v1_runs.zip
 ---
 
 # Models And Weights
@@ -37,16 +33,16 @@ artifact_paths:
 
 Important note:
 
-The canonical code selects the RF-DETR family by model name and instantiates `RFDETRLarge()` through the library. The product path is therefore wired to the model family, not to one explicit local `.pth` path.
+The canonical code selects the RF-DETR family by model name. When a matching local checkpoint exists under `models/`, the product path can use it as a local pretrain fallback; otherwise it still resolves through the RF-DETR library defaults.
 
 ## Root Workspace Weight
 
-### `rf-detr-large-2026.pth`
+### `models/rf-detr-large-2026.pth`
 
 - status: `local-only`
 - role: local RF-DETR large checkpoint artifact present in this workspace
-- workflow: not explicitly referenced by the tracked canonical code
-- interpretation: likely a manually downloaded or cached RF-DETR large checkpoint kept locally for experimentation or offline use
+- workflow: optional local fallback for `rfdetr-large` model initialization
+- interpretation: local offline-friendly checkpoint now stored under `models/` instead of repo root
 
 This file matters because an agent will notice it immediately, but it should not be mistaken for a tracked product config just because it exists.
 
@@ -96,14 +92,18 @@ Integrated `run_game` manifests produced after 2026-04-06 now record this checkp
 
 The same run directory also contains `results.json`, which records strong single-class ball metrics on that training lineage.
 
+Verification note from the balanced cleanup pass on `2026-04-12`:
+
+- SHA256 for `cam1_open_ground_v1_phase1_hardneg20_best_ema.pth` matches `checkpoint_best_ema.pth`
+- SHA256 for `cam1_open_ground_v1_phase1_hardneg20_best_regular.pth` matches `checkpoint_best_regular.pth`
+- the raw `phase1_hardneg20_run1/` directory was therefore externalized to `~/Desktop/Footy-videos-Adi/ball_training/cam1_open_ground_v1/raw_runs/phase1_hardneg20_run1/`, while the promoted `for_colab/` pair stayed in the repo workspace
+
 ## Local Candidate Weight
 
 ### `phase2d_anchor_pair_tinyfar_v1`
 
 - status: `candidate`
 - storage: `tracked workspace artifact`
-- zip bundle:
-  `/Users/adityanair/Downloads/cam1_open_ground_v1_phase2d_anchor_pair_tinyfar_v1_runs.zip`
 - checkpoint path:
   `data/finetune/cam1_open_ground_v1/trained_artifacts/phase2d_anchor_pair_tinyfar_v1_run1/checkpoint_best_total.pth`
 - role: local checkpoint artifact from the targeted anchor-pair tiny-far candidate pass
