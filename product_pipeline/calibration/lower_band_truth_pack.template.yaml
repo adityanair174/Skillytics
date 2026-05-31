@@ -1,0 +1,63 @@
+field:
+  length_m: 37.250
+  width_m: 27.750
+
+notes:
+  - Canonical lower-band truth pack for full-field calibration promotion.
+  - Keep runtime resolution, lens mode, and camera mounting unchanged.
+  - These markers are audit truth, not the same sparse set used to solve the live homography.
+  - Fill all lower-band anchors C10-C14 when visible; C11-C13 are especially useful for signed-bias checks.
+
+markers:
+  - marker_id: C01
+    field_xy_m: [0.000, 0.000]
+    left_uv: null
+    right_uv: null
+  - marker_id: C03
+    field_xy_m: [18.630, 0.000]
+    left_uv: null
+    right_uv: null
+  - marker_id: C05
+    field_xy_m: [37.250, 0.000]
+    left_uv: null
+    right_uv: null
+  - marker_id: C06
+    field_xy_m: [0.000, 13.880]
+    left_uv: null
+    right_uv: null
+  - marker_id: C08
+    field_xy_m: [24.830, 13.880]
+    left_uv: null
+    right_uv: null
+  - marker_id: C09
+    field_xy_m: [37.250, 13.880]
+    left_uv: null
+    right_uv: null
+  - marker_id: C10
+    field_xy_m: [0.000, 27.750]
+    left_uv: null
+    right_uv: null
+  - marker_id: C11
+    field_xy_m: [9.310, 27.750]
+    left_uv: null
+    right_uv: null
+  - marker_id: C12
+    field_xy_m: [18.630, 27.750]
+    left_uv: null
+    right_uv: null
+  - marker_id: C13
+    field_xy_m: [27.940, 27.750]
+    left_uv: null
+    right_uv: null
+  - marker_id: C14
+    field_xy_m: [37.250, 27.750]
+    left_uv: null
+    right_uv: null
+  - marker_id: C15
+    field_xy_m: [18.630, 6.940]
+    left_uv: null
+    right_uv: null
+  - marker_id: C16
+    field_xy_m: [18.630, 20.810]
+    left_uv: null
+    right_uv: null

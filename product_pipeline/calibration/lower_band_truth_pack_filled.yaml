@@ -1,0 +1,64 @@
+field:
+  length_m: 37.250
+  width_m: 27.750
+
+notes:
+  - Lower-band truth pack filled from visually-approved auto-detected blob candidates.
+  - All included points were visually approved by user on 2026-05-31.
+  - Pixel coordinates are in native 1920x1080 frame space.
+  - Click point represents cone base / ground contact point.
+  - Do not promote a new calibration from this pack alone.
+  - Use for auditing lower-band projection quality of the current runtime calibration only.
+  - left C12 and right C13 were rejected by user visual inspection and are not included.
+
+markers:
+  - marker_id: C10
+    field_xy_m: [0.000, 27.750]
+    left_uv: [577, 688]
+    right_uv: null
+    approval:
+      left: visually_approved_by_user
+      right: not_visible_in_right_camera
+    detection_offset_from_prediction_px:
+      left: 50.45
+
+  - marker_id: C11
+    field_xy_m: [9.310, 27.750]
+    left_uv: [340, 970]
+    right_uv: null
+    approval:
+      left: visually_approved_by_user
+      right: not_visible_in_right_camera
+    detection_offset_from_prediction_px:
+      left: 42.33
+
+  - marker_id: C12
+    field_xy_m: [18.630, 27.750]
+    left_uv: null
+    right_uv: [950, 1070]
+    approval:
+      left: rejected_by_user
+      right: visually_approved_by_user
+    detection_offset_from_prediction_px:
+      right: 80.76
+
+  - marker_id: C14
+    field_xy_m: [37.250, 27.750]
+    left_uv: null
+    right_uv: [1487, 649]
+    approval:
+      left: not_visible_in_left_camera
+      right: visually_approved_by_user
+    detection_offset_from_prediction_px:
+      right: 63.75
+
+  - marker_id: C16
+    field_xy_m: [18.630, 20.810]
+    left_uv: [1332, 714]
+    right_uv: [835, 703]
+    approval:
+      left: visually_approved_by_user
+      right: visually_approved_by_user
+    detection_offset_from_prediction_px:
+      left: 131.38
+      right: 129.19

@@ -1,0 +1,47 @@
+field:
+  length_m: 37.25
+  width_m: 27.75
+
+# Canonical lower-band audit layout for the browser calibration tool.
+# Use this when the field has been remarked with independent audit markers and
+# the goal is to prove lower-field truth rather than fit a sparse solve set.
+cones:
+  - cone_id: C01
+    x_m: 0.0
+    y_m: 0.0
+  - cone_id: C03
+    x_m: 18.63
+    y_m: 0.0
+  - cone_id: C05
+    x_m: 37.25
+    y_m: 0.0
+  - cone_id: C06
+    x_m: 0.0
+    y_m: 13.88
+  - cone_id: C08
+    x_m: 24.83
+    y_m: 13.88
+  - cone_id: C09
+    x_m: 37.25
+    y_m: 13.88
+  - cone_id: C10
+    x_m: 0.0
+    y_m: 27.75
+  - cone_id: C11
+    x_m: 9.31
+    y_m: 27.75
+  - cone_id: C12
+    x_m: 18.63
+    y_m: 27.75
+  - cone_id: C13
+    x_m: 27.94
+    y_m: 27.75
+  - cone_id: C14
+    x_m: 37.25
+    y_m: 27.75
+  - cone_id: C15
+    x_m: 18.63
+    y_m: 6.94
+  - cone_id: C16
+    x_m: 18.63
+    y_m: 20.81

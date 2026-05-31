@@ -1,0 +1,9 @@
+cone_id,camera,world_x_m,world_y_m,candidate_u,candidate_v,detection_confidence,offset_from_prediction_px,status,confidence_tier,zoom_crop
+C10,left_camera,0.0,27.75,577,688,,50.45,candidate_review,higher_confidence,zoom_crops/cam0_C10.png
+C11,left_camera,9.31,27.75,340,970,,42.33,candidate_review,higher_confidence,zoom_crops/cam0_C11.png
+C12,left_camera,18.63,27.75,1094,1078,,127.1,candidate_review,needs_manual_approval,zoom_crops/cam0_C12.png
+C16,left_camera,18.63,20.81,1332,714,,131.38,candidate_review,needs_manual_approval,zoom_crops/cam0_C16.png
+C12,right_camera,18.63,27.75,950,1070,,80.76,candidate_review,needs_manual_approval,zoom_crops/cam1_C12.png
+C13,right_camera,27.94,27.75,1548,986,,52.59,candidate_review,higher_confidence,zoom_crops/cam1_C13.png
+C14,right_camera,37.25,27.75,1487,649,,63.75,candidate_review,higher_confidence,zoom_crops/cam1_C14.png
+C16,right_camera,18.63,20.81,835,703,,129.19,candidate_review,needs_manual_approval,zoom_crops/cam1_C16.png
