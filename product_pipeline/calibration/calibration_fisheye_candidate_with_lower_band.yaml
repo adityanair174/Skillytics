@@ -1,0 +1,142 @@
+# Candidate calibration: fisheye-undistorted points + lower-band anchors.
+# DO NOT USE AS RUNTIME DEFAULT.
+# Status: candidate — audit only, not promoted.
+# Coordinate space: fisheye_undistorted (cv2.fisheye.undistortPoints, P=K_fisheye)
+# Source NPZs: multi-cam-tracker/Association/calib/{left,right}_fisheye_calib.npz
+# Left: 8 orig anchors (from markings_merged_v2v3_candidate.yaml) + C10/C11/C12/C16 lower-band
+# Right: 8 orig anchors + C12/C14/C16 lower-band (off-screen orig pts included — fisheye handles them)
+# Per-camera independent solve used (solver symmetry requirement cannot be met
+#   because lower-band cones are visible in only one camera each).
+# Created: 2026-05-31
+field:
+  length_m: 37.25
+  width_m: 27.75
+left_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  cone_ids:
+  - M_y00_x00
+  - M_y00_x30
+  - M_y00_x37_25
+  - M_y10_x05
+  - M_y10_x15
+  - M_y10_x25
+  - M_y20_x15
+  - M_y20_x25
+  - LB_C10
+  - LB_C11
+  - LB_C12
+  - LB_C16
+  image_points:
+  - - 676.5578
+    - 325.3275
+  - - 1610.5671
+    - 254.217
+  - - 1903.3112
+    - 234.9649
+  - - 639.8248
+    - 430.7895
+  - - 1036.6853
+    - 402.1742
+  - - 1534.6154
+    - 381.1853
+  - - 902.4047
+    - 711.7037
+  - - 1901.3673
+    - 742.9973
+  - - 545.4432
+    - 702.3859
+  - - 133.1937
+    - 1118.9316
+  - - 1458.9856
+    - 1200.2667
+  - - 1349.9403
+    - 725.7197
+  field_points_m:
+  - - 0.0
+    - 0.0
+  - - 30.0
+    - 0.0
+  - - 37.25
+    - 0.0
+  - - 5.0
+    - 10.0
+  - - 15.0
+    - 10.0
+  - - 25.0
+    - 10.0
+  - - 15.0
+    - 20.0
+  - - 25.0
+    - 20.0
+  - - 0.0
+    - 27.75
+  - - 9.31
+    - 27.75
+  - - 18.63
+    - 27.75
+  - - 18.63
+    - 20.81
+right_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  cone_ids:
+  - M_y00_x00
+  - M_y00_x30
+  - M_y00_x37_25
+  - M_y10_x05
+  - M_y10_x15
+  - M_y10_x25
+  - M_y20_x15
+  - M_y20_x25
+  - LB_C12
+  - LB_C14
+  - LB_C16
+  image_points:
+  - - -103.5279
+    - 226.0092
+  - - 1043.6781
+    - 293.3444
+  - - 1224.4626
+    - 304.7029
+  - - -196.4009
+    - 380.0152
+  - - 503.2742
+    - 385.0964
+  - - 986.5939
+    - 396.1336
+  - - 312.9814
+    - 753.4561
+  - - 1219.5387
+    - 670.628
+  - - 948.5294
+    - 1136.5588
+  - - 1546.4663
+    - 663.9275
+  - - 833.2253
+    - 705.5912
+  field_points_m:
+  - - 0.0
+    - 0.0
+  - - 30.0
+    - 0.0
+  - - 37.25
+    - 0.0
+  - - 5.0
+    - 10.0
+  - - 15.0
+    - 10.0
+  - - 25.0
+    - 10.0
+  - - 15.0
+    - 20.0
+  - - 25.0
+    - 20.0
+  - - 18.63
+    - 27.75
+  - - 37.25
+    - 27.75
+  - - 18.63
+    - 20.81
