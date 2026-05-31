@@ -1,0 +1,109 @@
+# Candidate calibration: 8pt baseline + C16 lower-band anchor (both cameras).
+#
+# DO NOT USE AS RUNTIME DEFAULT.
+# Status: candidate — requires projection audit + runtime smoke comparison
+#         before any promotion decision.
+#
+# Coordinate space: undistorted_runtime_space
+#   - Existing 8pt image_points are in undistorted space (from calibration_undistorted_8pt.yaml).
+#   - New lower-band image_points were transformed from raw/native pixels using
+#     undistort_marker_clicks.py with camera_intrinsics.json on 2026-05-31.
+#   - Raw source pixels are preserved as comments for traceability.
+#
+# New anchors labelled: user_approved_lower_band
+#   Approved by user visual inspection of cam0/cam1_marking_frame.png on 2026-05-31.
+#   C16 at (18.63, 20.81) is the only point approved in BOTH cameras and thus
+#   usable in the symmetric solve. Asymmetric points (left C10/C11, right C12/C14)
+#   cannot be added to this solve without clicks from the opposing camera.
+#   To unlock full lower-band solve: obtain right-camera clicks for C10/C11
+#   and left-camera clicks for C12/C14.
+#
+# Lower-band audit against 8pt baseline (motivation for this candidate):
+#   combined median error: 3.13m | p90: 11.36m | Y-bias: -3.7m
+#   verdict: NO-PROMOTE — homography extrapolates below y=20m
+
+field:
+  length_m: 37.25
+  width_m: 27.75
+
+left_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  cone_ids:
+    # --- Original 8pt anchors (upper/mid field) ---
+    - M_y00_x00
+    - M_y00_x30
+    - M_y00_x37_25
+    - M_y10_x05
+    - M_y10_x15
+    - M_y10_x25
+    - M_y20_x15
+    - M_y20_x25
+    # --- New lower-band anchor: C16 at y=20.81 (user_approved_lower_band) ---
+    - LB_C16_y20_81_x18_63
+  image_points:
+    # --- Original 8pt points (undistorted runtime space) ---
+    - [681.68, 326.29]
+    - [1612.44, 249.96]
+    - [1948.52, 212.19]
+    - [646.26, 430.72]
+    - [1036.98, 401.73]
+    - [1534.63, 378.22]
+    - [903.66, 709.18]
+    - [1914.67, 732.76]
+    # --- New lower-band point (undistorted from raw; raw in comment) ---
+    - [1347.47, 721.25]   # raw: u=1332, v=714 | LB_C16
+  field_points_m:
+    # --- Original 8pt world points ---
+    - [0.0, 0.0]
+    - [30.0, 0.0]
+    - [37.25, 0.0]
+    - [5.0, 10.0]
+    - [15.0, 10.0]
+    - [25.0, 10.0]
+    - [15.0, 20.0]
+    - [25.0, 20.0]
+    # --- New lower-band world point ---
+    - [18.63, 20.81]
+
+right_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  cone_ids:
+    # --- Original 8pt anchors (upper/mid field) ---
+    - M_y00_x00
+    - M_y00_x30
+    - M_y00_x37_25
+    - M_y10_x05
+    - M_y10_x15
+    - M_y10_x25
+    - M_y20_x15
+    - M_y20_x25
+    # --- New lower-band anchor: C16 at y=20.81 (user_approved_lower_band) ---
+    - LB_C16_y20_81_x18_63
+  image_points:
+    # --- Original 8pt points (undistorted runtime space) ---
+    - [-58.64, 231.37]
+    - [1043.64, 293.25]
+    - [1223.02, 305.34]
+    - [-158.95, 376.61]
+    - [512.2, 386.54]
+    - [986.62, 395.96]
+    - [343.81, 740.21]
+    - [1217.74, 669.13]
+    # --- New lower-band point (undistorted from raw; raw in comment) ---
+    - [833.88, 704.48]    # raw: u=835, v=703 | LB_C16
+  field_points_m:
+    # --- Original 8pt world points ---
+    - [0.0, 0.0]
+    - [30.0, 0.0]
+    - [37.25, 0.0]
+    - [5.0, 10.0]
+    - [15.0, 10.0]
+    - [25.0, 10.0]
+    - [15.0, 20.0]
+    - [25.0, 20.0]
+    # --- New lower-band world point ---
+    - [18.63, 20.81]

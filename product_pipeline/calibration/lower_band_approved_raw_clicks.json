@@ -1,0 +1,18 @@
+{
+  "notes": [
+    "Raw/native pixel coordinates for visually-approved lower-band cone candidates.",
+    "Source: lower_band_truth_pack_filled.yaml, approved 2026-05-31.",
+    "These must be transformed to undistorted runtime space before use in calibration solve.",
+    "Use undistort_marker_clicks.py to produce the undistorted version."
+  ],
+  "left_camera": [
+    {"cone_id": "LB_C10", "u": 577, "v": 688, "field_x_m": 0.00, "field_y_m": 27.75},
+    {"cone_id": "LB_C11", "u": 340, "v": 970, "field_x_m": 9.31, "field_y_m": 27.75},
+    {"cone_id": "LB_C16", "u": 1332, "v": 714, "field_x_m": 18.63, "field_y_m": 20.81}
+  ],
+  "right_camera": [
+    {"cone_id": "LB_C12", "u": 950,  "v": 1070, "field_x_m": 18.63, "field_y_m": 27.75},
+    {"cone_id": "LB_C14", "u": 1487, "v": 649,  "field_x_m": 37.25, "field_y_m": 27.75},
+    {"cone_id": "LB_C16", "u": 835,  "v": 703,  "field_x_m": 18.63, "field_y_m": 20.81}
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "notes": [
+    "Raw/native pixel coordinates for visually-approved lower-band cone candidates.",
+    "Source: lower_band_truth_pack_filled.yaml, approved 2026-05-31.",
+    "These must be transformed to undistorted runtime space before use in calibration solve.",
+    "Use undistort_marker_clicks.py to produce the undistorted version."
+  ],
+  "left_camera": [
+    {
+      "cone_id": "LB_C10",
+      "u": 561.2056032618843,
+      "v": 694.1319422630331,
+      "field_x_m": 0.0,
+      "field_y_m": 27.75,
+      "raw_u": 577.0,
+      "raw_v": 688.0
+    },
+    {
+      "cone_id": "LB_C11",
+      "u": 199.63852786719553,
+      "v": 1067.5393280922879,
+      "field_x_m": 9.31,
+      "field_y_m": 27.75,
+      "raw_u": 340.0,
+      "raw_v": 970.0
+    },
+    {
+      "cone_id": "LB_C16",
+      "u": 1347.4694680538946,
+      "v": 721.2467709406835,
+      "field_x_m": 18.63,
+      "field_y_m": 20.81,
+      "raw_u": 1332.0,
+      "raw_v": 714.0
+    }
+  ],
+  "right_camera": [
+    {
+      "cone_id": "LB_C12",
+      "u": 949.3136598679108,
+      "v": 1108.3266779024552,
+      "field_x_m": 18.63,
+      "field_y_m": 27.75,
+      "raw_u": 950.0,
+      "raw_v": 1070.0
+    },
+    {
+      "cone_id": "LB_C14",
+      "u": 1526.6027427898855,
+      "v": 657.2208537165734,
+      "field_x_m": 37.25,
+      "field_y_m": 27.75,
+      "raw_u": 1487.0,
+      "raw_v": 649.0
+    },
+    {
+      "cone_id": "LB_C16",
+      "u": 833.8754614785195,
+      "v": 704.4768036004986,
+      "field_x_m": 18.63,
+      "field_y_m": 20.81,
+      "raw_u": 835.0,
+      "raw_v": 703.0
+    }
+  ]
+}
