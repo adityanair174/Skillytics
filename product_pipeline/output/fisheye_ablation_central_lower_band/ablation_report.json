@@ -1,0 +1,182 @@
+{
+  "created_at_utc": "2026-05-31T17:12:31.589965+00:00",
+  "description": "Ablation diagnostic: fisheye central-lower-band solve, C10/C14 as holdout",
+  "solve": {
+    "left": {
+      "n_pts": 11,
+      "labels": [
+        "M_y00_x00",
+        "M_y00_x30",
+        "M_y00_x37_25",
+        "M_y10_x05",
+        "M_y10_x15",
+        "M_y10_x25",
+        "M_y20_x15",
+        "M_y20_x25",
+        "LB_C11",
+        "LB_C12",
+        "LB_C16"
+      ],
+      "rmse_m": 1.0055040121078491,
+      "inliers": 10,
+      "outliers": [
+        "LB_C12"
+      ]
+    },
+    "right": {
+      "n_pts": 10,
+      "labels": [
+        "M_y00_x00",
+        "M_y00_x30",
+        "M_y00_x37_25",
+        "M_y10_x05",
+        "M_y10_x15",
+        "M_y10_x25",
+        "M_y20_x15",
+        "M_y20_x25",
+        "LB_C12",
+        "LB_C16"
+      ],
+      "rmse_m": 1.0694334506988525,
+      "inliers": 9,
+      "outliers": [
+        "LB_C12"
+      ]
+    }
+  },
+  "central_only_audit": {
+    "n": 5,
+    "median_m": 1.1735038289642459,
+    "p90_m": 2.848714843599929,
+    "left_x_bias_m": 0.6014053599039718,
+    "left_y_bias_m": -1.1563188425699866,
+    "right_x_bias_m": 1.028635139465333,
+    "right_y_bias_m": -1.7393267440795892,
+    "per_marker": [
+      {
+        "cam": "left",
+        "cone": "C11",
+        "error_m": 1.0814569217791072,
+        "x_bias": -0.3620458221435552,
+        "y_bias": -1.0190544128417969
+      },
+      {
+        "cam": "left",
+        "cone": "C12",
+        "error_m": 2.514441346292508,
+        "x_bias": 1.00157081604004,
+        "y_bias": -2.306354522705078
+      },
+      {
+        "cam": "left",
+        "cone": "C16",
+        "error_m": 1.1735038289642459,
+        "x_bias": 1.1646910858154307,
+        "y_bias": -0.14354759216308466
+      },
+      {
+        "cam": "right",
+        "cone": "C12",
+        "error_m": 3.0715638418048767,
+        "x_bias": 1.0716658782958994,
+        "y_bias": -2.8785476684570312
+      },
+      {
+        "cam": "right",
+        "cone": "C16",
+        "error_m": 1.153925053628269,
+        "x_bias": 0.9856044006347666,
+        "y_bias": -0.6001058197021472
+      }
+    ]
+  },
+  "all_lower_holdout_audit": {
+    "n": 7,
+    "median_m": 2.514441346292508,
+    "p90_m": 10.609399873682714,
+    "C10_holdout_error_m": 11.413109805938042,
+    "C14_holdout_error_m": 10.073593252179162,
+    "per_marker": [
+      {
+        "cam": "left",
+        "cone": "C11",
+        "error_m": 1.0814569217791072,
+        "x_bias": -0.3620458221435552,
+        "y_bias": -1.0190544128417969,
+        "role": "solve"
+      },
+      {
+        "cam": "left",
+        "cone": "C12",
+        "error_m": 2.514441346292508,
+        "x_bias": 1.00157081604004,
+        "y_bias": -2.306354522705078,
+        "role": "solve"
+      },
+      {
+        "cam": "left",
+        "cone": "C16",
+        "error_m": 1.1735038289642459,
+        "x_bias": 1.1646910858154307,
+        "y_bias": -0.14354759216308466,
+        "role": "solve"
+      },
+      {
+        "cam": "left",
+        "cone": "C10",
+        "error_m": 11.413109805938042,
+        "x_bias": 9.254681587219238,
+        "y_bias": -6.679067611694336,
+        "role": "holdout"
+      },
+      {
+        "cam": "right",
+        "cone": "C12",
+        "error_m": 3.0715638418048767,
+        "x_bias": 1.0716658782958994,
+        "y_bias": -2.8785476684570312,
+        "role": "solve"
+      },
+      {
+        "cam": "right",
+        "cone": "C16",
+        "error_m": 1.153925053628269,
+        "x_bias": 0.9856044006347666,
+        "y_bias": -0.6001058197021472,
+        "role": "solve"
+      },
+      {
+        "cam": "right",
+        "cone": "C14",
+        "error_m": 10.073593252179162,
+        "x_bias": -7.237735748291016,
+        "y_bias": -7.006601333618164,
+        "role": "holdout"
+      }
+    ]
+  },
+  "comparison": {
+    "8pt_k1only_median_m": 3.133,
+    "8pt_k1only_p90_m": 11.357,
+    "fisheye_full_median_m": 1.629,
+    "fisheye_full_p90_m": 10.018,
+    "fisheye_ablation_central_median_m": 1.1735038289642459,
+    "fisheye_ablation_central_p90_m": 2.848714843599929,
+    "fisheye_ablation_all_lower_median_m": 2.514441346292508,
+    "fisheye_ablation_all_lower_p90_m": 10.609399873682714
+  },
+  "verdict": {
+    "promotion": "DO NOT PROMOTE \u2014 ablation diagnostic only",
+    "central_field_fisheye": "PASS",
+    "C10_structural_failure": true,
+    "C14_structural_failure": true
+  },
+  "outputs": {
+    "left_central_overlay": "product_pipeline/output/fisheye_ablation_central_lower_band/left_central_only_audit.png",
+    "right_central_overlay": "product_pipeline/output/fisheye_ablation_central_lower_band/right_central_only_audit.png",
+    "left_holdout_overlay": "product_pipeline/output/fisheye_ablation_central_lower_band/left_all_lower_holdout_audit.png",
+    "right_holdout_overlay": "product_pipeline/output/fisheye_ablation_central_lower_band/right_all_lower_holdout_audit.png",
+    "field_central": "product_pipeline/output/fisheye_ablation_central_lower_band/field_central_only_audit.png",
+    "field_holdout": "product_pipeline/output/fisheye_ablation_central_lower_band/field_all_lower_holdout_audit.png"
+  }
+}
