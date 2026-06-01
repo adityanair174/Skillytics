@@ -45,6 +45,13 @@ The current philosophy is:
 - add only visible, high-confidence cones
 - prefer an undistorted clean 8-point solve over larger noisy point spreads
 
+That does not mean lower-band truth is solved. The current repo now distinguishes:
+
+- a good solve fit
+- a promotable full-field calibration
+
+Promotion requires lower-band audit truth, not just a cleaner RMSE.
+
 ## Current Workflow
 
 1. Extract representative frames for left and right cameras.
@@ -88,6 +95,47 @@ This is exactly why the wiki treats calibration as an evolving workflow rather t
 - at least four point pairs per camera are required to solve a homography
 - the browser tool collects points, but the solver and validator are the authoritative truth
 - calibration RMSE is not advisory; it is a product gate
+- the live undistorted calibration path must be audited in undistorted runtime space, not raw image space
+- lower-band truth is mandatory for claiming full-field minimap trust
+
+## Lower-Band Truth
+
+The current calibration truth bottleneck is the lower field, especially the lower corners and the weaker camera.
+
+The repo now carries a canonical lower-band truth pack:
+
+- [../../product_pipeline/calibration/lower_band_truth_pack.template.yaml](../../product_pipeline/calibration/lower_band_truth_pack.template.yaml)
+- [../../product_pipeline/calibration/lower_band_truth_pack_layout.yaml](../../product_pipeline/calibration/lower_band_truth_pack_layout.yaml)
+
+This pack exists to answer a different question from the sparse solve workflow:
+
+- sparse solve workflow: what is the cleanest calibration we can solve from trusted anchors?
+- lower-band truth workflow: does the chosen calibration still map the bottom of the field correctly?
+
+The lower-band truth pack should include:
+
+- lower left: `C10`
+- lower center-left: `C11`
+- lower center: `C12`
+- lower center-right: `C13`
+- lower right: `C14`
+
+Plus upper and mid checks:
+
+- `C01`
+- `C03`
+- `C05`
+- `C06`
+- `C08`
+- `C09`
+- `C15`
+- `C16`
+
+The audit rule is strict:
+
+- at least `2` far-lower-band markers are mandatory for promotion
+- `4+` are preferred so median lower-band error and signed bias are meaningful
+- a candidate that wins on solve RMSE but fails lower-band truth is not promotable
 
 ## Read Next
 

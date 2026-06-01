@@ -11,7 +11,7 @@ tags:
 wiki_title: Outputs And Data Contract
 wiki_page_type: workflow
 wiki_status: canonical
-wiki_updated: 2026-04-12
+wiki_updated: 2026-04-17
 wiki_summary: Stable meaning of the main artifacts produced by the canonical product run and how manifests feed the repo-local experiment brain.
 wiki_source_paths:
 - product_pipeline/README.md
@@ -70,6 +70,7 @@ Optional additive outputs:
 
 - `ball_timeline.json`
 - `game_analytics.json`
+- `team_identification.json`
 
 ## Manifest Semantics
 
@@ -84,7 +85,7 @@ Optional additive outputs:
 - timing breakdown
 - hardware info
 - output paths
-- optional ball and game analytics summaries
+- optional ball, team-identification, and game-analytics summaries
 
 When ball tracking is enabled, the `ball_tracking` section now records provenance as well as counts:
 
@@ -93,15 +94,40 @@ When ball tracking is enabled, the `ball_tracking` section now records provenanc
 - `config_path`
 - per-camera and fused detected-frame totals
 
+When seeded team identification succeeds, the manifest `team_identification` section records:
+
+- status and method
+- seed path
+- seed counts
+- core-player and filtered-extra counts
+- assigned Team A / Team B counts
+- goalkeeper and non-player counts
+- low-confidence assignment count
+- mean and median inferred margin
+- optional holdout accuracy
+- warning flags
+
+If the run skips team identification because no seeds were supplied, the manifest still records that status but no `team_identification.json` artifact is exported.
+
+## Team And Player Surface
+
+When seeded team identification succeeds, the canonical bundle now extends three important surfaces:
+
+- `team_identification.json`: the full auditable team-ID result
+- `player_metrics.csv/json`: add `team_id`, `team_assignment_source`, `team_assignment_margin`, and `is_core_player`
+- `field_positions_timeline.json`: carries team metadata forward for downstream consumers
+
+This matters because overlays can show a team color for more players than the analytics layer is willing to trust. The render surface follows `team_id`, while team possession/pass summaries only trust the filtered competitive assignments recorded in the manifest and `team_identification.json`.
+
 ## Brain Feed Semantics
 
-`run_manifest.json` is also the source record for Skillytics Brain v1. The canonical local launcher now records successful runs into the brain automatically, and the manual `product-brain` workflow still reads tracked manifests from `evidence/pipeline-runs/` first, then falls back to local `output/` manifests when needed. That process turns manifests into:
+`run_manifest.json` is also the source record for Skillytics Brain v1. The canonical local launcher now records successful runs into the brain automatically, and the manual `product-brain` workflow still reads tracked manifests from `evidence/pipeline-runs/` first, then falls back to local `output/` manifests when needed. When the local git hooks are installed, repo-local commits and merges also trigger a best-effort `sync-memory` refresh. That process turns manifests into:
 
 - one run page per output directory under `brain/sources/pipeline-runs/`
 - rollup pages for calibration, model, and benchmark history under `brain/concepts/`
 - a searchable experiment-memory layer that stays outside the canonical runtime path
 
-This does not change the run output contract. `wiki/` remains the canonical human-maintained record, the brain is downstream of manifests, and gBrain is only an optional retrieval layer on top.
+This does not change the run output contract. `wiki/` remains the canonical human-maintained record, the brain is downstream of manifests, and gBrain is only an optional retrieval layer on top. The system is auto-refreshed, not self-improving.
 
 ## Output Surface Split
 
@@ -117,6 +143,7 @@ This does not change the run output contract. `wiki/` remains the canonical huma
 2. `alignment`
 3. `counts`
 4. optional `ball_tracking` and `game_analytics_summary`
+5. optional `team_identification`
 
 This order matters because a run can “finish” while still being analytically weak.
 
@@ -131,6 +158,7 @@ This order matters because a run can “finish” while still being analytically
 
 - the player metrics schema is partly dynamic and only includes columns that actually exist in the computed rows
 - optional ball/game outputs are presence-dependent; do not assume they exist in every run
+- `team_identification.json` is also presence-dependent; it is only written when seeded team identification finishes with status `ok`
 - the manifest is the main status surface for both humans and the worker/API flow
 - the manifest is also the stable import surface for `product-brain`; if its shape changes, the brain writer should be updated deliberately
 - exact ball-weight provenance is only guaranteed for runs produced after the 2026-04-06 manifest update
@@ -140,4 +168,5 @@ This order matters because a run can “finish” while still being analytically
 
 - [[api-and-worker-flow]]
 - [[canonical-two-camera-pipeline]]
+- [[team-identification]]
 - [[local-artifact-index]]

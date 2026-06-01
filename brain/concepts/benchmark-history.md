@@ -6,13 +6,20 @@ tags:
 - skillytics
 - brain
 - benchmark-history
-run_count: 6
+run_count: 13
 ---
 
 # Benchmark Run Table
 
 | Run | Created | Calibration | Left RMSE | Right RMSE | Global Players | Metrics Rows | Passes | Touches |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `candidate_fisheye_runtime_support_shared9_20260601_011730` | `2026-05-31T19:47:54.947652+00:00` | `shared9_fisheye_candidate_calibration.yaml` | 1.070m | 1.054m | 1 | 1 | n/a | n/a |
+| `candidate_fisheye_runtime_support_baseline_8pt_20260601_011730` | `2026-05-31T19:47:42.755773+00:00` | `calibration_undistorted_8pt.yaml` | 0.313m | 0.141m | 2 | 2 | n/a | n/a |
+| `candidate_fisheye_runtime_support_shared9_20260601_011613` | `2026-05-31T19:46:40.031647+00:00` | `shared9_fisheye_candidate_calibration.yaml` | 1.070m | 1.054m | 1 | 1 | n/a | n/a |
+| `candidate_fisheye_runtime_support_baseline_8pt_20260601_011613` | `2026-05-31T19:46:27.898988+00:00` | `calibration_undistorted_8pt.yaml` | 0.313m | 0.141m | 2 | 2 | n/a | n/a |
+| `10pt` | `2026-05-15T18:27:10.880457+00:00` | `calibration_points.yaml` | 0.249m | 0.342m | 2 | 2 | n/a | n/a |
+| `8pt` | `2026-05-15T18:26:46.059189+00:00` | `calibration_undistorted_8pt.yaml` | 0.313m | 0.141m | 2 | 2 | n/a | n/a |
+| `game4_prokick_90s` | `2026-04-12T20:55:17.194996+00:00` | `calibration_undistorted_8pt.yaml` | 0.313m | 0.141m | 59 | 34 | 58 | 77 |
 | `smoke_30s_fused` | `2026-04-12T06:29:57.009814+00:00` | `calibration_undistorted_8pt.yaml` | 0.313m | 0.141m | 30 | 25 | n/a | n/a |
 | `smoke_30s_undistorted` | `2026-04-11T16:56:05.300291+00:00` | `calibration_undistorted_8pt.yaml` | 0.313m | 0.141m | 30 | 23 | 17 | 25 |
 | `smoke_30s_left_only_v2` | `2026-04-10T15:57:41.799378+00:00` | `calibration_points.yaml` | 0.249m | 0.342m | 33 | 12 | 6 | 17 |
@@ -22,12 +29,13 @@ run_count: 6
 
 ## Quality Warning Totals
 
-- `limited_width_coverage`: `4` runs
-- `warning-free`: `2` runs
+- `limited_width_coverage`: `5` runs
+- `rmse_near_gate_threshold`: `2` runs
+- `warning-free`: `6` runs
 
 ---
 
-## 2026-04-12T06:29:57.009814+00:00 | benchmark-rollup
+## 2026-05-31T19:47:54.947652+00:00 | benchmark-rollup
 
-- Aggregated `6` run manifests into the benchmark history page.
-- Warning categories tracked: `2`.
+- Aggregated `13` run manifests into the benchmark history page.
+- Warning categories tracked: `3`.

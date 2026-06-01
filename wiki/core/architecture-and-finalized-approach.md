@@ -2,7 +2,7 @@
 title: Architecture And Finalized Approach
 page_type: architecture
 status: canonical
-updated: 2026-04-06
+updated: 2026-04-17
 summary: Why Skillytics settled on its current two-camera metric-space architecture instead of older alternatives.
 source_paths:
   - product_pipeline/README.md
@@ -64,7 +64,7 @@ The single-camera ball tracker matured separately, but parts of it are now reuse
 
 - fused `ball_timeline.json`
 - `game_analytics.json`
-- team detection and per-player `team_id`
+- seeded team identification and per-player `team_id` when a seed JSON is supplied
 - possession, touches, passes, and turnover summaries
 
 These are integrated extensions, not a separate replacement architecture.
@@ -90,4 +90,5 @@ These are integrated extensions, not a separate replacement architecture.
 
 - [[canonical-two-camera-pipeline]]
 - [[calibration]]
+- [[team-identification]]
 - [[ball-tracker-and-game-analytics]]

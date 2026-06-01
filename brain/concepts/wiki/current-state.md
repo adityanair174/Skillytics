@@ -10,7 +10,7 @@ tags:
 wiki_title: Current State
 wiki_page_type: overview
 wiki_status: mixed
-wiki_updated: 2026-04-12
+wiki_updated: 2026-04-17
 wiki_summary: Snapshot of the current Skillytics project state, notable workspace signals, and the repo-local experiment brain workflow.
 wiki_source_paths:
 - product_pipeline/README.md
@@ -35,7 +35,7 @@ This page answers one question: what is true about the project and this workspac
 
 ## Current Truth
 
-Skillytics is currently centered on a canonical two-camera football analytics pipeline in `product_pipeline/`. The product path is batch-oriented, uses RF-DETR plus ByteTrack per camera, resolves global player identity in shared field coordinates, and exports JSON, CSV, and overlay artifacts. Optional ball tracking, team detection, and game analytics now live inside the same canonical run when the right inputs are provided.
+Skillytics is currently centered on a canonical two-camera football analytics pipeline in `product_pipeline/`. The product path is batch-oriented, uses RF-DETR plus ByteTrack per camera, resolves global player identity in shared field coordinates, and exports JSON, CSV, and overlay artifacts. Optional ball tracking, seeded team identification, and game analytics now live inside the same canonical run when the right inputs are provided.
 
 ## Active Defaults
 
@@ -62,7 +62,7 @@ These are current workspace facts, not timeless product rules:
 
 - the repo root is now the official Obsidian vault, with `.obsidian/` configured to use `wiki/templates/` and `wiki/audit/daily/`
 - `wiki/audit/` is now the official audit layer for major product, infra, model, benchmark, and process changes
-- `brain/` is now the generated experiment-memory layer built from tracked manifests plus a fixed mirror of selected wiki pages
+- `brain/` is now the canonical decision-memory layer plus generated run memory, all stored as repo Markdown and readable directly in Obsidian
 - `evidence/pipeline-runs/` is now the tracked manifest seed surface for the canonical smoke and validation runs
 - root `output/` is now the canonical local destination for end-to-end product runs launched through `./scripts/run_skillytics.sh`
 - `product_pipeline/output/` remains the local calibration/projection QA surface for now
@@ -75,12 +75,13 @@ These are current workspace facts, not timeless product rules:
 - the noisy 16-point calibration remains in `product_pipeline/calibration/calibration_points_16pt.yaml` as a negative example
 - seeded calibration guidance now exists in `product_pipeline/calibration/calibration_guidance.json`
 - the core engine still does not call the brain directly, but the canonical local launcher now runs `product-brain record-run` and `product-brain import-gbrain --embed-stale` automatically after successful local runs
+- when the local git hooks are installed, post-commit and post-merge also trigger a best-effort `sync-memory` refresh so `brain/` and gBrain stay closer to repo reality between runs
 - the current run-memory seed set is the six tracked manifests under `evidence/pipeline-runs/`, including `smoke_30s_fused`
 - successful integrated smoke runs exist under `output/smoke_30s*/`
 - the paired benchmark and hard-mining helper scripts now auto-resolve externalized assets from `~/Desktop/Footy-videos-Adi` when the old in-repo trees are absent
 - `product_pipeline/src/product_pipeline/field_map_export.py`, `product_pipeline/src/product_pipeline/ball_tracking.py`, and `product_pipeline/src/product_pipeline/brain_writer.py` are active implementation surfaces in this workspace, so re-read them before assuming older docs match code
 - integrated runs now persist exact ball checkpoint provenance in `run_manifest.json`, which is also the source record for brain run pages
-- gBrain is an optional retrieval layer and is not yet the canonical source of truth for this repo
+- gBrain is now the intended query surface for repo memory because it indexes `brain/`, while `brain/decisions/` is the canonical source of truth for major decisions
 - gBrain embeddings read `OPENAI_API_KEY` from `~/.config/skillytics/gbrain.env` or repo-local `.env.gbrain.local`; the MCP server itself does not require the key just to run
 
 ## Recent Evidence
@@ -103,7 +104,8 @@ This matters because it confirms the current workspace is not just theory; it al
 - the repo still has many historical paths that can distract new agents if they do not start in `product_pipeline/`
 - the ball program has strong local artifact evidence, but candidate detector experiments should not be treated as promoted just because their evaluation traces exist
 - the workspace contains local-only artifacts and untracked data that are useful for context but not stable product interfaces
-- the brain is memory-backed, not self-improving; automated promotion, regression alerts, and retraining decisions still need a separate telemetry layer
+- the brain is memory-backed and auto-refreshed, not self-improving; automated promotion, regression alerts, and retraining decisions still need a separate telemetry layer
+- wiki remains valuable as backup and explainer context, but it should not outrank a canonical decision page in `brain/decisions/`
 
 ## Read Next
 

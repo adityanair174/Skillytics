@@ -6,7 +6,7 @@ tags:
 - skillytics
 - brain
 - log
-run_count: 6
+run_count: 13
 ---
 
 # Brain Refresh Log
@@ -15,6 +15,41 @@ run_count: 6
 - The timeline below is deterministic and summarizes the currently known run set.
 
 ---
+
+## 2026-05-31T19:47:54.947652+00:00 | `candidate_fisheye_runtime_support_shared9_20260601_011730`
+
+- Source: `output/candidate_fisheye_runtime_support_shared9_20260601_011730/run_manifest.json`
+- Calibration RMSE: left `1.070m`, right `1.054m`.
+
+## 2026-05-31T19:47:42.755773+00:00 | `candidate_fisheye_runtime_support_baseline_8pt_20260601_011730`
+
+- Source: `output/candidate_fisheye_runtime_support_baseline_8pt_20260601_011730/run_manifest.json`
+- Calibration RMSE: left `0.313m`, right `0.141m`.
+
+## 2026-05-31T19:46:40.031647+00:00 | `candidate_fisheye_runtime_support_shared9_20260601_011613`
+
+- Source: `output/candidate_fisheye_runtime_support_shared9_20260601_011613/run_manifest.json`
+- Calibration RMSE: left `1.070m`, right `1.054m`.
+
+## 2026-05-31T19:46:27.898988+00:00 | `candidate_fisheye_runtime_support_baseline_8pt_20260601_011613`
+
+- Source: `output/candidate_fisheye_runtime_support_baseline_8pt_20260601_011613/run_manifest.json`
+- Calibration RMSE: left `0.313m`, right `0.141m`.
+
+## 2026-05-15T18:27:10.880457+00:00 | `10pt`
+
+- Source: `output/calibration_runtime_compare/10pt/run_manifest.json`
+- Calibration RMSE: left `0.249m`, right `0.342m`.
+
+## 2026-05-15T18:26:46.059189+00:00 | `8pt`
+
+- Source: `output/calibration_runtime_compare/8pt/run_manifest.json`
+- Calibration RMSE: left `0.313m`, right `0.141m`.
+
+## 2026-04-12T20:55:17.194996+00:00 | `game4_prokick_90s`
+
+- Source: `output/game4_prokick_90s/run_manifest.json`
+- Calibration RMSE: left `0.313m`, right `0.141m`.
 
 ## 2026-04-12T06:29:57.009814+00:00 | `smoke_30s_fused`
 

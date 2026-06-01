@@ -2,7 +2,7 @@
 title: Ball Tracker And Game Analytics
 page_type: workflow
 status: mixed
-updated: 2026-04-06
+updated: 2026-04-17
 summary: Boundary between the separate ball-tracker program and the optional ball/game analytics path inside the canonical product run.
 source_paths:
   - product_pipeline/README.md
@@ -45,8 +45,8 @@ The canonical `run_game` flow can now use ball weights to:
 
 - track the ball per camera
 - fuse a ball timeline
+- run seeded team identification when `--team-seeds` is supplied
 - assign possession
-- detect teams
 - export `game_analytics.json`
 
 This is an additive extension inside the main product run, not a replacement for the separate ball program.
@@ -59,6 +59,8 @@ The boundary exists because the iteration loops are different.
 - The ball program needs benchmark iteration, GT labeling, and candidate comparison.
 
 By keeping the ball program separate but reusable, the repo can improve ball logic without constantly destabilizing the main player pipeline.
+
+The integrated analytics layer now also depends on the seeded team-ID contract. Team possession and pass summaries only trust the filtered competitive labels from `analytics_team_map`; goalkeeper, non-player, and low-confidence inferred labels do not enter those rollups.
 
 ## What Is Frozen Vs What Is Experimental
 
@@ -80,11 +82,13 @@ By keeping the ball program separate but reusable, the repo can improve ball log
 
 - single-camera ball-tracker results should not be mistaken for the main product output contract
 - integrated ball/game outputs only appear when the canonical run enables them
+- integrated team analytics only become meaningful when a seed JSON is supplied and team identification reports healthy margins / holdout behavior
 - candidate detector improvements must be judged on GT-pack behavior, not just anchor-clip wins
 - the ball program is still cam1-oriented, even though transfer to cam0 is now part of evaluation
 
 ## Read Next
 
 - [[ball-tracker-program]]
+- [[team-identification]]
 - [[benchmarks-and-gt]]
 - [[models-and-weights]]

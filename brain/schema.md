@@ -12,8 +12,22 @@ tags:
 
 ## Page Families
 
+- Decision pages use `type: decision` and live under `brain/decisions/`.
 - Run pages use `type: source` and one stable slug per output directory.
-- Rollup pages and wiki mirrors use `type: concept`.
+- Generated rollups, indexes, and wiki mirrors use `type: concept`.
+
+## Decision Page Contract
+
+Each canonical decision page should include:
+
+- the winning choice
+- the problem or context that forced the decision
+- why this option beat the alternatives
+- the options rejected, deferred, or explicitly kept non-canonical
+- evidence anchors such as code, manifests, benchmarks, or run pages
+- review triggers for reopening the choice
+
+Decision pages are human-authored and should never be overwritten by `product-brain` refreshes.
 
 ## Run Page Contract
 
@@ -43,3 +57,4 @@ Each mirrored wiki page:
 - `product-brain bootstrap`
 - `product-brain record-run --manifest <path>`
 - `product-brain import-gbrain [--embed-stale]`
+- `product-brain sync-memory [--embed-stale]`

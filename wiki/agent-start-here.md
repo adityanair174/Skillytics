@@ -56,7 +56,9 @@ Treat these areas as the main product surface:
 
 Before you merge a major product or infra change:
 
-- update the relevant knowledge pages
+- update or add the relevant page under `brain/decisions/`
+- refresh repo memory so gBrain sees the change
+- update the relevant wiki backup or explainer pages
 - append to the correct audit log under `wiki/audit/`
 - create or update an ADR if the change resets a default or decision
 - run `python3 scripts/verify_wiki_audit.py --base-ref HEAD`
@@ -93,10 +95,12 @@ Still relevant but not the main product path:
 
 ## Read Next
 
-- for decisions and audit history: [[wiki/audit/index|Audit And Traceability]]
+- for decision truth first: [[brain/decisions/index|Skillytics Decision Index]]
+- for backup audit history: [[wiki/audit/index|Audit And Traceability]]
 - for product understanding: [[product-overview]]
 - for the final architecture choice: [[architecture-and-finalized-approach]]
 - for the end-to-end run path: [[canonical-two-camera-pipeline]]
+- for the visual system map: [[pipeline-visual-map]]
 - for ball-tracker history and current evaluation rules: [[ball-tracker-program]]
 - for weights, datasets, and GT packs: [[wiki/catalogs/index|Artifact Catalogs]]
 

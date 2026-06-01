@@ -6,15 +6,29 @@ tags:
 - skillytics
 - brain
 - index
-run_count: 6
-wiki_mirror_count: 8
+decision_page_count: 8
+run_count: 13
+wiki_mirror_count: 9
 ---
 
 # Skillytics Brain Index
 
-- `pipeline_run_pages`: `6`
+- `decision_pages`: `8`
+- `pipeline_run_pages`: `13`
 - `rollup_pages`: `3`
-- `wiki_mirror_pages`: `8`
+- `wiki_mirror_pages`: `9`
+
+## Decision Memory
+
+- [brain/decisions/index.md](decisions/index.md)
+- [ADR-0001 Canonical Two-Camera Batch With No Stitching](decisions/ADR-0001-canonical-two-camera-batch-no-stitching.md)
+- [ADR-0002 Thin S3 API SQS Worker Backend](decisions/ADR-0002-thin-s3-api-sqs-worker-backend.md)
+- [ADR-0003 Frozen Hybrid Moderate Ball Baseline](decisions/ADR-0003-frozen-hybrid-moderate-ball-baseline.md)
+- [ADR-0004 Paired Benchmark V2 As Benchmark Of Record](decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record.md)
+- [ADR-0005 Seeded Guidance Calibration Workflow](decisions/ADR-0005-seeded-guidance-calibration-workflow.md)
+- [ADR-0006 Review-Gated Auto Audit Drafts](decisions/ADR-0006-review-gated-auto-audit-drafts.md)
+- [DEC-2026-04-17-TEAM-ID-V1 Seeded Team Identification V1](decisions/DEC-2026-04-17-seeded-team-identification-v1.md)
+- [DEC-2026-04-20-BRAIN-FIRST Brain-First Decision Memory Contract](decisions/DEC-2026-04-20-brain-first-decision-memory.md)
 
 ## Rollups
 
@@ -24,6 +38,13 @@ wiki_mirror_count: 8
 
 ## Run Pages
 
+- [candidate_fisheye_runtime_support_shared9_20260601_011730](sources/pipeline-runs/candidate_fisheye_runtime_support_shared9_20260601_011730.md)
+- [candidate_fisheye_runtime_support_baseline_8pt_20260601_011730](sources/pipeline-runs/candidate_fisheye_runtime_support_baseline_8pt_20260601_011730.md)
+- [candidate_fisheye_runtime_support_shared9_20260601_011613](sources/pipeline-runs/candidate_fisheye_runtime_support_shared9_20260601_011613.md)
+- [candidate_fisheye_runtime_support_baseline_8pt_20260601_011613](sources/pipeline-runs/candidate_fisheye_runtime_support_baseline_8pt_20260601_011613.md)
+- [10pt](sources/pipeline-runs/10pt.md)
+- [8pt](sources/pipeline-runs/8pt.md)
+- [game4_prokick_90s](sources/pipeline-runs/game4_prokick_90s.md)
 - [smoke_30s_fused](sources/pipeline-runs/smoke_30s_fused.md)
 - [smoke_30s_undistorted](sources/pipeline-runs/smoke_30s_undistorted.md)
 - [smoke_30s_left_only_v2](sources/pipeline-runs/smoke_30s_left_only_v2.md)
@@ -38,12 +59,13 @@ wiki_mirror_count: 8
 - [wiki/core/calibration.md](concepts/wiki/core-calibration.md)
 - [wiki/core/canonical-two-camera-pipeline.md](concepts/wiki/core-canonical-two-camera-pipeline.md)
 - [wiki/core/outputs-and-data-contract.md](concepts/wiki/core-outputs-and-data-contract.md)
+- [wiki/core/team-identification.md](concepts/wiki/core-team-identification.md)
 - [wiki/research/experiment-history.md](concepts/wiki/research-experiment-history.md)
 - [wiki/research/calibration-evolution.md](concepts/wiki/research-calibration-evolution.md)
 - [wiki/audit/decision-register.md](concepts/wiki/audit-decision-register.md)
 
 ---
 
-## 2026-04-12T06:29:57.009814+00:00 | index-refresh
+## 2026-05-31T19:47:54.947652+00:00 | index-refresh
 
-- Indexed `6` run pages and `8` wiki mirrors.
+- Indexed `8` decision pages, `13` run pages, and `9` wiki mirrors.

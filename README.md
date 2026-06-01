@@ -17,8 +17,9 @@ Start there first.
 
 - `product_pipeline/` is the canonical workspace to build from
 - `./scripts/run_skillytics.sh` is the human-facing local launch command
-- `wiki/` is the canonical human-maintained knowledge and audit layer
-- `brain/` is generated memory derived from tracked manifests and selected wiki mirrors
+- `brain/` is the canonical decision-memory layer and is readable directly in Obsidian
+- `gBrain` is the main query surface over `brain/`
+- `wiki/` is backup/explainer knowledge and audit context
 - `evidence/` is the small tracked manifest seed set for canonical smoke and validation runs
 - root `output/` is the canonical local destination for end-to-end product runs
 - `product_pipeline/output/` remains the local QA/debug surface for calibration and projection tools
@@ -31,7 +32,7 @@ Start there first.
 ## Launch Locally
 
 1. Copy [launch.local.example.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.example.yaml) to `product_pipeline/configs/local/launch.local.yaml`
-2. Fill in your current input video paths
+2. Fill in your current input video paths and, if needed, `team_seeds:`
 3. Run:
 
 ```bash
@@ -40,6 +41,13 @@ cd /Users/adityanair/Dev/skillytics
 ```
 
 If you return to this repo later, begin with [product_pipeline/README.md](/Users/adityanair/Dev/skillytics/product_pipeline/README.md).
+
+Seeded Team A / Team B identification is now part of the canonical product path when a seed JSON is supplied. The operator workflow and artifact contract are documented in [product_pipeline/README.md](/Users/adityanair/Dev/skillytics/product_pipeline/README.md) and [wiki/core/team-identification.md](/Users/adityanair/Dev/skillytics/wiki/core/team-identification.md).
+
+If you want the long-lived "why did we choose this?" memory surface, start here:
+
+- [brain/index.md](/Users/adityanair/Dev/skillytics/brain/index.md)
+- [brain/decisions/index.md](/Users/adityanair/Dev/skillytics/brain/decisions/index.md)
 
 ## Codex Skill
 

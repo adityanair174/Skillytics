@@ -11,7 +11,7 @@ tags:
 wiki_title: Canonical Two-Camera Pipeline
 wiki_page_type: workflow
 wiki_status: canonical
-wiki_updated: 2026-04-06
+wiki_updated: 2026-04-17
 wiki_summary: End-to-end explanation of the canonical `run_game` product flow.
 wiki_source_paths:
 - product_pipeline/README.md
@@ -39,6 +39,8 @@ This page answers how the main product run works from input videos to final arti
 ## Current Truth
 
 The canonical product run is `python -m product_pipeline.run_game`. It expects two videos, one calibration-points YAML, one field specification, and an output directory. The result is a reproducible artifact bundle centered on player movement in metric field space.
+
+If you want the same system as a visual render instead of a prose walkthrough, open [[pipeline-visual-map]].
 
 ## Why This Approach Won
 
@@ -79,6 +81,7 @@ Optional additive inputs:
 - `--ball-model-name`
 - `--ball-config`
 - `--ball-proximity-m`
+- `--team-seeds`
 - `--skip-team-detection`
 
 ## Current Run Flow
@@ -91,7 +94,7 @@ Optional additive inputs:
 6. Compute the aligned frame window between the two cameras.
 7. Associate left and right player tracks into global player IDs.
 8. Smooth and segment player trajectories, interpolate short gaps, and clamp implausible motion before accumulating distance.
-9. Optionally run per-camera ball tracking, fuse the aligned ball timeline, detect teams, and compute possession/pass analytics.
+9. Optionally run per-camera ball tracking, fuse the aligned ball timeline, run seeded team identification when `--team-seeds` is provided, and compute possession/pass analytics from the filtered competitive team map.
 10. Export the artifact bundle and the run manifest.
 
 ## Outputs
@@ -117,6 +120,7 @@ Optional integrated outputs:
 
 - `ball_timeline.json`
 - `game_analytics.json`
+- `team_identification.json`
 
 ## Important Files
 
@@ -135,9 +139,12 @@ Optional integrated outputs:
 - distances are for `person` tracks only
 - same-frame dual-camera evidence is fused rather than double-counted
 - optional ball features should not be assumed unless ball weights were provided
+- team identification is skipped when no seed JSON is supplied; the canonical run does not silently fall back to older unsupervised clustering
 
 ## Read Next
 
+- [[pipeline-visual-map]]
 - [[calibration]]
+- [[team-identification]]
 - [[outputs-and-data-contract]]
 - [[api-and-worker-flow]]
