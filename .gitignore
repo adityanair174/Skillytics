@@ -105,3 +105,66 @@ wiki/research/*.pdf
 # Local calibration scratch files that are not part of the canonical workflow.
 product_pipeline/calibration/markings_anchor_check_layout.yaml
 product_pipeline/calibration/markings_anchor_check_seed_from_baseline.json
+
+# Local Python/vision environments
+.vision/
+.venv/
+venv/
+env/
+
+# Python cache/build artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+product_pipeline/src/product_pipeline.egg-info/
+
+# Node/frontend dependencies and builds
+node_modules/
+frontend/node_modules/
+website/node_modules/
+.next/
+dist/
+build/
+.cache/
+
+# Local env/secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local agent/runtime folders
+.codex-pet-runs/
+.hermes/
+hermes-agent/
+gbrain/
+.gbrain/
+
+# Generated calibration/review artifacts
+product_pipeline/calibration/generated_lower_anchor_guides/**/*.png
+product_pipeline/calibration/generated_lower_anchor_guides/**/zoom_crops/
+product_pipeline/calibration/generated_lower_anchor_guides/**/manual_full_cone_review_pack/
+product_pipeline/calibration/generated_lower_anchor_guides/**/pair_completion_review/
+product_pipeline/calibration/reclicks/
+product_pipeline/calibration/reclicks_pgrid/
+product_pipeline/web/calibration_sidecar/
+
+# Backups
+website_v1_backup/
+
+# Large media/model artifacts
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.MP4
+*.MOV
+*.pt
+*.pth
+*.onnx
+*.engine
+*.npz
