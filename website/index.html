@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Skillytics | Football Tracking Intelligence</title>
+    <meta
+      name="description"
+      content="Skillytics turns fixed-camera football footage into calibrated player tracking, ball context, and export-ready analytics."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body class="no-scroll">
+    <div class="cursor" aria-hidden="true">
+      <div class="cursor-ring"></div>
+      <div class="cursor-dot"></div>
+      <div class="cursor-label">VIEW</div>
+    </div>
+
+    <div class="loader" id="loader" aria-hidden="true">
+      <div class="loader-field-lines"></div>
+      <div class="loader-inner">
+        <div class="loader-particle-stage">
+          <div class="loader-particle-wrap">
+            <canvas id="loader-particles"></canvas>
+          </div>
+          <div class="loader-shadow"></div>
+        </div>
+        <div class="loader-copy">
+          <p class="loader-kicker">Skillytics / Match intelligence</p>
+          <h2>Assembling calibrated football context</h2>
+          <div class="loader-stats">
+            <span><strong id="loader-count">000</strong> / <span id="loader-total">000</span></span>
+            <span id="loader-status">locking trajectory</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <header class="header">
+      <div class="container header-inner">
+        <a class="brand" href="#top" data-cursor="pointer">
+          <span class="brand-mark"></span>
+          <span class="brand-wordmark">Skillytics</span>
+        </a>
+        <nav class="nav">
+          <a href="#pipeline" data-cursor="pointer">Pipeline</a>
+          <a href="#evidence" data-cursor="pointer">Evidence</a>
+          <a href="#outputs" data-cursor="pointer">Outputs</a>
+          <a href="#faq" data-cursor="pointer">FAQ</a>
+        </nav>
+        <a class="btn btn--ghost header-cta" href="#outputs" data-cursor="pointer">See the system</a>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero-story" id="top">
+        <div class="hero-scroll">
+          <div class="hero-stage">
+            <div class="hero-media" aria-hidden="true">
+              <div class="hero-layer hero-layer--0">
+                <div class="hero-camera-grid">
+                  <div class="hero-camera-feed hero-camera-feed--left">
+                    <span class="detect-box detect-box--a"></span>
+                    <span class="detect-box detect-box--b"></span>
+                    <span class="detect-box detect-box--c"></span>
+                    <span class="detect-box detect-box--d"></span>
+                  </div>
+                  <div class="hero-camera-feed hero-camera-feed--right">
+                    <span class="detect-box detect-box--e"></span>
+                    <span class="detect-box detect-box--f"></span>
+                    <span class="detect-box detect-box--g"></span>
+                    <span class="detect-box detect-box--h"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="hero-layer hero-layer--1">
+                <div class="hero-fusion-panel">
+                  <div class="fusion-card fusion-card--left"></div>
+                  <div class="fusion-link fusion-link--1"></div>
+                  <div class="fusion-link fusion-link--2"></div>
+                  <div class="fusion-link fusion-link--3"></div>
+                  <div class="fusion-card fusion-card--right"></div>
+                </div>
+              </div>
+              <div class="hero-layer hero-layer--2">
+                <div class="hero-map-stage">
+                  <div class="hero-map-lane"></div>
+                  <div class="hero-map-lane"></div>
+                  <div class="hero-map-lane"></div>
+                  <div class="hero-map-lane"></div>
+                  <div class="hero-map-node hero-map-node--a"></div>
+                  <div class="hero-map-node hero-map-node--b"></div>
+                  <div class="hero-map-node hero-map-node--c"></div>
+                  <div class="hero-map-node hero-map-node--d"></div>
+                  <div class="hero-map-node hero-map-node--ball"></div>
+                </div>
+              </div>
+              <div class="hero-media-tint"></div>
+              <div class="hero-gridline"></div>
+            </div>
+
+            <div class="container hero-layout">
+              <div class="hero-copy">
+                <p class="eyebrow" data-reveal>Football intelligence from fixed cameras</p>
+                <h1 class="hero-title">
+                  <span class="line"><span data-split-line>See every player,</span></span>
+                  <span class="line"><span data-split-line>track every phase,</span></span>
+                  <span class="line"><span data-split-line>export the whole match.</span></span>
+                </h1>
+                <p class="hero-subhead" data-reveal>
+                  Skillytics turns ordinary soccer footage into calibrated player locations, ball context,
+                  possession-ready events, and analyst-friendly outputs.
+                </p>
+                <div class="hero-actions" data-reveal>
+                  <a class="btn btn--primary" href="#pipeline" data-cursor="pointer">Explore the pipeline</a>
+                  <a class="btn btn--ghost" href="#evidence" data-cursor="pointer">Inspect the proof</a>
+                </div>
+                <div class="hero-marquee" data-reveal>
+                  <div class="hero-pill">
+                    <span>Aligned frames</span>
+                    <strong id="hero-aligned" data-count>900</strong>
+                  </div>
+                  <div class="hero-pill">
+                    <span>Global IDs</span>
+                    <strong id="hero-ids" data-count>30</strong>
+                  </div>
+                  <div class="hero-pill">
+                    <span>Exact fusion</span>
+                    <strong id="hero-exact" data-count data-decimals="1" data-suffix="%">73.5</strong>
+                  </div>
+                  <div class="hero-pill">
+                    <span>Teams separated</span>
+                    <strong id="hero-teams" data-count>2</strong>
+                  </div>
+                </div>
+              </div>
+
+              <aside class="hero-hud" data-reveal>
+                <div class="hud-panel">
+                  <div class="hud-top">
+                    <div>
+                      <span class="hud-kicker">Live walkthrough</span>
+                      <strong class="hud-phase" id="hero-phase">Capture</strong>
+                    </div>
+                    <span class="hud-progress-frame" id="hero-current-frame">F 0000</span>
+                  </div>
+                  <p class="hud-copy" id="hero-caption">
+                    Two touchline cameras lock onto the same football action without changing the capture setup.
+                  </p>
+                  <div class="hud-stat-grid">
+                    <div class="hud-stat">
+                      <span>Tracked player</span>
+                      <strong id="hero-player-id">G-03</strong>
+                    </div>
+                    <div class="hud-stat">
+                      <span>Velocity</span>
+                      <strong id="hero-velocity">0.0 m/s</strong>
+                    </div>
+                    <div class="hud-stat">
+                      <span>Exact confidence</span>
+                      <strong id="hero-exact-live">73.5%</strong>
+                    </div>
+                    <div class="hud-stat">
+                      <span>Visible agents</span>
+                      <strong id="hero-visible">0</strong>
+                    </div>
+                  </div>
+                  <div class="mini-pitch-shell" data-cursor="explore" data-cursor-label="SCRUB">
+                    <div class="mini-pitch" id="hero-pitch"></div>
+                  </div>
+                  <div class="hud-readout">
+                    <div>
+                      <span>Player</span>
+                      <strong id="hero-player-coord">0.0m / 0.0m</strong>
+                    </div>
+                    <div>
+                      <span>Ball</span>
+                      <strong id="hero-ball-coord">not visible</strong>
+                    </div>
+                  </div>
+                </div>
+              </aside>
+            </div>
+
+            <div class="hero-progress">
+              <span id="hero-progress"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section stat-band">
+        <div class="container stat-band-grid">
+          <article class="stat-card" data-reveal>
+            <span>Successful passes</span>
+            <strong id="metric-passes" data-count>56</strong>
+            <p>Possession-level event outputs drawn from the calibrated global timeline.</p>
+          </article>
+          <article class="stat-card" data-reveal>
+            <span>Pass completion</span>
+            <strong id="metric-pass-rate" data-count data-decimals="1" data-suffix="%">96.6</strong>
+            <p>Enough signal for coaches to trust sequence summaries instead of guessing from raw film.</p>
+          </article>
+          <article class="stat-card" data-reveal>
+            <span>Total touches</span>
+            <strong id="metric-touches" data-count>77</strong>
+            <p>Touch volume and player load stay attached to persistent IDs across the whole match.</p>
+          </article>
+          <article class="stat-card" data-reveal>
+            <span>Ball detections</span>
+            <strong id="metric-ball" data-count>1865</strong>
+            <p>Ball context flows into every downstream summary, export, and match report.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section intro-section">
+        <div class="container intro-grid">
+          <div data-reveal>
+            <p class="eyebrow">What Skillytics actually does</p>
+            <h2 class="section-title">A football-first tracking stack built around truth, not flashy guesses.</h2>
+          </div>
+          <div class="intro-copy" data-reveal>
+            <p>
+              The page is designed like a product reel because the product itself is a sequence: ingest, calibrate,
+              reconcile, analyze, export. Every section below is tied to real football assets from the repository,
+              not placeholder SaaS art.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="pipeline-track" id="pipeline-track">
+            <div class="pipeline-meta container">
+          <div>
+            <p class="eyebrow">Pipeline</p>
+            <h2 class="section-title section-title--tight">From touchline cameras to structured football intelligence.</h2>
+          </div>
+          <div class="pipeline-index">
+            <span id="pipeline-idx">01</span>
+            <div class="pipeline-progress" id="pipeline-progress"></div>
+          </div>
+        </div>
+
+        <div class="pipeline-stages" id="pipeline-stages">
+          <article class="stage" data-cursor="explore" data-cursor-label="CAPTURE">
+            <div class="stage-copy">
+              <p class="stage-kicker">01 / Capture</p>
+              <h3>Start with the footage coaches already have.</h3>
+              <p>
+                Two fixed touchline views cover the pitch. Skillytics detects players, ball, and team cues before
+                anything is fused downstream.
+              </p>
+              <ul class="stage-points">
+                <li>Batch-friendly ingestion</li>
+                <li>Detection overlays per camera</li>
+                <li>No wearable requirement</li>
+              </ul>
+            </div>
+            <div class="stage-visual">
+              <div class="camera-stage">
+                <div class="camera-stage__beam"></div>
+                <span class="camera-stage__box camera-stage__box--1"></span>
+                <span class="camera-stage__box camera-stage__box--2"></span>
+                <span class="camera-stage__box camera-stage__box--3"></span>
+                <span class="camera-stage__box camera-stage__box--4"></span>
+                <span class="camera-stage__box camera-stage__box--5"></span>
+              </div>
+            </div>
+          </article>
+
+          <article class="stage" data-cursor="explore" data-cursor-label="FUSE">
+            <div class="stage-copy">
+              <p class="stage-kicker">02 / Cross-camera identity</p>
+              <h3>Fuse detections into one global football timeline.</h3>
+              <p>
+                Player IDs stop resetting between cameras. Every movement, touch, and transition can now live in one
+                coherent match space.
+              </p>
+              <ul class="stage-points">
+                <li>Global IDs across viewpoints</li>
+                <li>Ball ownership context</li>
+                <li>Frame-aligned reconciliation</li>
+              </ul>
+            </div>
+            <div class="stage-visual">
+              <div class="fusion-stage">
+                <div class="fusion-stage__window fusion-stage__window--left"></div>
+                <div class="fusion-stage__window fusion-stage__window--right"></div>
+                <div class="fusion-stage__link fusion-stage__link--1"></div>
+                <div class="fusion-stage__link fusion-stage__link--2"></div>
+                <div class="fusion-stage__link fusion-stage__link--3"></div>
+                <div class="fusion-stage__label">Global ID persistence</div>
+              </div>
+            </div>
+          </article>
+
+          <article class="stage" data-cursor="explore" data-cursor-label="MAP">
+            <div class="stage-copy">
+              <p class="stage-kicker">03 / Metric space</p>
+              <h3>Project every run into a calibrated top-down pitch.</h3>
+              <p>
+                Once the field is solved, analysts get real positions in meters, not just colored boxes floating on
+                a broadcast frame.
+              </p>
+              <ul class="stage-points">
+                <li>Field-aligned coordinates</li>
+                <li>Velocity and spacing</li>
+                <li>Coach-readable tactical shape</li>
+              </ul>
+            </div>
+            <div class="stage-visual">
+              <div class="map-stage">
+                <div class="map-stage__centerline"></div>
+                <span class="map-stage__dot map-stage__dot--a"></span>
+                <span class="map-stage__dot map-stage__dot--b"></span>
+                <span class="map-stage__dot map-stage__dot--c"></span>
+                <span class="map-stage__dot map-stage__dot--d"></span>
+                <span class="map-stage__dot map-stage__dot--e"></span>
+                <span class="map-stage__dot map-stage__dot--f"></span>
+                <span class="map-stage__dot map-stage__dot--ball"></span>
+              </div>
+            </div>
+          </article>
+
+          <article class="stage" data-cursor="explore" data-cursor-label="EXPORT">
+            <div class="stage-copy">
+              <p class="stage-kicker">04 / Analyst outputs</p>
+              <h3>Turn the match into reports, clips, and player evidence.</h3>
+              <p>
+                Instead of a black-box score, Skillytics gives a structured layer coaches, academies, and creators
+                can reuse in their own tooling.
+              </p>
+              <ul class="stage-points">
+                <li>Player ranking tables</li>
+                <li>Event and possession summaries</li>
+                <li>Export-ready metrics</li>
+              </ul>
+            </div>
+            <div class="stage-visual stage-visual--export">
+              <div class="export-card">
+                <div class="export-row">
+                  <span>Global IDs</span>
+                  <strong id="story-global-ids">59</strong>
+                </div>
+                <div class="export-row">
+                  <span>Metric rows</span>
+                  <strong id="story-player-rows">34</strong>
+                </div>
+                <div class="export-row">
+                  <span>Fused agreements</span>
+                  <strong id="story-fused">6488</strong>
+                </div>
+                <div class="export-row">
+                  <span>Median agreement</span>
+                  <strong id="story-agree">0.25m</strong>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section evidence-section" id="evidence">
+        <div class="container evidence-copy">
+          <div data-reveal>
+            <p class="eyebrow">Evidence</p>
+            <h2 class="section-title">Calibration quality has to be visible, not hand-waved.</h2>
+          </div>
+          <p data-reveal>
+            This section keeps the before-and-after proof front and center. As you scroll, the corrected football map
+            wipes over the noisier baseline so the gain is obvious in one glance.
+          </p>
+        </div>
+
+        <div class="container">
+          <div class="evidence-stage" id="evidence-stage" data-cursor="explore" data-cursor-label="COMPARE">
+            <div class="evidence-compare">
+              <div class="ev-scene ev-scene--before" aria-hidden="true">
+                <span class="ev-player ev-player--1"></span>
+                <span class="ev-player ev-player--2"></span>
+                <span class="ev-player ev-player--3"></span>
+                <span class="ev-player ev-player--4"></span>
+                <span class="ev-player ev-player--5"></span>
+                <span class="ev-player ev-player--ball"></span>
+                <span class="ev-noise ev-noise--1"></span>
+                <span class="ev-noise ev-noise--2"></span>
+              </div>
+              <div class="ev-mask" id="ev-mask">
+                <div class="ev-scene ev-scene--after" aria-hidden="true">
+                  <span class="ev-player ev-player--1"></span>
+                  <span class="ev-player ev-player--2"></span>
+                  <span class="ev-player ev-player--3"></span>
+                  <span class="ev-player ev-player--4"></span>
+                  <span class="ev-player ev-player--5"></span>
+                  <span class="ev-player ev-player--ball"></span>
+                </div>
+              </div>
+              <div class="ev-axis" id="ev-axis"></div>
+              <div class="ev-label ev-label--left">baseline</div>
+              <div class="ev-label ev-label--right">undistorted</div>
+            </div>
+
+            <div class="evidence-footer">
+              <div class="evidence-chip">
+                <span>Baseline RMSE</span>
+                <strong><span id="ev-rmse-old">0.50</span>m</strong>
+              </div>
+              <div class="evidence-chip">
+                <span>Corrected RMSE</span>
+                <strong><span id="ev-rmse-new">0.31</span>m</strong>
+              </div>
+              <div class="evidence-chip">
+                <span>Median agreement</span>
+                <strong><span id="ev-agree">0.25</span>m</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section outputs-section" id="outputs">
+        <div class="container outputs-grid">
+          <div class="outputs-media" data-reveal>
+            <div class="output-console" data-cursor="explore" data-cursor-label="REVIEW">
+              <div class="output-console__pitch">
+                <span class="output-console__dot output-console__dot--a"></span>
+                <span class="output-console__dot output-console__dot--b"></span>
+                <span class="output-console__dot output-console__dot--c"></span>
+                <span class="output-console__dot output-console__dot--d"></span>
+                <span class="output-console__dot output-console__dot--e"></span>
+                <span class="output-console__dot output-console__dot--ball"></span>
+              </div>
+              <div class="output-console__rail">
+                <div class="output-console__card">
+                  <span>Pressing window</span>
+                  <strong>8.4s</strong>
+                </div>
+                <div class="output-console__card">
+                  <span>Territory gain</span>
+                  <strong>14.2m</strong>
+                </div>
+                <div class="output-console__card">
+                  <span>Possession chain</span>
+                  <strong>06 events</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="outputs-copy">
+            <div data-reveal>
+              <p class="eyebrow">Outputs</p>
+              <h2 class="section-title section-title--tight">A coachable layer on top of football video.</h2>
+              <p class="section-text">
+                By the time Skillytics is done, the match can be reviewed as trajectories, touches, passes, and
+                player-specific evidence. The point is not just visualization; it is reuse.
+              </p>
+            </div>
+
+            <div class="outputs-panels">
+              <div class="output-panel" data-reveal>
+                <span class="output-label">Top movers</span>
+                <div class="player-list" id="player-list"></div>
+              </div>
+
+              <div class="output-panel output-panel--metrics" data-reveal>
+                <span class="output-label">Run summary</span>
+                <div class="metric-stack">
+                  <div class="metric-line">
+                    <span>Tracked squads</span>
+                    <strong id="proof-teams">2</strong>
+                  </div>
+                  <div class="metric-line">
+                    <span>Exact left RMSE</span>
+                    <strong><span id="proof-left-rmse">0.31</span>m</strong>
+                  </div>
+                  <div class="metric-line">
+                    <span>Exact right RMSE</span>
+                    <strong><span id="proof-right-rmse">0.14</span>m</strong>
+                  </div>
+                  <div class="metric-line">
+                    <span>Aligned frames</span>
+                    <strong id="proof-aligned">900</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section audience-section">
+        <div class="container audience-grid">
+          <article class="audience-card" data-reveal>
+            <p class="audience-kicker">Academies</p>
+            <h3>Track development without GPS wearables.</h3>
+            <p>Use fixed cameras to build player evidence, load summaries, and session review archives.</p>
+          </article>
+          <article class="audience-card" data-reveal>
+            <p class="audience-kicker">Analysts</p>
+            <h3>Convert match footage into tactical coordinates.</h3>
+            <p>Work from player spacing, ball context, and persistent IDs rather than clip-by-clip intuition.</p>
+          </article>
+          <article class="audience-card" data-reveal>
+            <p class="audience-kicker">Creators</p>
+            <h3>Package football intelligence into explainable stories.</h3>
+            <p>Turn raw tracking outputs into overlays, player spotlights, and social-ready match narratives.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section faq-section" id="faq">
+        <div class="container faq-grid">
+          <div data-reveal>
+            <p class="eyebrow">FAQ</p>
+            <h2 class="section-title section-title--tight">The practical questions usually come next.</h2>
+          </div>
+
+          <div class="faq-list">
+            <details class="faq-item" data-reveal open>
+              <summary>Do teams need wearables or new cameras?</summary>
+              <p>No. The whole premise is to work from existing fixed-camera football setups and add a tracking layer later.</p>
+            </details>
+            <details class="faq-item" data-reveal>
+              <summary>Is this only for pro clubs?</summary>
+              <p>Not at all. The strongest use case is often the place where GPS, broadcast tooling, and full analyst stacks are missing.</p>
+            </details>
+            <details class="faq-item" data-reveal>
+              <summary>Can Skillytics export structured data?</summary>
+              <p>Yes. The site is framed around analysis outputs precisely because the product value is in reusable football data, not just pretty overlays.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer-inner">
+        <div>
+          <p class="footer-brand">Skillytics</p>
+          <p class="footer-copy">Football tracking intelligence from the cameras already around the pitch.</p>
+        </div>
+        <a class="btn btn--primary" href="#top" data-cursor="pointer">Back to top</a>
+      </div>
+    </footer>
+  </body>
+</html>
