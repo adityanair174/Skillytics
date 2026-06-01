@@ -168,3 +168,7 @@ website_v1_backup/
 *.onnx
 *.engine
 *.npz
+
+# Claude local worktrees
+.claude/
+frontend/.claude/
