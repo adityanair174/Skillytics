@@ -196,6 +196,8 @@ Use the projection audit when the goal is not just a good homography fit, but pr
 Template payload:
 - [projection_audit_markers.template.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/projection_audit_markers.template.yaml)
 - [markings_audit_subset_layout.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/markings_audit_subset_layout.yaml) for the browser-UI marking-video workflow
+- [lower_band_truth_pack.template.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/lower_band_truth_pack.template.yaml) for the canonical full-field lower-band truth pack
+- [lower_band_truth_pack_layout.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/lower_band_truth_pack_layout.yaml) for repeatable browser-tool clicking of that truth pack
 
 Recommended capture setup:
 - same runtime camera position, resolution, and lens mode
@@ -216,6 +218,27 @@ PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pi
   --marker-payload /abs/path/projection_audit_markers.yaml \
   --out-dir /tmp/skillytics_projection_audit
 ```
+
+If the calibration path is an undistorted runtime path, audit it in the same coordinate space:
+
+```bash
+cd /Users/adityanair/Dev/skillytics/product_pipeline
+
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.projection_audit \
+  --left-image /abs/path/cam0_calibration_frame.png \
+  --right-image /abs/path/cam1_calibration_frame.png \
+  --calibration-points /Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_undistorted_8pt.yaml \
+  --field-spec /Users/adityanair/Dev/skillytics/product_pipeline/calibration/field_37_25x27_75.yaml \
+  --marker-payload /Users/adityanair/Dev/skillytics/product_pipeline/calibration/lower_band_truth_pack.template.yaml \
+  --camera-intrinsics /Users/adityanair/Dev/skillytics/product_pipeline/calibration/camera_intrinsics.json \
+  --projection-mode undistorted_runtime_space \
+  --out-dir /tmp/skillytics_projection_audit_undistorted
+```
+
+Important:
+- `raw_image_space` and `undistorted_runtime_space` results are not comparable to each other
+- the live `calibration_undistorted_8pt.yaml` path must be audited in `undistorted_runtime_space`
+- the audit JSON now records `inputs.projection_mode` and `audit_geometry.support_reference_coordinate_space`
 
 Outputs:
 - `left_clicked_markers.png`
@@ -242,6 +265,38 @@ Promotion rule:
   - exact edge-saturated audit markers are `<= 2%`
   - lower-band markers are present and do not show one-sided drift
   - runtime image sizes match the calibration image sizes exactly
+
+### Canonical Lower-Band Truth Workflow
+
+Use the canonical lower-band pack when the question is full-field minimap trust, not just solve RMSE.
+
+Workflow:
+1. Capture one empty-pitch frame from both cameras at the exact runtime resolution and lens mode.
+2. Place independent audit markers using the canonical lower row:
+   - `C10`
+   - `C11`
+   - `C12`
+   - `C13`
+   - `C14`
+3. Keep the upper and mid checks too:
+   - `C01`
+   - `C03`
+   - `C05`
+   - `C06`
+   - `C08`
+   - `C09`
+   - `C15`
+   - `C16`
+4. Click those markers in the browser tool using [lower_band_truth_pack_layout.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/lower_band_truth_pack_layout.yaml).
+5. Export the click payload and either:
+   - convert it to a marker payload, or
+   - transcribe it into [lower_band_truth_pack.template.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/lower_band_truth_pack.template.yaml)
+6. Run `projection_audit` on each calibration candidate in the correct projection mode.
+
+Promotion expectation:
+- at least `2` far-lower-band markers are mandatory
+- `4+` lower-band markers are strongly preferred so signed bias and median lower-band error are meaningful
+- a candidate that wins on RMSE but still loses on lower-band truth is not promotable
 
 ### Markings.zip Audit via the Same Browser UI
 

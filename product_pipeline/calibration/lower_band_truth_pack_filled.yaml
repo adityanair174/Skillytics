@@ -9,7 +9,8 @@ notes:
   - Click point represents cone base / ground contact point.
   - Do not promote a new calibration from this pack alone.
   - Use for auditing lower-band projection quality of the current runtime calibration only.
-  - left C12 and right C13 were rejected by user visual inspection and are not included.
+  - right C13 was rejected by user visual inspection and is not included.
+  - left C12 manually corrected and approved by user at [1379, 1078] on 2026-05-31.
 
 markers:
   - marker_id: C10
@@ -34,12 +35,13 @@ markers:
 
   - marker_id: C12
     field_xy_m: [18.630, 27.750]
-    left_uv: null
+    left_uv: [1379, 1078]
     right_uv: [950, 1070]
     approval:
-      left: rejected_by_user
+      left: manually_approved_by_user
       right: visually_approved_by_user
     detection_offset_from_prediction_px:
+      left: null
       right: 80.76
 
   - marker_id: C14

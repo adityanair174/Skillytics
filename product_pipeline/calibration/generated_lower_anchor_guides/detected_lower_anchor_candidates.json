@@ -1,0 +1,187 @@
+{
+  "notes": [
+    "Auto-detected nearest colored cone blobs around generated lower-anchor predictions. Candidate clicks only; must be visually approved before use as audit truth."
+  ],
+  "left_camera": [
+    {
+      "cone_id": "C10",
+      "predicted_u": 527.75,
+      "predicted_v": 697.15,
+      "candidate_u": 577.38,
+      "candidate_v": 688.1,
+      "distance_from_prediction_px": 50.45,
+      "status": "candidate_nearest_blob",
+      "prediction_visible": true,
+      "field_xy_m": [
+        0.0,
+        27.75
+      ]
+    },
+    {
+      "cone_id": "C11",
+      "predicted_u": 347.55,
+      "predicted_v": 1012.0,
+      "candidate_u": 339.94,
+      "candidate_v": 970.36,
+      "distance_from_prediction_px": 42.33,
+      "status": "candidate_nearest_blob",
+      "prediction_visible": true,
+      "field_xy_m": [
+        9.31,
+        27.75
+      ]
+    },
+    {
+      "cone_id": "C12",
+      "predicted_u": 1091.53,
+      "predicted_v": 1205.58,
+      "candidate_u": 1094.0,
+      "candidate_v": 1078.5,
+      "distance_from_prediction_px": 127.1,
+      "status": "candidate_nearest_blob",
+      "prediction_visible": false,
+      "field_xy_m": [
+        18.63,
+        27.75
+      ]
+    },
+    {
+      "cone_id": "C13",
+      "predicted_u": -790759.17,
+      "predicted_v": -454320.17,
+      "candidate_u": -790759.17,
+      "candidate_v": -454320.17,
+      "distance_from_prediction_px": null,
+      "status": "no_nearby_blob",
+      "prediction_visible": false,
+      "field_xy_m": [
+        27.94,
+        27.75
+      ]
+    },
+    {
+      "cone_id": "C14",
+      "predicted_u": 140532.99,
+      "predicted_v": 42375.82,
+      "candidate_u": 140532.99,
+      "candidate_v": 42375.82,
+      "distance_from_prediction_px": null,
+      "status": "no_nearby_blob",
+      "prediction_visible": false,
+      "field_xy_m": [
+        37.25,
+        27.75
+      ]
+    },
+    {
+      "cone_id": "C16",
+      "predicted_u": 1209.29,
+      "predicted_v": 760.21,
+      "candidate_u": 1332.42,
+      "candidate_v": 714.38,
+      "distance_from_prediction_px": 131.38,
+      "status": "candidate_nearest_blob",
+      "prediction_visible": true,
+      "field_xy_m": [
+        18.63,
+        20.81
+      ]
+    }
+  ],
+  "right_camera": [
+    {
+      "cone_id": "C10",
+      "predicted_u": -51385.0,
+      "predicted_v": 18755.36,
+      "candidate_u": -51385.0,
+      "candidate_v": 18755.36,
+      "distance_from_prediction_px": null,
+      "status": "no_nearby_blob",
+      "prediction_visible": false,
+      "field_xy_m": [
+        0.0,
+        27.75
+      ]
+    },
+    {
+      "cone_id": "C11",
+      "predicted_u": 44608340.0,
+      "predicted_v": -28581508.38,
+      "candidate_u": 44608340.0,
+      "candidate_v": -28581508.38,
+      "distance_from_prediction_px": null,
+      "status": "no_nearby_blob",
+      "prediction_visible": false,
+      "field_xy_m": [
+        9.31,
+        27.75
+      ]
+    },
+    {
+      "cone_id": "C12",
+      "predicted_u": 887.86,
+      "predicted_v": 1121.29,
+      "candidate_u": 950.03,
+      "candidate_v": 1069.74,
+      "distance_from_prediction_px": 80.76,
+      "status": "candidate_nearest_blob",
+      "prediction_visible": false,
+      "field_xy_m": [
+        18.63,
+        27.75
+      ]
+    },
+    {
+      "cone_id": "C13",
+      "predicted_u": 1599.78,
+      "predicted_v": 979.81,
+      "candidate_u": 1547.5,
+      "candidate_v": 985.5,
+      "distance_from_prediction_px": 52.59,
+      "status": "candidate_nearest_blob",
+      "prediction_visible": true,
+      "field_xy_m": [
+        27.94,
+        27.75
+      ]
+    },
+    {
+      "cone_id": "C14",
+      "predicted_u": 1438.2,
+      "predicted_v": 689.35,
+      "candidate_u": 1487.15,
+      "candidate_v": 648.51,
+      "distance_from_prediction_px": 63.75,
+      "status": "candidate_nearest_blob",
+      "prediction_visible": true,
+      "field_xy_m": [
+        37.25,
+        27.75
+      ]
+    },
+    {
+      "cone_id": "C16",
+      "predicted_u": 719.8,
+      "predicted_v": 762.18,
+      "candidate_u": 834.67,
+      "candidate_v": 703.05,
+      "distance_from_prediction_px": 129.19,
+      "status": "candidate_nearest_blob",
+      "prediction_visible": true,
+      "field_xy_m": [
+        18.63,
+        20.81
+      ]
+    }
+  ],
+  "image_sizes": {
+    "left_camera": {
+      "width_px": 1920,
+      "height_px": 1080
+    },
+    "right_camera": {
+      "width_px": 1920,
+      "height_px": 1080
+    }
+  }
+}

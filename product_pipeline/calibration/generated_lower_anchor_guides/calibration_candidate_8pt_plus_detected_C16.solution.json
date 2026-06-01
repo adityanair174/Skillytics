@@ -1,0 +1,484 @@
+{
+  "field": {
+    "length_m": 37.25,
+    "width_m": 27.75
+  },
+  "quality": {
+    "matched_point_count": 9,
+    "matched_cone_ids": [
+      "M_y00_x00",
+      "M_y00_x30",
+      "M_y00_x37_25",
+      "M_y10_x05",
+      "M_y10_x15",
+      "M_y10_x25",
+      "M_y20_x15",
+      "M_y20_x25",
+      "C16"
+    ],
+    "field_point_spread": {
+      "matched_point_count": 9,
+      "unique_x_values_m": [
+        0.0,
+        5.0,
+        15.0,
+        18.63,
+        25.0,
+        30.0,
+        37.25
+      ],
+      "unique_y_values_m": [
+        0.0,
+        10.0,
+        20.0,
+        20.81
+      ],
+      "column_count": 7,
+      "row_count": 4,
+      "x_min_m": 0.0,
+      "x_max_m": 37.25,
+      "y_min_m": 0.0,
+      "y_max_m": 20.809999465942383,
+      "x_span_m": 37.25,
+      "y_span_m": 20.809999465942383,
+      "x_span_ratio": 1.0,
+      "y_span_ratio": 0.7499098906645904
+    },
+    "warnings": [
+      "rmse_near_gate_threshold"
+    ]
+  },
+  "left_camera": {
+    "homography_img_to_field": [
+      [
+        -0.04198702984249224,
+        -0.07072623365007005,
+        51.66738294425615
+      ],
+      [
+        -0.012236048697930343,
+        -0.12888478966826658,
+        51.49325102387838
+      ],
+      [
+        -0.0006920058759413317,
+        -0.004047444445206103,
+        0.9999999999999999
+      ]
+    ],
+    "reprojection_rmse_m": 0.6823122501373291,
+    "inliers": 8,
+    "inlier_ratio": 0.8888888888888888,
+    "matched_point_count": 9,
+    "cone_ids": [
+      "M_y00_x00",
+      "M_y00_x30",
+      "M_y00_x37_25",
+      "M_y10_x05",
+      "M_y10_x15",
+      "M_y10_x25",
+      "M_y20_x15",
+      "M_y20_x25",
+      "C16"
+    ],
+    "image_size_px": {
+      "width_px": 1920,
+      "height_px": 1080
+    },
+    "inlier_mask": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "inlier_cone_ids": [
+      "M_y00_x30",
+      "M_y00_x37_25",
+      "M_y10_x05",
+      "M_y10_x15",
+      "M_y10_x25",
+      "M_y20_x15",
+      "M_y20_x25",
+      "C16"
+    ],
+    "outlier_cone_ids": [
+      "M_y00_x00"
+    ],
+    "per_point_fit": [
+      {
+        "cone_id": "M_y00_x00",
+        "image_xy": [
+          681.6799926757812,
+          326.2900085449219
+        ],
+        "field_xy_m": [
+          0.0,
+          0.0
+        ],
+        "projected_field_xy_m": [
+          0.03987877443432808,
+          -1.3861783742904663
+        ],
+        "reprojection_error_m": 1.3867518901824951,
+        "is_inlier": false
+      },
+      {
+        "cone_id": "M_y00_x30",
+        "image_xy": [
+          1612.43994140625,
+          249.9600067138672
+        ],
+        "field_xy_m": [
+          30.0,
+          0.0
+        ],
+        "projected_field_xy_m": [
+          29.900131225585938,
+          0.4014888107776642
+        ],
+        "reprojection_error_m": 0.4137233793735504,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "M_y00_x37_25",
+        "image_xy": [
+          1948.52001953125,
+          212.19000244140625
+        ],
+        "field_xy_m": [
+          37.25,
+          0.0
+        ],
+        "projected_field_xy_m": [
+          37.402286529541016,
+          -0.2509921193122864
+        ],
+        "reprojection_error_m": 0.2935783267021179,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "M_y10_x05",
+        "image_xy": [
+          646.260009765625,
+          430.7200012207031
+        ],
+        "field_xy_m": [
+          5.0,
+          10.0
+        ],
+        "projected_field_xy_m": [
+          4.981272220611572,
+          10.01878547668457
+        ],
+        "reprojection_error_m": 0.026525909081101418,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "M_y10_x15",
+        "image_xy": [
+          1036.97998046875,
+          401.7300109863281
+        ],
+        "field_xy_m": [
+          15.0,
+          10.0
+        ],
+        "projected_field_xy_m": [
+          15.097899436950684,
+          9.654960632324219
+        ],
+        "reprojection_error_m": 0.3586592674255371,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "M_y10_x25",
+        "image_xy": [
+          1534.6300048828125,
+          378.2200012207031
+        ],
+        "field_xy_m": [
+          25.0,
+          10.0
+        ],
+        "projected_field_xy_m": [
+          24.809965133666992,
+          10.064908981323242
+        ],
+        "reprojection_error_m": 0.2008144110441208,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "M_y20_x15",
+        "image_xy": [
+          903.6599731445312,
+          709.1799926757812
+        ],
+        "field_xy_m": [
+          15.0,
+          20.0
+        ],
+        "projected_field_xy_m": [
+          14.597979545593262,
+          20.42168426513672
+        ],
+        "reprojection_error_m": 0.5826131701469421,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "M_y20_x25",
+        "image_xy": [
+          1914.6700439453125,
+          732.760009765625
+        ],
+        "field_xy_m": [
+          25.0,
+          20.0
+        ],
+        "projected_field_xy_m": [
+          24.47734832763672,
+          20.17047691345215
+        ],
+        "reprojection_error_m": 0.5497519373893738,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "C16",
+        "image_xy": [
+          1347.949951171875,
+          721.6599731445312
+        ],
+        "field_xy_m": [
+          18.6299991607666,
+          20.809999465942383
+        ],
+        "projected_field_xy_m": [
+          19.613117218017578,
+          20.32868766784668
+        ],
+        "reprojection_error_m": 1.09461510181427,
+        "is_inlier": true
+      }
+    ]
+  },
+  "right_camera": {
+    "homography_img_to_field": [
+      [
+        0.07687475398754305,
+        0.2844807532258669,
+        -60.056254121700164
+      ],
+      [
+        -0.028103898139863966,
+        0.5009517525441534,
+        -118.19253743339186
+      ],
+      [
+        -0.00213938148156755,
+        0.015922150739369787,
+        1.0
+      ]
+    ],
+    "reprojection_rmse_m": 0.45849406719207764,
+    "inliers": 9,
+    "inlier_ratio": 1.0,
+    "matched_point_count": 9,
+    "cone_ids": [
+      "M_y00_x00",
+      "M_y00_x30",
+      "M_y00_x37_25",
+      "M_y10_x05",
+      "M_y10_x15",
+      "M_y10_x25",
+      "M_y20_x15",
+      "M_y20_x25",
+      "C16"
+    ],
+    "image_size_px": {
+      "width_px": 1920,
+      "height_px": 1080
+    },
+    "inlier_mask": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "inlier_cone_ids": [
+      "M_y00_x00",
+      "M_y00_x30",
+      "M_y00_x37_25",
+      "M_y10_x05",
+      "M_y10_x15",
+      "M_y10_x25",
+      "M_y20_x15",
+      "M_y20_x25",
+      "C16"
+    ],
+    "outlier_cone_ids": [],
+    "per_point_fit": [
+      {
+        "cone_id": "M_y00_x00",
+        "image_xy": [
+          -58.63999938964844,
+          231.3699951171875
+        ],
+        "field_xy_m": [
+          0.0,
+          0.0
+        ],
+        "projected_field_xy_m": [
+          0.2611824572086334,
+          -0.13293248414993286
+        ],
+        "reprojection_error_m": 0.2930653989315033,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "M_y00_x30",
+        "image_xy": [
+          1043.6400146484375,
+          293.25
+        ],
+        "field_xy_m": [
+          30.0,
+          0.0
+        ],
+        "projected_field_xy_m": [
+          30.146808624267578,
+          -0.18006747961044312
+        ],
+        "reprojection_error_m": 0.23232965171337128,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "M_y00_x37_25",
+        "image_xy": [
+          1223.02001953125,
+          305.3399963378906
+        ],
+        "field_xy_m": [
+          37.25,
+          0.0
+        ],
+        "projected_field_xy_m": [
+          37.232784271240234,
+          0.12216298282146454
+        ],
+        "reprojection_error_m": 0.12337007373571396,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "M_y10_x05",
+        "image_xy": [
+          -158.9499969482422,
+          376.6099853515625
+        ],
+        "field_xy_m": [
+          5.0,
+          10.0
+        ],
+        "projected_field_xy_m": [
+          4.7519683837890625,
+          10.214414596557617
+        ],
+        "reprojection_error_m": 0.3278616964817047,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "M_y10_x15",
+        "image_xy": [
+          512.2000122070312,
+          386.5400085449219
+        ],
+        "field_xy_m": [
+          15.0,
+          10.0
+        ],
+        "projected_field_xy_m": [
+          14.73605728149414,
+          10.07641315460205
+        ],
+        "reprojection_error_m": 0.2747812271118164,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "M_y10_x25",
+        "image_xy": [
+          986.6199951171875,
+          395.9599914550781
+        ],
+        "field_xy_m": [
+          25.0,
+          10.0
+        ],
+        "projected_field_xy_m": [
+          24.72822380065918,
+          10.096012115478516
+        ],
+        "reprojection_error_m": 0.2882370948791504,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "M_y20_x15",
+        "image_xy": [
+          343.80999755859375,
+          740.2100219726562
+        ],
+        "field_xy_m": [
+          15.0,
+          20.0
+        ],
+        "projected_field_xy_m": [
+          14.684372901916504,
+          20.16187858581543
+        ],
+        "reprojection_error_m": 0.3547183871269226,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "M_y20_x25",
+        "image_xy": [
+          1217.739990234375,
+          669.1300048828125
+        ],
+        "field_xy_m": [
+          25.0,
+          20.0
+        ],
+        "projected_field_xy_m": [
+          24.744977951049805,
+          20.200082778930664
+        ],
+        "reprojection_error_m": 0.32414403557777405,
+        "is_inlier": true
+      },
+      {
+        "cone_id": "C16",
+        "image_xy": [
+          833.5399780273438,
+          704.530029296875
+        ],
+        "field_xy_m": [
+          18.6299991607666,
+          20.809999465942383
+        ],
+        "projected_field_xy_m": [
+          19.5936222076416,
+          20.25203514099121
+        ],
+        "reprojection_error_m": 1.1135051250457764,
+        "is_inlier": true
+      }
+    ]
+  }
+}

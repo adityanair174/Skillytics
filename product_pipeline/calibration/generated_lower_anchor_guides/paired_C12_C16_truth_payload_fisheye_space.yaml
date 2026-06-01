@@ -1,0 +1,39 @@
+field:
+  length_m: 37.25
+  width_m: 27.75
+notes:
+- Paired lower-band audit payload with user-approved C12 and C16 only.
+- Converted from native raw to fisheye candidate undistorted space using balance=0.0.
+markers:
+- marker_id: C12
+  field_xy_m:
+  - 18.63
+  - 27.75
+  left_uv:
+  - 1427.1819426218135
+  - 1111.5346644777696
+  right_uv:
+  - 953.6308811680913
+  - 1066.0620198489628
+  approval:
+    left: manually_approved_by_user
+    right: visually_approved_by_user
+  detection_offset_from_prediction_px:
+    left: null
+    right: 80.76
+- marker_id: C16
+  field_xy_m:
+  - 18.63
+  - 20.81
+  left_uv:
+  - 1330.0060644229548
+  - 688.6415192448039
+  right_uv:
+  - 849.8293788362147
+  - 678.0874243347004
+  approval:
+    left: visually_approved_by_user
+    right: visually_approved_by_user
+  detection_offset_from_prediction_px:
+    left: 131.38
+    right: 129.19

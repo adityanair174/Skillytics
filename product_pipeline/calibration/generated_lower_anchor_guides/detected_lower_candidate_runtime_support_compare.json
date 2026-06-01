@@ -1,0 +1,146 @@
+{
+  "live_8pt": {
+    "left_rmse_m": 0.31319761276245117,
+    "right_rmse_m": 0.14122995734214783,
+    "warnings": [],
+    "exact_pct": 46.41635989676811,
+    "unsupported_pct": 43.304992598220956,
+    "left_exact_pct": 49.541185940434666,
+    "right_exact_pct": 43.434964032460385,
+    "left_unsupported_pct": 43.5497719345318,
+    "right_unsupported_pct": 43.07144868545683,
+    "far_lower_band": {
+      "person_tracks": 24756,
+      "exact_count": 2460,
+      "degraded_count": 3053,
+      "unsupported_count": 19243,
+      "clamped_count": 978,
+      "low_support_count": 21671,
+      "exact_pct": 9.936984973339797,
+      "degraded_pct": 12.332363871384715,
+      "unsupported_pct": 77.7306511552755,
+      "clamped_pct": 3.9505574406204556,
+      "low_support_pct": 87.53837453546615
+    },
+    "risk_flags": [
+      "left_high_unsupported_rate",
+      "left_low_exact_rate",
+      "left_high_low_support_rate",
+      "left_high_clamp_rate",
+      "left_far_lower_band_high_unsupported_rate",
+      "right_high_unsupported_rate",
+      "right_low_exact_rate",
+      "right_high_low_support_rate",
+      "right_far_lower_band_high_unsupported_rate"
+    ]
+  },
+  "candidate_C16": {
+    "left_rmse_m": 0.6823122501373291,
+    "right_rmse_m": 0.45849406719207764,
+    "warnings": [
+      "rmse_near_gate_threshold"
+    ],
+    "exact_pct": 46.47400206987803,
+    "unsupported_pct": 43.26307101777737,
+    "left_exact_pct": 49.65924335927019,
+    "right_exact_pct": 43.434964032460385,
+    "left_unsupported_pct": 43.4639119935605,
+    "right_unsupported_pct": 43.07144868545683,
+    "far_lower_band": {
+      "person_tracks": 26357,
+      "exact_count": 3640,
+      "degraded_count": 3131,
+      "unsupported_count": 19586,
+      "clamped_count": 926,
+      "low_support_count": 22093,
+      "exact_pct": 13.810372955950982,
+      "degraded_pct": 11.879197177220473,
+      "unsupported_pct": 74.31042986682854,
+      "clamped_pct": 3.5132981750578596,
+      "low_support_pct": 83.82213453731457
+    },
+    "risk_flags": [
+      "left_high_unsupported_rate",
+      "left_low_exact_rate",
+      "left_high_low_support_rate",
+      "left_high_clamp_rate",
+      "left_far_lower_band_high_unsupported_rate",
+      "right_high_unsupported_rate",
+      "right_low_exact_rate",
+      "right_high_low_support_rate",
+      "right_far_lower_band_high_unsupported_rate"
+    ]
+  },
+  "candidate_C12": {
+    "left_rmse_m": 1.1787365674972534,
+    "right_rmse_m": 0.8804577589035034,
+    "warnings": [
+      "rmse_near_gate_threshold"
+    ],
+    "exact_pct": 50.94389058467504,
+    "unsupported_pct": 37.91544941244285,
+    "left_exact_pct": 54.85376978803327,
+    "right_exact_pct": 47.21347566751145,
+    "left_unsupported_pct": 37.016367051247656,
+    "right_unsupported_pct": 38.77326370222461,
+    "far_lower_band": {
+      "person_tracks": 26653,
+      "exact_count": 6857,
+      "degraded_count": 4025,
+      "unsupported_count": 15771,
+      "clamped_count": 1272,
+      "low_support_count": 18462,
+      "exact_pct": 25.726935054215286,
+      "degraded_pct": 15.101489513375604,
+      "unsupported_pct": 59.17157543240911,
+      "clamped_pct": 4.7724458785127375,
+      "low_support_pct": 69.26799984992309
+    },
+    "risk_flags": [
+      "left_high_unsupported_rate",
+      "left_high_low_support_rate",
+      "left_high_clamp_rate",
+      "left_far_lower_band_high_unsupported_rate",
+      "right_high_unsupported_rate",
+      "right_low_exact_rate",
+      "right_high_low_support_rate",
+      "right_far_lower_band_high_unsupported_rate"
+    ]
+  },
+  "candidate_C12_C16": {
+    "left_rmse_m": 1.335612177848816,
+    "right_rmse_m": 1.1178531646728516,
+    "warnings": [
+      "rmse_near_gate_threshold"
+    ],
+    "exact_pct": 50.94389058467504,
+    "unsupported_pct": 37.91544941244285,
+    "left_exact_pct": 54.85376978803327,
+    "right_exact_pct": 47.21347566751145,
+    "left_unsupported_pct": 37.016367051247656,
+    "right_unsupported_pct": 38.77326370222461,
+    "far_lower_band": {
+      "person_tracks": 26166,
+      "exact_count": 6912,
+      "degraded_count": 3836,
+      "unsupported_count": 15418,
+      "clamped_count": 995,
+      "low_support_count": 17952,
+      "exact_pct": 26.41595964228388,
+      "degraded_pct": 14.660246120920279,
+      "unsupported_pct": 58.92379423679584,
+      "clamped_pct": 3.802644653366965,
+      "low_support_pct": 68.60811740426507
+    },
+    "risk_flags": [
+      "left_high_unsupported_rate",
+      "left_high_low_support_rate",
+      "left_high_clamp_rate",
+      "left_far_lower_band_high_unsupported_rate",
+      "right_high_unsupported_rate",
+      "right_low_exact_rate",
+      "right_high_low_support_rate",
+      "right_far_lower_band_high_unsupported_rate"
+    ]
+  }
+}

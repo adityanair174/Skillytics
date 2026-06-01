@@ -1,0 +1,151 @@
+{
+  "left_camera": [
+    {
+      "cone_id": "C10",
+      "u": 527.75,
+      "v": 697.15,
+      "field_xy_m": [
+        0.0,
+        27.75
+      ],
+      "undistorted_u": -789.56,
+      "undistorted_v": 1178.16
+    },
+    {
+      "cone_id": "C11",
+      "u": 347.55,
+      "v": 1012.0,
+      "field_xy_m": [
+        9.31,
+        27.75
+      ],
+      "undistorted_u": -216.78,
+      "undistorted_v": 1447.74
+    },
+    {
+      "cone_id": "C12",
+      "u": 1091.53,
+      "v": 1205.58,
+      "field_xy_m": [
+        18.63,
+        27.75
+      ],
+      "undistorted_u": 1279.08,
+      "undistorted_v": 2151.79
+    },
+    {
+      "cone_id": "C13",
+      "u": -790759.17,
+      "v": -454320.17,
+      "field_xy_m": [
+        27.94,
+        27.75
+      ],
+      "undistorted_u": 15035.4,
+      "undistorted_v": 8626.41
+    },
+    {
+      "cone_id": "C14",
+      "u": 140532.99,
+      "v": 42375.82,
+      "field_xy_m": [
+        37.25,
+        27.75
+      ],
+      "undistorted_u": -7593.45,
+      "undistorted_v": -2024.2
+    },
+    {
+      "cone_id": "C16",
+      "u": 1209.29,
+      "v": 760.21,
+      "field_xy_m": [
+        18.63,
+        20.81
+      ],
+      "undistorted_u": 1215.8,
+      "undistorted_v": 765.96
+    }
+  ],
+  "right_camera": [
+    {
+      "cone_id": "C10",
+      "u": -51385.0,
+      "v": 18755.36,
+      "field_xy_m": [
+        0.0,
+        27.75
+      ],
+      "undistorted_u": 7270.13,
+      "undistorted_v": -1656.59
+    },
+    {
+      "cone_id": "C11",
+      "u": 44608340.0,
+      "v": -28581508.38,
+      "field_xy_m": [
+        9.31,
+        27.75
+      ],
+      "undistorted_u": -52418.74,
+      "undistorted_v": 34741.45
+    },
+    {
+      "cone_id": "C12",
+      "u": 887.86,
+      "v": 1121.29,
+      "field_xy_m": [
+        18.63,
+        27.75
+      ],
+      "undistorted_u": 739.57,
+      "undistorted_v": 2325.72
+    },
+    {
+      "cone_id": "C13",
+      "u": 1599.78,
+      "v": 979.81,
+      "field_xy_m": [
+        27.94,
+        27.75
+      ],
+      "undistorted_u": 2232.82,
+      "undistorted_v": 1415.14
+    },
+    {
+      "cone_id": "C14",
+      "u": 1438.2,
+      "v": 689.35,
+      "field_xy_m": [
+        37.25,
+        27.75
+      ],
+      "undistorted_u": 2749.76,
+      "undistorted_v": 1099.91
+    },
+    {
+      "cone_id": "C16",
+      "u": 719.8,
+      "v": 762.18,
+      "field_xy_m": [
+        18.63,
+        20.81
+      ],
+      "undistorted_u": 714.06,
+      "undistorted_v": 767.51
+    }
+  ],
+  "image_sizes": {
+    "left_camera": {
+      "width_px": 1920,
+      "height_px": 1080
+    },
+    "right_camera": {
+      "width_px": 1920,
+      "height_px": 1080
+    }
+  },
+  "notes": [
+    "Generated from current calibration_undistorted_8pt inverse homography. This is a guide only, not independent audit truth."
+  ]
+}

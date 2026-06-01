@@ -1,0 +1,38 @@
+field:
+  length_m: 37.25
+  width_m: 27.75
+notes:
+- Paired lower-band audit payload with user-approved C12 and C16 only.
+markers:
+- marker_id: C12
+  field_xy_m:
+  - 18.63
+  - 27.75
+  left_uv:
+  - 1379
+  - 1078
+  right_uv:
+  - 950
+  - 1070
+  approval:
+    left: manually_approved_by_user
+    right: visually_approved_by_user
+  detection_offset_from_prediction_px:
+    left: null
+    right: 80.76
+- marker_id: C16
+  field_xy_m:
+  - 18.63
+  - 20.81
+  left_uv:
+  - 1332
+  - 714
+  right_uv:
+  - 835
+  - 703
+  approval:
+    left: visually_approved_by_user
+    right: visually_approved_by_user
+  detection_offset_from_prediction_px:
+    left: 131.38
+    right: 129.19
