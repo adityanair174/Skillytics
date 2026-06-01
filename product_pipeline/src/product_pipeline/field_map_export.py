@@ -9,6 +9,8 @@ import numpy as np
 
 from .io_models import FieldSpec
 from .pipeline_constants import (
+    FIELD_MAP_TRUST_STATE_BEST_BY_WEIGHT_DISAGREEMENT,
+    FIELD_MAP_TRUST_STATE_SINGLE_CAMERA_EXACT,
     FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED,
     FIELD_MAP_FUSION_MODE_SINGLE_CAMERA_FILTERED,
     FUSION_DECISION_BEST_BY_WEIGHT,
@@ -21,13 +23,13 @@ from .pipeline_constants import (
     PROJECTION_QUALITY_UNSUPPORTED,
     camera_degraded_fusion_decision,
     camera_only_fusion_decision,
+    classify_field_map_trust_state,
 )
+from .team_detection import color_for_player_assignment
 
 
-def _color_for_global_id(global_id: int) -> Tuple[int, int, int]:
-    rng = np.random.default_rng(int(global_id))
-    bgr = rng.integers(70, 255, size=3)
-    return int(bgr[0]), int(bgr[1]), int(bgr[2])
+def _color_for_player(global_id: int, team_id: str | None) -> Tuple[int, int, int]:
+    return color_for_player_assignment(int(global_id), str(team_id) if team_id is not None else None)
 
 
 def _camera_weight(camera_id: str, camera_rmse_m: Dict[str, float] | None) -> float:
@@ -146,6 +148,7 @@ def _fuse_frame_tracks(
             exact_count += 1
         else:
             degraded_count += 1
+        trust_state = classify_field_map_trust_state(projection_quality, fusion_decision)
 
         players.append(
             {
@@ -159,6 +162,7 @@ def _fuse_frame_tracks(
                 "observation_count": len(obs),
                 "fusion_decision": fusion_decision,
                 "agreement_distance_m": agreement_distance_m,
+                "trust_state": trust_state,
             }
         )
 
@@ -212,17 +216,29 @@ def build_field_map_timeline(
 def compute_fusion_stats(field_map_timeline: Dict[str, Any]) -> Dict[str, Any]:
     """Aggregate per-frame fusion decisions across the entire timeline."""
     decision_counts: Counter[str] = Counter()
+    trust_state_counts: Counter[str] = Counter()
     agreement_distances: List[float] = []
+    disagreement_distances: List[float] = []
     total_player_frames = 0
 
     for frame in field_map_timeline.get("frames", []):
         for player in frame.get("players", []):
             decision = str(player.get("fusion_decision", "unknown"))
             decision_counts[decision] += 1
+            trust_state = str(
+                player.get("trust_state")
+                or classify_field_map_trust_state(
+                    player.get("projection_quality"),
+                    player.get("fusion_decision"),
+                )
+            )
+            trust_state_counts[trust_state] += 1
             total_player_frames += 1
             dist = player.get("agreement_distance_m")
             if dist is not None:
                 agreement_distances.append(float(dist))
+                if decision == FUSION_DECISION_BEST_BY_WEIGHT:
+                    disagreement_distances.append(float(dist))
 
     left_only = decision_counts.get(FUSION_DECISION_LEFT_ONLY, 0)
     right_only = decision_counts.get(FUSION_DECISION_RIGHT_ONLY, 0)
@@ -233,10 +249,16 @@ def compute_fusion_stats(field_map_timeline: Dict[str, Any]) -> Dict[str, Any]:
 
     median_agreement_m: float | None = None
     p90_agreement_m: float | None = None
+    median_disagreement_m: float | None = None
+    p90_disagreement_m: float | None = None
     if agreement_distances:
         percentiles = np.percentile(np.asarray(agreement_distances, dtype=np.float64), [50, 90])
         median_agreement_m = round(float(percentiles[0]), 4)
         p90_agreement_m = round(float(percentiles[1]), 4)
+    if disagreement_distances:
+        disagreement_percentiles = np.percentile(np.asarray(disagreement_distances, dtype=np.float64), [50, 90])
+        median_disagreement_m = round(float(disagreement_percentiles[0]), 4)
+        p90_disagreement_m = round(float(disagreement_percentiles[1]), 4)
 
     return {
         "total_player_frames": int(total_player_frames),
@@ -244,19 +266,25 @@ def compute_fusion_stats(field_map_timeline: Dict[str, Any]) -> Dict[str, Any]:
         "right_only": int(right_only),
         "fused_agree": int(fused_agree),
         "best_by_weight": int(best_by_weight),
+        "disagreement_count": int(best_by_weight),
         "degraded": int(degraded),
         "unsupported": int(unsupported),
         "median_agreement_distance_m": median_agreement_m,
         "p90_agreement_distance_m": p90_agreement_m,
+        "median_disagreement_distance_m": median_disagreement_m,
+        "p90_disagreement_distance_m": p90_disagreement_m,
         "decision_counts": {k: int(v) for k, v in sorted(decision_counts.items())},
+        "trust_state_counts": {k: int(v) for k, v in sorted(trust_state_counts.items())},
     }
 
 
 def filter_field_map_timeline(
     field_map_timeline: Dict[str, Any],
     allowed_qualities: Iterable[str],
+    allowed_trust_states: Iterable[str] | None = None,
 ) -> Dict[str, Any]:
     allowed = {str(value) for value in allowed_qualities}
+    allowed_trust = {str(value) for value in allowed_trust_states} if allowed_trust_states is not None else None
     frames_out: List[Dict[str, Any]] = []
     for frame in field_map_timeline.get("frames", []):
         players: List[Dict[str, Any]] = []
@@ -264,10 +292,17 @@ def filter_field_map_timeline(
             PROJECTION_QUALITY_EXACT: 0,
             PROJECTION_QUALITY_DEGRADED: 0,
             PROJECTION_QUALITY_UNSUPPORTED: int(frame.get("player_counts", {}).get("unsupported", 0)),
+            "total_groups": int(frame.get("player_counts", {}).get("total_groups", 0)),
         }
         for player in frame.get("players", []):
             quality = str(player.get("projection_quality") or PROJECTION_QUALITY_EXACT)
             if quality not in allowed:
+                continue
+            trust_state = str(
+                player.get("trust_state")
+                or classify_field_map_trust_state(player.get("projection_quality"), player.get("fusion_decision"))
+            )
+            if allowed_trust is not None and trust_state not in allowed_trust:
                 continue
             players.append(dict(player))
             counts[quality] = counts.get(quality, 0) + 1
@@ -283,7 +318,40 @@ def filter_field_map_timeline(
     return {
         "alignment": field_map_timeline.get("alignment", {}),
         "frames": frames_out,
-        "fusion": dict(field_map_timeline.get("fusion", {})),
+        "fusion": {
+            **dict(field_map_timeline.get("fusion", {})),
+            "allowed_projection_qualities": sorted(allowed),
+            "allowed_trust_states": sorted(allowed_trust) if allowed_trust is not None else None,
+        },
+    }
+
+
+def compute_render_coverage_stats(field_map_timeline: Dict[str, Any]) -> Dict[str, Any]:
+    rendered_counts: List[int] = []
+    total_group_counts: List[int] = []
+    rendered_fractions: List[float] = []
+
+    for frame in field_map_timeline.get("frames", []):
+        rendered = len(frame.get("players", []))
+        total_groups = int(frame.get("player_counts", {}).get("total_groups", rendered))
+        rendered_counts.append(rendered)
+        total_group_counts.append(total_groups)
+        if total_groups > 0:
+            rendered_fractions.append(float(rendered / total_groups))
+
+    mean_rendered_players = float(np.mean(rendered_counts)) if rendered_counts else 0.0
+    mean_total_groups = float(np.mean(total_group_counts)) if total_group_counts else 0.0
+    mean_rendered_fraction = float(np.mean(rendered_fractions)) if rendered_fractions else 0.0
+
+    return {
+        "frames": int(len(rendered_counts)),
+        "mean_rendered_players_per_frame": round(mean_rendered_players, 4),
+        "mean_total_groups_per_frame": round(mean_total_groups, 4),
+        "mean_rendered_fraction": round(mean_rendered_fraction, 4),
+        "frames_below_half_rendered_fraction": int(sum(1 for value in rendered_fractions if value < 0.5)),
+        "frames_below_two_thirds_rendered_fraction": int(
+            sum(1 for value in rendered_fractions if value < (2.0 / 3.0))
+        ),
     }
 
 
@@ -301,6 +369,15 @@ def field_map_timeline_to_track_timeline(field_map_timeline: Dict[str, Any]) -> 
                     "field_xy_m": [float(player["x_m"]), float(player["y_m"])],
                     "score": float(player.get("support_score", 1.0)),
                     "projection_quality": str(player.get("projection_quality") or PROJECTION_QUALITY_EXACT),
+                    "fusion_decision": str(player.get("fusion_decision") or FUSION_DECISION_UNSUPPORTED),
+                    "trust_state": str(
+                        player.get("trust_state")
+                        or classify_field_map_trust_state(player.get("projection_quality"), player.get("fusion_decision"))
+                    ),
+                    "team_id": player.get("team_id"),
+                    "team_assignment_source": player.get("team_assignment_source"),
+                    "team_assignment_margin": player.get("team_assignment_margin"),
+                    "is_core_player": player.get("is_core_player"),
                 }
             )
         frames_out.append(
@@ -329,6 +406,33 @@ def _field_to_pixel(
     px = int(round(margin_px + x_clamped * pixels_per_meter))
     py = int(round(margin_px + y_clamped * pixels_per_meter))
     return px, py
+
+
+def _display_persist_alpha(
+    gap_frames: int,
+    display_hold_frames: int,
+    display_fade_frames: int,
+) -> float:
+    if gap_frames <= 0:
+        return 1.0
+    if gap_frames <= int(display_hold_frames):
+        return 1.0
+    fade_index = gap_frames - int(display_hold_frames)
+    if int(display_fade_frames) <= 0 or fade_index > int(display_fade_frames):
+        return 0.0
+    return max(0.0, 1.0 - (float(fade_index) / float(display_fade_frames)))
+
+
+def _is_display_bridgeable(
+    projection_quality: str,
+    trust_state: str,
+    bridgeable_trust_states: set[str] | None,
+) -> bool:
+    if projection_quality != PROJECTION_QUALITY_EXACT:
+        return False
+    if bridgeable_trust_states is None:
+        return True
+    return trust_state in bridgeable_trust_states
 
 
 def _build_field_canvas(
@@ -373,11 +477,26 @@ def export_field_map_overlay(
     margin_px: int = 42,
     ball_timeline: List[Dict[str, Any]] | None = None,
     allowed_projection_qualities: Iterable[str] | None = (PROJECTION_QUALITY_EXACT,),
+    allowed_trust_states: Iterable[str] | None = None,
+    debug_annotations: bool = False,
+    display_hold_frames: int = 0,
+    display_fade_frames: int = 0,
+    display_max_speed_mps: float | None = None,
+    bridgeable_trust_states: Iterable[str] | None = None,
 ) -> Dict[str, Any]:
-    frames = list(field_map_timeline.get("frames", []))
+    frames = field_map_timeline.get("frames", [])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     allowed = {str(value) for value in (allowed_projection_qualities or (PROJECTION_QUALITY_EXACT,))}
+    allowed_trust = {str(value) for value in allowed_trust_states} if allowed_trust_states is not None else None
+    bridgeable_trust = (
+        {str(value) for value in bridgeable_trust_states}
+        if bridgeable_trust_states is not None
+        else None
+    )
     trail_frames = max(1, int(trail_frames))
+    display_hold_frames = max(0, int(display_hold_frames))
+    display_fade_frames = max(0, int(display_fade_frames))
+    max_persist_gap_frames = display_hold_frames + display_fade_frames
 
     base = _build_field_canvas(
         field_spec=field_spec,
@@ -404,17 +523,34 @@ def export_field_map_overlay(
 
     track_histories: Dict[int, Dict[str, Any]] = {}
     ball_trail: deque[Tuple[int, int]] = deque(maxlen=trail_frames)
+    last_ball_pixel: Tuple[int, int] | None = None
+    last_ball_source: str = "detection"
+    ball_gap_frames: int = 0  # frames since last real/interpolated ball position
+    _BALL_GHOST_MAX_FRAMES = 12  # show ghost dot for up to this many frames after last known position
     color_cache: Dict[int, Tuple[int, int, int]] = {}
+    ghost_player_frames = 0
+    ghost_player_fade_frames = 0
+    history_speed_resets = 0
 
     for frame_i, frame in enumerate(frames):
         canvas = base.copy()
-        players = list(frame.get("players", []))
+        players = frame.get("players", [])
+        visible_players: List[Dict[str, Any]] = []
+        visible_ids: set[int] = set()
 
         for player in players:
             gid = int(player["global_player_id"])
             projection_quality = str(player.get("projection_quality") or PROJECTION_QUALITY_EXACT)
+            trust_state = str(
+                player.get("trust_state")
+                or classify_field_map_trust_state(player.get("projection_quality"), player.get("fusion_decision"))
+            )
             if projection_quality not in allowed:
                 continue
+            if allowed_trust is not None and trust_state not in allowed_trust:
+                continue
+            visible_players.append({**player, "_trust_state": trust_state})
+            visible_ids.add(gid)
             px, py = _field_to_pixel(
                 x_m=float(player["x_m"]),
                 y_m=float(player["y_m"]),
@@ -422,23 +558,61 @@ def export_field_map_overlay(
                 margin_px=margin_px,
                 pixels_per_meter=pixels_per_meter,
             )
-            state = track_histories.setdefault(gid, {"pts": deque(maxlen=trail_frames), "last_seen": -1})
+            state = track_histories.setdefault(
+                gid,
+                {
+                    "pts": deque(maxlen=trail_frames),
+                    "last_seen": -1,
+                    "last_real_frame": -1,
+                    "last_real_xy": None,
+                    "last_real_px": None,
+                    "last_bridgeable": False,
+                    "team_id": None,
+                },
+            )
+            previous_real_frame = int(state.get("last_real_frame", -1))
+            previous_real_xy = state.get("last_real_xy")
+            if (
+                display_max_speed_mps is not None
+                and display_max_speed_mps > 0.0
+                and previous_real_frame >= 0
+                and previous_real_xy is not None
+                and frame_i - previous_real_frame > 1
+            ):
+                dt_s = float(frame_i - previous_real_frame) / max(float(fps), 1e-6)
+                dist_m = float(
+                    np.linalg.norm(
+                        np.asarray([float(player["x_m"]), float(player["y_m"])], dtype=np.float64)
+                        - np.asarray(previous_real_xy, dtype=np.float64)
+                    )
+                )
+                if dt_s > 0.0 and (dist_m / dt_s) > float(display_max_speed_mps):
+                    state["pts"].clear()
+                    history_speed_resets += 1
             state["pts"].append((px, py))
             state["last_seen"] = frame_i
+            state["last_real_frame"] = frame_i
+            state["last_real_xy"] = (float(player["x_m"]), float(player["y_m"]))
+            state["last_real_px"] = (px, py)
+            state["last_bridgeable"] = _is_display_bridgeable(
+                projection_quality,
+                trust_state,
+                bridgeable_trust,
+            )
+            state["team_id"] = player.get("team_id")
 
         for gid, hist in track_histories.items():
             if int(frame_i - int(hist["last_seen"])) > trail_frames:
                 continue
             pts = list(hist["pts"])
             if len(pts) >= 2:
-                color = color_cache.setdefault(gid, _color_for_global_id(gid))
+                color = color_cache.setdefault(gid, _color_for_player(gid, hist.get("team_id")))
                 cv2.polylines(canvas, [np.asarray(pts, dtype=np.int32)], False, color, 2)
 
-        for player in players:
+        for player in visible_players:
             gid = int(player["global_player_id"])
             projection_quality = str(player.get("projection_quality") or PROJECTION_QUALITY_EXACT)
-            if projection_quality not in allowed:
-                continue
+            trust_state = str(player.get("_trust_state"))
             px, py = _field_to_pixel(
                 x_m=float(player["x_m"]),
                 y_m=float(player["y_m"]),
@@ -446,13 +620,26 @@ def export_field_map_overlay(
                 margin_px=margin_px,
                 pixels_per_meter=pixels_per_meter,
             )
-            color = color_cache.setdefault(gid, _color_for_global_id(gid))
-            if projection_quality == PROJECTION_QUALITY_DEGRADED:
+            color = color_cache.setdefault(gid, _color_for_player(gid, player.get("team_id")))
+            if trust_state == FIELD_MAP_TRUST_STATE_BEST_BY_WEIGHT_DISAGREEMENT:
+                disagreement_m = player.get("agreement_distance_m")
+                cv2.circle(canvas, (px, py), 7, (0, 165, 255), 2)
+                cv2.circle(canvas, (px, py), 3, (0, 215, 255), -1)
+                label = f"G:{gid}!{float(disagreement_m):.1f}m" if disagreement_m is not None else f"G:{gid}!"
+                label_color = (0, 165, 255)
+                thickness = 2 if debug_annotations else 1
+            elif projection_quality == PROJECTION_QUALITY_DEGRADED:
                 faded = tuple(int(0.45 * c + 90) for c in color)
                 cv2.circle(canvas, (px, py), 4, faded, -1)
                 label = f"G:{gid}?"
                 label_color = faded
                 thickness = 1
+            elif trust_state == FIELD_MAP_TRUST_STATE_SINGLE_CAMERA_EXACT and debug_annotations:
+                cv2.circle(canvas, (px, py), 6, color, -1)
+                cv2.circle(canvas, (px, py), 8, (235, 235, 235), 1)
+                label = f"G:{gid}"
+                label_color = color
+                thickness = 2
             else:
                 cv2.circle(canvas, (px, py), 6, color, -1)
                 label = f"G:{gid}"
@@ -468,17 +655,76 @@ def export_field_map_overlay(
                 thickness,
             )
 
-        # Draw ball
+        if max_persist_gap_frames > 0:
+            for gid, hist in track_histories.items():
+                if gid in visible_ids or not bool(hist.get("last_bridgeable")):
+                    continue
+                last_real_frame = int(hist.get("last_real_frame", -1))
+                last_real_px = hist.get("last_real_px")
+                if last_real_frame < 0 or last_real_px is None:
+                    continue
+                gap_frames = int(frame_i - last_real_frame)
+                if gap_frames <= 0 or gap_frames > max_persist_gap_frames:
+                    continue
+                alpha = _display_persist_alpha(
+                    gap_frames=gap_frames,
+                    display_hold_frames=display_hold_frames,
+                    display_fade_frames=display_fade_frames,
+                )
+                if alpha <= 0.0:
+                    continue
+                ghost_player_frames += 1
+                if gap_frames > display_hold_frames:
+                    ghost_player_fade_frames += 1
+                fill = (
+                    int(round(200 * alpha)),
+                    int(round(220 * alpha)),
+                    int(round(235 * alpha)),
+                )
+                ring = (
+                    int(round(90 * alpha)),
+                    int(round(170 * alpha)),
+                    int(round(255 * alpha)),
+                )
+                radius = 5 if gap_frames <= display_hold_frames else 4
+                cv2.circle(canvas, last_real_px, radius, fill, -1 if gap_frames <= display_hold_frames else 1)
+                cv2.circle(canvas, last_real_px, radius + 2, ring, 1)
+
+        # Draw ball trail — always visible; ghost dot shown for up to _BALL_GHOST_MAX_FRAMES after last hit
         aligned_idx = int(frame.get("aligned_frame_index", -1))
         ball_frame = ball_by_frame.get(aligned_idx)
         if ball_frame:
             bx_m, by_m = ball_frame["ball_xy_m"]
             bpx, bpy = _field_to_pixel(bx_m, by_m, field_spec, margin_px, pixels_per_meter)
             ball_trail.append((bpx, bpy))
-            if len(ball_trail) >= 2:
-                cv2.polylines(canvas, [np.asarray(list(ball_trail), dtype=np.int32)], False, (255, 255, 255), 1)
-            cv2.circle(canvas, (bpx, bpy), 4, (255, 255, 255), -1)
-            cv2.circle(canvas, (bpx, bpy), 5, (30, 180, 255), 2)
+            last_ball_pixel = (bpx, bpy)
+            last_ball_source = str(ball_frame.get("source", "detection"))
+            ball_gap_frames = 0
+        else:
+            ball_gap_frames += 1
+
+        # Always draw the trail if we have points
+        if len(ball_trail) >= 2:
+            cv2.polylines(canvas, [np.asarray(list(ball_trail), dtype=np.int32)], False, (255, 255, 255), 2)
+
+        if ball_frame and last_ball_pixel:
+            bpx, bpy = last_ball_pixel
+            is_interp = last_ball_source == "interpolated"
+            if is_interp:
+                # Interpolated: filled dot + dashed ring to indicate estimated position
+                cv2.circle(canvas, (bpx, bpy), 4, (200, 200, 200), -1)
+                cv2.circle(canvas, (bpx, bpy), 6, (30, 180, 255), 1)
+            else:
+                # Real detection: solid bright dot + ring
+                cv2.circle(canvas, (bpx, bpy), 5, (255, 255, 255), -1)
+                cv2.circle(canvas, (bpx, bpy), 7, (30, 180, 255), 2)
+        elif last_ball_pixel and ball_gap_frames <= _BALL_GHOST_MAX_FRAMES:
+            # Ghost: faded ring only — "ball was last seen here"
+            fade = max(0.15, 1.0 - ball_gap_frames / float(_BALL_GHOST_MAX_FRAMES))
+            ghost_color = (int(255 * fade), int(255 * fade), int(255 * fade))
+            ring_color = (int(30 * fade), int(180 * fade), int(255 * fade))
+            cv2.circle(canvas, last_ball_pixel, 5, ghost_color, 1)
+            cv2.circle(canvas, last_ball_pixel, 7, ring_color, 1)
 
         cv2.putText(
             canvas,
@@ -489,6 +735,16 @@ def export_field_map_overlay(
             (245, 245, 245),
             2,
         )
+        if debug_annotations:
+            cv2.putText(
+                canvas,
+                "Debug: orange=disagreement, ?=degraded, white ring=single-camera exact",
+                (12, h - 18),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.45,
+                (245, 245, 245),
+                1,
+            )
         writer.write(canvas)
 
     writer.release()
@@ -499,4 +755,16 @@ def export_field_map_overlay(
         "fps": float(fps),
         "trail_frames": trail_frames,
         "pixels_per_meter": float(pixels_per_meter),
+        "allowed_projection_qualities": sorted(allowed),
+        "allowed_trust_states": sorted(allowed_trust) if allowed_trust is not None else None,
+        "display_smoothing": {
+            "enabled": bool(max_persist_gap_frames > 0),
+            "hold_frames": int(display_hold_frames),
+            "fade_frames": int(display_fade_frames),
+            "max_speed_mps": float(display_max_speed_mps) if display_max_speed_mps is not None else None,
+            "bridgeable_trust_states": sorted(bridgeable_trust) if bridgeable_trust is not None else None,
+            "ghost_player_frames": int(ghost_player_frames),
+            "ghost_player_fade_frames": int(ghost_player_fade_frames),
+            "history_speed_resets": int(history_speed_resets),
+        },
     }

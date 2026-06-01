@@ -18,6 +18,7 @@ BRAIN_ROOT_NAME = "brain"
 EVIDENCE_ROOT_NAME = "evidence"
 OUTPUT_ROOT_NAME = "output"
 WIKI_ROOT_NAME = "wiki"
+DECISIONS_ROOT_NAME = "decisions"
 GBRAIN_GLOBAL_ENV_PATH = Path.home() / ".config" / "skillytics" / "gbrain.env"
 GBRAIN_REPO_ENV_NAME = ".env.gbrain.local"
 GBRAIN_EXAMPLE_ENV_NAME = ".env.gbrain.example"
@@ -28,6 +29,7 @@ WIKI_MIRROR_ALLOWLIST: tuple[str, ...] = (
     "wiki/core/calibration.md",
     "wiki/core/canonical-two-camera-pipeline.md",
     "wiki/core/outputs-and-data-contract.md",
+    "wiki/core/team-identification.md",
     "wiki/research/experiment-history.md",
     "wiki/research/calibration-evolution.md",
     "wiki/audit/decision-register.md",
@@ -46,25 +48,33 @@ def _static_resolver_text() -> str:
 
 ## Purpose
 
-This brain is the experiment-memory layer for Skillytics. It is intentionally narrower than the curated project wiki.
+This brain is the canonical decision-memory layer for Skillytics. It is the surface that GPT, Claude, Codex, and Obsidian should read first when the question is "what did we decide, why did we decide it, and what evidence supported it?"
 
 ## Filing Rules
 
-1. `brain/sources/pipeline-runs/`
+1. `brain/decisions/`
+   Store human-authored canonical decision pages. Every major product, infra, model, benchmark, or workflow decision should land here first, with the winning choice, rejected alternatives, and evidence links.
+2. `brain/sources/pipeline-runs/`
    Store one generated page per run manifest. These pages are the searchable record of what a run did, which calibration it used, and what quality signals it produced.
-2. `brain/concepts/`
+3. `brain/concepts/`
    Store generated rollups that summarize trends across runs, models, calibrations, and benchmarks.
-3. `brain/concepts/wiki/`
-   Store normalized mirrors of selected curated wiki pages so gBrain can retrieve them without depending on Skillytics-specific frontmatter conventions.
-4. `evidence/pipeline-runs/`
+4. `brain/concepts/wiki/`
+   Store normalized mirrors of selected wiki pages as backup/reference pages. They help retrieval, but they are not the authority when a canonical decision page exists in `brain/decisions/`.
+5. `evidence/pipeline-runs/`
    Store the tracked manifest seed set for canonical smoke and validation runs. These manifests feed the generated brain and keep the repo truth stable even when local `output/` folders are absent.
 
 ## Boundaries
 
-- `wiki/` remains the canonical human-maintained knowledge layer.
-- `brain/` is a generated operational memory layer.
+- `brain/` is the canonical human-maintained plus generated memory layer.
+- `gBrain` is the main query surface over `brain/`; it should answer from `brain/` first.
+- `wiki/` is backup/explainer documentation and can mirror or summarize `brain/`, but it should not outrank a canonical decision page in `brain/decisions/`.
 - `evidence/` is a small tracked manifest seed set, not a replacement for the full local artifact bundles.
 - `run_game.py` stays the system of record for pipeline execution; this brain is updated after the fact through `product-brain`.
+
+## Operating Rule
+
+- If a change resets project truth, update or add a page under `brain/decisions/` first.
+- Then update wiki backup pages, explainers, or audit logs as needed.
 """,
         "",
     )
@@ -82,8 +92,22 @@ def _static_schema_text() -> str:
 
 ## Page Families
 
+- Decision pages use `type: decision` and live under `brain/decisions/`.
 - Run pages use `type: source` and one stable slug per output directory.
-- Rollup pages and wiki mirrors use `type: concept`.
+- Generated rollups, indexes, and wiki mirrors use `type: concept`.
+
+## Decision Page Contract
+
+Each canonical decision page should include:
+
+- the winning choice
+- the problem or context that forced the decision
+- why this option beat the alternatives
+- the options rejected, deferred, or explicitly kept non-canonical
+- evidence anchors such as code, manifests, benchmarks, or run pages
+- review triggers for reopening the choice
+
+Decision pages are human-authored and should never be overwritten by `product-brain` refreshes.
 
 ## Run Page Contract
 
@@ -113,6 +137,7 @@ Each mirrored wiki page:
 - `product-brain bootstrap`
 - `product-brain record-run --manifest <path>`
 - `product-brain import-gbrain [--embed-stale]`
+- `product-brain sync-memory [--embed-stale]`
 """,
         "",
     )
@@ -137,6 +162,19 @@ class RunRecord:
     def created_at(self) -> str:
         value = self.manifest.get("created_at_utc")
         return str(value) if value else ""
+
+
+@dataclass(frozen=True)
+class DecisionRecord:
+    path: Path
+    rel_path: str
+    title: str
+    slug: str
+    decision_id: str
+    decision_type: str
+    decision_status: str
+    updated: str
+    summary: str
 
 
 def repo_root_for(path: Path | None = None) -> Path:
@@ -205,6 +243,10 @@ def gbrain_embedding_key_help(repo_root: Path | None = None) -> str:
 
 def brain_root_for(repo_root: Path) -> Path:
     return repo_root / BRAIN_ROOT_NAME
+
+
+def decisions_root_for(repo_root: Path) -> Path:
+    return brain_root_for(repo_root) / DECISIONS_ROOT_NAME
 
 
 def evidence_root_for(repo_root: Path) -> Path:
@@ -284,6 +326,7 @@ def _ensure_scaffold(repo_root: Path) -> None:
         _write_text(path, builder())
     (brain_root / "sources" / "pipeline-runs").mkdir(parents=True, exist_ok=True)
     (brain_root / "concepts" / "wiki").mkdir(parents=True, exist_ok=True)
+    decisions_root_for(repo_root).mkdir(parents=True, exist_ok=True)
 
 
 def _manifest_candidates(repo_root: Path, extra_manifest: Path | None = None) -> list[tuple[str, Path]]:
@@ -756,6 +799,30 @@ def _split_frontmatter(text: str) -> tuple[dict[str, Any], str]:
     return dict(data), body
 
 
+def collect_decision_records(repo_root: Path) -> list[DecisionRecord]:
+    records: list[DecisionRecord] = []
+    for path in sorted(decisions_root_for(repo_root).glob("*.md")):
+        if path.name == "index.md" or path.name.startswith("."):
+            continue
+        frontmatter, _body = _split_frontmatter(path.read_text(encoding="utf-8"))
+        rel_path = _to_repo_relative(repo_root, path)
+        records.append(
+            DecisionRecord(
+                path=path,
+                rel_path=rel_path,
+                title=str(frontmatter.get("title") or _slug_title(path.stem)),
+                slug=str(frontmatter.get("slug") or rel_path.removesuffix(".md")),
+                decision_id=str(frontmatter.get("decision_id") or path.stem),
+                decision_type=str(frontmatter.get("decision_type") or "unknown"),
+                decision_status=str(frontmatter.get("decision_status") or "unknown"),
+                updated=str(frontmatter.get("updated") or ""),
+                summary=str(frontmatter.get("summary") or ""),
+            )
+        )
+    records.sort(key=lambda record: (record.decision_id, record.title))
+    return records
+
+
 def mirror_target_name(source_rel: str) -> str:
     rel = Path(source_rel)
     if rel.parts and rel.parts[0] == "wiki":
@@ -805,11 +872,81 @@ def _mirror_output_path(repo_root: Path, source_rel: str) -> Path:
     return brain_root_for(repo_root) / "concepts" / "wiki" / mirror_target_name(source_rel)
 
 
-def render_index_page(repo_root: Path, records: Sequence[RunRecord]) -> str:
+def render_decision_index_page(repo_root: Path, decisions: Sequence[DecisionRecord]) -> str:
+    page_path = decisions_root_for(repo_root) / "index.md"
+    status_counts = Counter(record.decision_status for record in decisions)
+    type_counts = Counter(record.decision_type for record in decisions)
+    rows = [
+        "| ID | Title | Type | Status | Updated | Summary |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for record in decisions:
+        title_link = _markdown_link(page_path, record.path, record.title)
+        rows.append(
+            f"| `{record.decision_id}` | {title_link} | `{record.decision_type}` | "
+            f"`{record.decision_status}` | `{record.updated or 'unknown'}` | {record.summary or 'n/a'} |"
+        )
+
+    compiled_truth = "\n\n".join(
+        [
+            "# Skillytics Decision Memory\n\n"
+            + _list_block(
+                [
+                    "This directory is the canonical decision surface for the repo.",
+                    "When a decision page here conflicts with a wiki explainer, trust the decision page here.",
+                    "Use wiki pages as secondary explanation and backup context.",
+                ]
+            ),
+            "## Counts\n\n"
+            + _list_block(
+                [
+                    f"`decision_pages`: `{len(decisions)}`",
+                    *[f"`status:{status}`: `{count}`" for status, count in sorted(status_counts.items())],
+                    *[f"`type:{kind}`: `{count}`" for kind, count in sorted(type_counts.items())],
+                ]
+            ),
+            "## Decision Pages\n\n" + "\n".join(rows),
+            "## Operating Rule\n\n"
+            + _list_block(
+                [
+                    "Add or update a page under `brain/decisions/` whenever the project chooses a new default, rejects a path, or promotes a benchmark/model/workflow.",
+                    "Link to evidence and code in the decision page itself so future model queries can answer from one place.",
+                    "Refresh gBrain after decision changes so GPT, Claude, and Codex can retrieve the updated memory.",
+                ]
+            ),
+        ]
+    )
+    latest_update = max((record.updated for record in decisions if record.updated), default="unknown-date")
+    timeline = "\n".join(
+        [
+            f"## {latest_update} | decision-index-refresh",
+            "",
+            f"- Indexed `{len(decisions)}` canonical decision pages.",
+            f"- Decision types tracked: `{len(type_counts)}`.",
+        ]
+    )
+    frontmatter = {
+        "type": "concept",
+        "title": "Skillytics Decision Index",
+        "slug": "brain/decisions/index",
+        "tags": ["skillytics", "brain", "decisions", "index"],
+        "decision_page_count": len(decisions),
+    }
+    return render_markdown(frontmatter, compiled_truth, timeline)
+
+
+def render_index_page(repo_root: Path, records: Sequence[RunRecord], decisions: Sequence[DecisionRecord]) -> str:
     brain_root = brain_root_for(repo_root)
     run_links = [
         _markdown_link(brain_root / "index.md", brain_root / "sources" / "pipeline-runs" / f"{record.slug}.md", record.slug)
         for record in sorted(records, key=lambda item: (item.created_at, item.slug), reverse=True)
+    ]
+    decision_links = [
+        _markdown_link(brain_root / "index.md", decisions_root_for(repo_root) / "index.md", "brain/decisions/index.md"),
+        *[
+            _markdown_link(brain_root / "index.md", record.path, f"{record.decision_id} {record.title}")
+            for record in decisions
+        ],
     ]
     mirror_links = [
         _markdown_link(brain_root / "index.md", _mirror_output_path(repo_root, source_rel), source_rel)
@@ -820,11 +957,13 @@ def render_index_page(repo_root: Path, records: Sequence[RunRecord]) -> str:
             "# Skillytics Brain Index\n\n"
             + _list_block(
                 [
+                    f"`decision_pages`: `{len(decisions)}`",
                     f"`pipeline_run_pages`: `{len(records)}`",
                     f"`rollup_pages`: `3`",
                     f"`wiki_mirror_pages`: `{len(WIKI_MIRROR_ALLOWLIST)}`",
                 ]
             ),
+            "## Decision Memory\n\n" + _list_block(decision_links),
             "## Rollups\n\n"
             + _list_block(
                 [
@@ -841,7 +980,7 @@ def render_index_page(repo_root: Path, records: Sequence[RunRecord]) -> str:
         [
             f"## {records[-1].created_at if records else 'unknown-date'} | index-refresh",
             "",
-            f"- Indexed `{len(records)}` run pages and `{len(WIKI_MIRROR_ALLOWLIST)}` wiki mirrors.",
+            f"- Indexed `{len(decisions)}` decision pages, `{len(records)}` run pages, and `{len(WIKI_MIRROR_ALLOWLIST)}` wiki mirrors.",
         ]
     )
     frontmatter = {
@@ -849,6 +988,7 @@ def render_index_page(repo_root: Path, records: Sequence[RunRecord]) -> str:
         "title": "Skillytics Brain Index",
         "slug": "brain/index",
         "tags": ["skillytics", "brain", "index"],
+        "decision_page_count": len(decisions),
         "run_count": len(records),
         "wiki_mirror_count": len(WIKI_MIRROR_ALLOWLIST),
     }
@@ -890,13 +1030,14 @@ def render_log_page(records: Sequence[RunRecord]) -> str:
     return render_markdown(frontmatter, compiled_truth, timeline)
 
 
-def _write_rollups(repo_root: Path, records: Sequence[RunRecord]) -> list[Path]:
+def _write_rollups(repo_root: Path, records: Sequence[RunRecord], decisions: Sequence[DecisionRecord]) -> list[Path]:
     brain_root = brain_root_for(repo_root)
     outputs = [
         (brain_root / "concepts" / "calibration-history.md", render_calibration_history(repo_root, records)),
         (brain_root / "concepts" / "model-history.md", render_model_history(repo_root, records)),
         (brain_root / "concepts" / "benchmark-history.md", render_benchmark_history(repo_root, records)),
-        (brain_root / "index.md", render_index_page(repo_root, records)),
+        (decisions_root_for(repo_root) / "index.md", render_decision_index_page(repo_root, decisions)),
+        (brain_root / "index.md", render_index_page(repo_root, records, decisions)),
         (brain_root / "log.md", render_log_page(records)),
     ]
     changed: list[Path] = []
@@ -919,12 +1060,13 @@ def bootstrap_brain(repo_root: Path | None = None) -> list[Path]:
     resolved_root = repo_root_for(repo_root)
     _ensure_scaffold(resolved_root)
     records = collect_run_records(resolved_root)
+    decisions = collect_decision_records(resolved_root)
     changed: list[Path] = []
     for record in records:
         page_path = brain_root_for(resolved_root) / "sources" / "pipeline-runs" / f"{record.slug}.md"
         if _write_text(page_path, render_run_page(resolved_root, record)):
             changed.append(page_path)
-    changed.extend(_write_rollups(resolved_root, records))
+    changed.extend(_write_rollups(resolved_root, records, decisions))
     changed.extend(_write_wiki_mirrors(resolved_root))
     return changed
 
@@ -933,6 +1075,7 @@ def record_run(repo_root: Path | None, manifest_path: Path) -> list[Path]:
     resolved_root = repo_root_for(repo_root)
     _ensure_scaffold(resolved_root)
     records = collect_run_records(resolved_root, extra_manifest=manifest_path)
+    decisions = collect_decision_records(resolved_root)
     record_map = {record.manifest_path.resolve(): record for record in records}
     target_record = record_map.get(manifest_path.resolve())
     if target_record is None:
@@ -941,7 +1084,7 @@ def record_run(repo_root: Path | None, manifest_path: Path) -> list[Path]:
     page_path = brain_root_for(resolved_root) / "sources" / "pipeline-runs" / f"{target_record.slug}.md"
     if _write_text(page_path, render_run_page(resolved_root, target_record)):
         changed.append(page_path)
-    changed.extend(_write_rollups(resolved_root, records))
+    changed.extend(_write_rollups(resolved_root, records, decisions))
     changed.extend(_write_wiki_mirrors(resolved_root))
     return changed
 
@@ -984,6 +1127,43 @@ def import_gbrain(repo_root: Path | None = None, embed_stale: bool = False) -> N
             raise SystemExit(f"Command failed with exit code {exc.returncode}: {' '.join(command)}") from exc
 
 
+def sync_memory(
+    repo_root: Path | None = None,
+    *,
+    manifest_path: Path | None = None,
+    embed_stale: bool = True,
+    allow_missing_gbrain: bool = False,
+    allow_missing_embedding_key: bool = False,
+) -> dict[str, Any]:
+    resolved_root = repo_root_for(repo_root)
+    if manifest_path is not None:
+        changed = record_run(resolved_root, manifest_path)
+    else:
+        changed = bootstrap_brain(resolved_root)
+
+    warnings: list[str] = []
+    gbrain_status = "ok"
+    try:
+        import_gbrain(resolved_root, embed_stale=embed_stale)
+    except SystemExit as exc:
+        message = str(exc)
+        missing_tool = "Missing required tool for gBrain import" in message
+        missing_key = "OPENAI_API_KEY is required for gBrain embeddings." in message
+        if (missing_key and allow_missing_embedding_key) or (allow_missing_gbrain and not missing_key):
+            gbrain_status = "skipped"
+            warnings.append(message)
+        else:
+            raise
+
+    return {
+        "status": "ok",
+        "command": "sync-memory",
+        "brain_changed_files": [str(path.relative_to(resolved_root)) for path in changed],
+        "gbrain_status": gbrain_status,
+        "warnings": warnings,
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Generate and import the Skillytics experiment brain")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -998,6 +1178,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--embed-stale",
         action="store_true",
         help="Run `gbrain embed --stale` after import",
+    )
+
+    sync_parser = sub.add_parser("sync-memory", help="Refresh generated brain pages and then refresh gBrain")
+    sync_parser.add_argument("--manifest", type=Path, default=None, help="Optional manifest path to record before refreshing gBrain")
+    sync_parser.add_argument(
+        "--no-embed-stale",
+        action="store_true",
+        help="Import into gBrain without running `gbrain embed --stale`.",
+    )
+    sync_parser.add_argument(
+        "--allow-missing-gbrain",
+        action="store_true",
+        help="Do not fail if the gBrain CLI is unavailable; return a skipped warning instead.",
+    )
+    sync_parser.add_argument(
+        "--allow-missing-key",
+        action="store_true",
+        help="Do not fail if OPENAI_API_KEY is missing for embeddings; return a skipped warning instead.",
     )
 
     return parser
@@ -1038,6 +1236,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "import-gbrain":
         import_gbrain(None, embed_stale=bool(args.embed_stale))
         print(json.dumps({"status": "ok", "command": "import-gbrain"}, indent=2))
+        return 0
+
+    if args.command == "sync-memory":
+        result = sync_memory(
+            None,
+            manifest_path=args.manifest,
+            embed_stale=not bool(args.no_embed_stale),
+            allow_missing_gbrain=bool(args.allow_missing_gbrain),
+            allow_missing_embedding_key=bool(args.allow_missing_key),
+        )
+        print(json.dumps(result, indent=2))
         return 0
 
     raise ValueError(f"Unknown command: {args.command}")

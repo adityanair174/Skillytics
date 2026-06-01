@@ -28,3 +28,26 @@ overlay:
 field_map:
   trail_frames: 30
   pixels_per_meter: 28.0
+  display_hold_frames: 3
+  display_fade_frames: 5
+  display_max_speed_mps: 12.5
+
+team_detection:
+  n_samples: 20
+  min_bbox_width_px: 12
+  min_bbox_height_px: 12
+  detector_score_min: 0.4
+  min_valid_mask_fraction: 0.15
+  hue_bins: 24
+  saturation_bins: 8
+  torso_height_ratio: 0.6
+  torso_center_width_ratio: 0.8
+  core_player_min_frames: 45
+  core_player_min_presence_ratio: 0.15
+  core_player_min_median_bbox_area_px2: 1200.0
+  prototype_refinement_margin: 0.08
+  low_confidence_margin: 0.02
+  feature_block_weights:
+    hist: 1.0
+    lab_ab: 0.6
+    l: 0.4

@@ -111,6 +111,33 @@ def test_build_output_dir_uses_prefix_and_explicit_run_name(tmp_path: Path) -> N
     assert explicit.name == "smoke_local"
 
 
+def test_build_run_game_argv_adds_team_seeds_when_configured(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    team_seeds = repo_root / "configs" / "team_seeds.json"
+    team_seeds.parent.mkdir(parents=True, exist_ok=True)
+    team_seeds.write_text("{}", encoding="utf-8")
+
+    config = launch_local.LaunchConfig(
+        left_video=(repo_root / "data" / "test_clips" / "left.mp4").resolve(),
+        right_video=(repo_root / "data" / "test_clips" / "right.mp4").resolve(),
+        calibration_points=(repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml").resolve(),
+        field_spec=(repo_root / "product_pipeline" / "calibration" / "field_37_25x27_75.yaml").resolve(),
+        right_offset_frames=0,
+        team_seeds=team_seeds.resolve(),
+        ball_weights=None,
+        ball_config=None,
+        skip_team_detection=False,
+        run_name_prefix="seeded_match",
+        output_root=(repo_root / "output").resolve(),
+        post_run_brain=False,
+    )
+
+    argv = launch_local.build_run_game_argv(config, (repo_root / "output" / "seeded_match").resolve())
+
+    assert "--team-seeds" in argv
+    assert str(team_seeds.resolve()) in argv
+
+
 def test_launch_local_run_happy_path_refreshes_brain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo_root = _build_launch_repo(tmp_path)
     calls: dict[str, Path] = {}

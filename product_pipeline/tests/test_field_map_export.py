@@ -5,6 +5,8 @@ import pytest
 import product_pipeline.field_map_export as field_map_export_module
 from product_pipeline.field_map_export import (
     build_field_map_timeline,
+    compute_fusion_stats,
+    compute_render_coverage_stats,
     export_field_map_overlay,
     filter_field_map_timeline,
     field_map_timeline_to_track_timeline,
@@ -152,6 +154,7 @@ def test_build_field_map_timeline_prefers_exact_and_drops_unsupported() -> None:
     assert len(frame0["players"]) == 1
     assert frame0["players"][0]["global_player_id"] == 7
     assert frame0["players"][0]["projection_quality"] == "exact"
+    assert frame0["players"][0]["trust_state"] == "single_camera_exact"
     assert abs(frame0["players"][0]["x_m"] - 1.0) < 1e-9
     assert frame0["player_counts"] == {"exact": 1, "degraded": 0, "unsupported": 1, "total_groups": 2}
 
@@ -224,6 +227,7 @@ def test_dual_camera_fusion_right_fills_gap_when_left_absent() -> None:
     p3 = by_id[3]
     assert p3["projection_quality"] == "exact"
     assert p3["fusion_decision"] == "fused_agree"
+    assert p3["trust_state"] == "fused_agree"
     assert p3["camera_support"] == "both"
     assert p3["camera_ids"] == ["left", "right"]
     assert "source_cameras" not in p3
@@ -234,6 +238,7 @@ def test_dual_camera_fusion_right_fills_gap_when_left_absent() -> None:
     p9 = by_id[9]
     assert p9["projection_quality"] == "exact"
     assert p9["fusion_decision"] == "right_only"
+    assert p9["trust_state"] == "single_camera_exact"
     assert p9["camera_support"] == "right"
     assert p9["camera_ids"] == ["right"]
     assert abs(p9["x_m"] - 30.0) < 1e-9
@@ -284,9 +289,17 @@ def test_dual_camera_fusion_disagreement_prefers_lower_rmse_camera() -> None:
     player = out["frames"][0]["players"][0]
     assert player["projection_quality"] == "exact"
     assert player["fusion_decision"] == "best_by_weight"
+    assert player["trust_state"] == "best_by_weight_disagreement"
     assert player["agreement_distance_m"] == pytest.approx(10.0, abs=1e-6)
     # Right camera wins: lower RMSE → higher weight → position closer to right's estimate.
     assert abs(player["x_m"] - 15.0) < 1e-6
+
+    polished = filter_field_map_timeline(
+        out,
+        {"exact"},
+        allowed_trust_states={"fused_agree", "single_camera_exact"},
+    )
+    assert polished["frames"][0]["players"] == []
 
 
 def test_build_field_map_timeline_can_filter_single_camera() -> None:
@@ -328,7 +341,75 @@ def test_build_field_map_timeline_can_filter_single_camera() -> None:
     players = out["frames"][0]["players"]
     assert len(players) == 1
     assert players[0]["camera_support"] == "left"
+    assert players[0]["trust_state"] == "single_camera_exact"
     assert abs(players[0]["x_m"] - 1.0) < 1e-9
+
+
+def test_fusion_stats_track_disagreement_distances() -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 1},
+        "frames": [
+            {
+                "aligned_frame_index": 0,
+                "left_frame_index": 0,
+                "right_frame_index": 0,
+                "tracks": [
+                    {
+                        "camera_id": "left",
+                        "global_player_id": 1,
+                        "field_xy_m": [1.0, 1.0],
+                        "score": 0.9,
+                        "projection_quality": "exact",
+                        "projection_support_score": 1.0,
+                    },
+                    {
+                        "camera_id": "right",
+                        "global_player_id": 1,
+                        "field_xy_m": [4.5, 1.0],
+                        "score": 0.9,
+                        "projection_quality": "exact",
+                        "projection_support_score": 1.0,
+                    },
+                ],
+            }
+        ],
+    }
+
+    out = build_field_map_timeline(
+        global_timeline=timeline,
+        camera_rmse_m={"left": 0.3, "right": 0.1},
+    )
+    stats = compute_fusion_stats(out)
+    assert stats["disagreement_count"] == 1
+    assert stats["median_disagreement_distance_m"] == pytest.approx(3.5, abs=1e-6)
+    assert stats["trust_state_counts"]["best_by_weight_disagreement"] == 1
+
+
+def test_render_coverage_stats_uses_total_groups_from_source() -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 2},
+        "frames": [
+            {
+                "aligned_frame_index": 0,
+                "left_frame_index": 0,
+                "right_frame_index": 0,
+                "players": [{"global_player_id": 1, "x_m": 1.0, "y_m": 1.0}],
+                "player_counts": {"exact": 1, "degraded": 0, "unsupported": 2, "total_groups": 3},
+            },
+            {
+                "aligned_frame_index": 1,
+                "left_frame_index": 1,
+                "right_frame_index": 1,
+                "players": [{"global_player_id": 2, "x_m": 2.0, "y_m": 2.0}],
+                "player_counts": {"exact": 1, "degraded": 0, "unsupported": 1, "total_groups": 2},
+            },
+        ],
+    }
+
+    stats = compute_render_coverage_stats(timeline)
+    assert stats["mean_rendered_players_per_frame"] == 1.0
+    assert stats["mean_total_groups_per_frame"] == 2.5
+    assert stats["mean_rendered_fraction"] == 0.4167
 
 
 def test_export_field_map_overlay_draws_trails_for_allowed_degraded_players(
@@ -390,3 +471,97 @@ def test_export_field_map_overlay_draws_trails_for_allowed_degraded_players(
     assert out_path.exists()
     assert out_path.stat().st_size > 0
     assert polylines_calls, "Expected degraded player trails to be drawn when degraded quality is allowed"
+
+
+def test_export_field_map_overlay_persists_last_trusted_player_briefly(tmp_path: Path) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 4},
+        "frames": [
+            {
+                "aligned_frame_index": 0,
+                "left_frame_index": 0,
+                "right_frame_index": 0,
+                "players": [
+                    {
+                        "global_player_id": 2,
+                        "x_m": 1.0,
+                        "y_m": 1.0,
+                        "projection_quality": "exact",
+                        "trust_state": "single_camera_exact",
+                    }
+                ],
+            },
+            {"aligned_frame_index": 1, "left_frame_index": 1, "right_frame_index": 1, "players": []},
+            {"aligned_frame_index": 2, "left_frame_index": 2, "right_frame_index": 2, "players": []},
+            {"aligned_frame_index": 3, "left_frame_index": 3, "right_frame_index": 3, "players": []},
+        ],
+    }
+
+    info = export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=10.0, width_m=5.0),
+        out_path=tmp_path / "field_map_persist.mp4",
+        fps=10.0,
+        trail_frames=10,
+        pixels_per_meter=20.0,
+        display_hold_frames=1,
+        display_fade_frames=3,
+        bridgeable_trust_states={"single_camera_exact"},
+    )
+
+    assert info["display_smoothing"]["enabled"] is True
+    assert info["display_smoothing"]["ghost_player_frames"] == 3
+    assert info["display_smoothing"]["ghost_player_fade_frames"] == 2
+
+
+def test_export_field_map_overlay_resets_history_for_implausible_gap_jump(tmp_path: Path) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 4},
+        "frames": [
+            {
+                "aligned_frame_index": 0,
+                "left_frame_index": 0,
+                "right_frame_index": 0,
+                "players": [
+                    {
+                        "global_player_id": 9,
+                        "x_m": 1.0,
+                        "y_m": 1.0,
+                        "projection_quality": "exact",
+                        "trust_state": "fused_agree",
+                    }
+                ],
+            },
+            {"aligned_frame_index": 1, "left_frame_index": 1, "right_frame_index": 1, "players": []},
+            {"aligned_frame_index": 2, "left_frame_index": 2, "right_frame_index": 2, "players": []},
+            {
+                "aligned_frame_index": 3,
+                "left_frame_index": 3,
+                "right_frame_index": 3,
+                "players": [
+                    {
+                        "global_player_id": 9,
+                        "x_m": 20.0,
+                        "y_m": 1.0,
+                        "projection_quality": "exact",
+                        "trust_state": "fused_agree",
+                    }
+                ],
+            },
+        ],
+    }
+
+    info = export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=30.0, width_m=10.0),
+        out_path=tmp_path / "field_map_speed_guard.mp4",
+        fps=10.0,
+        trail_frames=10,
+        pixels_per_meter=20.0,
+        display_hold_frames=1,
+        display_fade_frames=2,
+        display_max_speed_mps=5.0,
+        bridgeable_trust_states={"fused_agree"},
+    )
+
+    assert info["display_smoothing"]["history_speed_resets"] == 1

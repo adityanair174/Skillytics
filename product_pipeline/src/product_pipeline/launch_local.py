@@ -28,6 +28,7 @@ class LaunchConfig:
     calibration_points: Path
     field_spec: Path
     right_offset_frames: int
+    team_seeds: Path | None
     ball_weights: Path | None
     ball_config: Path | None
     skip_team_detection: bool
@@ -136,6 +137,7 @@ def load_launch_config(repo_root: Path | None = None, config_path: Path | None =
         calibration_points=_resolve_repo_path(resolved_root, merged.get("calibration_points")) or Path(),
         field_spec=_resolve_repo_path(resolved_root, merged.get("field_spec")) or Path(),
         right_offset_frames=int(merged.get("right_offset_frames", 0)),
+        team_seeds=_resolve_repo_path(resolved_root, merged.get("team_seeds")),
         ball_weights=_resolve_repo_path(resolved_root, merged.get("ball_weights")),
         ball_config=_resolve_repo_path(resolved_root, merged.get("ball_config")),
         skip_team_detection=_coerce_bool(merged.get("skip_team_detection"), default=False),
@@ -156,6 +158,8 @@ def validate_launch_inputs(config: LaunchConfig) -> None:
         checks["ball_weights"] = config.ball_weights
     if config.ball_config is not None and config.ball_weights is not None:
         checks["ball_config"] = config.ball_config
+    if config.team_seeds is not None:
+        checks["team_seeds"] = config.team_seeds
 
     missing = [f"{name}={path}" for name, path in checks.items() if not path.exists()]
     if missing:
@@ -210,6 +214,8 @@ def build_run_game_argv(config: LaunchConfig, output_dir: Path) -> list[str]:
         argv.extend(["--ball-weights", str(config.ball_weights)])
         if config.ball_config is not None:
             argv.extend(["--ball-config", str(config.ball_config)])
+    if config.team_seeds is not None:
+        argv.extend(["--team-seeds", str(config.team_seeds)])
     if config.skip_team_detection:
         argv.append("--skip-team-detection")
     return argv

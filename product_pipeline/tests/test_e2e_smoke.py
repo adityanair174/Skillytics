@@ -51,14 +51,34 @@ def test_e2e_smoke(tmp_path: Path) -> None:
     assert manifest["distance_quality"]["calibration_image_size_matches_runtime"]["left_camera"] is True
     assert manifest["distance_quality"]["calibration_image_size_matches_runtime"]["right_camera"] is True
     assert manifest["distance_quality"]["analytics_projection_quality"] == "exact_only"
+    assert manifest["distance_quality"]["analytics_trust_states"] == ["fused_agree", "single_camera_exact"]
     assert "projection_support" in manifest
     assert "exact_pct" in manifest["projection_support"]
     assert "degraded_pct" in manifest["projection_support"]
     assert "unsupported_pct" in manifest["projection_support"]
+    assert "per_camera" in manifest["projection_support"]
+    assert "left" in manifest["projection_support"]["per_camera"]
+    assert "risk_flags" in manifest["projection_support"]
+    assert "runtime" in manifest
+    assert manifest["runtime"]["args"]["output_dir"] == str(out_dir)
     assert manifest["field_map"]["fusion_mode"] == "dual_camera_confidence_weighted"
     assert manifest["field_map"]["render_projection_qualities"] == ["exact"]
+    assert manifest["field_map"]["render_trust_states"] == ["fused_agree", "single_camera_exact"]
+    assert manifest["field_map"]["debug_overlay_projection_qualities"] == ["exact", "degraded"]
+    assert manifest["field_map"]["debug_overlay_trust_states"] == [
+        "fused_agree",
+        "single_camera_exact",
+        "best_by_weight_disagreement",
+        "degraded",
+    ]
+    assert manifest["field_map"]["display_smoothing"]["enabled"] is True
+    assert manifest["field_map"]["display_smoothing"]["hold_frames"] == 3
+    assert manifest["field_map"]["display_smoothing"]["fade_frames"] == 5
+    assert manifest["field_map"]["debug_overlay"]["display_smoothing"]["enabled"] is False
     assert "fusion_stats" in manifest
     assert manifest["fusion_stats"]["total_player_frames"] >= 0
+    assert "bundle_quality" in manifest
+    assert "mean_trusted_render_fraction" in manifest["bundle_quality"]
 
     field_positions = json.loads((out_dir / "field_positions_timeline.json").read_text(encoding="utf-8"))
     assert "frames" in field_positions
@@ -80,8 +100,11 @@ def test_e2e_smoke(tmp_path: Path) -> None:
 
     assert (out_dir / "global_overlay.mp4").stat().st_size > 0
     assert (out_dir / "field_map_overlay.mp4").stat().st_size > 0
+    assert (out_dir / "field_map_overlay_debug.mp4").stat().st_size > 0
     assert manifest["outputs"]["field_map_timeline_json"].endswith("field_map_timeline.json")
+    assert manifest["outputs"]["field_map_timeline_polished_json"].endswith("field_map_timeline_polished.json")
     assert manifest["outputs"]["field_map_overlay_mp4"].endswith("field_map_overlay.mp4")
+    assert manifest["outputs"]["field_map_overlay_debug_mp4"].endswith("field_map_overlay_debug.mp4")
 
 
 def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypatch) -> None:
@@ -156,3 +179,89 @@ def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypat
     assert manifest["ball_tracking"]["model_name"] == "rfdetr-ball-provenance-test"
     assert manifest["ball_tracking"]["config_path"].endswith("ball_track_v2.hybrid_moderate.json")
     assert manifest["outputs"]["ball_timeline_json"].endswith("ball_timeline.json")
+
+
+def test_e2e_smoke_writes_team_identification_artifacts(tmp_path: Path, monkeypatch) -> None:
+    root = Path(__file__).resolve().parents[1]
+    team_seeds_path = tmp_path / "team_seeds.json"
+    team_seeds_path.write_text(
+        json.dumps(
+            {
+                "team_a_global_ids": [0],
+                "team_b_global_ids": [1],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def fake_detect_teams(**kwargs):
+        global_track_map = kwargs["global_track_map"]
+        gids = [int(row["global_player_id"]) for row in global_track_map]
+        primary_gid = gids[0]
+        return {
+            "status": "ok",
+            "method": "seeded_team_prototypes_v1",
+            "team_map": {primary_gid: "team_a"},
+            "analytics_team_map": {primary_gid: "team_a"},
+            "player_reports": {
+                primary_gid: {
+                    "global_player_id": primary_gid,
+                    "team_id": "team_a",
+                    "assignment_source": "seed",
+                    "margin": 0.5,
+                    "is_core_player": True,
+                }
+            },
+            "summary": {
+                "seed_counts": {"team_a": 1, "team_b": 1, "goalkeeper": 0, "non_player": 0},
+                "core_player_count": 1,
+                "filtered_extra_count": 0,
+                "assigned_team_a_count": 1,
+                "assigned_team_b_count": 0,
+                "goalkeeper_count": 0,
+                "non_player_count": 0,
+                "low_confidence_assignment_count": 0,
+                "mean_margin": 0.5,
+                "median_margin": 0.5,
+            },
+            "warning_flags": [],
+            "team_seeds_path": str(team_seeds_path),
+        }
+
+    monkeypatch.setattr(run_game_module, "detect_teams", fake_detect_teams)
+
+    out_dir = tmp_path / "smoke_out_team"
+    rc = main(
+        [
+            "--left-video",
+            str(root / "samples" / "tiny_left.mp4"),
+            "--right-video",
+            str(root / "samples" / "tiny_right.mp4"),
+            "--calibration-points",
+            str(root / "samples" / "tiny_calibration_points.yaml"),
+            "--field-spec",
+            str(root / "calibration" / "field_template.yaml"),
+            "--right-offset-frames",
+            "0",
+            "--detection-mode",
+            "mock",
+            "--team-seeds",
+            str(team_seeds_path),
+            "--output-dir",
+            str(out_dir),
+        ]
+    )
+    assert rc == 0
+
+    manifest = json.loads((out_dir / "run_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["team_identification"]["status"] == "ok"
+    assert manifest["team_identification"]["seed_path"] == str(team_seeds_path)
+    assert manifest["outputs"]["team_identification_json"].endswith("team_identification.json")
+
+    team_identification = json.loads((out_dir / "team_identification.json").read_text(encoding="utf-8"))
+    assert team_identification["status"] == "ok"
+    assert team_identification["team_map"]
+
+    metrics = json.loads((out_dir / "player_metrics.json").read_text(encoding="utf-8"))
+    assert any(row.get("team_id") == "team_a" for row in metrics)
+    assert any(row.get("team_assignment_source") == "seed" for row in metrics if row.get("team_id") == "team_a")

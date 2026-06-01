@@ -35,6 +35,13 @@ def _copy_repo_fixtures(tmp_path: Path) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
 
+    for decision_path in sorted((SOURCE_REPO_ROOT / "brain" / "decisions").glob("*.md")):
+        if decision_path.name == "index.md":
+            continue
+        target = repo_root / decision_path.relative_to(SOURCE_REPO_ROOT)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(decision_path, target)
+
     return repo_root
 
 
@@ -52,16 +59,21 @@ def test_bootstrap_builds_expected_brain_pages(tmp_path: Path) -> None:
     assert (repo_root / "brain" / "schema.md").exists()
     assert (repo_root / "brain" / "index.md").exists()
     assert (repo_root / "brain" / "log.md").exists()
+    assert (repo_root / "brain" / "decisions" / "index.md").exists()
     assert (repo_root / "brain" / "concepts" / "calibration-history.md").exists()
     assert (repo_root / "brain" / "concepts" / "model-history.md").exists()
     assert (repo_root / "brain" / "concepts" / "benchmark-history.md").exists()
 
     run_pages = sorted((repo_root / "brain" / "sources" / "pipeline-runs").glob("*.md"))
     wiki_pages = sorted((repo_root / "brain" / "concepts" / "wiki").glob("*.md"))
+    decision_pages = sorted((repo_root / "brain" / "decisions").glob("*.md"))
 
     assert len(run_pages) == 6
-    assert len(wiki_pages) == 8
+    assert len(wiki_pages) == 9
+    assert len(decision_pages) == 9
     assert repo_root / "brain" / "sources" / "pipeline-runs" / "smoke_30s_undistorted.md" in changed
+    assert (repo_root / "brain" / "concepts" / "wiki" / "core-team-identification.md").exists()
+    assert (repo_root / "brain" / "decisions" / "DEC-2026-04-20-brain-first-decision-memory.md").exists()
 
     run_frontmatter = _parse_frontmatter(
         (repo_root / "brain" / "sources" / "pipeline-runs" / "smoke_30s_undistorted.md").read_text(encoding="utf-8")
@@ -70,6 +82,14 @@ def test_bootstrap_builds_expected_brain_pages(tmp_path: Path) -> None:
     assert run_frontmatter["slug"] == "smoke_30s_undistorted"
     assert run_frontmatter["manifest_source_path"] == "evidence/pipeline-runs/smoke_30s_undistorted/run_manifest.json"
     assert run_frontmatter["output_dir"] == "output/smoke_30s_undistorted"
+
+    index_frontmatter = _parse_frontmatter((repo_root / "brain" / "index.md").read_text(encoding="utf-8"))
+    assert index_frontmatter["decision_page_count"] == 8
+
+    decision_index_frontmatter = _parse_frontmatter(
+        (repo_root / "brain" / "decisions" / "index.md").read_text(encoding="utf-8")
+    )
+    assert decision_index_frontmatter["decision_page_count"] == 8
 
 
 def test_record_run_is_idempotent(tmp_path: Path) -> None:
@@ -252,6 +272,16 @@ More detail
     assert "\n***\n" in mirrored
 
 
+def test_collect_decision_records_reads_brain_decisions(tmp_path: Path) -> None:
+    repo_root = _copy_repo_fixtures(tmp_path)
+
+    decisions = brain_writer.collect_decision_records(repo_root)
+
+    assert len(decisions) == 8
+    assert decisions[0].decision_id == "ADR-0001"
+    assert any(record.decision_id == "DEC-2026-04-20-BRAIN-FIRST" for record in decisions)
+
+
 def test_load_env_assignments_supports_export_and_quotes(tmp_path: Path) -> None:
     env_path = tmp_path / "gbrain.env"
     env_path.write_text(
@@ -297,3 +327,91 @@ def test_import_gbrain_embed_stale_requires_openai_api_key(tmp_path: Path, monke
         brain_writer.import_gbrain(repo_root, embed_stale=True)
 
     assert "OPENAI_API_KEY is required for gBrain embeddings." in str(excinfo.value)
+
+
+def test_sync_memory_skips_missing_gbrain_when_allowed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir(parents=True, exist_ok=True)
+
+    changed_path = repo_root / "brain" / "index.md"
+
+    def fake_bootstrap(root: Path | None = None) -> list[Path]:
+        assert root == repo_root
+        return [changed_path]
+
+    def fake_import(root: Path | None = None, embed_stale: bool = False) -> None:
+        assert root == repo_root
+        assert embed_stale is True
+        raise SystemExit("Missing required tool for gBrain import: gbrain.")
+
+    monkeypatch.setattr(brain_writer, "bootstrap_brain", fake_bootstrap)
+    monkeypatch.setattr(brain_writer, "import_gbrain", fake_import)
+
+    result = brain_writer.sync_memory(
+        repo_root,
+        allow_missing_gbrain=True,
+        allow_missing_embedding_key=True,
+    )
+
+    assert result["status"] == "ok"
+    assert result["gbrain_status"] == "skipped"
+    assert result["brain_changed_files"] == ["brain/index.md"]
+    assert result["warnings"]
+
+
+def test_sync_memory_skips_broken_gbrain_command_when_allowed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir(parents=True, exist_ok=True)
+
+    changed_path = repo_root / "brain" / "index.md"
+
+    monkeypatch.setattr(brain_writer, "bootstrap_brain", lambda root=None: [changed_path])
+
+    def fake_import(root: Path | None = None, embed_stale: bool = False) -> None:
+        del root, embed_stale
+        raise SystemExit("Command failed with exit code 1: /Users/test/.bun/bin/gbrain import brain --no-embed")
+
+    monkeypatch.setattr(brain_writer, "import_gbrain", fake_import)
+
+    result = brain_writer.sync_memory(
+        repo_root,
+        allow_missing_gbrain=True,
+    )
+
+    assert result["gbrain_status"] == "skipped"
+    assert result["warnings"]
+
+
+def test_sync_memory_records_manifest_then_imports_gbrain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir(parents=True, exist_ok=True)
+    manifest_path = repo_root / "output" / "demo" / "run_manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text("{}", encoding="utf-8")
+
+    changed_path = repo_root / "brain" / "sources" / "pipeline-runs" / "demo.md"
+    calls: list[str] = []
+
+    def fake_record(root: Path | None, manifest: Path) -> list[Path]:
+        assert root == repo_root
+        assert manifest == manifest_path
+        calls.append("record")
+        return [changed_path]
+
+    def fake_import(root: Path | None = None, embed_stale: bool = False) -> None:
+        assert root == repo_root
+        assert embed_stale is False
+        calls.append("import")
+
+    monkeypatch.setattr(brain_writer, "record_run", fake_record)
+    monkeypatch.setattr(brain_writer, "import_gbrain", fake_import)
+
+    result = brain_writer.sync_memory(
+        repo_root,
+        manifest_path=manifest_path,
+        embed_stale=False,
+    )
+
+    assert calls == ["record", "import"]
+    assert result["gbrain_status"] == "ok"
+    assert result["brain_changed_files"] == ["brain/sources/pipeline-runs/demo.md"]

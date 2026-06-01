@@ -140,8 +140,17 @@ def fuse_ball_timelines(
     alignment_left_start: int,
     alignment_right_start: int,
     aligned_frames: int,
+    interpolate_max_gap: int = 15,
 ) -> List[Dict[str, Any]]:
-    """Fuse ball detections from two cameras, picking the higher-confidence detection per frame."""
+    """Fuse ball detections from two cameras, picking the higher-confidence detection per frame.
+
+    Pipeline (in order):
+      1. Per-frame camera fusion (higher score wins when both cameras detect).
+      2. sanitise_ball_timeline() — velocity gate + re-entry guard removes physically
+         impossible jumps and oscillating false positives.
+      3. interpolate_ball_timeline() — fills short gaps with linear interpolation,
+         but only when the straight-line path is physically plausible.
+    """
     left_frames = left_ball.get("frames", [])
     right_frames = right_ball.get("frames", [])
 
@@ -186,4 +195,196 @@ def fuse_ball_timelines(
                 "ball_detected": False,
             })
 
+    timeline = sanitise_ball_timeline(timeline)
+
+    if interpolate_max_gap > 0:
+        timeline = interpolate_ball_timeline(timeline, max_gap=interpolate_max_gap)
+
     return timeline
+
+
+def sanitise_ball_timeline(
+    timeline: List[Dict[str, Any]],
+    fps: float = 30.0,
+    max_speed_mps: float = 35.0,
+    reentry_gap_frames: int = 15,
+    reentry_min_consecutive: int = 2,
+    reentry_max_jump_m: float = 2.0,
+) -> List[Dict[str, Any]]:
+    """Remove physically impossible detections from the fused ball timeline.
+
+    Two passes:
+
+    **Velocity gate** (primary filter)
+        For each detected frame, compute the distance from the last *accepted*
+        detection and the frame gap between them.  If the implied speed exceeds
+        ``max_speed_mps`` (35 m/s covers any real football kick), the frame is
+        rejected and marked ``ball_detected=False / source='rejected_velocity'``.
+        This kills corner-teleport artefacts and oscillating false positives
+        regardless of where on the field they occur.
+
+    **Re-entry guard** (secondary filter)
+        After a gap longer than ``reentry_gap_frames`` the tracker has lost the
+        ball and we cannot trust a single new detection — it may be a false
+        positive on a player's boot or a white marking.  We buffer incoming
+        detections and only commit them once ``reentry_min_consecutive``
+        consecutive frames all pass the velocity check *relative to each other*
+        (max step ≤ ``reentry_max_jump_m``).  Buffered frames that never reach
+        the threshold are silently dropped.
+    """
+    result = [dict(f) for f in timeline]
+    max_dist_per_frame = max_speed_mps / fps  # m per frame at max speed
+
+    last_accepted_i: int | None = None
+    last_accepted_xy: np.ndarray | None = None
+
+    # Re-entry guard state
+    in_reentry: bool = False
+    pending: List[int] = []  # indices into result that are buffered
+
+    def _reject(i: int, reason: str) -> None:
+        result[i] = {
+            "aligned_frame_index": result[i]["aligned_frame_index"],
+            "ball_detected": False,
+            "source": reason,
+        }
+
+    def _flush_pending_as_rejected(reason: str) -> None:
+        for pi in pending:
+            _reject(pi, reason)
+        pending.clear()
+
+    for i, frame in enumerate(result):
+        if not frame.get("ball_detected"):
+            # Track gap for re-entry guard trigger
+            if last_accepted_i is not None and not in_reentry:
+                gap = i - last_accepted_i
+                if gap > reentry_gap_frames:
+                    in_reentry = True
+                    pending.clear()
+            continue
+
+        xy = np.asarray(frame["ball_xy_m"], dtype=np.float64)
+
+        # ── First detection ever: accept unconditionally ──────────────────────
+        if last_accepted_xy is None:
+            last_accepted_i = i
+            last_accepted_xy = xy.copy()
+            in_reentry = False
+            continue
+
+        gap = i - last_accepted_i  # frames since last accepted detection
+        max_allowed_dist = max_dist_per_frame * gap
+        dist = float(np.linalg.norm(xy - last_accepted_xy))
+
+        # ── Velocity gate ─────────────────────────────────────────────────────
+        if dist > max_allowed_dist:
+            _reject(i, "rejected_velocity")
+            # A velocity-gate rejection counts as a gap frame — check if it
+            # pushes us into re-entry territory.
+            if gap > reentry_gap_frames and not in_reentry:
+                in_reentry = True
+                pending.clear()
+            continue
+
+        # ── Re-entry guard ────────────────────────────────────────────────────
+        if in_reentry:
+            if not pending:
+                # First candidate after the long gap — buffer it
+                pending.append(i)
+            else:
+                last_pending_xy = np.asarray(result[pending[-1]]["ball_xy_m"], dtype=np.float64)
+                step_dist = float(np.linalg.norm(xy - last_pending_xy))
+                if step_dist <= reentry_max_jump_m:
+                    pending.append(i)
+                else:
+                    # New candidate is inconsistent with the buffer — discard
+                    # the buffer and start fresh with the current frame.
+                    _flush_pending_as_rejected("rejected_reentry")
+                    pending.append(i)
+
+            if len(pending) >= reentry_min_consecutive:
+                # Confirmed re-entry: commit all buffered frames
+                in_reentry = False
+                for pi in pending:
+                    last_accepted_i = pi
+                    last_accepted_xy = np.asarray(result[pi]["ball_xy_m"], dtype=np.float64)
+                pending.clear()
+            continue
+
+        # ── Normal accepted detection ─────────────────────────────────────────
+        last_accepted_i = i
+        last_accepted_xy = xy.copy()
+
+    # Any frames still buffered at end-of-clip didn't reach the threshold → reject
+    _flush_pending_as_rejected("rejected_reentry")
+
+    return result
+
+
+def interpolate_ball_timeline(
+    timeline: List[Dict[str, Any]],
+    max_gap: int = 15,
+    fps: float = 30.0,
+    max_speed_mps: float = 35.0,
+) -> List[Dict[str, Any]]:
+    """Linearly interpolate ball positions across short gaps between real detections.
+
+    Only fills gaps where:
+      - The gap length ≤ ``max_gap`` frames, AND
+      - The straight-line endpoint distance is physically achievable at
+        ``max_speed_mps`` within the gap time (plausibility gate).
+
+    Gaps that fail the plausibility gate are left dark — the trail will ghost
+    and then reappear at the next real detection rather than drawing an
+    impossible straight line across the field.
+
+    Interpolated entries are tagged ``source='interpolated'`` so consumers can
+    distinguish them from real detections.
+    """
+    max_dist_per_frame = max_speed_mps / fps
+
+    det_indices: List[int] = [
+        i for i, f in enumerate(timeline)
+        if f.get("ball_detected") and f.get("source", "") not in ("interpolated", "rejected_velocity", "rejected_reentry")
+    ]
+
+    if len(det_indices) < 2:
+        return timeline
+
+    result = [dict(f) for f in timeline]
+
+    for k in range(len(det_indices) - 1):
+        i_start = det_indices[k]
+        i_end = det_indices[k + 1]
+        gap = i_end - i_start - 1
+
+        if gap <= 0 or gap > max_gap:
+            continue
+
+        xy_start = np.asarray(timeline[i_start]["ball_xy_m"], dtype=np.float64)
+        xy_end = np.asarray(timeline[i_end]["ball_xy_m"], dtype=np.float64)
+        dist = float(np.linalg.norm(xy_end - xy_start))
+        max_allowed = max_dist_per_frame * (gap + 1)  # total frames including endpoints
+
+        # Plausibility gate — don't interpolate across physically impossible jumps
+        if dist > max_allowed:
+            continue
+
+        score_start = float(timeline[i_start].get("score", 0.5))
+        score_end = float(timeline[i_end].get("score", 0.5))
+
+        for step in range(1, gap + 1):
+            t = step / float(gap + 1)
+            interp_xy = xy_start + t * (xy_end - xy_start)
+            fill_idx = i_start + step
+            result[fill_idx] = {
+                "aligned_frame_index": result[fill_idx]["aligned_frame_index"],
+                "ball_detected": True,
+                "ball_xy_m": [float(interp_xy[0]), float(interp_xy[1])],
+                "score": float(score_start + t * (score_end - score_start)),
+                "source": "interpolated",
+                "camera_id": "interpolated",
+            }
+
+    return result

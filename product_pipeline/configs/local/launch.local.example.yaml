@@ -6,6 +6,7 @@ right_video: /abs/path/to/right.mp4
 calibration_points: product_pipeline/calibration/calibration_undistorted_8pt.yaml
 field_spec: product_pipeline/calibration/field_37_25x27_75.yaml
 right_offset_frames: 0
+team_seeds:
 ball_weights:
 ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.json
 skip_team_detection: false

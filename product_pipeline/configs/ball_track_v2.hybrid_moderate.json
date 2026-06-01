@@ -1,6 +1,6 @@
 {
   "global_reacquire_starts_new_track": false,
-  "max_prediction_gap": 2,
+  "max_prediction_gap": 4,
   "max_possession_gap": 5,
   "full_frame_fallback_enabled": true,
   "full_frame_cold_start_interval": 5,

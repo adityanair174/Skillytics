@@ -21,6 +21,10 @@ def test_build_field_positions_timeline_basic_schema() -> None:
                         "inside_anchor_hull": False,
                         "distance_to_anchor_hull_px": -15.0,
                         "below_anchor_band_px": 55.0,
+                        "team_id": "team_a",
+                        "team_assignment_source": "seed",
+                        "team_assignment_margin": 0.42,
+                        "is_core_player": True,
                     }
                 ],
             }
@@ -41,6 +45,10 @@ def test_build_field_positions_timeline_basic_schema() -> None:
     assert player["projection_quality"] == "degraded"
     assert player["projection_support_score"] == 0.7
     assert player["inside_anchor_hull"] is False
+    assert player["team_id"] == "team_a"
+    assert player["team_assignment_source"] == "seed"
+    assert player["team_assignment_margin"] == 0.42
+    assert player["is_core_player"] is True
 
 
 def test_build_field_positions_timeline_can_filter_camera_and_quality() -> None:

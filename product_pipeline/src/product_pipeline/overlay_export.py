@@ -7,12 +7,11 @@ import cv2
 import numpy as np
 
 from .io_models import AlignmentPlan
+from .team_detection import color_for_player_assignment
 
 
-def _color_for_global_id(global_id: int) -> Tuple[int, int, int]:
-    rng = np.random.default_rng(global_id)
-    bgr = rng.integers(60, 255, size=3)
-    return int(bgr[0]), int(bgr[1]), int(bgr[2])
+def _color_for_global_id(global_id: int, team_id: str | None = None) -> Tuple[int, int, int]:
+    return color_for_player_assignment(int(global_id), team_id)
 
 
 def _draw_tracks(frame: np.ndarray, tracks: list[dict], camera_name: str) -> None:
@@ -26,9 +25,10 @@ def _draw_tracks(frame: np.ndarray, tracks: list[dict], camera_name: str) -> Non
         class_name = str(track.get("class_name", "unknown"))
         local_id = int(track.get("local_track_id", -1))
         gid = track.get("global_player_id")
+        team_id = track.get("team_id")
 
         if class_name == "person" and gid is not None:
-            color = _color_for_global_id(int(gid))
+            color = _color_for_global_id(int(gid), str(team_id) if team_id is not None else None)
             label = f"G:{int(gid)} L:{local_id}"
         elif class_name == "sports ball":
             color = (30, 180, 255)

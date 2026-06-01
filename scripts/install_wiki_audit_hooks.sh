@@ -13,6 +13,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || exit 0)"
 cd "$REPO_ROOT" || exit 0
 if command -v python3 >/dev/null 2>&1; then
   python3 scripts/generate_wiki_audit_draft.py --last-commit >/dev/null 2>&1 || true
+  ./scripts/sync_repo_memory.sh sync-memory --allow-missing-gbrain --allow-missing-key >/dev/null 2>&1 || true
 fi
 EOF
 
@@ -23,6 +24,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || exit 0)"
 cd "$REPO_ROOT" || exit 0
 if command -v python3 >/dev/null 2>&1; then
   python3 scripts/generate_wiki_audit_draft.py --base-ref ORIG_HEAD >/dev/null 2>&1 || true
+  ./scripts/sync_repo_memory.sh sync-memory --allow-missing-gbrain --allow-missing-key >/dev/null 2>&1 || true
 fi
 EOF
 

@@ -1,8 +1,9 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
-from product_pipeline.run_game import main
+from product_pipeline.run_game import _resolve_projection_config, main
 
 
 def test_calibration_gate_hard_fail(tmp_path: Path) -> None:
@@ -64,4 +65,27 @@ right_camera:
                 "--output-dir",
                 str(tmp_path / "out"),
             ]
+        )
+
+
+def test_resolve_projection_config_errors_on_fisheye_calibration_without_fisheye_mode(tmp_path: Path) -> None:
+    calibration_path = tmp_path / "shared9_candidate.yaml"
+    calibration_path.write_text(
+        yaml.safe_dump(
+            {
+                "audit_geometry": {"projection_mode": "fisheye_undistorted_candidate_space"},
+                "field": {"length_m": 37.25, "width_m": 27.75},
+                "left_camera": {},
+                "right_camera": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="requires --undistort-mode fisheye"):
+        _resolve_projection_config(
+            calibration_path,
+            undistort_mode="none",
+            intrinsics_json=None,
+            fisheye_balance=None,
         )

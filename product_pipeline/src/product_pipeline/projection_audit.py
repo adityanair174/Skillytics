@@ -16,7 +16,9 @@ from .metric_projection import (
     build_projection_support_reference,
     clamp_to_field,
     classify_projection_support,
+    parse_camera_intrinsics,
     project_point_to_field,
+    undistort_point,
 )
 
 
@@ -25,6 +27,13 @@ def _load_yaml(path: Path) -> Dict[str, Any]:
         payload = yaml.safe_load(f)
     if not isinstance(payload, dict):
         raise ValueError(f"YAML root must be a mapping: {path}")
+    return payload
+
+
+def _load_json(path: Path) -> Dict[str, Any]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"JSON root must be a mapping: {path}")
     return payload
 
 
@@ -132,6 +141,13 @@ def _load_frame(video_path: Path, frame_index: int) -> np.ndarray:
     return frame_bgr
 
 
+def _undistort_image(image_bgr: np.ndarray, camera_intrinsics: Dict[str, Any] | None) -> np.ndarray:
+    K, dist = parse_camera_intrinsics(camera_intrinsics)
+    if K is None or dist is None:
+        return image_bgr
+    return cv2.undistort(image_bgr, K, dist)
+
+
 def _resolve_images(args: argparse.Namespace) -> Tuple[np.ndarray, np.ndarray, Dict[str, Any]]:
     if args.left_image and args.right_image:
         left = _load_image(args.left_image)
@@ -167,6 +183,19 @@ def _project_field_xy_to_image(field_xy_m: List[float], homography_img_to_field:
     if not np.isfinite(u) or not np.isfinite(v):
         return None
     return [u, v]
+
+
+def _infer_projection_mode(
+    *,
+    calibration_points_path: Path,
+    explicit_mode: str,
+    has_camera_intrinsics: bool,
+) -> str:
+    if explicit_mode != "auto":
+        return explicit_mode
+    if has_camera_intrinsics and "undistort" in calibration_points_path.stem.lower():
+        return "undistorted_runtime_space"
+    return "raw_image_space"
 
 
 def _depth_band(y_m: float, field_spec: FieldSpec) -> str:
@@ -289,17 +318,31 @@ def _audit_camera_markers(
     homography_img_to_field: np.ndarray,
     field_spec: FieldSpec,
     support_reference: Dict[str, Any] | None,
+    camera_intrinsics: Dict[str, Any] | None,
+    projection_mode: str,
 ) -> Dict[str, Any]:
     rows: List[Dict[str, Any]] = []
     uv_key = "left_uv" if camera_id == "left" else "right_uv"
+    K, dist = parse_camera_intrinsics(camera_intrinsics)
 
     for marker in markers:
         field_xy = [float(marker["field_xy_m"][0]), float(marker["field_xy_m"][1])]
-        image_uv = [float(marker[uv_key][0]), float(marker[uv_key][1])]
-        projected_unclamped = list(project_point_to_field(tuple(image_uv), homography_img_to_field))
+        image_uv_raw = [float(marker[uv_key][0]), float(marker[uv_key][1])]
+        if projection_mode == "undistorted_runtime_space":
+            if K is None or dist is None:
+                raise ValueError(f"Missing camera intrinsics for {camera_id} undistorted audit mode")
+            image_uv_audit = list(undistort_point(tuple(image_uv_raw), K, dist))
+        else:
+            image_uv_audit = list(image_uv_raw)
+        projected_unclamped = list(project_point_to_field(tuple(image_uv_audit), homography_img_to_field))
         projected_clamped = list(clamp_to_field(tuple(projected_unclamped), field_spec))
+        support_point = (
+            tuple(image_uv_audit)
+            if str((support_reference or {}).get("coordinate_space") or "raw_image_space") == "undistorted_runtime_space"
+            else tuple(image_uv_raw)
+        )
         support = (
-            classify_projection_support(tuple(image_uv), support_reference)
+            classify_projection_support(support_point, support_reference)
             if support_reference is not None
             else {
                 "inside_anchor_hull": None,
@@ -313,7 +356,7 @@ def _audit_camera_markers(
         image_reprojection_error_px = (
             float(
                 np.linalg.norm(
-                    np.asarray(image_uv, dtype=np.float32) - np.asarray(reprojected_image_uv, dtype=np.float32)
+                    np.asarray(image_uv_audit, dtype=np.float32) - np.asarray(reprojected_image_uv, dtype=np.float32)
                 )
             )
             if reprojected_image_uv is not None
@@ -323,7 +366,9 @@ def _audit_camera_markers(
         row = {
             "marker_id": str(marker["marker_id"]),
             "field_xy_m": field_xy,
-            "image_uv": image_uv,
+            "image_uv_raw": image_uv_raw,
+            "image_uv_audit_space": image_uv_audit,
+            "image_uv": image_uv_audit,
             "reprojected_image_uv": reprojected_image_uv,
             "image_reprojection_error_px": image_reprojection_error_px,
             "projected_field_xy_m_unclamped": [float(projected_unclamped[0]), float(projected_unclamped[1])],
@@ -332,6 +377,7 @@ def _audit_camera_markers(
             "signed_y_error_m": float(projected_unclamped[1] - field_xy[1]),
             "field_error_m": float(np.linalg.norm(np.asarray(projected_unclamped) - np.asarray(field_xy))),
             "depth_band": _depth_band(field_xy[1], field_spec),
+            "projection_mode": projection_mode,
             "exact_edge_saturated": bool(
                 str(support["projection_quality"]) == "exact"
                 and _unexpected_edge_saturated(projected_unclamped, projected_clamped)
@@ -417,7 +463,7 @@ def _draw_camera_overlay(
 ) -> np.ndarray:
     canvas = image_bgr.copy()
     for row in rows:
-        clicked = row["image_uv"]
+        clicked = row.get("image_uv_audit_space") or row["image_uv"]
         u = int(round(float(clicked[0])))
         v = int(round(float(clicked[1])))
         if row["projection_quality"] == "exact":
@@ -470,9 +516,24 @@ def _build_marker_ransac_candidate(
     right_input_size_px: Dict[str, int],
     out_dir: Path,
     field_spec_path: Path,
+    camera_intrinsics_by_camera: Dict[str, Dict[str, Any]] | None,
+    projection_mode: str,
 ) -> Dict[str, Any]:
     def _camera_ransac(camera_key: str, uv_key: str) -> Dict[str, Any]:
         image_points = np.asarray([marker[uv_key] for marker in markers], dtype=np.float32)
+        if projection_mode == "undistorted_runtime_space":
+            intrinsics_payload = (camera_intrinsics_by_camera or {}).get(camera_key)
+            K, dist = parse_camera_intrinsics(intrinsics_payload)
+            if K is None or dist is None:
+                return {
+                    "status": "missing_camera_intrinsics",
+                    "inlier_marker_ids": [],
+                    "outlier_marker_ids": [str(marker["marker_id"]) for marker in markers],
+                }
+            image_points = np.asarray(
+                [undistort_point(tuple(point), K, dist) for point in image_points.tolist()],
+                dtype=np.float32,
+            )
         field_points = np.asarray([marker["field_xy_m"] for marker in markers], dtype=np.float32)
         if image_points.shape[0] < 4:
             return {
@@ -537,7 +598,17 @@ def _build_marker_ransac_candidate(
         },
         "left_camera": {
             "cone_ids": ordered_ids,
-            "image_points": [marker_map[cid]["left_uv"] for cid in ordered_ids],
+            "image_points": [
+                marker_map[cid]["left_uv"]
+                if projection_mode == "raw_image_space"
+                else list(
+                    undistort_point(
+                        tuple(marker_map[cid]["left_uv"]),
+                        *parse_camera_intrinsics((camera_intrinsics_by_camera or {}).get("left_camera")),
+                    )
+                )
+                for cid in ordered_ids
+            ],
             "field_points_m": [marker_map[cid]["field_xy_m"] for cid in ordered_ids],
             "image_size_px": {
                 "width_px": int(left_input_size_px["width_px"]),
@@ -546,7 +617,17 @@ def _build_marker_ransac_candidate(
         },
         "right_camera": {
             "cone_ids": ordered_ids,
-            "image_points": [marker_map[cid]["right_uv"] for cid in ordered_ids],
+            "image_points": [
+                marker_map[cid]["right_uv"]
+                if projection_mode == "raw_image_space"
+                else list(
+                    undistort_point(
+                        tuple(marker_map[cid]["right_uv"]),
+                        *parse_camera_intrinsics((camera_intrinsics_by_camera or {}).get("right_camera")),
+                    )
+                )
+                for cid in ordered_ids
+            ],
             "field_points_m": [marker_map[cid]["field_xy_m"] for cid in ordered_ids],
             "image_size_px": {
                 "width_px": int(right_input_size_px["width_px"]),
@@ -554,6 +635,11 @@ def _build_marker_ransac_candidate(
             },
         },
     }
+    if projection_mode == "undistorted_runtime_space":
+        candidate_payload["audit_geometry"] = {
+            "projection_mode": projection_mode,
+            "notes": ["Image points are exported in undistorted runtime space."],
+        }
     candidate_path = out_dir / "projection_audit_inlier_calibration_points.yaml"
     save_calibration_points(candidate_payload, candidate_path)
     candidate_solution = solve_field_calibration(candidate_path, field_spec_path)
@@ -631,6 +717,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--marker-payload", type=Path, default=None)
     parser.add_argument("--cone-layout", type=Path, default=None)
     parser.add_argument("--click-points", type=Path, default=None)
+    parser.add_argument("--camera-intrinsics", type=Path, default=None)
+    parser.add_argument(
+        "--projection-mode",
+        type=str,
+        choices=["auto", "raw_image_space", "undistorted_runtime_space"],
+        default="auto",
+    )
     parser.add_argument("--out-dir", type=Path, required=True)
 
     parser.add_argument("--left-image", type=Path, default=None)
@@ -648,6 +741,19 @@ def main(argv: List[str] | None = None) -> int:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     left_image, right_image, input_source = _resolve_images(args)
     calibration_payload = load_calibration_points_payload(args.calibration_points)
+    intrinsics_path = args.camera_intrinsics
+    if intrinsics_path is None:
+        candidate_intrinsics_path = args.calibration_points.parent / "camera_intrinsics.json"
+        if candidate_intrinsics_path.exists():
+            intrinsics_path = candidate_intrinsics_path
+    camera_intrinsics = _load_json(intrinsics_path) if intrinsics_path is not None and intrinsics_path.exists() else {}
+    projection_mode = _infer_projection_mode(
+        calibration_points_path=args.calibration_points,
+        explicit_mode=str(args.projection_mode),
+        has_camera_intrinsics=bool(camera_intrinsics),
+    )
+    if projection_mode == "undistorted_runtime_space" and not camera_intrinsics:
+        raise ValueError("Undistorted runtime audit mode requires camera intrinsics")
     if args.marker_payload is not None:
         marker_payload = load_marker_payload(args.marker_payload)
         marker_payload_source = {"marker_payload": str(args.marker_payload)}
@@ -664,7 +770,11 @@ def main(argv: List[str] | None = None) -> int:
         }
     field_spec = load_field_spec(args.field_spec)
     calibration = solve_field_calibration(args.calibration_points, args.field_spec)
-    support_reference = build_projection_support_reference(calibration_payload)
+    support_reference = build_projection_support_reference(
+        calibration_payload,
+        camera_intrinsics_by_camera=camera_intrinsics,
+        undistort=(projection_mode == "undistorted_runtime_space"),
+    )
 
     marker_field = marker_payload.get("field") or {}
     if marker_field:
@@ -681,6 +791,8 @@ def main(argv: List[str] | None = None) -> int:
         homography_img_to_field=left_h,
         field_spec=field_spec,
         support_reference=support_reference.get("left_camera"),
+        camera_intrinsics=camera_intrinsics.get("left_camera"),
+        projection_mode=projection_mode,
     )
     right_audit = _audit_camera_markers(
         camera_id="right",
@@ -688,6 +800,8 @@ def main(argv: List[str] | None = None) -> int:
         homography_img_to_field=right_h,
         field_spec=field_spec,
         support_reference=support_reference.get("right_camera"),
+        camera_intrinsics=camera_intrinsics.get("right_camera"),
+        projection_mode=projection_mode,
     )
 
     runtime_alignment = {
@@ -709,22 +823,45 @@ def main(argv: List[str] | None = None) -> int:
         right_input_size_px=runtime_alignment["right_input_size_px"],
         out_dir=args.out_dir,
         field_spec_path=args.field_spec,
+        camera_intrinsics_by_camera=camera_intrinsics,
+        projection_mode=projection_mode,
+    )
+
+    left_overlay_source = (
+        _undistort_image(left_image, camera_intrinsics.get("left_camera"))
+        if projection_mode == "undistorted_runtime_space"
+        else left_image
+    )
+    right_overlay_source = (
+        _undistort_image(right_image, camera_intrinsics.get("right_camera"))
+        if projection_mode == "undistorted_runtime_space"
+        else right_image
     )
 
     left_clicks_only = _draw_camera_overlay(
-        left_image,
+        left_overlay_source,
         left_audit["markers"],
         "Left Clicked Markers",
         show_reprojection=False,
     )
     right_clicks_only = _draw_camera_overlay(
-        right_image,
+        right_overlay_source,
         right_audit["markers"],
         "Right Clicked Markers",
         show_reprojection=False,
     )
-    left_overlay = _draw_camera_overlay(left_image, left_audit["markers"], "Left Projection Audit", show_reprojection=True)
-    right_overlay = _draw_camera_overlay(right_image, right_audit["markers"], "Right Projection Audit", show_reprojection=True)
+    left_overlay = _draw_camera_overlay(
+        left_overlay_source,
+        left_audit["markers"],
+        "Left Projection Audit",
+        show_reprojection=True,
+    )
+    right_overlay = _draw_camera_overlay(
+        right_overlay_source,
+        right_audit["markers"],
+        "Right Projection Audit",
+        show_reprojection=True,
+    )
     field_overlay = _draw_field_projection_audit(field_spec, left_audit["markers"], right_audit["markers"])
 
     left_clicks_only_path = args.out_dir / "left_clicked_markers.png"
@@ -745,6 +882,8 @@ def main(argv: List[str] | None = None) -> int:
             **input_source,
             "calibration_points": str(args.calibration_points),
             "field_spec": str(args.field_spec),
+            "projection_mode": projection_mode,
+            "camera_intrinsics": str(intrinsics_path) if intrinsics_path is not None and intrinsics_path.exists() else None,
             **marker_payload_source,
         },
         "solve_summary": calibration,
@@ -752,6 +891,14 @@ def main(argv: List[str] | None = None) -> int:
         "left_camera": left_audit,
         "right_camera": right_audit,
         "runtime_alignment": runtime_alignment,
+        "audit_geometry": {
+            "projection_mode": projection_mode,
+            "undistortion_applied": bool(projection_mode == "undistorted_runtime_space"),
+            "support_reference_coordinate_space": {
+                "left_camera": (support_reference.get("left_camera") or {}).get("coordinate_space"),
+                "right_camera": (support_reference.get("right_camera") or {}).get("coordinate_space"),
+            },
+        },
         "marker_ransac_candidate": ransac_candidate,
         "promotion_gate": {},
         "outputs": {

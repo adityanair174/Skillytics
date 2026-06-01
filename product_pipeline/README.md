@@ -36,7 +36,7 @@ cp /Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.
   /Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.yaml
 ```
 
-3. Edit `launch.local.yaml` with your current left/right video paths. Then run the canonical local launcher:
+3. Edit `launch.local.yaml` with your current left/right video paths. If you want seeded Team A / Team B identification, also set `team_seeds:` to your seed JSON. Then run the canonical local launcher:
 
 ```bash
 cd /Users/adityanair/Dev/skillytics
@@ -61,6 +61,63 @@ Large non-runtime assets are intentionally split away from the repo workspace:
 
 The helper scripts that still need those heavier assets now auto-resolve them from that Desktop archive. Use `FOOTY_VIDEOS_ADI_ROOT`, `SKILLYTICS_TEST_VIDEO_ROOT`, or `SKILLYTICS_BALL_TRAINING_ROOT` only when you want to override the default external root.
 
+## Seeded Team Identification
+
+The canonical team-identification path is now seeded and match-local.
+
+Recommended workflow:
+
+1. run the canonical pipeline once to produce a normal output bundle with `global_player_id`s
+2. generate a seed contact sheet:
+
+```bash
+python -m product_pipeline.seed_thumbnails \
+  --run /abs/path/output/game_001 \
+  --out /abs/path/output/game_001/team_seed_helper
+```
+
+3. use that contact sheet to author a small JSON with:
+   - `team_a_global_ids`
+   - `team_b_global_ids`
+   - optional `goalkeeper_global_ids`
+   - optional `non_player_global_ids`
+   - optional `holdout_labels`
+4. rerun the canonical pipeline with `--team-seeds /abs/path/team_seeds.json`
+
+Minimal seed JSON:
+
+```json
+{
+  "match_label": "game4_prokick_90s",
+  "team_a_global_ids": [1, 7, 14],
+  "team_b_global_ids": [3, 12, 19],
+  "goalkeeper_global_ids": [22, 30],
+  "non_player_global_ids": [40, 41]
+}
+```
+
+Optional holdout block:
+
+```json
+{
+  "holdout_labels": {
+    "team_a": [33, 45],
+    "team_b": [8, 21]
+  }
+}
+```
+
+Current behavior:
+
+- `team_a` and `team_b` seeds are required for the seeded path to run
+- goalkeeper and non-player IDs are excluded from team prototypes and team analytics
+- low-margin inferred labels can still render visually while being excluded from possession/pass rollups
+- no seed JSON means no team-identification artifact and no trusted team analytics surface
+
+Detailed canonical docs now live here:
+
+- [../wiki/core/team-identification.md](../wiki/core/team-identification.md)
+
 ## Low-Level Engine
 
 `product_pipeline.run_game` remains the system of record. Use it directly when you need explicit ad hoc control over every flag:
@@ -77,16 +134,35 @@ python -m product_pipeline.run_game \
   --output-dir /abs/path/output/game_001
 ```
 
+Optional additive flags:
+
+- `--ball-weights`
+- `--ball-model-name`
+- `--ball-config`
+- `--ball-proximity-m`
+- `--team-seeds`
+- `--skip-team-detection`
+
+If `--team-seeds` is not provided, the canonical run skips team identification entirely. It does not silently fall back to the older unsupervised jersey-color clustering path.
+
 ## Skillytics Brain V1
 
-The repo now includes a generated `brain/` layer for experiment memory plus a tracked `evidence/` seed set for canonical smoke manifests. This does not change the canonical run path and does not add a runtime dependency to `run_game.py`.
+The repo now includes a `brain/` layer that serves as the canonical decision-memory surface plus generated run memory. This does not change the canonical run path and does not add a runtime dependency to `run_game.py`.
 
-The canonical launcher now calls the brain refresh automatically after a successful run. For manual maintenance or backfills, use the commands directly:
+The canonical launcher now calls the brain refresh automatically after a successful run. If the local git hooks are installed, repo-local commits and merges also trigger a best-effort memory refresh through `scripts/sync_repo_memory.py`.
+
+For manual maintenance or backfills, use the commands directly:
 
 ```bash
 PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.brain_writer bootstrap
 PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.brain_writer record-run \
   --manifest /Users/adityanair/Dev/skillytics/output/smoke_30s/run_manifest.json
+```
+
+Full refresh of generated `brain/` pages plus gBrain:
+
+```bash
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.brain_writer sync-memory --embed-stale
 ```
 
 If gBrain is installed locally, import the generated pages with:
@@ -119,12 +195,20 @@ For Claude MCP usage in this repo, the launcher now lives at:
 
 The split of responsibility is:
 
-- `wiki/`: curated, canonical human knowledge
-- `brain/`: generated operational memory built from tracked manifests and selected wiki mirrors
+- `brain/decisions/`: canonical human-authored decision memory
+- `brain/sources/pipeline-runs/`: generated run memory from manifests
+- `brain/concepts/`: generated rollups and indexes
+- `wiki/`: backup/explainer documentation
 - `evidence/`: tracked canonical manifest seed set for smoke and validation runs
-- `gBrain`: optional retrieval/search layer on top of `brain/`, not the source of truth
+- `gBrain`: the main retrieval/query layer on top of `brain/`
 
-The current v1 brain mirrors a fixed allowlist of wiki pages and generates run pages plus rollups for calibration, model, and benchmark history.
+Important boundary:
+
+- `brain/` and `gBrain` are **auto-refreshed**, not self-improving
+- they do not make product decisions or promote experiments on their own
+- if project truth changes, update `brain/decisions/` first, then refresh gBrain, then update wiki backups as needed
+
+The current v1 brain keeps canonical decision pages in `brain/decisions/`, mirrors a fixed allowlist of wiki pages as backup/reference, and generates run pages plus rollups for calibration, model, and benchmark history.
 
 ## Calibration Notes
 
@@ -352,6 +436,19 @@ Each run writes:
 Additional 2D map artifacts:
 - `field_map_timeline.json`
 - `field_map_overlay.mp4`
+
+Optional additive outputs when the right inputs are provided:
+- `ball_timeline.json`
+- `game_analytics.json`
+- `team_identification.json`
+
+When seeded team identification succeeds, these extra fields now appear in `player_metrics.csv/json`:
+- `team_id`
+- `team_assignment_source`
+- `team_assignment_margin`
+- `is_core_player`
+
+`run_manifest.json` now also records a `team_identification` section so the difference between `ok`, `skipped_no_team_seeds`, and `skipped_by_flag` is explicit.
 
 `run_manifest.json` includes a `distance_quality` section with:
 - calibration gate status and RMSE values

@@ -68,6 +68,10 @@ def _build_field_positions_timeline(
                     "inside_anchor_hull": track.get("inside_anchor_hull"),
                     "distance_to_anchor_hull_px": track.get("distance_to_anchor_hull_px"),
                     "below_anchor_band_px": track.get("below_anchor_band_px"),
+                    "team_id": track.get("team_id"),
+                    "team_assignment_source": track.get("team_assignment_source"),
+                    "team_assignment_margin": track.get("team_assignment_margin"),
+                    "is_core_player": track.get("is_core_player"),
                 }
             )
 
@@ -96,8 +100,11 @@ def export_output_bundle(
     field_map_timeline: Dict[str, Any] | None,
     field_map_overlay_path: Path | None,
     manifest: Dict[str, Any],
+    field_map_timeline_polished: Dict[str, Any] | None = None,
+    field_map_overlay_debug_path: Path | None = None,
     ball_timeline: List[Dict[str, Any]] | None = None,
     game_analytics: Dict[str, Any] | None = None,
+    team_identification: Dict[str, Any] | None = None,
     field_positions_camera_filter: str | None = None,
     field_positions_allowed_projection_qualities: Iterable[str] | None = None,
 ) -> Dict[str, str]:
@@ -109,9 +116,11 @@ def export_output_bundle(
     timeline_path = output_dir / "global_tracks_timeline.json"
     field_positions_path = output_dir / "field_positions_timeline.json"
     field_map_timeline_path = output_dir / "field_map_timeline.json"
+    field_map_timeline_polished_path = output_dir / "field_map_timeline_polished.json"
     metrics_csv_path = output_dir / "player_metrics.csv"
     metrics_json_path = output_dir / "player_metrics.json"
     manifest_path = output_dir / "run_manifest.json"
+    team_identification_path = output_dir / "team_identification.json"
 
     _write_json(left_path, left_detections)
     _write_json(right_path, right_detections)
@@ -127,6 +136,8 @@ def export_output_bundle(
     _write_json(metrics_json_path, player_metrics)
     if field_map_timeline is not None:
         _write_json(field_map_timeline_path, field_map_timeline)
+    if field_map_timeline_polished is not None:
+        _write_json(field_map_timeline_polished_path, field_map_timeline_polished)
 
     _write_csv(
         map_csv_path,
@@ -146,6 +157,9 @@ def export_output_bundle(
     metrics_fieldnames = [
         "global_player_id",
         "team_id",
+        "team_assignment_source",
+        "team_assignment_margin",
+        "is_core_player",
         "frames_seen",
         "duration_s",
         "distance_m",
@@ -182,6 +196,8 @@ def export_output_bundle(
     analytics_path = output_dir / "game_analytics.json"
     if game_analytics is not None:
         _write_json(analytics_path, game_analytics)
+    if team_identification is not None:
+        _write_json(team_identification_path, team_identification)
 
     manifest["outputs"] = {
         "player_metrics_csv": str(metrics_csv_path),
@@ -196,12 +212,18 @@ def export_output_bundle(
     }
     if field_map_timeline is not None:
         manifest["outputs"]["field_map_timeline_json"] = str(field_map_timeline_path)
+    if field_map_timeline_polished is not None:
+        manifest["outputs"]["field_map_timeline_polished_json"] = str(field_map_timeline_polished_path)
     if field_map_overlay_path is not None:
         manifest["outputs"]["field_map_overlay_mp4"] = str(field_map_overlay_path)
+    if field_map_overlay_debug_path is not None:
+        manifest["outputs"]["field_map_overlay_debug_mp4"] = str(field_map_overlay_debug_path)
     if ball_timeline is not None:
         manifest["outputs"]["ball_timeline_json"] = str(ball_timeline_path)
     if game_analytics is not None:
         manifest["outputs"]["game_analytics_json"] = str(analytics_path)
+    if team_identification is not None:
+        manifest["outputs"]["team_identification_json"] = str(team_identification_path)
     manifest["required_outputs"] = REQUIRED_OUTPUTS
 
     _write_json(manifest_path, manifest)
@@ -209,6 +231,12 @@ def export_output_bundle(
     out = {name: str(output_dir / name) for name in REQUIRED_OUTPUTS}
     if field_map_timeline is not None:
         out["field_map_timeline.json"] = str(field_map_timeline_path)
+    if field_map_timeline_polished is not None:
+        out["field_map_timeline_polished.json"] = str(field_map_timeline_polished_path)
     if field_map_overlay_path is not None:
         out["field_map_overlay.mp4"] = str(field_map_overlay_path)
+    if field_map_overlay_debug_path is not None:
+        out["field_map_overlay_debug.mp4"] = str(field_map_overlay_debug_path)
+    if team_identification is not None:
+        out["team_identification.json"] = str(team_identification_path)
     return out

@@ -9,6 +9,7 @@ These decisions are intentionally explicit and should be treated as default prod
 3. Global identity is cross-camera association in shared metric field space.
 4. Player distance is computed in meters on field-plane coordinates.
 5. Output contract is JSON + CSV + overlay MP4 (+ field positions timeline).
+6. Team identification is seeded and match-local when a seed JSON is supplied; no-seed runs skip team ID instead of silently falling back to unsupervised clustering.
 
 ## Distance and Mapping
 

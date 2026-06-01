@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Dict, Tuple
 
 import cv2
@@ -12,6 +13,88 @@ from .pipeline_constants import (
     PROJECTION_QUALITY_UNSUPPORTED,
 )
 
+_LOW_SUPPORT_SCORE_THRESHOLD = 0.6
+_CLAMP_DELTA_THRESHOLD_M = 0.05
+
+
+@dataclass(frozen=True)
+class ImagePointTransform:
+    mode: str
+    K: np.ndarray | None = None
+    dist: np.ndarray | None = None
+    P: np.ndarray | None = None
+
+    @property
+    def coordinate_space(self) -> str:
+        if self.mode == "none":
+            return "raw_image_space"
+        if self.mode == "fisheye":
+            return "fisheye_undistorted_candidate_space"
+        return "undistorted_runtime_space"
+
+
+def _require_intrinsic_array(payload: Dict[str, Any] | None, key: str) -> np.ndarray:
+    if not payload or key not in payload:
+        raise ValueError(f"Missing {key} for image point transform")
+    return np.asarray(payload[key], dtype=np.float64)
+
+
+def make_image_point_transform(
+    mode: str,
+    camera_intrinsics: Dict[str, Any] | None = None,
+    *,
+    fisheye_balance: float | None = None,
+) -> ImagePointTransform:
+    mode = str(mode or "none").lower()
+    if mode == "none":
+        return ImagePointTransform(mode="none")
+    if mode == "pinhole":
+        K = _require_intrinsic_array(camera_intrinsics, "K")
+        dist = _require_intrinsic_array(camera_intrinsics, "dist")
+        return ImagePointTransform(mode="pinhole", K=K, dist=dist, P=K)
+    if mode == "fisheye":
+        K = _require_intrinsic_array(camera_intrinsics, "fisheye_K")
+        dist = _require_intrinsic_array(camera_intrinsics, "fisheye_D")
+        if camera_intrinsics and "newK_P" in camera_intrinsics:
+            P = np.asarray(camera_intrinsics["newK_P"], dtype=np.float64)
+        else:
+            image_size = (camera_intrinsics or {}).get("image_size_px") or {}
+            width = int(image_size.get("width_px", 0) or 0)
+            height = int(image_size.get("height_px", 0) or 0)
+            if width <= 0 or height <= 0:
+                raise ValueError("Missing newK_P or image_size_px for fisheye image point transform")
+            P = cv2.fisheye.estimateNewCameraMatrixForUndistortRectify(
+                K,
+                dist.reshape(-1, 1),
+                (width, height),
+                np.eye(3, dtype=np.float64),
+                balance=float(
+                    fisheye_balance
+                    if fisheye_balance is not None
+                    else (camera_intrinsics or {}).get("balance", 0.0)
+                ),
+            )
+        return ImagePointTransform(mode="fisheye", K=K, dist=dist, P=P)
+    raise ValueError(f"Unsupported undistort mode: {mode}")
+
+
+def transform_points(points_xy: np.ndarray, transform: ImagePointTransform | None) -> np.ndarray:
+    points = np.asarray(points_xy, dtype=np.float64).reshape(-1, 1, 2)
+    if transform is None or transform.mode == "none":
+        return points.reshape(-1, 2).astype(np.float32)
+    if transform.mode == "pinhole":
+        undist = cv2.undistortPoints(points, transform.K, transform.dist, P=transform.P)
+        return undist.reshape(-1, 2).astype(np.float32)
+    if transform.mode == "fisheye":
+        undist = cv2.fisheye.undistortPoints(points, transform.K, transform.dist.reshape(-1, 1), P=transform.P)
+        return undist.reshape(-1, 2).astype(np.float32)
+    raise ValueError(f"Unsupported image point transform mode: {transform.mode}")
+
+
+def transform_point(point_xy: Tuple[float, float], transform: ImagePointTransform | None) -> Tuple[float, float]:
+    out = transform_points(np.asarray([point_xy], dtype=np.float32), transform)
+    return float(out[0, 0]), float(out[0, 1])
+
 
 def undistort_point(
     point_xy: Tuple[float, float],
@@ -22,6 +105,17 @@ def undistort_point(
     pts = np.asarray([[[float(point_xy[0]), float(point_xy[1])]]], dtype=np.float64)
     undist = cv2.undistortPoints(pts, camera_matrix, dist_coeffs, P=camera_matrix)
     return float(undist[0, 0, 0]), float(undist[0, 0, 1])
+
+
+def undistort_points(
+    points_xy: np.ndarray,
+    camera_matrix: np.ndarray,
+    dist_coeffs: np.ndarray,
+) -> np.ndarray:
+    """Remove lens distortion from an ``Nx2`` array of pixel coordinates."""
+    pts = np.asarray(points_xy, dtype=np.float64).reshape(-1, 1, 2)
+    undist = cv2.undistortPoints(pts, camera_matrix, dist_coeffs, P=camera_matrix)
+    return undist.reshape(-1, 2).astype(np.float32)
 
 
 def parse_camera_intrinsics(
@@ -48,18 +142,37 @@ def clamp_to_field(xy_m: Tuple[float, float], field_spec: FieldSpec) -> Tuple[fl
     return x, y
 
 
-def build_projection_support_reference(calibration_points_payload: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+def build_projection_support_reference(
+    calibration_points_payload: Dict[str, Any],
+    *,
+    camera_intrinsics_by_camera: Dict[str, Dict[str, Any]] | None = None,
+    undistort: bool = False,
+    undistort_mode: str | None = None,
+    image_point_transforms_by_camera: Dict[str, ImagePointTransform] | None = None,
+) -> Dict[str, Dict[str, Any]]:
     out: Dict[str, Dict[str, Any]] = {}
+    if undistort_mode is None:
+        undistort_mode = "pinhole" if undistort else "none"
     for camera_key in ("left_camera", "right_camera"):
         camera_payload = calibration_points_payload.get(camera_key) or {}
         image_points = np.asarray(camera_payload.get("image_points") or [], dtype=np.float32)
         if image_points.shape[0] < 3:
             continue
+        transform = (image_point_transforms_by_camera or {}).get(camera_key)
+        if transform is None:
+            intrinsics_payload = (camera_intrinsics_by_camera or {}).get(camera_key)
+            transform = make_image_point_transform(undistort_mode, intrinsics_payload)
+        if transform.mode != "none":
+            image_points = transform_points(image_points, transform)
+        coordinate_space = transform.coordinate_space
         hull = cv2.convexHull(image_points.reshape(-1, 1, 2))
         out[camera_key] = {
             "hull_px": hull,
             "max_anchor_y_px": float(np.max(image_points[:, 1])),
             "min_anchor_y_px": float(np.min(image_points[:, 1])),
+            "coordinate_space": coordinate_space,
+            "undistortion_applied": bool(transform.mode != "none"),
+            "undistort_mode": transform.mode,
         }
     return out
 
@@ -124,15 +237,21 @@ def project_detections_to_field(
     clamp: bool = True,
     support_reference: Dict[str, Any] | None = None,
     camera_intrinsics: Dict[str, Any] | None = None,
+    image_point_transform: ImagePointTransform | None = None,
 ) -> Dict[str, Any]:
     """Project pixel detections to field coordinates.
 
-    If *camera_intrinsics* is provided (with keys ``K`` and ``dist``),
-    each ``bottom_center_px`` is undistorted before projection through
-    the homography.  This removes barrel/pincushion distortion and
-    dramatically improves accuracy at the frame edges.
+    If *image_point_transform* is provided, each ``bottom_center_px`` is
+    transformed into the same image coordinate space as the calibration YAML
+    before projection through the homography.  The legacy *camera_intrinsics*
+    argument is retained as pinhole undistortion compatibility.
     """
-    K, dist = parse_camera_intrinsics(camera_intrinsics)
+    if image_point_transform is None:
+        K, dist = parse_camera_intrinsics(camera_intrinsics)
+        if K is not None and dist is not None:
+            image_point_transform = ImagePointTransform(mode="pinhole", K=K, dist=dist, P=K)
+        else:
+            image_point_transform = ImagePointTransform(mode="none")
 
     frames = detections.get("frames", [])
     for frame in frames:
@@ -148,23 +267,34 @@ def project_detections_to_field(
                 track["projection_quality"] = None
                 track["projection_support_score"] = None
                 continue
-            # Undistort pixel position if intrinsics are available
+            # Transform pixel position if a projection-space transform is configured.
             px, py = float(bc[0]), float(bc[1])
-            if K is not None and dist is not None:
-                px, py = undistort_point((px, py), K, dist)
+            if image_point_transform.mode != "none":
+                px, py = transform_point((px, py), image_point_transform)
+            track["projection_input_px"] = [float(px), float(py)]
+            track["projection_undistort_mode"] = image_point_transform.mode
             projected = project_point_to_field((px, py), homography_img_to_field)
             track["field_xy_m_unclamped"] = [float(projected[0]), float(projected[1])]
             if clamp:
                 projected = clamp_to_field(projected, field_spec)
             track["field_xy_m"] = [float(projected[0]), float(projected[1])]
             if support_reference is not None:
-                # Support classification uses the original (distorted) pixel
-                # coordinates because the anchor hull is in distorted space.
+                # Support classification must happen in the same coordinate
+                # space as the calibration anchor hull.
+                support_coordinate_space = str(support_reference.get("coordinate_space") or "raw_image_space")
+                support_point = (
+                    (float(bc[0]), float(bc[1]))
+                    if support_coordinate_space == "raw_image_space"
+                    else (float(px), float(py))
+                )
                 support = classify_projection_support(
-                    (float(bc[0]), float(bc[1])),
+                    support_point,
                     support_reference,
                 )
                 track.update(support)
+                track["projection_support_coordinate_space"] = str(
+                    support_reference.get("coordinate_space") or "raw_image_space"
+                )
     return detections
 
 
@@ -172,17 +302,60 @@ def summarize_projection_support(
     detections_by_camera: Dict[str, Dict[str, Any]],
     field_spec: FieldSpec,
 ) -> Dict[str, Any]:
-    per_camera: Dict[str, Dict[str, int]] = {}
+    def _depth_band(y_m: float) -> str:
+        if y_m <= (field_spec.width_m / 3.0):
+            return "near"
+        if y_m <= (2.0 * field_spec.width_m / 3.0):
+            return "mid"
+        return "far_lower_band"
+
+    def _new_band_stats() -> Dict[str, Any]:
+        return {
+            "person_tracks": 0,
+            "exact_count": 0,
+            "degraded_count": 0,
+            "unsupported_count": 0,
+            "clamped_count": 0,
+            "low_support_count": 0,
+        }
+
+    def _finalize_band_stats(stats: Dict[str, Any]) -> Dict[str, Any]:
+        total = int(stats["person_tracks"])
+        stats["exact_pct"] = _pct(int(stats["exact_count"]), total)
+        stats["degraded_pct"] = _pct(int(stats["degraded_count"]), total)
+        stats["unsupported_pct"] = _pct(int(stats["unsupported_count"]), total)
+        stats["clamped_pct"] = _pct(int(stats["clamped_count"]), total)
+        stats["low_support_pct"] = _pct(int(stats["low_support_count"]), total)
+        return stats
+
+    def _pct(count: int, total: int) -> float | None:
+        if total <= 0:
+            return None
+        return float(count * 100.0 / total)
+
+    per_camera: Dict[str, Dict[str, Any]] = {}
     total_person_tracks = 0
     exact_count = 0
     degraded_count = 0
     unsupported_count = 0
     edge_saturated_count = 0
+    clamped_count = 0
+    low_support_count = 0
+    global_depth_bands = {name: _new_band_stats() for name in ("near", "mid", "far_lower_band")}
 
     for camera_id, detections in detections_by_camera.items():
-        stats = {
+        stats: Dict[str, Any] = {
             "person_tracks": 0,
             "outside_hull_count": 0,
+            "exact_count": 0,
+            "degraded_count": 0,
+            "unsupported_count": 0,
+            "edge_saturated_count": 0,
+            "clamped_count": 0,
+            "low_support_count": 0,
+            "support_score_sum": 0.0,
+            "support_score_samples": 0,
+            "by_depth_band": {name: _new_band_stats() for name in ("near", "mid", "far_lower_band")},
         }
         for frame in detections.get("frames", []):
             for track in frame.get("tracks", []):
@@ -193,19 +366,44 @@ def summarize_projection_support(
                     continue
                 stats["person_tracks"] += 1
                 total_person_tracks += 1
+                y_m = float(field_xy[1])
+                depth_band = _depth_band(y_m)
+                band_stats = stats["by_depth_band"][depth_band]
+                global_band_stats = global_depth_bands[depth_band]
+                band_stats["person_tracks"] += 1
+                global_band_stats["person_tracks"] += 1
                 if track.get("inside_anchor_hull") is False:
                     stats["outside_hull_count"] += 1
 
                 quality = str(track.get("projection_quality") or "exact")
                 if quality == "exact":
                     exact_count += 1
+                    stats["exact_count"] += 1
+                    band_stats["exact_count"] += 1
+                    global_band_stats["exact_count"] += 1
                 elif quality == "degraded":
                     degraded_count += 1
+                    stats["degraded_count"] += 1
+                    band_stats["degraded_count"] += 1
+                    global_band_stats["degraded_count"] += 1
                 else:
                     unsupported_count += 1
+                    stats["unsupported_count"] += 1
+                    band_stats["unsupported_count"] += 1
+                    global_band_stats["unsupported_count"] += 1
+
+                support_score = track.get("projection_support_score")
+                if support_score is not None:
+                    score = float(support_score)
+                    stats["support_score_sum"] += score
+                    stats["support_score_samples"] += 1
+                    if score < _LOW_SUPPORT_SCORE_THRESHOLD:
+                        low_support_count += 1
+                        stats["low_support_count"] += 1
+                        band_stats["low_support_count"] += 1
+                        global_band_stats["low_support_count"] += 1
 
                 x_m = float(field_xy[0])
-                y_m = float(field_xy[1])
                 if (
                     abs(x_m - 0.0) <= 1e-6
                     or abs(x_m - float(field_spec.length_m)) <= 1e-6
@@ -213,28 +411,120 @@ def summarize_projection_support(
                     or abs(y_m - float(field_spec.width_m)) <= 1e-6
                 ):
                     edge_saturated_count += 1
+                    stats["edge_saturated_count"] += 1
 
+                unclamped_xy = track.get("field_xy_m_unclamped")
+                if unclamped_xy:
+                    clamp_delta_m = float(
+                        np.linalg.norm(
+                            np.asarray(unclamped_xy, dtype=np.float64)
+                            - np.asarray(field_xy, dtype=np.float64)
+                        )
+                    )
+                    if clamp_delta_m > _CLAMP_DELTA_THRESHOLD_M:
+                        clamped_count += 1
+                        stats["clamped_count"] += 1
+                        band_stats["clamped_count"] += 1
+                        global_band_stats["clamped_count"] += 1
+
+        camera_total = int(stats["person_tracks"])
+        stats["outside_hull_pct"] = _pct(int(stats["outside_hull_count"]), camera_total)
+        stats["exact_pct"] = _pct(int(stats["exact_count"]), camera_total)
+        stats["degraded_pct"] = _pct(int(stats["degraded_count"]), camera_total)
+        stats["unsupported_pct"] = _pct(int(stats["unsupported_count"]), camera_total)
+        stats["edge_saturated_pct"] = _pct(int(stats["edge_saturated_count"]), camera_total)
+        stats["clamped_pct"] = _pct(int(stats["clamped_count"]), camera_total)
+        stats["low_support_pct"] = _pct(int(stats["low_support_count"]), camera_total)
+        stats["mean_support_score"] = (
+            float(stats["support_score_sum"]) / max(int(stats["support_score_samples"]), 1)
+            if int(stats["support_score_samples"]) > 0
+            else None
+        )
+        stats.pop("support_score_sum", None)
+        stats["by_depth_band"] = {
+            band_name: _finalize_band_stats(band_stats)
+            for band_name, band_stats in stats["by_depth_band"].items()
+        }
         per_camera[camera_id] = stats
-
-    def _pct(count: int, total: int) -> float | None:
-        if total <= 0:
-            return None
-        return float(count * 100.0 / total)
 
     left_total = int(per_camera.get("left", {}).get("person_tracks", 0))
     right_total = int(per_camera.get("right", {}).get("person_tracks", 0))
+    left_exact_pct = per_camera.get("left", {}).get("exact_pct")
+    right_exact_pct = per_camera.get("right", {}).get("exact_pct")
+    weaker_camera = None
+    comparable_cameras = [
+        camera_id
+        for camera_id, stats in per_camera.items()
+        if int(stats.get("person_tracks", 0)) > 0 and stats.get("exact_pct") is not None
+    ]
+    if comparable_cameras:
+        weaker_camera = min(
+            comparable_cameras,
+            key=lambda camera_id: (
+                float(per_camera[camera_id].get("exact_pct") or 0.0),
+                -float(per_camera[camera_id].get("unsupported_pct") or 0.0),
+            ),
+        )
+
+    risk_flags: list[str] = []
+    for camera_id, stats in per_camera.items():
+        unsupported_pct = float(stats.get("unsupported_pct") or 0.0)
+        exact_pct = float(stats.get("exact_pct") or 0.0)
+        low_support_pct = float(stats.get("low_support_pct") or 0.0)
+        clamped_pct = float(stats.get("clamped_pct") or 0.0)
+        if unsupported_pct >= 35.0:
+            risk_flags.append(f"{camera_id}_high_unsupported_rate")
+        if exact_pct <= 50.0:
+            risk_flags.append(f"{camera_id}_low_exact_rate")
+        if low_support_pct >= 20.0:
+            risk_flags.append(f"{camera_id}_high_low_support_rate")
+        if clamped_pct >= 5.0:
+            risk_flags.append(f"{camera_id}_high_clamp_rate")
+        far_lower_band = (stats.get("by_depth_band") or {}).get("far_lower_band") or {}
+        if float(far_lower_band.get("unsupported_pct") or 0.0) >= 35.0:
+            risk_flags.append(f"{camera_id}_far_lower_band_high_unsupported_rate")
+    if left_exact_pct is not None and right_exact_pct is not None:
+        if float(left_exact_pct) - float(right_exact_pct) >= 10.0:
+            risk_flags.append("right_camera_exact_rate_gap")
+        elif float(right_exact_pct) - float(left_exact_pct) >= 10.0:
+            risk_flags.append("left_camera_exact_rate_gap")
+
+    global_depth_bands = {
+        band_name: _finalize_band_stats(band_stats)
+        for band_name, band_stats in global_depth_bands.items()
+    }
+    weaker_camera_gap_pct = None
+    if left_exact_pct is not None and right_exact_pct is not None:
+        weaker_camera_gap_pct = float(abs(float(left_exact_pct) - float(right_exact_pct)))
+
     return {
         "left_outside_hull_pct": _pct(int(per_camera.get("left", {}).get("outside_hull_count", 0)), left_total),
         "right_outside_hull_pct": _pct(int(per_camera.get("right", {}).get("outside_hull_count", 0)), right_total),
         "edge_saturated_pct": _pct(edge_saturated_count, total_person_tracks),
+        "clamped_projection_pct": _pct(clamped_count, total_person_tracks),
+        "low_support_pct": _pct(low_support_count, total_person_tracks),
         "exact_pct": _pct(exact_count, total_person_tracks),
         "degraded_pct": _pct(degraded_count, total_person_tracks),
         "unsupported_pct": _pct(unsupported_count, total_person_tracks),
+        "left_exact_pct": per_camera.get("left", {}).get("exact_pct"),
+        "right_exact_pct": per_camera.get("right", {}).get("exact_pct"),
+        "left_degraded_pct": per_camera.get("left", {}).get("degraded_pct"),
+        "right_degraded_pct": per_camera.get("right", {}).get("degraded_pct"),
+        "left_unsupported_pct": per_camera.get("left", {}).get("unsupported_pct"),
+        "right_unsupported_pct": per_camera.get("right", {}).get("unsupported_pct"),
+        "left_clamped_pct": per_camera.get("left", {}).get("clamped_pct"),
+        "right_clamped_pct": per_camera.get("right", {}).get("clamped_pct"),
         "left_person_tracks": left_total,
         "right_person_tracks": right_total,
         "total_person_tracks": int(total_person_tracks),
+        "per_camera": per_camera,
+        "by_depth_band": global_depth_bands,
+        "weaker_camera": weaker_camera,
+        "weaker_camera_exact_rate_gap_pct": weaker_camera_gap_pct,
+        "risk_flags": list(dict.fromkeys(risk_flags)),
         "notes": [
             "Exact metric mapping is only trusted inside the calibrated upper/mid support region.",
             "Degraded and unsupported projections are kept for display diagnostics, not exact field truth.",
+            "Depth-band summaries expose whether the lower field remains the dominant trust bottleneck.",
         ],
     }

@@ -18,7 +18,7 @@ def test_fuse_picks_higher_confidence():
     right = {
         "frames": [
             {"frame_index": 0, "camera_id": "right", "ball_detected": True, "ball_xy_m": [11, 11], "score": 0.9, "source": "detection", "mode": "visible"},
-            {"frame_index": 1, "camera_id": "right", "ball_detected": True, "ball_xy_m": [12, 12], "score": 0.7, "source": "detection", "mode": "visible"},
+            {"frame_index": 1, "camera_id": "right", "ball_detected": True, "ball_xy_m": [11.5, 11.5], "score": 0.7, "source": "detection", "mode": "visible"},
         ],
     }
 

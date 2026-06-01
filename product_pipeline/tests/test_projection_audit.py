@@ -41,6 +41,8 @@ def test_projection_audit_exports_report_and_overlays(tmp_path: Path) -> None:
     report = json.loads((out_dir / "projection_audit.json").read_text(encoding="utf-8"))
     assert report["marker_count"] == 4
     assert report["runtime_alignment"]["left_image_size_matches_calibration"] is True
+    assert report["inputs"]["projection_mode"] == "raw_image_space"
+    assert report["audit_geometry"]["undistortion_applied"] is False
     assert report["left_camera"]["summary"]["supported_region"]["median_field_error_m"] < 1e-4
     assert report["left_camera"]["summary"]["by_depth_band"]["far_lower_band"]["marker_count"] == 2
     assert report["promotion_gate"]["accepted"] is True
@@ -161,3 +163,50 @@ def test_projection_audit_accepts_ui_click_payload_with_cone_layout(tmp_path: Pa
     assert report["inputs"]["click_points"] == str(click_points_path)
     assert report["left_camera"]["summary"]["supported_region"]["median_field_error_m"] < 1e-4
     assert report["marker_ransac_candidate"]["candidate_exported"] is True
+
+
+def test_projection_audit_supports_undistorted_runtime_space(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    out_dir = tmp_path / "projection_audit_undistorted"
+    intrinsics_path = tmp_path / "camera_intrinsics.json"
+    intrinsics = {
+        "left_camera": {
+            "K": [[300.0, 0.0, 160.0], [0.0, 300.0, 120.0], [0.0, 0.0, 1.0]],
+            "dist": [-0.15, 0.0, 0.0, 0.0, 0.0],
+        },
+        "right_camera": {
+            "K": [[300.0, 0.0, 160.0], [0.0, 300.0, 120.0], [0.0, 0.0, 1.0]],
+            "dist": [-0.15, 0.0, 0.0, 0.0, 0.0],
+        },
+    }
+    intrinsics_path.write_text(json.dumps(intrinsics), encoding="utf-8")
+
+    rc = main(
+        [
+            "--left-video",
+            str(root / "samples" / "tiny_left.mp4"),
+            "--right-video",
+            str(root / "samples" / "tiny_right.mp4"),
+            "--frame-index",
+            "0",
+            "--calibration-points",
+            str(root / "samples" / "tiny_calibration_points.yaml"),
+            "--field-spec",
+            str(root / "calibration" / "field_template.yaml"),
+            "--marker-payload",
+            str(root / "samples" / "tiny_projection_markers.yaml"),
+            "--camera-intrinsics",
+            str(intrinsics_path),
+            "--projection-mode",
+            "undistorted_runtime_space",
+            "--out-dir",
+            str(out_dir),
+        ]
+    )
+
+    assert rc == 0
+    report = json.loads((out_dir / "projection_audit.json").read_text(encoding="utf-8"))
+    assert report["inputs"]["projection_mode"] == "undistorted_runtime_space"
+    assert report["audit_geometry"]["undistortion_applied"] is True
+    assert report["audit_geometry"]["support_reference_coordinate_space"]["left_camera"] == "undistorted_runtime_space"
+    assert report["left_camera"]["markers"][0]["image_uv_raw"] != report["left_camera"]["markers"][0]["image_uv_audit_space"]

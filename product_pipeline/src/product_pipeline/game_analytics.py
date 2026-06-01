@@ -1,9 +1,24 @@
 from __future__ import annotations
 
-from collections import defaultdict
-from typing import Any, Dict, List, Optional, Tuple
+from collections import Counter, defaultdict
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
+
+from .pipeline_constants import FIELD_MAP_POLISHED_TRUST_STATES
+from .team_detection import TEAM_ANALYTICS_IDS
+
+
+def _allowed_trust_states(allowed_trust_states: Iterable[str] | None) -> set[str] | None:
+    if allowed_trust_states is None:
+        return {str(value) for value in FIELD_MAP_POLISHED_TRUST_STATES}
+    return {str(value) for value in allowed_trust_states}
+
+
+def _is_competitive_team_label(value: Any) -> bool:
+    if value in TEAM_ANALYTICS_IDS:
+        return True
+    return isinstance(value, int)
 
 
 def compute_possession_and_touches(
@@ -11,48 +26,77 @@ def compute_possession_and_touches(
     field_map_timeline: Dict[str, Any],
     proximity_m: float = 2.0,
     min_possession_frames: int = 3,
+    allowed_trust_states: Iterable[str] | None = None,
 ) -> Dict[str, Any]:
-    """Compute ball possession and touch events from ball + player position timelines.
-
-    Returns:
-        {
-            "player_possession": {global_player_id: {"frames": int, "time_s": float, "touches": int}},
-            "team_possession": {team_id: {"frames": int, "pct": float}},
-            "touch_events": [{frame, player_id, ball_xy_m, player_xy_m}],
-        }
-    """
+    """Compute trusted possession segments and touch events."""
     field_frames = field_map_timeline.get("frames", [])
+    allowed_trust = _allowed_trust_states(allowed_trust_states)
 
-    # Index player positions by aligned_frame_index
     players_by_frame: Dict[int, List[Dict[str, Any]]] = {}
     for frame in field_frames:
         afi = int(frame.get("aligned_frame_index", -1))
-        players_by_frame[afi] = list(frame.get("players", []))
+        players: List[Dict[str, Any]] = []
+        for player in frame.get("players", []):
+            trust_state = player.get("trust_state")
+            if allowed_trust is not None and trust_state is not None and str(trust_state) not in allowed_trust:
+                continue
+            players.append(player)
+        players_by_frame[afi] = players
 
     player_possession_frames: Dict[int, int] = defaultdict(int)
     touch_events: List[Dict[str, Any]] = []
-    prev_possessor: Optional[int] = None
     frames_with_ball = 0
+    rejected_short_segments = 0
+
+    current_segment: List[Dict[str, Any]] = []
+    confirmed_prev_possessor: Optional[int] = None
+
+    def _flush_segment() -> None:
+        nonlocal current_segment, confirmed_prev_possessor, rejected_short_segments
+        if not current_segment:
+            return
+        segment_len = len(current_segment)
+        gid = int(current_segment[0]["player_id"])
+        if segment_len < int(min_possession_frames):
+            rejected_short_segments += 1
+            current_segment = []
+            return
+
+        player_possession_frames[gid] += segment_len
+        if confirmed_prev_possessor != gid:
+            first = current_segment[0]
+            touch_events.append(
+                {
+                    "aligned_frame_index": int(first["aligned_frame_index"]),
+                    "segment_end_frame": int(current_segment[-1]["aligned_frame_index"]),
+                    "segment_length_frames": int(segment_len),
+                    "player_id": gid,
+                    "ball_xy_m": list(first["ball_xy_m"]),
+                    "player_xy_m": list(first["player_xy_m"]),
+                    "distance_m": float(first["distance_m"]),
+                }
+            )
+        confirmed_prev_possessor = gid
+        current_segment = []
 
     for ball_frame in ball_timeline:
         if not ball_frame.get("ball_detected", False):
-            prev_possessor = None
+            _flush_segment()
             continue
 
         afi = int(ball_frame.get("aligned_frame_index", -1))
         ball_xy = ball_frame.get("ball_xy_m")
         if not ball_xy:
-            prev_possessor = None
+            _flush_segment()
             continue
 
-        ball_pos = np.array(ball_xy, dtype=np.float64)
-        players = players_by_frame.get(afi, [])
         frames_with_ball += 1
+        ball_pos = np.asarray(ball_xy, dtype=np.float64)
+        players = players_by_frame.get(afi, [])
 
-        # Find nearest player
-        best_gid = None
+        best_gid: Optional[int] = None
         best_dist = float("inf")
-        best_player_xy = None
+        best_player_xy: List[float] | None = None
 
         for player in players:
             gid = player.get("global_player_id")
@@ -60,127 +104,242 @@ def compute_possession_and_touches(
             py = player.get("y_m")
             if gid is None or px is None or py is None:
                 continue
-            player_pos = np.array([px, py], dtype=np.float64)
+            player_pos = np.asarray([px, py], dtype=np.float64)
             dist = float(np.linalg.norm(ball_pos - player_pos))
             if dist < best_dist:
                 best_dist = dist
                 best_gid = int(gid)
                 best_player_xy = [float(px), float(py)]
 
-        if best_gid is not None and best_dist <= proximity_m:
-            player_possession_frames[best_gid] += 1
+        if best_gid is None or best_dist > float(proximity_m):
+            _flush_segment()
+            continue
 
-            # Touch = possession changes to this player
-            if prev_possessor != best_gid:
-                touch_events.append({
-                    "aligned_frame_index": afi,
-                    "player_id": best_gid,
-                    "ball_xy_m": [float(ball_pos[0]), float(ball_pos[1])],
-                    "player_xy_m": best_player_xy,
-                    "distance_m": float(best_dist),
-                })
-            prev_possessor = best_gid
-        else:
-            prev_possessor = None
+        candidate = {
+            "aligned_frame_index": afi,
+            "player_id": best_gid,
+            "ball_xy_m": [float(ball_pos[0]), float(ball_pos[1])],
+            "player_xy_m": best_player_xy,
+            "distance_m": float(best_dist),
+        }
+
+        if current_segment:
+            previous = current_segment[-1]
+            expected_next = int(previous["aligned_frame_index"]) + 1
+            if previous["player_id"] != best_gid or afi != expected_next:
+                _flush_segment()
+        current_segment.append(candidate)
+
+    _flush_segment()
 
     return {
         "player_possession": dict(player_possession_frames),
         "touch_events": touch_events,
         "frames_with_ball": frames_with_ball,
+        "rejected_short_segments": int(rejected_short_segments),
     }
 
 
 def detect_passes(
     touch_events: List[Dict[str, Any]],
-    team_map: Dict[int, int],
+    team_map: Dict[int, Any],
+    min_pass_distance_m: float = 1.0,
+    max_pass_gap_frames: int = 45,
+    long_ball_min_distance_m: float = 12.0,
+    max_long_ball_gap_frames: int = 90,
+    max_pass_distance_m: float = 25.0,
 ) -> List[Dict[str, Any]]:
-    """Detect passes from consecutive touch events.
+    passes, _ = detect_passes_with_stats(
+        touch_events=touch_events,
+        team_map=team_map,
+        min_pass_distance_m=min_pass_distance_m,
+        max_pass_gap_frames=max_pass_gap_frames,
+        long_ball_min_distance_m=long_ball_min_distance_m,
+        max_long_ball_gap_frames=max_long_ball_gap_frames,
+        max_pass_distance_m=max_pass_distance_m,
+    )
+    return passes
 
-    A pass = player A touches ball, then player B touches ball.
-    If same team -> successful pass. Different team -> turnover.
-    """
+
+def detect_passes_with_stats(
+    touch_events: List[Dict[str, Any]],
+    team_map: Dict[int, Any],
+    min_pass_distance_m: float = 1.0,
+    max_pass_gap_frames: int = 45,
+    long_ball_min_distance_m: float = 12.0,
+    max_long_ball_gap_frames: int = 90,
+    max_pass_distance_m: float = 25.0,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Detect only plausible passes from consecutive trusted touch events."""
     passes: List[Dict[str, Any]] = []
+    rejected: Dict[str, int] = defaultdict(int)
 
     for i in range(1, len(touch_events)):
         prev = touch_events[i - 1]
         curr = touch_events[i]
 
-        from_player = prev["player_id"]
-        to_player = curr["player_id"]
-
+        from_player = int(prev["player_id"])
+        to_player = int(curr["player_id"])
         if from_player == to_player:
+            rejected["same_player"] += 1
+            continue
+
+        frame_gap = int(curr["aligned_frame_index"]) - int(prev["aligned_frame_index"])
+        if frame_gap <= 0:
+            rejected["non_monotonic_frames"] += 1
+            continue
+
+        from_xy = np.asarray(prev.get("ball_xy_m", [0, 0]), dtype=np.float64)
+        to_xy = np.asarray(curr.get("ball_xy_m", [0, 0]), dtype=np.float64)
+        distance = float(np.linalg.norm(to_xy - from_xy))
+
+        if distance < float(min_pass_distance_m):
+            rejected["micro_distance"] += 1
+            continue
+        if distance > float(max_pass_distance_m):
+            rejected["beyond_max_distance"] += 1
+            continue
+
+        pass_type = "long_ball" if distance >= float(long_ball_min_distance_m) else "standard"
+        max_gap = int(max_long_ball_gap_frames) if pass_type == "long_ball" else int(max_pass_gap_frames)
+        if frame_gap > max_gap:
+            rejected["excessive_gap"] += 1
             continue
 
         from_team = team_map.get(from_player)
         to_team = team_map.get(to_player)
-        same_team = from_team is not None and from_team == to_team
+        if not _is_competitive_team_label(from_team):
+            from_team = None
+        if not _is_competitive_team_label(to_team):
+            to_team = None
+        same_team: bool | None = None
+        if from_team is not None and to_team is not None:
+            same_team = from_team == to_team
 
-        from_xy = np.array(prev.get("ball_xy_m", [0, 0]), dtype=np.float64)
-        to_xy = np.array(curr.get("ball_xy_m", [0, 0]), dtype=np.float64)
-        distance = float(np.linalg.norm(to_xy - from_xy))
+        passes.append(
+            {
+                "from_frame": int(prev["aligned_frame_index"]),
+                "to_frame": int(curr["aligned_frame_index"]),
+                "frame_gap_frames": int(frame_gap),
+                "from_player": from_player,
+                "to_player": to_player,
+                "from_team": from_team,
+                "to_team": to_team,
+                "same_team": same_team,
+                "distance_m": distance,
+                "pass_type": pass_type,
+                "success": same_team,
+            }
+        )
 
-        passes.append({
-            "from_frame": prev["aligned_frame_index"],
-            "to_frame": curr["aligned_frame_index"],
-            "from_player": from_player,
-            "to_player": to_player,
-            "from_team": from_team,
-            "to_team": to_team,
-            "same_team": same_team,
-            "distance_m": distance,
-            "success": same_team,
-        })
+    return passes, {
+        "rejected_pass_candidates_by_reason": {key: int(value) for key, value in sorted(rejected.items())},
+        "rejected_pass_candidates_total": int(sum(rejected.values())),
+    }
 
-    return passes
+
+def _assess_analytics_quality(
+    team_map: Dict[int, Any],
+    touch_events: List[Dict[str, Any]],
+    team_stats_raw: Dict[int, Dict[str, Any]],
+    pass_filter_stats: Dict[str, Any],
+) -> Dict[str, Any]:
+    warnings: List[str] = []
+    touch_team_ids = [team_map.get(int(event["player_id"])) for event in touch_events]
+    labeled_touch_team_ids = [team_id for team_id in touch_team_ids if _is_competitive_team_label(team_id)]
+
+    if pass_filter_stats.get("rejected_pass_candidates_total", 0) > 0:
+        warnings.append("implausible_pass_candidates_rejected")
+
+    if touch_events and not labeled_touch_team_ids:
+        warnings.append("team_labels_missing_on_touches")
+    elif labeled_touch_team_ids:
+        if len(set(labeled_touch_team_ids)) < 2 and len({team_id for team_id in team_map.values() if _is_competitive_team_label(team_id)}) >= 2:
+            warnings.append("team_labels_sparse_for_touches")
+        touch_team_counts = Counter(labeled_touch_team_ids)
+        dominant_touch_fraction = max(touch_team_counts.values()) / max(len(labeled_touch_team_ids), 1)
+        if dominant_touch_fraction > 0.9 and len({team_id for team_id in team_map.values() if _is_competitive_team_label(team_id)}) >= 2:
+            warnings.append("team_possession_collapsed")
+
+    team_stats_suppressed = any(
+        warning in {"team_labels_missing_on_touches", "team_labels_sparse_for_touches", "team_possession_collapsed"}
+        for warning in warnings
+    )
+
+    dominant_team_pct = 0.0
+    if team_stats_raw:
+        dominant_team_pct = max(float(stats.get("possession_pct", 0.0)) for stats in team_stats_raw.values())
+
+    return {
+        "low_confidence": bool(warnings),
+        "warnings": warnings,
+        "team_stats_suppressed": team_stats_suppressed,
+        "touch_events_count": int(len(touch_events)),
+        "labeled_touch_events_count": int(len(labeled_touch_team_ids)),
+        "distinct_labeled_touch_teams": int(len(set(labeled_touch_team_ids))),
+        "dominant_team_possession_pct": round(float(dominant_team_pct), 4),
+        **pass_filter_stats,
+    }
 
 
 def compute_game_analytics(
     ball_timeline: List[Dict[str, Any]],
     field_map_timeline: Dict[str, Any],
-    team_map: Dict[int, int],
+    team_map: Dict[int, Any],
     fps: float = 30.0,
     proximity_m: float = 2.0,
+    min_possession_frames: int = 3,
+    min_pass_distance_m: float = 1.0,
+    max_pass_gap_frames: int = 45,
+    long_ball_min_distance_m: float = 12.0,
+    max_long_ball_gap_frames: int = 90,
+    max_pass_distance_m: float = 25.0,
+    allowed_trust_states: Iterable[str] | None = None,
 ) -> Dict[str, Any]:
-    """Full analytics computation: possession, touches, passes, team stats."""
+    """Full analytics computation with trust-aware possession and pass gating."""
     possession_result = compute_possession_and_touches(
         ball_timeline=ball_timeline,
         field_map_timeline=field_map_timeline,
         proximity_m=proximity_m,
+        min_possession_frames=min_possession_frames,
+        allowed_trust_states=allowed_trust_states,
     )
 
     player_poss = possession_result["player_possession"]
     touch_events = possession_result["touch_events"]
     frames_with_ball = possession_result["frames_with_ball"]
 
-    # Detect passes
-    pass_events = detect_passes(touch_events, team_map)
+    pass_events, pass_filter_stats = detect_passes_with_stats(
+        touch_events=touch_events,
+        team_map=team_map,
+        min_pass_distance_m=min_pass_distance_m,
+        max_pass_gap_frames=max_pass_gap_frames,
+        long_ball_min_distance_m=long_ball_min_distance_m,
+        max_long_ball_gap_frames=max_long_ball_gap_frames,
+        max_pass_distance_m=max_pass_distance_m,
+    )
 
-    # Per-player analytics
     player_analytics: Dict[int, Dict[str, Any]] = {}
-
-    # Collect all player IDs from team_map and possession
     all_gids = set(team_map.keys()) | set(player_poss.keys())
 
-    # Count passes per player
     passes_from: Dict[int, int] = defaultdict(int)
     passes_completed: Dict[int, int] = defaultdict(int)
-    for p in pass_events:
-        passes_from[p["from_player"]] += 1
-        if p["success"]:
-            passes_completed[p["from_player"]] += 1
+    for event in pass_events:
+        passes_from[int(event["from_player"])] += 1
+        if event["success"] is True:
+            passes_completed[int(event["from_player"])] += 1
 
-    # Count touches per player
     touches_per_player: Dict[int, int] = defaultdict(int)
-    for t in touch_events:
-        touches_per_player[t["player_id"]] += 1
+    for event in touch_events:
+        touches_per_player[int(event["player_id"])] += 1
 
     for gid in sorted(all_gids):
-        poss_frames = player_poss.get(gid, 0)
-        touches = touches_per_player.get(gid, 0)
-        attempted = passes_from.get(gid, 0)
-        completed = passes_completed.get(gid, 0)
+        poss_frames = int(player_poss.get(gid, 0))
+        touches = int(touches_per_player.get(gid, 0))
+        attempted = int(passes_from.get(gid, 0))
+        completed = int(passes_completed.get(gid, 0))
 
-        player_analytics[gid] = {
+        player_analytics[int(gid)] = {
             "possession_frames": poss_frames,
             "possession_time_s": float(poss_frames / fps) if fps > 0 else 0.0,
             "possession_pct": float(poss_frames / frames_with_ball * 100) if frames_with_ball > 0 else 0.0,
@@ -190,33 +349,53 @@ def compute_game_analytics(
             "pass_accuracy_pct": float(completed / attempted * 100) if attempted > 0 else 0.0,
         }
 
-    # Team-level stats
-    team_frames: Dict[int, int] = defaultdict(int)
+    team_frames: Dict[Any, int] = defaultdict(int)
     for gid, frames in player_poss.items():
         tid = team_map.get(gid)
-        if tid is not None:
-            team_frames[tid] += frames
+        if _is_competitive_team_label(tid):
+            team_frames[tid] += int(frames)
 
     total_team_frames = sum(team_frames.values())
-    team_stats: Dict[int, Dict[str, Any]] = {}
-    for tid in sorted(set(team_map.values())):
-        tf = team_frames.get(tid, 0)
-        team_stats[tid] = {
+    team_stats_raw: Dict[Any, Dict[str, Any]] = {}
+    competitive_team_ids = [team_id for team_id in team_map.values() if _is_competitive_team_label(team_id)]
+    for tid in sorted(set(competitive_team_ids), key=lambda value: str(value)):
+        tf = int(team_frames.get(tid, 0))
+        team_stats_raw[tid] = {
             "possession_frames": tf,
             "possession_time_s": float(tf / fps) if fps > 0 else 0.0,
             "possession_pct": float(tf / total_team_frames * 100) if total_team_frames > 0 else 0.0,
         }
 
+    quality = _assess_analytics_quality(
+        team_map=team_map,
+        touch_events=touch_events,
+        team_stats_raw=team_stats_raw,
+        pass_filter_stats=pass_filter_stats,
+    )
+    team_stats = {} if quality["team_stats_suppressed"] else team_stats_raw
+
+    successful_passes = sum(1 for event in pass_events if event["success"] is True)
+    turnovers = sum(1 for event in pass_events if event["success"] is False)
+    unknown_team_passes = sum(1 for event in pass_events if event["success"] is None)
+
     return {
         "player_analytics": player_analytics,
         "team_stats": team_stats,
+        "team_stats_raw": team_stats_raw,
         "pass_events": pass_events,
         "touch_events": touch_events,
+        "quality": {
+            **quality,
+            "rejected_short_possession_segments": int(possession_result["rejected_short_segments"]),
+        },
         "summary": {
             "total_passes": len(pass_events),
-            "successful_passes": sum(1 for p in pass_events if p["success"]),
-            "turnovers": sum(1 for p in pass_events if not p["success"]),
+            "successful_passes": successful_passes,
+            "turnovers": turnovers,
+            "unknown_team_passes": unknown_team_passes,
             "total_touches": len(touch_events),
             "ball_detected_frames": frames_with_ball,
+            "low_confidence": bool(quality["low_confidence"]),
+            "warnings": list(quality["warnings"]),
         },
     }
