@@ -172,3 +172,6 @@ website_v1_backup/
 # Claude local worktrees
 .claude/
 frontend/.claude/
+
+# Incomplete frontend stub
+frontend/
