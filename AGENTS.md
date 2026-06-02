@@ -87,3 +87,31 @@ References
 Notes
 - Treat calibration-space mismatch as a first-class failure mode.
 - Require both metrics and visual overlays for projection decisions.
+
+## Token Efficiency
+
+For Hermes-driven work, prefer the token-efficient workflow in:
+
+- skills/TOKEN_EFFICIENT_HERMES.skill.md
+
+For Activity Tracker tasks, agents should read:
+
+1. AGENTS.md
+2. docs/activity-tracker/CONTEXT.md
+3. Only the specific files needed for the task
+
+Avoid scanning unrelated CV, pipeline, output, data, notebook, or evidence folders unless explicitly required.
+
+## Token Efficiency
+
+For Hermes-driven work, prefer the token-efficient workflow in:
+
+- skills/TOKEN_EFFICIENT_HERMES.skill.md
+
+For Activity Tracker tasks, agents should read:
+
+1. AGENTS.md
+2. docs/activity-tracker/CONTEXT.md
+3. Only the specific files needed for the task
+
+Avoid scanning unrelated CV, pipeline, output, data, notebook, or evidence folders unless explicitly required.
