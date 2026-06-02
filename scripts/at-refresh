@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=/dev/null
+source "$HOME/Dev/Skillytics/scripts/activity-tracker-preview-common.sh"
+
+load_node_env
+ensure_dependencies
+build_web
+ensure_server
+
+url="$(last_url || true)"
+if [ -n "$url" ]; then
+  echo "Last URL: $url"
+else
+  echo "Last URL: unavailable"
+fi
+
+echo "Refresh the browser."

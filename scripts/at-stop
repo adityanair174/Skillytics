@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# shellcheck source=/dev/null
+source "$HOME/Dev/Skillytics/scripts/activity-tracker-preview-common.sh"
+
+load_node_env
+stop_tunnel
+stop_server
