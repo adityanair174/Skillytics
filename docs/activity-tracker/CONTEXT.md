@@ -40,6 +40,7 @@ Prove one satisfying end-to-end local mission loop:
 - coach/parent workflows
 
 ## Key Docs
+- `docs/activity-tracker/product-doctrine.md`
 - `docs/activity-tracker/milestone-1-implementation-brief.md`
 - `docs/activity-tracker/decision-log.md`
 - `docs/activity-tracker/mvp-scope.md`

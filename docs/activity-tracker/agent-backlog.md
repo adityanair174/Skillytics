@@ -27,6 +27,7 @@ Tasks:
 - Create UI direction
 - Create backlog
 - Create decision log
+- Create product doctrine / North Star
 
 Acceptance criteria:
 - docs/activity-tracker contains usable context for Hermes
