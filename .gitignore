@@ -175,3 +175,8 @@ frontend/.claude/
 
 # Incomplete frontend stub
 frontend/
+
+# Allow Activity Tracker app source files.
+# Root .gitignore has a broad src/ ignore rule, but this app must track src.
+!apps/activity-tracker/src/
+!apps/activity-tracker/src/**
