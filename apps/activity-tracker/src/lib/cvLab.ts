@@ -18,6 +18,7 @@ export interface PoseSnapshot {
 export type PoseQualityState = 'good' | 'fair' | 'low' | 'missing';
 export type ShuffleZone = 'left' | 'right' | 'center' | 'transition' | 'unknown';
 export type ShuffleDirection = 'left-to-right' | 'right-to-left' | null;
+export type ComboFeedback = 'Clean' | 'Sharp' | 'Strong run';
 
 export interface PoseAssessment {
   confidence: number;
@@ -29,6 +30,14 @@ export interface PoseAssessment {
   kneesVisible: boolean;
   anklesVisible: boolean;
   lowerBodyVisible: boolean;
+}
+
+export interface DrillReadyState {
+  inFrame: boolean;
+  inStartZone: boolean;
+  stanceReady: boolean;
+  poseReady: boolean;
+  ready: boolean;
 }
 
 export interface ZoneThresholds {
@@ -46,6 +55,11 @@ export interface ShuffleTrackerState {
   repCount: number;
   lastRepAtMs: number;
   lastDirection: ShuffleDirection;
+  repArmed: boolean;
+  comboStreak: number;
+  bestCombo: number;
+  score: number;
+  lastFeedback: ComboFeedback | null;
 }
 
 export const DEFAULT_ZONE_THRESHOLDS: ZoneThresholds = {
@@ -58,6 +72,9 @@ export const DEFAULT_ZONE_THRESHOLDS: ZoneThresholds = {
 export const ZONE_DWELL_MS = 120;
 export const REP_COOLDOWN_MS = 450;
 export const LOWER_BODY_VISIBILITY_THRESHOLD = 0.65;
+export const READY_STANCE_WIDTH_MIN = 0.14;
+export const READY_CONFIDENCE_MIN = 0.58;
+export const COMBO_WINDOW_MS = 2600;
 
 function clamp01(value: number) {
   return Math.max(0, Math.min(1, value));
@@ -84,6 +101,21 @@ export function createInitialShuffleTracker(): ShuffleTrackerState {
     repCount: 0,
     lastRepAtMs: 0,
     lastDirection: null,
+    repArmed: false,
+    comboStreak: 0,
+    bestCombo: 0,
+    score: 0,
+    lastFeedback: null,
+  };
+}
+
+export function primeShuffleTrackerForRun(nowMs: number): ShuffleTrackerState {
+  return {
+    ...createInitialShuffleTracker(),
+    candidateZone: 'center',
+    candidateSinceMs: nowMs,
+    lockedZone: 'center',
+    repArmed: true,
   };
 }
 
@@ -166,6 +198,35 @@ export function getShuffleZone(
   return 'transition';
 }
 
+export function assessDrillReadyState(assessment: PoseAssessment, zone: ShuffleZone): DrillReadyState {
+  const inFrame = assessment.poseDetected && assessment.lowerBodyVisible;
+  const inStartZone = zone === 'center';
+  const stanceReady = assessment.stanceWidth >= READY_STANCE_WIDTH_MIN;
+  const poseReady = assessment.lowerBodyVisible && assessment.confidence >= READY_CONFIDENCE_MIN && assessment.quality !== 'low';
+
+  return {
+    inFrame,
+    inStartZone,
+    stanceReady,
+    poseReady,
+    ready: inFrame && inStartZone && stanceReady && poseReady,
+  };
+}
+
+export function getComboFeedback(comboStreak: number): ComboFeedback {
+  if (comboStreak >= 4) {
+    return 'Strong run';
+  }
+  if (comboStreak >= 2) {
+    return 'Sharp';
+  }
+  return 'Clean';
+}
+
+function getRepScore(comboStreak: number) {
+  return 100 + (Math.max(1, comboStreak) - 1) * 25;
+}
+
 export function updateShuffleTracker(
   current: ShuffleTrackerState,
   observedZone: ShuffleZone,
@@ -200,6 +261,16 @@ export function updateShuffleTracker(
 
   const lockedZone = observedZone;
 
+  if (lockedZone === 'center') {
+    return {
+      ...current,
+      candidateZone: nextCandidateZone,
+      candidateSinceMs: nextCandidateSince,
+      lockedZone,
+      repArmed: true,
+    };
+  }
+
   if (lockedZone !== 'left' && lockedZone !== 'right') {
     return {
       ...current,
@@ -212,7 +283,12 @@ export function updateShuffleTracker(
   const changedSides = current.lastSideZone !== null && current.lastSideZone !== lockedZone;
   const cooldownElapsed = nowMs - current.lastRepAtMs >= REP_COOLDOWN_MS;
 
-  if (changedSides && cooldownElapsed) {
+  if (changedSides && current.repArmed && cooldownElapsed) {
+    const nextComboStreak = current.lastRepAtMs > 0 && nowMs - current.lastRepAtMs <= COMBO_WINDOW_MS
+      ? current.comboStreak + 1
+      : 1;
+    const lastDirection: ShuffleDirection = current.lastSideZone === 'left' ? 'left-to-right' : 'right-to-left';
+
     return {
       candidateZone: nextCandidateZone,
       candidateSinceMs: nextCandidateSince,
@@ -220,18 +296,21 @@ export function updateShuffleTracker(
       lastSideZone: lockedZone,
       repCount: current.repCount + 1,
       lastRepAtMs: nowMs,
-      lastDirection: current.lastSideZone === 'left' ? 'left-to-right' : 'right-to-left',
+      lastDirection,
+      repArmed: false,
+      comboStreak: nextComboStreak,
+      bestCombo: Math.max(current.bestCombo, nextComboStreak),
+      score: current.score + getRepScore(nextComboStreak),
+      lastFeedback: getComboFeedback(nextComboStreak),
     };
   }
 
   return {
+    ...current,
     candidateZone: nextCandidateZone,
     candidateSinceMs: nextCandidateSince,
     lockedZone,
     lastSideZone: lockedZone,
-    repCount: current.repCount,
-    lastRepAtMs: current.lastRepAtMs,
-    lastDirection: current.lastDirection,
   };
 }
 
@@ -249,7 +328,19 @@ export function getQualityLabel(quality: PoseQualityState) {
   }
 }
 
-export function getGuidanceText(quality: PoseQualityState, zone: ShuffleZone) {
+export function getGuidanceText(quality: PoseQualityState, zone: ShuffleZone, readyState?: DrillReadyState) {
+  if (readyState && !readyState.inFrame) {
+    return 'Step back — show hips, knees and ankles.';
+  }
+  if (readyState && !readyState.inStartZone) {
+    return 'Move into the center start zone.';
+  }
+  if (readyState && !readyState.stanceReady) {
+    return 'Set a wider stance before you go.';
+  }
+  if (readyState && !readyState.poseReady) {
+    return 'Hold still for a clean ready lock.';
+  }
   if (quality === 'missing') {
     return 'Step back — show hips, knees and ankles.';
   }
@@ -260,10 +351,23 @@ export function getGuidanceText(quality: PoseQualityState, zone: ShuffleZone) {
     return 'Drive across to the right cone.';
   }
   if (zone === 'right') {
-    return 'Shuffle back to the left cone.';
+    return 'Drive across to the left cone.';
   }
   if (zone === 'center') {
-    return 'Explode toward either cone to start a rep.';
+    return 'Stay light and be ready to break either way.';
   }
-  return 'Stay low and keep moving sideways.';
+  return 'Return to center and stay sharp.';
+}
+
+export function getDrillSummaryLine(reps: number, bestCombo: number, isNewPersonalBest: boolean) {
+  if (isNewPersonalBest) {
+    return 'New mark set. Sharp feet and stronger engine work.';
+  }
+  if (bestCombo >= 4) {
+    return 'Sharp feet. Strong engine work.';
+  }
+  if (reps >= 6) {
+    return 'You stayed active across the lane.';
+  }
+  return 'Clean movement under fatigue.';
 }

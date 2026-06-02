@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assessDrillReadyState,
   assessPose,
   createInitialShuffleTracker,
+  getComboFeedback,
+  getDrillSummaryLine,
   getGuidanceText,
   getShuffleZone,
+  primeShuffleTrackerForRun,
   updateShuffleTracker,
 } from './cvLab';
 
@@ -70,29 +74,51 @@ describe('getShuffleZone', () => {
   });
 });
 
+describe('assessDrillReadyState', () => {
+  it('requires frame, center zone, stance, and pose confidence before ready', () => {
+    const assessment = assessPose({
+      leftHip: { x: 0.44, y: 0.5, visibility: 0.92 },
+      rightHip: { x: 0.56, y: 0.5, visibility: 0.9 },
+      leftKnee: { x: 0.43, y: 0.7, visibility: 0.89 },
+      rightKnee: { x: 0.57, y: 0.7, visibility: 0.87 },
+      leftAnkle: { x: 0.42, y: 0.9, visibility: 0.85 },
+      rightAnkle: { x: 0.58, y: 0.9, visibility: 0.84 },
+    });
+
+    expect(assessDrillReadyState(assessment, 'center')).toMatchObject({
+      inFrame: true,
+      inStartZone: true,
+      stanceReady: true,
+      poseReady: true,
+      ready: true,
+    });
+
+    expect(assessDrillReadyState(assessment, 'left').ready).toBe(false);
+  });
+});
+
 describe('updateShuffleTracker', () => {
-  it('counts a rep after a stable left-to-right shuffle', () => {
-    let tracker = createInitialShuffleTracker();
+  it('counts a rep only after a center-armed left-to-right shuffle', () => {
+    let tracker = primeShuffleTrackerForRun(0);
 
     tracker = updateShuffleTracker(tracker, 'left', 0);
-    tracker = updateShuffleTracker(tracker, 'left', 140);
+    tracker = updateShuffleTracker(tracker, 'left', 160);
     expect(tracker.repCount).toBe(0);
     expect(tracker.lastSideZone).toBe('left');
-
-    tracker = updateShuffleTracker(tracker, 'center', 300);
-    tracker = updateShuffleTracker(tracker, 'center', 450);
-    expect(tracker.lockedZone).toBe('center');
 
     tracker = updateShuffleTracker(tracker, 'right', 700);
     tracker = updateShuffleTracker(tracker, 'right', 860);
 
     expect(tracker.repCount).toBe(1);
     expect(tracker.lastDirection).toBe('left-to-right');
-    expect(tracker.lastSideZone).toBe('right');
+    expect(tracker.comboStreak).toBe(1);
+    expect(tracker.score).toBe(100);
+    expect(tracker.lastFeedback).toBe('Clean');
+    expect(tracker.repArmed).toBe(false);
   });
 
-  it('does not count a rep when the side change happens inside cooldown', () => {
-    let tracker = createInitialShuffleTracker();
+  it('requires a return to center before counting the next rep', () => {
+    let tracker = primeShuffleTrackerForRun(0);
 
     tracker = updateShuffleTracker(tracker, 'left', 0);
     tracker = updateShuffleTracker(tracker, 'left', 160);
@@ -100,10 +126,50 @@ describe('updateShuffleTracker', () => {
     tracker = updateShuffleTracker(tracker, 'right', 860);
     expect(tracker.repCount).toBe(1);
 
-    tracker = updateShuffleTracker(tracker, 'left', 900);
-    tracker = updateShuffleTracker(tracker, 'left', 1040);
+    tracker = updateShuffleTracker(tracker, 'left', 1800);
+    tracker = updateShuffleTracker(tracker, 'left', 1960);
+    expect(tracker.repCount).toBe(1);
+
+    tracker = updateShuffleTracker(tracker, 'center', 2400);
+    tracker = updateShuffleTracker(tracker, 'center', 2560);
+    tracker = updateShuffleTracker(tracker, 'right', 3100);
+    tracker = updateShuffleTracker(tracker, 'right', 3260);
+
+    expect(tracker.repCount).toBe(2);
+    expect(tracker.bestCombo).toBe(2);
+    expect(tracker.comboStreak).toBe(2);
+    expect(tracker.score).toBe(225);
+    expect(tracker.lastFeedback).toBe('Sharp');
+  });
+
+  it('does not count a rep when the side change happens inside cooldown', () => {
+    let tracker = createInitialShuffleTracker();
+    tracker = { ...tracker, lockedZone: 'center', repArmed: true };
+
+    tracker = updateShuffleTracker(tracker, 'left', 0);
+    tracker = updateShuffleTracker(tracker, 'left', 160);
+    tracker = updateShuffleTracker(tracker, 'right', 700);
+    tracker = updateShuffleTracker(tracker, 'right', 860);
+    expect(tracker.repCount).toBe(1);
+
+    tracker = updateShuffleTracker(tracker, 'center', 900);
+    tracker = updateShuffleTracker(tracker, 'center', 1040);
+    tracker = updateShuffleTracker(tracker, 'left', 1100);
+    tracker = updateShuffleTracker(tracker, 'left', 1200);
 
     expect(tracker.repCount).toBe(1);
-    expect(tracker.lastSideZone).toBe('left');
+  });
+});
+
+describe('feedback helpers', () => {
+  it('maps combo streaks into readable feedback labels', () => {
+    expect(getComboFeedback(1)).toBe('Clean');
+    expect(getComboFeedback(2)).toBe('Sharp');
+    expect(getComboFeedback(4)).toBe('Strong run');
+  });
+
+  it('builds stronger summary lines for PBs and big combos', () => {
+    expect(getDrillSummaryLine(5, 2, true)).toContain('New mark set');
+    expect(getDrillSummaryLine(7, 4, false)).toBe('Sharp feet. Strong engine work.');
   });
 });

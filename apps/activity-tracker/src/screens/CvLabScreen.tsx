@@ -3,18 +3,26 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BodyText, Heading, Pill, PrimaryButton, Screen, SecondaryButton, SectionCard, Subheading } from '../components/Ui';
 import {
   DEFAULT_ZONE_THRESHOLDS,
+  assessDrillReadyState,
   assessPose,
   createInitialShuffleTracker,
+  getDrillSummaryLine,
   getGuidanceText,
   getQualityLabel,
   getShuffleZone,
+  primeShuffleTrackerForRun,
   updateShuffleTracker,
+  type ComboFeedback,
+  type DrillReadyState,
   type PoseSnapshot,
   type PoseQualityState,
   type ShuffleDirection,
   type ShuffleTrackerState,
   type ShuffleZone,
 } from '../lib/cvLab';
+import { loadCvDrillPersonalBest, saveCvDrillPersonalBest } from '../lib/storage';
+import { useAppState } from '../state/AppState';
+import type { CvDrillPersonalBest } from '../types/models';
 
 type MediaPipeLandmark = { x: number; y: number; visibility?: number };
 type MediaPipeResults = { poseLandmarks?: MediaPipeLandmark[] };
@@ -27,6 +35,7 @@ type MediaPipePoseLike = {
 };
 
 type CoachCue = 'Drive right' | 'Drive left' | 'Return to center';
+type DrillPhase = 'setup' | 'countdown' | 'running' | 'complete';
 
 declare global {
   interface Window {
@@ -47,8 +56,29 @@ interface CvLabState {
   kneesVisible: boolean;
   anklesVisible: boolean;
   lowerBodyVisible: boolean;
+  readyState: DrillReadyState;
+  comboStreak: number;
+  bestCombo: number;
+  score: number;
+  lastFeedback: ComboFeedback | null;
 }
 
+interface DrillResult {
+  reps: number;
+  bestCombo: number;
+  score: number;
+  completionStatus: string;
+  summaryLine: string;
+  rewardTitle: string;
+  isPersonalBest: boolean;
+  personalBest: CvDrillPersonalBest;
+}
+
+const DRILL_ID = 'lateral-shuffle-gate';
+const DRILL_NAME = 'Magical Drill Engine — Lateral Shuffle Gate';
+const DRILL_PURPOSE = 'Build sharp feet, late-game engine, and balanced side-to-side defending movement.';
+const DRILL_DURATION_MS = 30_000;
+const COUNTDOWN_STEPS = ['3', '2', '1', 'Go'] as const;
 const CANVAS_HEIGHT = 420;
 const MEDIAPIPE_POSE_SCRIPT = 'https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js';
 const SKELETON_CONNECTIONS: Array<[number, number]> = [
@@ -61,7 +91,15 @@ const SKELETON_CONNECTIONS: Array<[number, number]> = [
   [25, 27],
   [26, 28],
 ];
-const FEEDBACK_DURATION_MS = 1400;
+const FEEDBACK_DURATION_MS = 1100;
+
+const EMPTY_READY_STATE: DrillReadyState = {
+  inFrame: false,
+  inStartZone: false,
+  stanceReady: false,
+  poseReady: false,
+  ready: false,
+};
 
 const INITIAL_LAB_STATE: CvLabState = {
   repCount: 0,
@@ -76,6 +114,11 @@ const INITIAL_LAB_STATE: CvLabState = {
   kneesVisible: false,
   anklesVisible: false,
   lowerBodyVisible: false,
+  readyState: EMPTY_READY_STATE,
+  comboStreak: 0,
+  bestCombo: 0,
+  score: 0,
+  lastFeedback: null,
 };
 
 export function CvLabScreen({ onBack }: { onBack: () => void }) {
@@ -98,17 +141,20 @@ export function CvLabScreen({ onBack }: { onBack: () => void }) {
 }
 
 function WebCvLabScreen({ onBack }: { onBack: () => void }) {
+  const { profile, attributes, progress } = useAppState();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const poseRef = useRef<MediaPipePoseLike | null>(null);
   const animationFrameRef = useRef<number | null>(null);
   const feedbackTimeoutRef = useRef<number | null>(null);
-  const sessionTimerRef = useRef<number | null>(null);
-  const sessionStartedAtRef = useRef<number | null>(null);
+  const countdownTimeoutRef = useRef<number | null>(null);
+  const runTimerRef = useRef<number | null>(null);
+  const runStartedAtRef = useRef<number | null>(null);
   const isProcessingFrameRef = useRef(false);
   const trackerRef = useRef<ShuffleTrackerState>(createInitialShuffleTracker());
   const isCameraRunningRef = useRef(false);
+  const drillPhaseRef = useRef<DrillPhase>('setup');
 
   const [labState, setLabState] = useState<CvLabState>(INITIAL_LAB_STATE);
   const [isStarting, setIsStarting] = useState(false);
@@ -118,17 +164,44 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
   const [showDebugFrame, setShowDebugFrame] = useState(false);
   const [feedbackVisible, setFeedbackVisible] = useState(false);
   const [feedbackBurstKey, setFeedbackBurstKey] = useState(0);
-  const [elapsedMs, setElapsedMs] = useState(0);
+  const [feedbackLabel, setFeedbackLabel] = useState<ComboFeedback>('Clean');
+  const [phase, setPhase] = useState<DrillPhase>('setup');
+  const [countdownIndex, setCountdownIndex] = useState<number | null>(null);
+  const [timeRemainingMs, setTimeRemainingMs] = useState(DRILL_DURATION_MS);
+  const [personalBest, setPersonalBest] = useState<CvDrillPersonalBest | null>(null);
+  const [result, setResult] = useState<DrillResult | null>(null);
+
+  useEffect(() => {
+    drillPhaseRef.current = phase;
+  }, [phase]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function hydratePersonalBest() {
+      const stored = await loadCvDrillPersonalBest(DRILL_ID);
+      if (!cancelled) {
+        setPersonalBest(stored);
+      }
+    }
+
+    hydratePersonalBest().catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const qualityLabel = useMemo(() => getQualityLabel(labState.quality), [labState.quality]);
-  const guidanceText = useMemo(() => getGuidanceText(labState.quality, labState.zone), [labState.quality, labState.zone]);
   const confidenceLabel = useMemo(() => getConfidenceLabel(labState.confidence, labState.quality), [labState.confidence, labState.quality]);
   const labReady = useMemo(
-    () => isCameraRunning && labState.lowerBodyVisible && (labState.quality === 'good' || labState.quality === 'fair'),
-    [isCameraRunning, labState.lowerBodyVisible, labState.quality],
+    () => isCameraRunning && phase === 'setup' && labState.readyState.ready,
+    [isCameraRunning, phase, labState.readyState.ready],
   );
-  const readinessLabel = useMemo(() => (labReady ? 'Ready' : 'Not ready'), [labReady]);
-  const coachCue = useMemo(() => getCoachCue(labState.zone, labState.quality, labState.lastDirection), [labState.zone, labState.quality, labState.lastDirection]);
+  const readinessLabel = useMemo(() => (labState.readyState.ready ? 'Ready' : 'Not ready'), [labState.readyState.ready]);
+  const coachCue = useMemo(
+    () => getCoachCue({ phase, quality: labState.quality, zone: labState.zone, lastDirection: labState.lastDirection, readyState: labState.readyState }),
+    [labState.lastDirection, labState.quality, labState.readyState, labState.zone, phase],
+  );
   const targetDirectionLabel = useMemo(() => getTargetDirectionLabel(coachCue), [coachCue]);
   const sessionStatusLabel = useMemo(
     () => getSessionStatusLabel({
@@ -136,9 +209,17 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       isStarting,
       hasError: Boolean(cameraError),
       readinessLabel,
+      phase,
     }),
-    [cameraError, isCameraRunning, isStarting, readinessLabel],
+    [cameraError, isCameraRunning, isStarting, phase, readinessLabel],
   );
+  const guidanceText = useMemo(
+    () => getGuidanceText(labState.quality, labState.zone, labState.readyState),
+    [labState.quality, labState.readyState, labState.zone],
+  );
+  const countdownLabel = countdownIndex === null ? null : COUNTDOWN_STEPS[countdownIndex];
+  const timerLabel = phase === 'running' || phase === 'complete' ? formatDuration(timeRemainingMs) : formatDuration(DRILL_DURATION_MS);
+  const personalBestLabel = personalBest ? `${personalBest.reps} reps • ${personalBest.score} score` : 'No mark yet';
 
   const stopCamera = useCallback(() => {
     isCameraRunningRef.current = false;
@@ -154,9 +235,14 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       feedbackTimeoutRef.current = null;
     }
 
-    if (sessionTimerRef.current !== null) {
-      window.clearInterval(sessionTimerRef.current);
-      sessionTimerRef.current = null;
+    if (countdownTimeoutRef.current !== null) {
+      window.clearTimeout(countdownTimeoutRef.current);
+      countdownTimeoutRef.current = null;
+    }
+
+    if (runTimerRef.current !== null) {
+      window.clearInterval(runTimerRef.current);
+      runTimerRef.current = null;
     }
 
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -173,9 +259,14 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       context?.clearRect(0, 0, canvas.width, canvas.height);
     }
 
+    trackerRef.current = createInitialShuffleTracker();
+    runStartedAtRef.current = null;
     setFeedbackVisible(false);
-    setElapsedMs(0);
-    sessionStartedAtRef.current = null;
+    setCountdownIndex(null);
+    setPhase('setup');
+    setResult(null);
+    setTimeRemainingMs(DRILL_DURATION_MS);
+    setLabState(INITIAL_LAB_STATE);
     setIsCameraRunning(false);
   }, []);
 
@@ -187,17 +278,26 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
     };
   }, [stopCamera]);
 
-  const resetSession = useCallback(() => {
+  const resetToSetup = useCallback(() => {
     trackerRef.current = createInitialShuffleTracker();
+    runStartedAtRef.current = null;
     setLabState(INITIAL_LAB_STATE);
     setFeedbackVisible(false);
+    setCountdownIndex(null);
+    setPhase('setup');
+    setResult(null);
+    setTimeRemainingMs(DRILL_DURATION_MS);
     if (feedbackTimeoutRef.current !== null) {
       window.clearTimeout(feedbackTimeoutRef.current);
       feedbackTimeoutRef.current = null;
     }
-    if (isCameraRunningRef.current) {
-      sessionStartedAtRef.current = performance.now();
-      setElapsedMs(0);
+    if (countdownTimeoutRef.current !== null) {
+      window.clearTimeout(countdownTimeoutRef.current);
+      countdownTimeoutRef.current = null;
+    }
+    if (runTimerRef.current !== null) {
+      window.clearInterval(runTimerRef.current);
+      runTimerRef.current = null;
     }
     setCameraError(null);
   }, []);
@@ -228,33 +328,32 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       const rightZoneStart = canvas.width * DEFAULT_ZONE_THRESHOLDS.rightMin;
       const centerZoneX = canvas.width * DEFAULT_ZONE_THRESHOLDS.centerMin;
       const centerZoneWidth = canvas.width * (DEFAULT_ZONE_THRESHOLDS.centerMax - DEFAULT_ZONE_THRESHOLDS.centerMin);
-      const cue = getCoachCue(labState.zone, labState.quality, labState.lastDirection);
 
       drawZoneGlow(context, {
         x: 0,
         width: leftZoneWidth,
         height: canvas.height,
-        color: cue === 'Drive left' ? 'rgba(14, 165, 233, 0.44)' : 'rgba(34, 197, 94, 0.24)',
+        color: coachCue === 'Drive left' ? 'rgba(14, 165, 233, 0.46)' : 'rgba(34, 197, 94, 0.2)',
         edge: 'left',
       });
       drawZoneGlow(context, {
         x: rightZoneStart,
         width: canvas.width - rightZoneStart,
         height: canvas.height,
-        color: cue === 'Drive right' ? 'rgba(250, 204, 21, 0.46)' : 'rgba(34, 197, 94, 0.24)',
+        color: coachCue === 'Drive right' ? 'rgba(250, 204, 21, 0.48)' : 'rgba(34, 197, 94, 0.2)',
         edge: 'right',
       });
 
-      context.fillStyle = 'rgba(148, 163, 184, 0.1)';
+      context.fillStyle = labState.readyState.inStartZone ? 'rgba(34, 197, 94, 0.16)' : 'rgba(148, 163, 184, 0.12)';
       context.fillRect(centerZoneX, canvas.height * 0.18, centerZoneWidth, canvas.height * 0.62);
 
-      context.fillStyle = 'rgba(255,255,255,0.82)';
+      context.fillStyle = 'rgba(255,255,255,0.84)';
       context.font = `700 ${Math.round(canvas.width * 0.022)}px Inter, sans-serif`;
       context.textAlign = 'center';
-      context.fillText('LEFT TARGET', leftZoneWidth * 0.48, canvas.height * 0.16);
-      context.fillText('RIGHT TARGET', rightZoneStart + (canvas.width - rightZoneStart) * 0.52, canvas.height * 0.16);
-      context.fillStyle = 'rgba(226, 232, 240, 0.78)';
-      context.fillText('RESET LANE', centerZoneX + (centerZoneWidth / 2), canvas.height * 0.22);
+      context.fillText('LEFT GATE', leftZoneWidth * 0.48, canvas.height * 0.16);
+      context.fillText('RIGHT GATE', rightZoneStart + (canvas.width - rightZoneStart) * 0.52, canvas.height * 0.16);
+      context.fillStyle = 'rgba(226, 232, 240, 0.82)';
+      context.fillText('CENTER START ZONE', centerZoneX + (centerZoneWidth / 2), canvas.height * 0.22);
 
       if (showDebugFrame) {
         context.setLineDash([12, 10]);
@@ -264,8 +363,8 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
         context.setLineDash([]);
       }
 
-      drawCone(context, canvas.width * 0.14, canvas.height * 0.76, cue === 'Drive left');
-      drawCone(context, canvas.width * 0.86, canvas.height * 0.76, cue === 'Drive right');
+      drawCone(context, canvas.width * 0.14, canvas.height * 0.76, coachCue === 'Drive left');
+      drawCone(context, canvas.width * 0.86, canvas.height * 0.76, coachCue === 'Drive right');
 
       if (!landmarks?.length || !showDebugSkeleton) {
         return;
@@ -292,7 +391,7 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
         context.fill();
       }
     },
-    [labState.lastDirection, labState.quality, labState.zone, showDebugFrame, showDebugSkeleton],
+    [coachCue, labState.readyState.inStartZone, showDebugFrame, showDebugSkeleton],
   );
 
   const processPoseResults = useCallback(
@@ -300,24 +399,20 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       drawOverlay(results.poseLandmarks);
 
       if (!results.poseLandmarks?.length) {
-        setLabState((previous) => {
-          if (previous.quality === 'missing' && previous.zone === 'unknown') {
-            return previous;
-          }
-          return {
-            ...previous,
-            quality: 'missing',
-            zone: 'unknown',
-            confidence: 0,
-            stanceWidth: 0,
-            bodyCenterX: null,
-            poseDetected: false,
-            hipsVisible: false,
-            kneesVisible: false,
-            anklesVisible: false,
-            lowerBodyVisible: false,
-          };
-        });
+        setLabState((previous) => ({
+          ...previous,
+          quality: 'missing',
+          zone: 'unknown',
+          confidence: 0,
+          stanceWidth: 0,
+          bodyCenterX: null,
+          poseDetected: false,
+          hipsVisible: false,
+          kneesVisible: false,
+          anklesVisible: false,
+          lowerBodyVisible: false,
+          readyState: EMPTY_READY_STATE,
+        }));
         isProcessingFrameRef.current = false;
         return;
       }
@@ -335,17 +430,17 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
 
       const assessment = assessPose(snapshot);
       const zone = getShuffleZone(assessment.bodyCenterX);
+      const readyState = assessDrillReadyState(assessment, zone);
       const isReadyForReps = assessment.lowerBodyVisible && (assessment.quality === 'good' || assessment.quality === 'fair');
-      const nextZone = isReadyForReps ? zone : 'unknown';
 
-      if (isReadyForReps && nextZone !== 'unknown') {
-        trackerRef.current = updateShuffleTracker(trackerRef.current, nextZone, performance.now());
+      if (drillPhaseRef.current === 'running' && isReadyForReps && zone !== 'unknown') {
+        trackerRef.current = updateShuffleTracker(trackerRef.current, zone, performance.now());
       }
 
       setLabState((previous) => {
         const nextState: CvLabState = {
           repCount: trackerRef.current.repCount,
-          zone: nextZone,
+          zone,
           quality: assessment.quality,
           confidence: assessment.confidence,
           stanceWidth: assessment.stanceWidth,
@@ -356,6 +451,11 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
           kneesVisible: assessment.kneesVisible,
           anklesVisible: assessment.anklesVisible,
           lowerBodyVisible: assessment.lowerBodyVisible,
+          readyState,
+          comboStreak: trackerRef.current.comboStreak,
+          bestCombo: trackerRef.current.bestCombo,
+          score: trackerRef.current.score,
+          lastFeedback: trackerRef.current.lastFeedback,
         };
 
         const unchanged =
@@ -368,6 +468,15 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
           previous.kneesVisible === nextState.kneesVisible &&
           previous.anklesVisible === nextState.anklesVisible &&
           previous.lowerBodyVisible === nextState.lowerBodyVisible &&
+          previous.score === nextState.score &&
+          previous.comboStreak === nextState.comboStreak &&
+          previous.bestCombo === nextState.bestCombo &&
+          previous.lastFeedback === nextState.lastFeedback &&
+          previous.readyState.ready === nextState.readyState.ready &&
+          previous.readyState.inFrame === nextState.readyState.inFrame &&
+          previous.readyState.inStartZone === nextState.readyState.inStartZone &&
+          previous.readyState.stanceReady === nextState.readyState.stanceReady &&
+          previous.readyState.poseReady === nextState.readyState.poseReady &&
           Math.abs(previous.confidence - nextState.confidence) < 0.015 &&
           Math.abs(previous.stanceWidth - nextState.stanceWidth) < 0.015 &&
           Math.abs((previous.bodyCenterX ?? 0) - (nextState.bodyCenterX ?? 0)) < 0.015;
@@ -385,34 +494,120 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       return;
     }
 
-    sessionTimerRef.current = window.setInterval(() => {
-      if (sessionStartedAtRef.current === null) {
-        return;
-      }
-      setElapsedMs(performance.now() - sessionStartedAtRef.current);
-    }, 1000);
-
-    return () => {
-      if (sessionTimerRef.current !== null) {
-        window.clearInterval(sessionTimerRef.current);
-        sessionTimerRef.current = null;
-      }
-    };
-  }, [isCameraRunning]);
-
-  useEffect(() => {
-    if (!isCameraRunning) {
-      return;
-    }
-
     drawOverlay();
   }, [drawOverlay, isCameraRunning, showDebugFrame, showDebugSkeleton]);
 
   useEffect(() => {
-    if (labState.repCount <= 0) {
+    if (phase !== 'countdown' || countdownIndex === null) {
       return;
     }
 
+    const delay = countdownIndex === COUNTDOWN_STEPS.length - 1 ? 700 : 1000;
+    countdownTimeoutRef.current = window.setTimeout(() => {
+      setCountdownIndex((current) => {
+        if (current === null) {
+          return current;
+        }
+        if (current >= COUNTDOWN_STEPS.length - 1) {
+          trackerRef.current = primeShuffleTrackerForRun(performance.now());
+          setLabState((previous) => ({
+            ...previous,
+            repCount: 0,
+            score: 0,
+            comboStreak: 0,
+            bestCombo: 0,
+            lastFeedback: null,
+            lastDirection: null,
+          }));
+          setFeedbackVisible(false);
+          runStartedAtRef.current = performance.now();
+          setTimeRemainingMs(DRILL_DURATION_MS);
+          setCountdownIndex(null);
+          setPhase('running');
+          return null;
+        }
+        return current + 1;
+      });
+    }, delay);
+
+    return () => {
+      if (countdownTimeoutRef.current !== null) {
+        window.clearTimeout(countdownTimeoutRef.current);
+        countdownTimeoutRef.current = null;
+      }
+    };
+  }, [countdownIndex, phase]);
+
+  const finishRun = useCallback(async () => {
+    if (runTimerRef.current !== null) {
+      window.clearInterval(runTimerRef.current);
+      runTimerRef.current = null;
+    }
+    runStartedAtRef.current = null;
+    setTimeRemainingMs(0);
+    setPhase('complete');
+
+    const tracker = trackerRef.current;
+    const nextBest: CvDrillPersonalBest = {
+      drillId: DRILL_ID,
+      reps: Math.max(personalBest?.reps ?? 0, tracker.repCount),
+      score: Math.max(personalBest?.score ?? 0, tracker.score),
+      bestCombo: Math.max(personalBest?.bestCombo ?? 0, tracker.bestCombo),
+      updatedAt: new Date().toISOString(),
+    };
+    const isPersonalBest =
+      tracker.repCount > (personalBest?.reps ?? 0) ||
+      tracker.score > (personalBest?.score ?? 0) ||
+      tracker.bestCombo > (personalBest?.bestCombo ?? 0);
+
+    if (isPersonalBest) {
+      await saveCvDrillPersonalBest(nextBest);
+      setPersonalBest(nextBest);
+    }
+
+    setResult({
+      reps: tracker.repCount,
+      bestCombo: tracker.bestCombo,
+      score: tracker.score,
+      completionStatus: tracker.repCount > 0 ? 'Drill complete' : 'No reps landed',
+      summaryLine: getDrillSummaryLine(tracker.repCount, tracker.bestCombo, isPersonalBest),
+      rewardTitle: tracker.bestCombo >= 4 ? 'Engine Builder' : tracker.repCount >= 4 ? 'Sharp Shifter' : 'Lane Worker',
+      isPersonalBest,
+      personalBest: isPersonalBest ? nextBest : (personalBest ?? nextBest),
+    });
+  }, [personalBest]);
+
+  useEffect(() => {
+    if (phase !== 'running') {
+      return;
+    }
+
+    runTimerRef.current = window.setInterval(() => {
+      if (runStartedAtRef.current === null) {
+        return;
+      }
+      const elapsed = performance.now() - runStartedAtRef.current;
+      const remaining = Math.max(0, DRILL_DURATION_MS - elapsed);
+      setTimeRemainingMs(remaining);
+      if (remaining <= 0) {
+        finishRun().catch(() => undefined);
+      }
+    }, 100);
+
+    return () => {
+      if (runTimerRef.current !== null) {
+        window.clearInterval(runTimerRef.current);
+        runTimerRef.current = null;
+      }
+    };
+  }, [finishRun, phase]);
+
+  useEffect(() => {
+    if (phase !== 'running' || labState.repCount <= 0 || !labState.lastFeedback) {
+      return;
+    }
+
+    setFeedbackLabel(labState.lastFeedback);
     setFeedbackBurstKey((previous) => previous + 1);
     setFeedbackVisible(true);
 
@@ -424,7 +619,7 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       setFeedbackVisible(false);
       feedbackTimeoutRef.current = null;
     }, FEEDBACK_DURATION_MS);
-  }, [labState.repCount]);
+  }, [labState.lastFeedback, labState.repCount, phase]);
 
   const pumpFrames = useCallback(() => {
     const video = videoRef.current;
@@ -451,7 +646,7 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
     }
 
     await new Promise<void>((resolve, reject) => {
-      const existingScript = document.querySelector<HTMLScriptElement>(`script[data-cv-lab="mediapipe-pose"]`);
+      const existingScript = document.querySelector<HTMLScriptElement>('script[data-cv-lab="mediapipe-pose"]');
       if (existingScript) {
         existingScript.addEventListener('load', () => resolve(), { once: true });
         existingScript.addEventListener('error', () => reject(new Error('Failed to load MediaPipe Pose.')), { once: true });
@@ -518,11 +713,7 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       video.srcObject = stream;
       await video.play();
 
-      trackerRef.current = createInitialShuffleTracker();
-      sessionStartedAtRef.current = performance.now();
-      setElapsedMs(0);
-      setFeedbackVisible(false);
-      setLabState(INITIAL_LAB_STATE);
+      resetToSetup();
       isCameraRunningRef.current = true;
       setIsCameraRunning(true);
 
@@ -536,7 +727,24 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
     } finally {
       setIsStarting(false);
     }
-  }, [ensurePoseScript, processPoseResults, pumpFrames, stopCamera]);
+  }, [ensurePoseScript, processPoseResults, pumpFrames, resetToSetup, stopCamera]);
+
+  const startDrill = useCallback(() => {
+    if (!labReady) {
+      return;
+    }
+
+    trackerRef.current = createInitialShuffleTracker();
+    setResult(null);
+    setFeedbackVisible(false);
+    setTimeRemainingMs(DRILL_DURATION_MS);
+    setCountdownIndex(0);
+    setPhase('countdown');
+  }, [labReady]);
+
+  const runAgain = useCallback(() => {
+    resetToSetup();
+  }, [resetToSetup]);
 
   const videoStyle = useMemo<React.CSSProperties>(
     () => ({
@@ -585,7 +793,7 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       left: 18,
       right: 18,
       display: 'grid',
-      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+      gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
       gap: 10,
       pointerEvents: 'none',
       alignItems: 'start',
@@ -618,39 +826,51 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
     [],
   );
 
+  const countdownStyle = useMemo<React.CSSProperties>(
+    () => ({
+      position: 'absolute',
+      inset: 0,
+      display: countdownLabel ? 'flex' : 'none',
+      alignItems: 'center',
+      justifyContent: 'center',
+      pointerEvents: 'none',
+      background: countdownLabel ? 'rgba(2,6,23,0.22)' : 'transparent',
+    }),
+    [countdownLabel],
+  );
+
   return (
     <Screen>
       <SecondaryButton onPress={onBack} title="Back" />
-      <Heading>CV Lab: lateral shuffle</Heading>
-      <BodyText muted>
-        Browser-camera prototype for one drill only. Reps count when your hip center reaches the opposite cone zone with usable pose quality.
-      </BodyText>
+      <Heading>{DRILL_NAME}</Heading>
+      <BodyText muted>{DRILL_PURPOSE}</BodyText>
 
       <SectionCard>
-        <Pill label="Milestone 2 prototype" active />
-        <Subheading>Setup panel</Subheading>
-        <BodyText>Before starting, make sure the camera can see the full lower body needed for lateral shuffle detection.</BodyText>
-        <View style={styles.checklist}>
-          <SetupChecklistItem text="Place phone 6–10 feet away." />
-          <SetupChecklistItem text="Keep hips, knees, and ankles visible." />
-          <SetupChecklistItem text="Use good lighting." />
-          <SetupChecklistItem text="Stand inside the frame before starting." />
-        </View>
+        <Pill label="CV Lab isolated prototype" active />
+        <Subheading>Ready the station</Subheading>
+        <BodyText>Get centered, set your stance, then trigger one timed lateral shuffle run between the virtual cones.</BodyText>
         <View style={styles.buttonRow}>
           <PrimaryButton
             disabled={isStarting || isCameraRunning}
             onPress={startCamera}
             title={isStarting ? 'Starting camera…' : 'Start browser camera'}
           />
+          <PrimaryButton disabled={!labReady} onPress={startDrill} title={phase === 'countdown' ? 'Countdown live' : 'Start drill'} />
+          <SecondaryButton disabled={!isCameraRunning} onPress={runAgain} title="Reset to setup" />
           <SecondaryButton disabled={!isCameraRunning} onPress={stopCamera} title="Stop camera" />
-          <SecondaryButton onPress={resetSession} title="Reset reps" />
         </View>
         {cameraError ? <BodyText>{cameraError}</BodyText> : null}
+        <View style={styles.checklist}>
+          <ReadyStatusItem done={labState.readyState.inFrame} label="In frame" />
+          <ReadyStatusItem done={labState.readyState.inStartZone} label="Move into start zone" />
+          <ReadyStatusItem done={labState.readyState.stanceReady} label="Set your stance" />
+          <ReadyStatusItem done={labState.readyState.ready} label="Ready" />
+        </View>
       </SectionCard>
 
       <SectionCard>
         <View style={styles.previewHeaderRow}>
-          <Subheading>Drill Arena</Subheading>
+          <Subheading>Drill arena</Subheading>
           <View style={styles.toggleRow}>
             <DebugToggle
               active={showDebugSkeleton}
@@ -669,42 +889,78 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
           <canvas ref={canvasRef} style={canvasStyle} />
 
           <div style={overlayHudStyle}>
-            <HudCard label="Reps" value={`${labState.repCount}`} subvalue={labReady ? 'Counting' : 'Paused'} accent={labReady ? 'success' : 'neutral'} />
-            <HudCard label="Readiness" value={readinessLabel} subvalue={sessionStatusLabel} accent={labReady ? 'success' : 'warning'} />
-            <HudCard label="Timer" value={isCameraRunning ? formatDuration(elapsedMs) : '—'} subvalue={isCameraRunning ? 'Session live' : 'Camera idle'} accent="neutral" />
+            <HudCard label="Reps" value={`${labState.repCount}`} subvalue={phase === 'running' ? 'Live count' : 'Awaiting run'} accent={phase === 'running' ? 'success' : 'neutral'} />
+            <HudCard label="Combo" value={labState.comboStreak ? `x${labState.comboStreak}` : '—'} subvalue={`Best x${labState.bestCombo}`} accent={labState.comboStreak >= 2 ? 'success' : 'neutral'} />
+            <HudCard label="Score" value={`${labState.score}`} subvalue={labState.lastFeedback ?? 'Find rhythm'} accent={labState.score > 0 ? 'success' : 'neutral'} />
+            <HudCard label="Timer" value={timerLabel} subvalue={phase === 'running' ? 'Work window live' : sessionStatusLabel} accent={phase === 'running' ? 'warning' : 'neutral'} />
           </div>
 
           <div key={feedbackBurstKey} style={feedbackStyle}>
             <div style={stylesWeb.feedbackBubble}>
               <div style={stylesWeb.feedbackPlus}>+1</div>
-              <div style={stylesWeb.feedbackGoodMove}>Good move</div>
+              <div style={stylesWeb.feedbackGoodMove}>{feedbackLabel}</div>
             </div>
           </div>
 
           <div style={coachCueStyle}>
             <CoachCueOverlay cue={coachCue} />
           </div>
+
+          <div style={countdownStyle}>
+            {countdownLabel ? <div style={stylesWeb.countdownText}>{countdownLabel}</div> : null}
+          </div>
         </div>
+      </SectionCard>
+
+      {phase === 'complete' && result ? (
+        <>
+          <SectionCard>
+            <Pill label={result.isPersonalBest ? 'New personal best' : 'Run complete'} active={result.isPersonalBest} />
+            <Subheading>Score screen</Subheading>
+            <View style={styles.metricsGrid}>
+              <MetricCard label="Total reps" value={`${result.reps}`} tone={result.reps > 0 ? 'success' : 'neutral'} />
+              <MetricCard label="Best combo" value={`x${result.bestCombo}`} tone={result.bestCombo >= 2 ? 'success' : 'neutral'} />
+              <MetricCard label="Final score" value={`${result.score}`} tone={result.score > 0 ? 'success' : 'neutral'} />
+              <MetricCard label="Status" value={result.completionStatus} tone={result.reps > 0 ? 'success' : 'neutral'} />
+            </View>
+            <BodyText>{result.summaryLine}</BodyText>
+            <BodyText muted>Personal best: {result.personalBest.reps} reps • {result.personalBest.score} score • best combo x{result.personalBest.bestCombo}</BodyText>
+            <View style={styles.buttonRow}>
+              <PrimaryButton onPress={runAgain} title="Run it again" />
+            </View>
+          </SectionCard>
+
+          <RewardSummaryCard
+            profileName={profile?.name ?? 'Player'}
+            rewardTitle={result.rewardTitle}
+            reps={result.reps}
+            score={result.score}
+            bestCombo={result.bestCombo}
+            isPersonalBest={result.isPersonalBest}
+            progressLabel={progress ? `Lv ${progress.level}` : 'CV Lab'}
+            baseAttributes={attributes}
+          />
+        </>
+      ) : null}
+
+      <SectionCard>
+        <Subheading>Coach feed</Subheading>
+        <BodyText>{guidanceText}</BodyText>
+        <BodyText muted>Live cue: {coachCue}</BodyText>
+        <BodyText muted>Current target: {targetDirectionLabel}</BodyText>
+        <BodyText muted>Personal best: {personalBestLabel}</BodyText>
       </SectionCard>
 
       <SectionCard>
         <Subheading>Arena status</Subheading>
         <View style={styles.metricsGrid}>
           <MetricCard label="Camera" value={isCameraRunning ? 'Live' : 'Offline'} tone={isCameraRunning ? 'success' : 'neutral'} />
-          <MetricCard label="Readiness" value={readinessLabel} tone={labReady ? 'success' : 'neutral'} />
+          <MetricCard label="Readiness" value={readinessLabel} tone={labState.readyState.ready ? 'success' : 'neutral'} />
           <MetricCard label="Pose" value={labState.poseDetected ? 'Locked' : 'Searching'} tone={labState.poseDetected ? 'success' : 'neutral'} />
           <MetricCard label="Lower body" value={labState.lowerBodyVisible ? 'Visible' : 'Missing'} tone={labState.lowerBodyVisible ? 'success' : 'neutral'} />
-          <MetricCard label="Rep counter" value={labReady ? 'Enabled' : 'Paused'} tone={labReady ? 'success' : 'neutral'} />
           <MetricCard label="Confidence" value={confidenceLabel} tone={labState.quality === 'good' ? 'success' : 'neutral'} />
+          <MetricCard label="Phase" value={phase.toUpperCase()} tone={phase === 'running' ? 'success' : 'neutral'} />
         </View>
-      </SectionCard>
-
-      <SectionCard>
-        <Subheading>Coach feed</Subheading>
-        <BodyText>{guidanceText}</BodyText>
-        <BodyText muted>Current target: {targetDirectionLabel}</BodyText>
-        <BodyText muted>Pose confidence: {(labState.confidence * 100).toFixed(0)}%</BodyText>
-        <BodyText muted>Current quality: {qualityLabel}</BodyText>
       </SectionCard>
 
       <SectionCard>
@@ -716,23 +972,92 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
           <MetricCard label="Current zone" value={labState.zone.toUpperCase()} tone="neutral" />
           <MetricCard label="Quality" value={qualityLabel} tone={labState.quality === 'good' ? 'success' : 'neutral'} />
           <MetricCard label="Last direction" value={labState.lastDirection ?? '—'} tone="neutral" />
+          <MetricCard label="Stance width" value={`${(labState.stanceWidth * 100).toFixed(0)}%`} tone="neutral" />
+          <MetricCard label="Hip center" value={labState.bodyCenterX === null ? '—' : labState.bodyCenterX.toFixed(2)} tone="neutral" />
         </View>
       </SectionCard>
-
-      <View style={styles.metricsGrid}>
-        <MetricCard label="Stance width" value={`${(labState.stanceWidth * 100).toFixed(0)}%`} tone="neutral" />
-        <MetricCard label="Hip center" value={labState.bodyCenterX === null ? '—' : labState.bodyCenterX.toFixed(2)} tone="neutral" />
-        <MetricCard label="Cue" value={coachCue} tone="neutral" />
-      </View>
     </Screen>
   );
 }
 
-function SetupChecklistItem({ text }: { text: string }) {
+function ReadyStatusItem({ done, label }: { done: boolean; label: string }) {
   return (
-    <View style={styles.checklistItem}>
-      <View style={styles.checklistDot} />
-      <BodyText>{text}</BodyText>
+    <View style={[styles.readyItem, done ? styles.readyItemDone : null]}>
+      <View style={[styles.readyDot, done ? styles.readyDotDone : null]} />
+      <BodyText>{label}</BodyText>
+    </View>
+  );
+}
+
+function RewardSummaryCard({
+  profileName,
+  rewardTitle,
+  reps,
+  score,
+  bestCombo,
+  isPersonalBest,
+  progressLabel,
+  baseAttributes,
+}: {
+  profileName: string;
+  rewardTitle: string;
+  reps: number;
+  score: number;
+  bestCombo: number;
+  isPersonalBest: boolean;
+  progressLabel: string;
+  baseAttributes: Record<string, number> | null;
+}) {
+  const agilityBoost = reps >= 6 ? 2 : 1;
+  const staminaBoost = score >= 300 ? 2 : 1;
+  const reactionBoost = bestCombo >= 3 ? 2 : 1;
+
+  return (
+    <SectionCard style={styles.rewardCard}>
+      <View style={styles.rewardHeader}>
+        <View style={styles.rewardIdentity}>
+          <Text style={styles.rewardName}>{profileName}</Text>
+          <Text style={styles.rewardSubtitle}>{rewardTitle} • Magical Drill Engine</Text>
+        </View>
+        <Pill label={progressLabel} active />
+      </View>
+
+      <View style={styles.rewardStatsRow}>
+        <View style={styles.rewardStatBox}>
+          <Text style={styles.rewardStatValue}>{reps}</Text>
+          <Text style={styles.rewardStatLabel}>Reps</Text>
+        </View>
+        <View style={styles.rewardStatBox}>
+          <Text style={styles.rewardStatValue}>{score}</Text>
+          <Text style={styles.rewardStatLabel}>Score</Text>
+        </View>
+        <View style={styles.rewardStatBox}>
+          <Text style={styles.rewardStatValue}>x{bestCombo}</Text>
+          <Text style={styles.rewardStatLabel}>Best combo</Text>
+        </View>
+      </View>
+
+      <View style={styles.rewardGrid}>
+        <RewardAttributeTile label="Agility" value={`+${agilityBoost}`} />
+        <RewardAttributeTile label="Stamina" value={`+${staminaBoost}`} />
+        <RewardAttributeTile label="Reaction" value={`+${reactionBoost}`} />
+        <RewardAttributeTile label="Engine" value={reps >= 6 ? 'UP' : 'LIVE'} />
+        <RewardAttributeTile label="Match-readiness" value={score >= 300 ? 'HIGH' : 'BUILD'} />
+        <RewardAttributeTile label="Card note" value={isPersonalBest ? 'PB' : 'LOCKED'} />
+      </View>
+
+      <Text style={styles.rewardFootnote}>
+        {baseAttributes ? `Base agility ${baseAttributes.agility} • base stamina ${baseAttributes.stamina} • base reaction ${baseAttributes.reaction}` : 'Reward summary only — CV Lab stays isolated from mission progression.'}
+      </Text>
+    </SectionCard>
+  );
+}
+
+function RewardAttributeTile({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.rewardTile}>
+      <Text style={styles.rewardTileLabel}>{label}</Text>
+      <Text style={styles.rewardTileValue}>{value}</Text>
     </View>
   );
 }
@@ -808,7 +1133,25 @@ function getConfidenceLabel(confidence: number, quality: PoseQualityState) {
   return 'Low';
 }
 
-function getCoachCue(zone: ShuffleZone, quality: PoseQualityState, lastDirection: ShuffleDirection): CoachCue {
+function getCoachCue({
+  phase,
+  quality,
+  zone,
+  lastDirection,
+  readyState,
+}: {
+  phase: DrillPhase;
+  quality: PoseQualityState;
+  zone: ShuffleZone;
+  lastDirection: ShuffleDirection;
+  readyState: DrillReadyState;
+}): CoachCue {
+  if (phase === 'setup' || phase === 'countdown') {
+    return readyState.inStartZone ? 'Return to center' : 'Return to center';
+  }
+  if (phase === 'complete') {
+    return 'Return to center';
+  }
   if (quality === 'missing' || quality === 'low' || zone === 'transition') {
     return 'Return to center';
   }
@@ -839,11 +1182,13 @@ function getSessionStatusLabel({
   isStarting,
   hasError,
   readinessLabel,
+  phase,
 }: {
   isCameraRunning: boolean;
   isStarting: boolean;
   hasError: boolean;
   readinessLabel: 'Ready' | 'Not ready';
+  phase: DrillPhase;
 }) {
   if (hasError) {
     return 'Camera issue';
@@ -854,11 +1199,20 @@ function getSessionStatusLabel({
   if (!isCameraRunning) {
     return 'Camera idle';
   }
+  if (phase === 'countdown') {
+    return 'Countdown';
+  }
+  if (phase === 'running') {
+    return 'Drill live';
+  }
+  if (phase === 'complete') {
+    return 'Score screen';
+  }
   return readinessLabel;
 }
 
 function formatDuration(elapsedMs: number) {
-  const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
+  const totalSeconds = Math.max(0, Math.ceil(elapsedMs / 1000));
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
@@ -912,11 +1266,11 @@ function drawCone(context: CanvasRenderingContext2D, x: number, y: number, isAct
 
   context.shadowBlur = 0;
   context.fillStyle = 'rgba(255,255,255,0.96)';
-  context.fillRect((-width * 0.36), -height * 0.72, width * 0.72, 9 * scale);
-  context.fillRect((-width * 0.42), -height * 0.44, width * 0.84, 11 * scale);
+  context.fillRect(-width * 0.36, -height * 0.72, width * 0.72, 9 * scale);
+  context.fillRect(-width * 0.42, -height * 0.44, width * 0.84, 11 * scale);
 
   context.fillStyle = 'rgba(15, 23, 42, 0.22)';
-  context.fillRect((-baseWidth * 0.52), 0, baseWidth * 1.04, 10 * scale);
+  context.fillRect(-baseWidth * 0.52, 0, baseWidth * 1.04, 10 * scale);
 
   context.restore();
 }
@@ -948,15 +1302,25 @@ const styles = StyleSheet.create({
   checklist: {
     gap: 8,
   },
-  checklistItem: {
+  readyItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    borderRadius: 14,
+    backgroundColor: '#f8fafc',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
-  checklistDot: {
-    width: 8,
-    height: 8,
+  readyItemDone: {
+    backgroundColor: '#ecfdf5',
+  },
+  readyDot: {
+    width: 10,
+    height: 10,
     borderRadius: 999,
+    backgroundColor: '#94a3b8',
+  },
+  readyDotDone: {
     backgroundColor: '#16a34a',
   },
   previewHeaderRow: {
@@ -1005,6 +1369,74 @@ const styles = StyleSheet.create({
   metricCardSuccess: {
     borderColor: '#22c55e',
     backgroundColor: '#f0fdf4',
+  },
+  rewardCard: {
+    backgroundColor: '#0f172a',
+    borderColor: '#1e293b',
+  },
+  rewardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  rewardIdentity: {
+    flex: 1,
+    gap: 4,
+  },
+  rewardName: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: '#f8fafc',
+  },
+  rewardSubtitle: {
+    fontSize: 14,
+    color: '#cbd5e1',
+  },
+  rewardStatsRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  rewardStatBox: {
+    flex: 1,
+    borderRadius: 16,
+    backgroundColor: '#1e293b',
+    padding: 12,
+    alignItems: 'center',
+  },
+  rewardStatValue: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#f8fafc',
+  },
+  rewardStatLabel: {
+    fontSize: 12,
+    color: '#cbd5e1',
+  },
+  rewardGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  rewardTile: {
+    width: '47%',
+    borderRadius: 14,
+    backgroundColor: '#1e293b',
+    padding: 12,
+  },
+  rewardTileLabel: {
+    fontSize: 12,
+    color: '#cbd5e1',
+  },
+  rewardTileValue: {
+    marginTop: 4,
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#f8fafc',
+  },
+  rewardFootnote: {
+    fontSize: 12,
+    color: '#94a3b8',
   },
 });
 
@@ -1111,5 +1543,12 @@ const stylesWeb: Record<string, React.CSSProperties> = {
     fontSize: 20,
     fontWeight: 900,
     lineHeight: 1.05,
+  },
+  countdownText: {
+    fontSize: 'clamp(72px, 14vw, 132px)',
+    fontWeight: 900,
+    color: '#f8fafc',
+    textShadow: '0 18px 42px rgba(15, 23, 42, 0.44)',
+    letterSpacing: '-0.04em',
   },
 };

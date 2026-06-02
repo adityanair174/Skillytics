@@ -73,6 +73,14 @@ export interface RewardRecord {
   awardedAt: string;
 }
 
+export interface CvDrillPersonalBest {
+  drillId: string;
+  reps: number;
+  score: number;
+  bestCombo: number;
+  updatedAt: string;
+}
+
 export interface PersistedAppState {
   profile: PlayerProfile | null;
   attributes: AttributeMap | null;
