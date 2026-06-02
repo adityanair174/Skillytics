@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assessPose,
   createInitialShuffleTracker,
+  getGuidanceText,
   getShuffleZone,
   updateShuffleTracker,
 } from './cvLab';
@@ -35,6 +36,28 @@ describe('assessPose', () => {
     expect(assessment.quality).toBe('missing');
     expect(assessment.anklesVisible).toBe(false);
     expect(assessment.bodyCenterX).toBeNull();
+  });
+
+  it('keeps lower body missing when lower landmarks are present but not confident', () => {
+    const assessment = assessPose({
+      leftHip: { x: 0.44, y: 0.5, visibility: 0.91 },
+      rightHip: { x: 0.56, y: 0.5, visibility: 0.9 },
+      leftKnee: { x: 0.43, y: 0.7, visibility: 0.86 },
+      rightKnee: { x: 0.57, y: 0.7, visibility: 0.82 },
+      leftAnkle: { x: 0.4, y: 0.9, visibility: 0.84 },
+      rightAnkle: { x: 0.6, y: 0.9, visibility: 0.41 },
+    });
+
+    expect(assessment.quality).toBe('missing');
+    expect(assessment.poseDetected).toBe(false);
+    expect(assessment.anklesVisible).toBe(false);
+    expect(assessment.lowerBodyVisible).toBe(false);
+  });
+});
+
+describe('getGuidanceText', () => {
+  it('uses the explicit step-back readiness cue when lower body is missing', () => {
+    expect(getGuidanceText('missing', 'unknown')).toBe('Step back — show hips, knees and ankles.');
   });
 });
 

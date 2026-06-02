@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BodyText, Heading, Pill, PrimaryButton, Screen, SecondaryButton, SectionCard, Subheading } from '../components/Ui';
 import {
   DEFAULT_ZONE_THRESHOLDS,
@@ -25,6 +25,8 @@ type MediaPipePoseLike = {
   close?: () => void;
   reset?: () => void;
 };
+
+type CoachCue = 'Drive right' | 'Drive left' | 'Return to center';
 
 declare global {
   interface Window {
@@ -59,6 +61,7 @@ const SKELETON_CONNECTIONS: Array<[number, number]> = [
   [25, 27],
   [26, 28],
 ];
+const FEEDBACK_DURATION_MS = 1400;
 
 const INITIAL_LAB_STATE: CvLabState = {
   repCount: 0,
@@ -100,6 +103,9 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
   const streamRef = useRef<MediaStream | null>(null);
   const poseRef = useRef<MediaPipePoseLike | null>(null);
   const animationFrameRef = useRef<number | null>(null);
+  const feedbackTimeoutRef = useRef<number | null>(null);
+  const sessionTimerRef = useRef<number | null>(null);
+  const sessionStartedAtRef = useRef<number | null>(null);
   const isProcessingFrameRef = useRef(false);
   const trackerRef = useRef<ShuffleTrackerState>(createInitialShuffleTracker());
   const isCameraRunningRef = useRef(false);
@@ -108,10 +114,31 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
   const [isStarting, setIsStarting] = useState(false);
   const [isCameraRunning, setIsCameraRunning] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [showDebugSkeleton, setShowDebugSkeleton] = useState(true);
+  const [showDebugFrame, setShowDebugFrame] = useState(false);
+  const [feedbackVisible, setFeedbackVisible] = useState(false);
+  const [feedbackBurstKey, setFeedbackBurstKey] = useState(0);
+  const [elapsedMs, setElapsedMs] = useState(0);
 
   const qualityLabel = useMemo(() => getQualityLabel(labState.quality), [labState.quality]);
   const guidanceText = useMemo(() => getGuidanceText(labState.quality, labState.zone), [labState.quality, labState.zone]);
   const confidenceLabel = useMemo(() => getConfidenceLabel(labState.confidence, labState.quality), [labState.confidence, labState.quality]);
+  const labReady = useMemo(
+    () => isCameraRunning && labState.lowerBodyVisible && (labState.quality === 'good' || labState.quality === 'fair'),
+    [isCameraRunning, labState.lowerBodyVisible, labState.quality],
+  );
+  const readinessLabel = useMemo(() => (labReady ? 'Ready' : 'Not ready'), [labReady]);
+  const coachCue = useMemo(() => getCoachCue(labState.zone, labState.quality, labState.lastDirection), [labState.zone, labState.quality, labState.lastDirection]);
+  const targetDirectionLabel = useMemo(() => getTargetDirectionLabel(coachCue), [coachCue]);
+  const sessionStatusLabel = useMemo(
+    () => getSessionStatusLabel({
+      isCameraRunning,
+      isStarting,
+      hasError: Boolean(cameraError),
+      readinessLabel,
+    }),
+    [cameraError, isCameraRunning, isStarting, readinessLabel],
+  );
 
   const stopCamera = useCallback(() => {
     isCameraRunningRef.current = false;
@@ -120,6 +147,16 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
     if (animationFrameRef.current !== null) {
       cancelAnimationFrame(animationFrameRef.current);
       animationFrameRef.current = null;
+    }
+
+    if (feedbackTimeoutRef.current !== null) {
+      window.clearTimeout(feedbackTimeoutRef.current);
+      feedbackTimeoutRef.current = null;
+    }
+
+    if (sessionTimerRef.current !== null) {
+      window.clearInterval(sessionTimerRef.current);
+      sessionTimerRef.current = null;
     }
 
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -136,6 +173,9 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       context?.clearRect(0, 0, canvas.width, canvas.height);
     }
 
+    setFeedbackVisible(false);
+    setElapsedMs(0);
+    sessionStartedAtRef.current = null;
     setIsCameraRunning(false);
   }, []);
 
@@ -150,76 +190,110 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
   const resetSession = useCallback(() => {
     trackerRef.current = createInitialShuffleTracker();
     setLabState(INITIAL_LAB_STATE);
+    setFeedbackVisible(false);
+    if (feedbackTimeoutRef.current !== null) {
+      window.clearTimeout(feedbackTimeoutRef.current);
+      feedbackTimeoutRef.current = null;
+    }
+    if (isCameraRunningRef.current) {
+      sessionStartedAtRef.current = performance.now();
+      setElapsedMs(0);
+    }
     setCameraError(null);
   }, []);
 
-  const drawOverlay = useCallback((landmarks?: MediaPipeLandmark[]) => {
-    const canvas = canvasRef.current;
-    const video = videoRef.current;
-    if (!canvas || !video) {
-      return;
-    }
-
-    const width = video.videoWidth || 960;
-    const height = video.videoHeight || 540;
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-    }
-
-    const context = canvas.getContext('2d');
-    if (!context) {
-      return;
-    }
-
-    context.clearRect(0, 0, canvas.width, canvas.height);
-
-    const leftZoneWidth = canvas.width * DEFAULT_ZONE_THRESHOLDS.leftMax;
-    const rightZoneStart = canvas.width * DEFAULT_ZONE_THRESHOLDS.rightMin;
-    const centerZoneX = canvas.width * DEFAULT_ZONE_THRESHOLDS.centerMin;
-    const centerZoneWidth = canvas.width * (DEFAULT_ZONE_THRESHOLDS.centerMax - DEFAULT_ZONE_THRESHOLDS.centerMin);
-
-    context.fillStyle = 'rgba(34, 197, 94, 0.14)';
-    context.fillRect(0, 0, leftZoneWidth, canvas.height);
-    context.fillRect(rightZoneStart, 0, canvas.width - rightZoneStart, canvas.height);
-
-    context.fillStyle = 'rgba(59, 130, 246, 0.1)';
-    context.fillRect(centerZoneX, 0, centerZoneWidth, canvas.height);
-
-    context.setLineDash([12, 10]);
-    context.strokeStyle = 'rgba(255,255,255,0.55)';
-    context.lineWidth = 2;
-    context.strokeRect(canvas.width * 0.2, canvas.height * 0.16, canvas.width * 0.6, canvas.height * 0.68);
-    context.setLineDash([]);
-
-    drawCone(context, canvas.width * 0.18, canvas.height * 0.84);
-    drawCone(context, canvas.width * 0.82, canvas.height * 0.84);
-
-    if (!landmarks?.length) {
-      return;
-    }
-
-    context.strokeStyle = 'rgba(56, 189, 248, 0.95)';
-    context.lineWidth = 4;
-    for (const [fromIndex, toIndex] of SKELETON_CONNECTIONS) {
-      const from = landmarks[fromIndex];
-      const to = landmarks[toIndex];
-      if (!from || !to) {
-        continue;
+  const drawOverlay = useCallback(
+    (landmarks?: MediaPipeLandmark[]) => {
+      const canvas = canvasRef.current;
+      const video = videoRef.current;
+      if (!canvas || !video) {
+        return;
       }
-      context.beginPath();
-      context.moveTo(from.x * canvas.width, from.y * canvas.height);
-      context.lineTo(to.x * canvas.width, to.y * canvas.height);
-      context.stroke();
-    }
 
-    for (const landmark of landmarks) {
-      context.fillStyle = 'rgba(250, 204, 21, 0.95)';
-      context.beginPath();
-      context.arc(landmark.x * canvas.width, landmark.y * canvas.height, 4.5, 0, Math.PI * 2);
-      context.fill();
-    }
-  }, []);
+      const width = video.videoWidth || 960;
+      const height = video.videoHeight || 540;
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+
+      const context = canvas.getContext('2d');
+      if (!context) {
+        return;
+      }
+
+      context.clearRect(0, 0, canvas.width, canvas.height);
+
+      const leftZoneWidth = canvas.width * DEFAULT_ZONE_THRESHOLDS.leftMax;
+      const rightZoneStart = canvas.width * DEFAULT_ZONE_THRESHOLDS.rightMin;
+      const centerZoneX = canvas.width * DEFAULT_ZONE_THRESHOLDS.centerMin;
+      const centerZoneWidth = canvas.width * (DEFAULT_ZONE_THRESHOLDS.centerMax - DEFAULT_ZONE_THRESHOLDS.centerMin);
+      const cue = getCoachCue(labState.zone, labState.quality, labState.lastDirection);
+
+      drawZoneGlow(context, {
+        x: 0,
+        width: leftZoneWidth,
+        height: canvas.height,
+        color: cue === 'Drive left' ? 'rgba(14, 165, 233, 0.44)' : 'rgba(34, 197, 94, 0.24)',
+        edge: 'left',
+      });
+      drawZoneGlow(context, {
+        x: rightZoneStart,
+        width: canvas.width - rightZoneStart,
+        height: canvas.height,
+        color: cue === 'Drive right' ? 'rgba(250, 204, 21, 0.46)' : 'rgba(34, 197, 94, 0.24)',
+        edge: 'right',
+      });
+
+      context.fillStyle = 'rgba(148, 163, 184, 0.1)';
+      context.fillRect(centerZoneX, canvas.height * 0.18, centerZoneWidth, canvas.height * 0.62);
+
+      context.fillStyle = 'rgba(255,255,255,0.82)';
+      context.font = `700 ${Math.round(canvas.width * 0.022)}px Inter, sans-serif`;
+      context.textAlign = 'center';
+      context.fillText('LEFT TARGET', leftZoneWidth * 0.48, canvas.height * 0.16);
+      context.fillText('RIGHT TARGET', rightZoneStart + (canvas.width - rightZoneStart) * 0.52, canvas.height * 0.16);
+      context.fillStyle = 'rgba(226, 232, 240, 0.78)';
+      context.fillText('RESET LANE', centerZoneX + (centerZoneWidth / 2), canvas.height * 0.22);
+
+      if (showDebugFrame) {
+        context.setLineDash([12, 10]);
+        context.strokeStyle = 'rgba(255,255,255,0.55)';
+        context.lineWidth = 2;
+        context.strokeRect(canvas.width * 0.2, canvas.height * 0.16, canvas.width * 0.6, canvas.height * 0.68);
+        context.setLineDash([]);
+      }
+
+      drawCone(context, canvas.width * 0.14, canvas.height * 0.76, cue === 'Drive left');
+      drawCone(context, canvas.width * 0.86, canvas.height * 0.76, cue === 'Drive right');
+
+      if (!landmarks?.length || !showDebugSkeleton) {
+        return;
+      }
+
+      context.strokeStyle = 'rgba(56, 189, 248, 0.95)';
+      context.lineWidth = 4;
+      for (const [fromIndex, toIndex] of SKELETON_CONNECTIONS) {
+        const from = landmarks[fromIndex];
+        const to = landmarks[toIndex];
+        if (!from || !to) {
+          continue;
+        }
+        context.beginPath();
+        context.moveTo(from.x * canvas.width, from.y * canvas.height);
+        context.lineTo(to.x * canvas.width, to.y * canvas.height);
+        context.stroke();
+      }
+
+      for (const landmark of landmarks) {
+        context.fillStyle = 'rgba(250, 204, 21, 0.95)';
+        context.beginPath();
+        context.arc(landmark.x * canvas.width, landmark.y * canvas.height, 4.5, 0, Math.PI * 2);
+        context.fill();
+      }
+    },
+    [labState.lastDirection, labState.quality, labState.zone, showDebugFrame, showDebugSkeleton],
+  );
 
   const processPoseResults = useCallback(
     (results: MediaPipeResults) => {
@@ -258,11 +332,13 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
         leftAnkle: results.poseLandmarks[27],
         rightAnkle: results.poseLandmarks[28],
       };
+
       const assessment = assessPose(snapshot);
       const zone = getShuffleZone(assessment.bodyCenterX);
-      const nextZone = assessment.quality === 'good' || assessment.quality === 'fair' ? zone : 'unknown';
+      const isReadyForReps = assessment.lowerBodyVisible && (assessment.quality === 'good' || assessment.quality === 'fair');
+      const nextZone = isReadyForReps ? zone : 'unknown';
 
-      if (nextZone !== 'unknown') {
+      if (isReadyForReps && nextZone !== 'unknown') {
         trackerRef.current = updateShuffleTracker(trackerRef.current, nextZone, performance.now());
       }
 
@@ -303,6 +379,52 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
     },
     [drawOverlay],
   );
+
+  useEffect(() => {
+    if (!isCameraRunning) {
+      return;
+    }
+
+    sessionTimerRef.current = window.setInterval(() => {
+      if (sessionStartedAtRef.current === null) {
+        return;
+      }
+      setElapsedMs(performance.now() - sessionStartedAtRef.current);
+    }, 1000);
+
+    return () => {
+      if (sessionTimerRef.current !== null) {
+        window.clearInterval(sessionTimerRef.current);
+        sessionTimerRef.current = null;
+      }
+    };
+  }, [isCameraRunning]);
+
+  useEffect(() => {
+    if (!isCameraRunning) {
+      return;
+    }
+
+    drawOverlay();
+  }, [drawOverlay, isCameraRunning, showDebugFrame, showDebugSkeleton]);
+
+  useEffect(() => {
+    if (labState.repCount <= 0) {
+      return;
+    }
+
+    setFeedbackBurstKey((previous) => previous + 1);
+    setFeedbackVisible(true);
+
+    if (feedbackTimeoutRef.current !== null) {
+      window.clearTimeout(feedbackTimeoutRef.current);
+    }
+
+    feedbackTimeoutRef.current = window.setTimeout(() => {
+      setFeedbackVisible(false);
+      feedbackTimeoutRef.current = null;
+    }, FEEDBACK_DURATION_MS);
+  }, [labState.repCount]);
 
   const pumpFrames = useCallback(() => {
     const video = videoRef.current;
@@ -397,6 +519,9 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       await video.play();
 
       trackerRef.current = createInitialShuffleTracker();
+      sessionStartedAtRef.current = performance.now();
+      setElapsedMs(0);
+      setFeedbackVisible(false);
       setLabState(INITIAL_LAB_STATE);
       isCameraRunningRef.current = true;
       setIsCameraRunning(true);
@@ -446,8 +571,49 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       aspectRatio: '16 / 9',
       overflow: 'hidden',
       borderRadius: 24,
-      background: 'linear-gradient(180deg, #0f172a 0%, #1e293b 100%)',
+      background: 'radial-gradient(circle at top, rgba(30,41,59,0.92), rgba(2,6,23,0.98))',
       border: '1px solid rgba(148, 163, 184, 0.35)',
+      boxShadow: '0 24px 60px rgba(15, 23, 42, 0.32)',
+    }),
+    [],
+  );
+
+  const overlayHudStyle = useMemo<React.CSSProperties>(
+    () => ({
+      position: 'absolute',
+      top: 18,
+      left: 18,
+      right: 18,
+      display: 'grid',
+      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+      gap: 10,
+      pointerEvents: 'none',
+      alignItems: 'start',
+    }),
+    [],
+  );
+
+  const feedbackStyle = useMemo<React.CSSProperties>(
+    () => ({
+      position: 'absolute',
+      left: '50%',
+      top: '34%',
+      transform: `translate(-50%, -50%) scale(${feedbackVisible ? 1 : 0.86})`,
+      opacity: feedbackVisible ? 1 : 0,
+      transition: 'opacity 180ms ease, transform 220ms ease',
+      pointerEvents: 'none',
+    }),
+    [feedbackVisible],
+  );
+
+  const coachCueStyle = useMemo<React.CSSProperties>(
+    () => ({
+      position: 'absolute',
+      top: 88,
+      left: '50%',
+      transform: 'translateX(-50%)',
+      width: 'min(72%, 320px)',
+      pointerEvents: 'none',
     }),
     [],
   );
@@ -483,21 +649,62 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       </SectionCard>
 
       <SectionCard>
-        <Subheading>Live preview</Subheading>
+        <View style={styles.previewHeaderRow}>
+          <Subheading>Drill Arena</Subheading>
+          <View style={styles.toggleRow}>
+            <DebugToggle
+              active={showDebugSkeleton}
+              label={showDebugSkeleton ? 'Hide debug skeleton' : 'Show debug skeleton'}
+              onPress={() => setShowDebugSkeleton((previous) => !previous)}
+            />
+            <DebugToggle
+              active={showDebugFrame}
+              label={showDebugFrame ? 'Hide debug frame' : 'Show debug frame'}
+              onPress={() => setShowDebugFrame((previous) => !previous)}
+            />
+          </View>
+        </View>
         <div style={previewFrameStyle}>
           <video muted playsInline ref={videoRef} style={videoStyle} />
           <canvas ref={canvasRef} style={canvasStyle} />
+
+          <div style={overlayHudStyle}>
+            <HudCard label="Reps" value={`${labState.repCount}`} subvalue={labReady ? 'Counting' : 'Paused'} accent={labReady ? 'success' : 'neutral'} />
+            <HudCard label="Readiness" value={readinessLabel} subvalue={sessionStatusLabel} accent={labReady ? 'success' : 'warning'} />
+            <HudCard label="Timer" value={isCameraRunning ? formatDuration(elapsedMs) : '—'} subvalue={isCameraRunning ? 'Session live' : 'Camera idle'} accent="neutral" />
+          </div>
+
+          <div key={feedbackBurstKey} style={feedbackStyle}>
+            <div style={stylesWeb.feedbackBubble}>
+              <div style={stylesWeb.feedbackPlus}>+1</div>
+              <div style={stylesWeb.feedbackGoodMove}>Good move</div>
+            </div>
+          </div>
+
+          <div style={coachCueStyle}>
+            <CoachCueOverlay cue={coachCue} />
+          </div>
         </div>
       </SectionCard>
 
       <SectionCard>
-        <Subheading>Live pose status</Subheading>
+        <Subheading>Arena status</Subheading>
         <View style={styles.metricsGrid}>
-          <MetricCard label="Camera ready" value={isCameraRunning ? 'Ready' : 'Not ready'} tone={isCameraRunning ? 'success' : 'neutral'} />
-          <MetricCard label="Pose" value={labState.poseDetected ? 'Detected' : 'Not detected'} tone={labState.poseDetected ? 'success' : 'neutral'} />
+          <MetricCard label="Camera" value={isCameraRunning ? 'Live' : 'Offline'} tone={isCameraRunning ? 'success' : 'neutral'} />
+          <MetricCard label="Readiness" value={readinessLabel} tone={labReady ? 'success' : 'neutral'} />
+          <MetricCard label="Pose" value={labState.poseDetected ? 'Locked' : 'Searching'} tone={labState.poseDetected ? 'success' : 'neutral'} />
           <MetricCard label="Lower body" value={labState.lowerBodyVisible ? 'Visible' : 'Missing'} tone={labState.lowerBodyVisible ? 'success' : 'neutral'} />
+          <MetricCard label="Rep counter" value={labReady ? 'Enabled' : 'Paused'} tone={labReady ? 'success' : 'neutral'} />
           <MetricCard label="Confidence" value={confidenceLabel} tone={labState.quality === 'good' ? 'success' : 'neutral'} />
         </View>
+      </SectionCard>
+
+      <SectionCard>
+        <Subheading>Coach feed</Subheading>
+        <BodyText>{guidanceText}</BodyText>
+        <BodyText muted>Current target: {targetDirectionLabel}</BodyText>
+        <BodyText muted>Pose confidence: {(labState.confidence * 100).toFixed(0)}%</BodyText>
+        <BodyText muted>Current quality: {qualityLabel}</BodyText>
       </SectionCard>
 
       <SectionCard>
@@ -507,23 +714,16 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
           <MetricCard label="Knees visible" value={getVisibleLabel(labState.kneesVisible)} tone={labState.kneesVisible ? 'success' : 'neutral'} />
           <MetricCard label="Ankles visible" value={getVisibleLabel(labState.anklesVisible)} tone={labState.anklesVisible ? 'success' : 'neutral'} />
           <MetricCard label="Current zone" value={labState.zone.toUpperCase()} tone="neutral" />
-          <MetricCard label="Reps counted" value={`${labState.repCount}`} tone="success" />
           <MetricCard label="Quality" value={qualityLabel} tone={labState.quality === 'good' ? 'success' : 'neutral'} />
+          <MetricCard label="Last direction" value={labState.lastDirection ?? '—'} tone="neutral" />
         </View>
       </SectionCard>
 
       <View style={styles.metricsGrid}>
         <MetricCard label="Stance width" value={`${(labState.stanceWidth * 100).toFixed(0)}%`} tone="neutral" />
         <MetricCard label="Hip center" value={labState.bodyCenterX === null ? '—' : labState.bodyCenterX.toFixed(2)} tone="neutral" />
-        <MetricCard label="Last direction" value={labState.lastDirection ?? '—'} tone="neutral" />
+        <MetricCard label="Cue" value={coachCue} tone="neutral" />
       </View>
-
-      <SectionCard>
-        <Subheading>Coach feed</Subheading>
-        <BodyText>{guidanceText}</BodyText>
-        <BodyText muted>Pose confidence: {(labState.confidence * 100).toFixed(0)}%</BodyText>
-        <BodyText muted>Current quality: {qualityLabel}</BodyText>
-      </SectionCard>
     </Screen>
   );
 }
@@ -554,6 +754,43 @@ function MetricCard({
   );
 }
 
+function DebugToggle({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={[styles.debugToggle, active ? styles.debugToggleActive : null]}>
+      <Text style={[styles.debugToggleText, active ? styles.debugToggleTextActive : null]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function HudCard({
+  label,
+  value,
+  subvalue,
+  accent,
+}: {
+  label: string;
+  value: string;
+  subvalue?: string;
+  accent: 'success' | 'neutral' | 'warning';
+}) {
+  return (
+    <div style={getHudCardStyle(accent)}>
+      <div style={stylesWeb.hudLabel}>{label}</div>
+      <div style={stylesWeb.hudValue}>{value}</div>
+      {subvalue ? <div style={stylesWeb.hudSubvalue}>{subvalue}</div> : null}
+    </div>
+  );
+}
+
+function CoachCueOverlay({ cue }: { cue: CoachCue }) {
+  return (
+    <div style={getCoachCueStyle(cue)}>
+      <div style={stylesWeb.coachCueEyebrow}>Coach cue</div>
+      <div style={stylesWeb.coachCueText}>{cue}</div>
+    </div>
+  );
+}
+
 function getVisibleLabel(isVisible: boolean) {
   return isVisible ? 'Yes' : 'No';
 }
@@ -571,17 +808,137 @@ function getConfidenceLabel(confidence: number, quality: PoseQualityState) {
   return 'Low';
 }
 
-function drawCone(context: CanvasRenderingContext2D, x: number, y: number) {
-  context.fillStyle = 'rgba(34, 197, 94, 0.95)';
+function getCoachCue(zone: ShuffleZone, quality: PoseQualityState, lastDirection: ShuffleDirection): CoachCue {
+  if (quality === 'missing' || quality === 'low' || zone === 'transition') {
+    return 'Return to center';
+  }
+  if (zone === 'left') {
+    return 'Drive right';
+  }
+  if (zone === 'right') {
+    return 'Drive left';
+  }
+  if (lastDirection === 'left-to-right') {
+    return 'Drive left';
+  }
+  return 'Drive right';
+}
+
+function getTargetDirectionLabel(cue: CoachCue) {
+  if (cue === 'Drive left') {
+    return 'Left';
+  }
+  if (cue === 'Drive right') {
+    return 'Right';
+  }
+  return 'Center';
+}
+
+function getSessionStatusLabel({
+  isCameraRunning,
+  isStarting,
+  hasError,
+  readinessLabel,
+}: {
+  isCameraRunning: boolean;
+  isStarting: boolean;
+  hasError: boolean;
+  readinessLabel: 'Ready' | 'Not ready';
+}) {
+  if (hasError) {
+    return 'Camera issue';
+  }
+  if (isStarting) {
+    return 'Starting';
+  }
+  if (!isCameraRunning) {
+    return 'Camera idle';
+  }
+  return readinessLabel;
+}
+
+function formatDuration(elapsedMs: number) {
+  const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+}
+
+function drawZoneGlow(
+  context: CanvasRenderingContext2D,
+  params: { x: number; width: number; height: number; color: string; edge: 'left' | 'right' },
+) {
+  const gradient = context.createLinearGradient(
+    params.edge === 'left' ? 0 : params.x,
+    0,
+    params.edge === 'left' ? params.x + params.width : context.canvas.width,
+    0,
+  );
+
+  if (params.edge === 'left') {
+    gradient.addColorStop(0, params.color);
+    gradient.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  } else {
+    gradient.addColorStop(0, 'rgba(15, 23, 42, 0)');
+    gradient.addColorStop(1, params.color);
+  }
+
+  context.fillStyle = gradient;
+  context.fillRect(params.x, 0, params.width, params.height);
+}
+
+function drawCone(context: CanvasRenderingContext2D, x: number, y: number, isActive: boolean) {
+  const scale = isActive ? 1.28 : 1.12;
+  const height = 132 * scale;
+  const width = 74 * scale;
+  const baseWidth = 118 * scale;
+
+  context.save();
+  context.translate(x, y);
+
+  context.shadowColor = isActive ? 'rgba(250, 204, 21, 0.72)' : 'rgba(249, 115, 22, 0.42)';
+  context.shadowBlur = isActive ? 34 : 20;
+  context.shadowOffsetY = 0;
+
+  context.fillStyle = isActive ? 'rgba(250, 204, 21, 0.98)' : 'rgba(249, 115, 22, 0.98)';
   context.beginPath();
-  context.moveTo(x, y - 28);
-  context.lineTo(x - 16, y + 18);
-  context.lineTo(x + 16, y + 18);
+  context.moveTo(0, -height);
+  context.lineTo(-width / 2, -12 * scale);
+  context.lineTo(-baseWidth / 2, 0);
+  context.lineTo(baseWidth / 2, 0);
+  context.lineTo(width / 2, -12 * scale);
   context.closePath();
   context.fill();
 
-  context.fillStyle = 'rgba(250, 250, 250, 0.9)';
-  context.fillRect(x - 8, y - 2, 16, 4);
+  context.shadowBlur = 0;
+  context.fillStyle = 'rgba(255,255,255,0.96)';
+  context.fillRect((-width * 0.36), -height * 0.72, width * 0.72, 9 * scale);
+  context.fillRect((-width * 0.42), -height * 0.44, width * 0.84, 11 * scale);
+
+  context.fillStyle = 'rgba(15, 23, 42, 0.22)';
+  context.fillRect((-baseWidth * 0.52), 0, baseWidth * 1.04, 10 * scale);
+
+  context.restore();
+}
+
+function getHudCardStyle(accent: 'success' | 'neutral' | 'warning'): React.CSSProperties {
+  if (accent === 'success') {
+    return stylesWeb.hudCardSuccess;
+  }
+  if (accent === 'warning') {
+    return stylesWeb.hudCardWarning;
+  }
+  return stylesWeb.hudCardNeutral;
+}
+
+function getCoachCueStyle(cue: CoachCue): React.CSSProperties {
+  if (cue === 'Drive left') {
+    return stylesWeb.coachCueBlue;
+  }
+  if (cue === 'Drive right') {
+    return stylesWeb.coachCueGold;
+  }
+  return stylesWeb.coachCueNeutral;
 }
 
 const styles = StyleSheet.create({
@@ -602,6 +959,39 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: '#16a34a',
   },
+  previewHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+    flexWrap: 'wrap',
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  debugToggle: {
+    minHeight: 38,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#f8fafc',
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+  },
+  debugToggleActive: {
+    backgroundColor: '#0f172a',
+    borderColor: '#0f172a',
+  },
+  debugToggleText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  debugToggleTextActive: {
+    color: '#f8fafc',
+  },
   metricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -617,3 +1007,109 @@ const styles = StyleSheet.create({
     backgroundColor: '#f0fdf4',
   },
 });
+
+const stylesWeb: Record<string, React.CSSProperties> = {
+  hudCardNeutral: {
+    borderRadius: 18,
+    padding: '12px 14px',
+    background: 'rgba(15, 23, 42, 0.66)',
+    border: '1px solid rgba(255,255,255,0.12)',
+    backdropFilter: 'blur(12px)',
+    boxShadow: '0 12px 28px rgba(15, 23, 42, 0.22)',
+    color: '#f8fafc',
+  },
+  hudCardSuccess: {
+    borderRadius: 18,
+    padding: '12px 14px',
+    background: 'rgba(22, 163, 74, 0.74)',
+    border: '1px solid rgba(187, 247, 208, 0.5)',
+    backdropFilter: 'blur(12px)',
+    boxShadow: '0 12px 28px rgba(22, 163, 74, 0.24)',
+    color: '#f8fafc',
+  },
+  hudCardWarning: {
+    borderRadius: 18,
+    padding: '12px 14px',
+    background: 'rgba(245, 158, 11, 0.76)',
+    border: '1px solid rgba(254, 240, 138, 0.5)',
+    backdropFilter: 'blur(12px)',
+    boxShadow: '0 12px 28px rgba(245, 158, 11, 0.26)',
+    color: '#0f172a',
+  },
+  hudLabel: {
+    fontSize: 11,
+    fontWeight: 800,
+    textTransform: 'uppercase',
+    letterSpacing: '0.08em',
+    opacity: 0.82,
+  },
+  hudValue: {
+    marginTop: 6,
+    fontSize: 28,
+    fontWeight: 800,
+    lineHeight: 1.05,
+  },
+  hudSubvalue: {
+    marginTop: 6,
+    fontSize: 12,
+    fontWeight: 600,
+    opacity: 0.88,
+  },
+  feedbackBubble: {
+    minWidth: '190px',
+    borderRadius: '999px',
+    padding: '18px 28px',
+    background: 'linear-gradient(135deg, rgba(250,204,21,0.95), rgba(249,115,22,0.95))',
+    boxShadow: '0 20px 46px rgba(249, 115, 22, 0.42)',
+    color: '#0f172a',
+    textAlign: 'center',
+  },
+  feedbackPlus: {
+    fontSize: 34,
+    fontWeight: 900,
+    lineHeight: 1,
+  },
+  feedbackGoodMove: {
+    marginTop: 4,
+    fontSize: 16,
+    fontWeight: 800,
+    letterSpacing: '0.02em',
+  },
+  coachCueGold: {
+    borderRadius: '18px',
+    padding: '10px 14px',
+    background: 'linear-gradient(135deg, rgba(245,158,11,0.92), rgba(249,115,22,0.92))',
+    color: '#0f172a',
+    textAlign: 'center',
+    boxShadow: '0 12px 28px rgba(249,115,22,0.26)',
+  },
+  coachCueBlue: {
+    borderRadius: '18px',
+    padding: '10px 14px',
+    background: 'linear-gradient(135deg, rgba(56,189,248,0.92), rgba(59,130,246,0.92))',
+    color: '#f8fafc',
+    textAlign: 'center',
+    boxShadow: '0 12px 28px rgba(59,130,246,0.26)',
+  },
+  coachCueNeutral: {
+    borderRadius: '18px',
+    padding: '10px 14px',
+    background: 'linear-gradient(135deg, rgba(30,41,59,0.92), rgba(51,65,85,0.92))',
+    color: '#f8fafc',
+    textAlign: 'center',
+    boxShadow: '0 12px 28px rgba(15,23,42,0.26)',
+  },
+  coachCueEyebrow: {
+    fontSize: 10,
+    fontWeight: 800,
+    textTransform: 'uppercase',
+    letterSpacing: '0.12em',
+    opacity: 0.8,
+  },
+  coachCueText: {
+    marginTop: 4,
+    fontSize: 20,
+    fontWeight: 900,
+    lineHeight: 1.05,
+  },
+};

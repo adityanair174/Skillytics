@@ -57,6 +57,7 @@ export const DEFAULT_ZONE_THRESHOLDS: ZoneThresholds = {
 
 export const ZONE_DWELL_MS = 120;
 export const REP_COOLDOWN_MS = 450;
+export const LOWER_BODY_VISIBILITY_THRESHOLD = 0.65;
 
 function clamp01(value: number) {
   return Math.max(0, Math.min(1, value));
@@ -68,6 +69,10 @@ function average(values: number[]) {
 
 function getVisibilityScore(point?: PosePoint) {
   return typeof point?.visibility === 'number' ? clamp01(point.visibility) : 0;
+}
+
+function arePointsConfident(points: Array<PosePoint | undefined>, minimumVisibility = LOWER_BODY_VISIBILITY_THRESHOLD) {
+  return points.length > 0 && points.every((point) => getVisibilityScore(point) >= minimumVisibility);
 }
 
 export function createInitialShuffleTracker(): ShuffleTrackerState {
@@ -83,9 +88,9 @@ export function createInitialShuffleTracker(): ShuffleTrackerState {
 }
 
 export function assessPose(snapshot: PoseSnapshot): PoseAssessment {
-  const hipPoints = [snapshot.leftHip, snapshot.rightHip].filter(Boolean) as PosePoint[];
-  const kneePoints = [snapshot.leftKnee, snapshot.rightKnee].filter(Boolean) as PosePoint[];
-  const anklePoints = [snapshot.leftAnkle, snapshot.rightAnkle].filter(Boolean) as PosePoint[];
+  const hipPoints = [snapshot.leftHip, snapshot.rightHip];
+  const kneePoints = [snapshot.leftKnee, snapshot.rightKnee];
+  const anklePoints = [snapshot.leftAnkle, snapshot.rightAnkle];
   const confidencePoints = [
     snapshot.leftHip,
     snapshot.rightHip,
@@ -95,9 +100,9 @@ export function assessPose(snapshot: PoseSnapshot): PoseAssessment {
     snapshot.rightAnkle,
   ].filter(Boolean) as PosePoint[];
 
-  const hipsVisible = hipPoints.length === 2;
-  const kneesVisible = kneePoints.length === 2;
-  const anklesVisible = anklePoints.length === 2;
+  const hipsVisible = hipPoints.every(Boolean) && arePointsConfident(hipPoints);
+  const kneesVisible = kneePoints.every(Boolean) && arePointsConfident(kneePoints);
+  const anklesVisible = anklePoints.every(Boolean) && arePointsConfident(anklePoints);
   const lowerBodyVisible = hipsVisible && kneesVisible && anklesVisible;
 
   if (!lowerBodyVisible || confidencePoints.length < 4) {
@@ -114,10 +119,12 @@ export function assessPose(snapshot: PoseSnapshot): PoseAssessment {
     };
   }
 
-  const hipCenterX = average(hipPoints.map((point) => point.x));
-  const ankleCenterX = average(anklePoints.map((point) => point.x));
+  const confidentHipPoints = hipPoints as PosePoint[];
+  const confidentAnklePoints = anklePoints as PosePoint[];
+  const hipCenterX = average([confidentHipPoints[0]!.x, confidentHipPoints[1]!.x]);
+  const ankleCenterX = average([confidentAnklePoints[0]!.x, confidentAnklePoints[1]!.x]);
   const bodyCenterX = clamp01((hipCenterX * 0.75) + (ankleCenterX * 0.25));
-  const stanceWidth = Math.abs(anklePoints[0].x - anklePoints[1].x);
+  const stanceWidth = Math.abs(confidentAnklePoints[0].x - confidentAnklePoints[1].x);
   const confidence = average(confidencePoints.map((point) => getVisibilityScore(point)));
 
   let quality: PoseQualityState = 'low';
@@ -244,7 +251,7 @@ export function getQualityLabel(quality: PoseQualityState) {
 
 export function getGuidanceText(quality: PoseQualityState, zone: ShuffleZone) {
   if (quality === 'missing') {
-    return 'Step back until both hips, knees, and ankles are visible.';
+    return 'Step back — show hips, knees and ankles.';
   }
   if (quality === 'low') {
     return 'Improve lighting and keep your hips, knees, and ankles clearly in frame.';
