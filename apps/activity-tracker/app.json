@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "Skillytics Activity Tracker",
+    "slug": "skillytics-activity-tracker",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "assetBundlePatterns": ["**/*"],
+    "platforms": ["ios", "android", "web"]
+  }
+}
