@@ -37,6 +37,7 @@ type MediaPipePoseLike = {
 
 type CoachCue = 'Drive right' | 'Drive left' | 'Return to center';
 type DrillPhase = 'setup' | 'countdown' | 'running' | 'complete';
+type ArenaTargetSide = 'left' | 'right' | 'center';
 
 declare global {
   interface Window {
@@ -398,39 +399,71 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       const rightZoneStart = canvas.width * DEFAULT_ZONE_THRESHOLDS.rightMin;
       const centerZoneX = canvas.width * DEFAULT_ZONE_THRESHOLDS.centerMin;
       const centerZoneWidth = canvas.width * (DEFAULT_ZONE_THRESHOLDS.centerMax - DEFAULT_ZONE_THRESHOLDS.centerMin);
+      const targetSide = getCueTargetSide(coachCue);
+      const hitSide = feedbackVisible ? getHitTargetSide(labState.lastDirection) : null;
+      const zoneTop = canvas.height * 0.18;
+      const zoneHeight = canvas.height * 0.56;
 
+      const vignette = context.createRadialGradient(canvas.width * 0.5, canvas.height * 0.54, canvas.width * 0.18, canvas.width * 0.5, canvas.height * 0.58, canvas.width * 0.72);
+      vignette.addColorStop(0, 'rgba(15, 23, 42, 0)');
+      vignette.addColorStop(1, 'rgba(2, 6, 23, 0.5)');
+      context.fillStyle = vignette;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+
+      drawArenaFloor(context, canvas.width, canvas.height);
       drawZoneGlow(context, {
         x: 0,
         width: leftZoneWidth,
         height: canvas.height,
-        color: coachCue === 'Drive left' ? 'rgba(14, 165, 233, 0.46)' : 'rgba(34, 197, 94, 0.2)',
+        color: `rgba(56, 189, 248, ${getZoneHighlightAlpha('left', labState.zone, targetSide)})`,
         edge: 'left',
       });
       drawZoneGlow(context, {
         x: rightZoneStart,
         width: canvas.width - rightZoneStart,
         height: canvas.height,
-        color: coachCue === 'Drive right' ? 'rgba(250, 204, 21, 0.48)' : 'rgba(34, 197, 94, 0.2)',
+        color: `rgba(250, 204, 21, ${getZoneHighlightAlpha('right', labState.zone, targetSide)})`,
         edge: 'right',
       });
 
-      context.fillStyle = labState.readyState.inStartZone ? 'rgba(34, 197, 94, 0.2)' : 'rgba(148, 163, 184, 0.14)';
-      context.fillRect(centerZoneX, canvas.height * 0.14, centerZoneWidth, canvas.height * 0.7);
-      context.strokeStyle = 'rgba(255,255,255,0.24)';
-      context.lineWidth = Math.max(4, canvas.width * 0.004);
-      context.strokeRect(centerZoneX, canvas.height * 0.14, centerZoneWidth, canvas.height * 0.7);
+      drawTargetZone(context, {
+        x: 0,
+        width: leftZoneWidth,
+        top: zoneTop,
+        height: zoneHeight,
+        label: 'LEFT TARGET',
+        color: '#38bdf8',
+        isActive: targetSide === 'left',
+        isOccupied: labState.zone === 'left',
+      });
+      drawTargetZone(context, {
+        x: centerZoneX,
+        width: centerZoneWidth,
+        top: canvas.height * 0.24,
+        height: canvas.height * 0.44,
+        label: 'RESET ZONE',
+        color: '#34d399',
+        isActive: targetSide === 'center',
+        isOccupied: labState.zone === 'center',
+      });
+      drawTargetZone(context, {
+        x: rightZoneStart,
+        width: canvas.width - rightZoneStart,
+        top: zoneTop,
+        height: zoneHeight,
+        label: 'RIGHT TARGET',
+        color: '#facc15',
+        isActive: targetSide === 'right',
+        isOccupied: labState.zone === 'right',
+      });
 
       context.save();
-      context.shadowColor = 'rgba(15, 23, 42, 0.72)';
-      context.shadowBlur = 18;
-      context.fillStyle = 'rgba(255,255,255,0.92)';
-      context.font = `800 ${Math.round(canvas.width * 0.032)}px Inter, sans-serif`;
-      context.textAlign = 'center';
-      context.fillText('LEFT GATE', leftZoneWidth * 0.5, canvas.height * 0.14);
-      context.fillText('RIGHT GATE', rightZoneStart + (canvas.width - rightZoneStart) * 0.5, canvas.height * 0.14);
-      context.fillStyle = 'rgba(226, 232, 240, 0.92)';
-      context.font = `800 ${Math.round(canvas.width * 0.024)}px Inter, sans-serif`;
-      context.fillText('CENTER START ZONE', centerZoneX + (centerZoneWidth / 2), canvas.height * 0.22);
+      context.strokeStyle = 'rgba(248, 250, 252, 0.18)';
+      context.lineWidth = Math.max(4, canvas.width * 0.0036);
+      context.beginPath();
+      context.moveTo(canvas.width * 0.5, canvas.height * 0.24);
+      context.lineTo(canvas.width * 0.5, canvas.height * 0.92);
+      context.stroke();
       context.restore();
 
       if (showDebugFrame) {
@@ -441,8 +474,24 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
         context.setLineDash([]);
       }
 
-      drawCone(context, canvas.width * 0.12, canvas.height * 0.82, coachCue === 'Drive left');
-      drawCone(context, canvas.width * 0.88, canvas.height * 0.82, coachCue === 'Drive right');
+      drawDirectionalArrow(context, {
+        side: targetSide,
+        centerX: canvas.width * 0.5,
+        baseY: canvas.height * 0.14,
+        width: canvas.width,
+        color: targetSide === 'left' ? 'rgba(56, 189, 248, 0.96)' : targetSide === 'right' ? 'rgba(250, 204, 21, 0.96)' : 'rgba(248, 250, 252, 0.94)',
+      });
+
+      drawCone(context, canvas.width * 0.12, canvas.height * 0.86, {
+        isActive: targetSide === 'left',
+        hitFlash: hitSide === 'left',
+        accent: targetSide === 'left' ? 'blue' : 'orange',
+      });
+      drawCone(context, canvas.width * 0.88, canvas.height * 0.86, {
+        isActive: targetSide === 'right',
+        hitFlash: hitSide === 'right',
+        accent: targetSide === 'right' ? 'gold' : 'orange',
+      });
 
       if (!landmarks?.length || !showDebugSkeleton) {
         return;
@@ -1145,6 +1194,8 @@ function FullScreenCvArena({
   const showResultPanel = resultData !== null;
   const showCameraBootState = showSetupPanel && !isCameraRunning;
   const startButtonLabel = showCameraBootState ? (isStarting ? '…' : '↻') : '▶';
+  const showMinimalHud = phase === 'running' || phase === 'countdown';
+  const comboValue = labState.comboStreak > 0 ? `x${labState.comboStreak}` : 'x0';
   const readinessChips = [
     { done: labState.readyState.inFrame, label: 'In frame' },
     { done: labState.readyState.inStartZone, label: 'Start zone' },
@@ -1159,9 +1210,6 @@ function FullScreenCvArena({
         <canvas ref={canvasRef} style={canvasStyle} />
 
         <div style={overlayHudStyle}>
-          <div style={stylesWeb.navTopLeft}>
-            <IconCircleButton icon="←" label="Back to setup" onPress={onCloseArena} />
-          </div>
           <div style={stylesWeb.navTopRight}>
             <IconCircleButton icon={showDebugPanels ? '🐞' : '⚙'} label={showDebugPanels ? 'Hide debug controls' : 'Show debug controls'} onPress={onToggleDebugPanels} />
             <IconCircleButton icon="✕" label={phase === 'running' ? 'End drill' : 'Exit arena'} onPress={onExitArena} tone="danger" />
@@ -1172,6 +1220,11 @@ function FullScreenCvArena({
           <div style={stylesWeb.hudTopRight}>
             <HudCard label="Timer" value={timerLabel} subvalue={phase === 'running' ? 'Work window live' : sessionStatusLabel} accent={phase === 'running' ? 'warning' : 'neutral'} />
           </div>
+          {showMinimalHud ? (
+            <div style={stylesWeb.hudBottomLeft}>
+              <HudCard label="Combo" value={comboValue} subvalue={labState.bestCombo > 0 ? `Best ${labState.bestCombo}` : 'Build streak'} accent={labState.comboStreak >= 2 ? 'success' : 'neutral'} />
+            </div>
+          ) : null}
           <div style={stylesWeb.readinessDock}>
             {showSetupPanel ? (
               <div style={stylesWeb.readinessChipRow}>
@@ -1572,6 +1625,170 @@ function formatDuration(elapsedMs: number) {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
+function getCueTargetSide(cue: CoachCue): ArenaTargetSide {
+  if (cue === 'Drive left') {
+    return 'left';
+  }
+  if (cue === 'Drive right') {
+    return 'right';
+  }
+  return 'center';
+}
+
+function getHitTargetSide(direction: ShuffleDirection): ArenaTargetSide | null {
+  if (direction === 'left-to-right') {
+    return 'right';
+  }
+  if (direction === 'right-to-left') {
+    return 'left';
+  }
+  return null;
+}
+
+function getZoneHighlightAlpha(side: ArenaTargetSide, zone: ShuffleZone, targetSide: ArenaTargetSide) {
+  if (side === targetSide) {
+    return zone === side ? 0.34 : 0.24;
+  }
+  if (side === 'center' && zone === 'center') {
+    return 0.28;
+  }
+  if (zone === side) {
+    return 0.18;
+  }
+  return 0.1;
+}
+
+function drawArenaFloor(context: CanvasRenderingContext2D, width: number, height: number) {
+  const floorTop = height * 0.57;
+  const floorGradient = context.createLinearGradient(0, floorTop, 0, height);
+  floorGradient.addColorStop(0, 'rgba(15, 23, 42, 0.02)');
+  floorGradient.addColorStop(0.24, 'rgba(8, 47, 73, 0.16)');
+  floorGradient.addColorStop(0.62, 'rgba(15, 118, 110, 0.26)');
+  floorGradient.addColorStop(1, 'rgba(2, 132, 199, 0.08)');
+  context.fillStyle = floorGradient;
+  context.fillRect(0, floorTop, width, height - floorTop);
+
+  context.save();
+  context.strokeStyle = 'rgba(226, 232, 240, 0.14)';
+  context.lineWidth = Math.max(2, width * 0.0022);
+  context.beginPath();
+  context.moveTo(width * 0.5, floorTop);
+  context.lineTo(width * 0.18, height);
+  context.moveTo(width * 0.5, floorTop);
+  context.lineTo(width * 0.82, height);
+  context.stroke();
+
+  for (let index = 0; index < 5; index += 1) {
+    const t = index / 4;
+    const y = floorTop + ((height - floorTop) * (t ** 1.16));
+    const inset = width * (0.07 + (0.22 * (1 - t)));
+    context.beginPath();
+    context.moveTo(inset, y);
+    context.lineTo(width - inset, y);
+    context.strokeStyle = index === 2 ? 'rgba(248, 250, 252, 0.26)' : 'rgba(226, 232, 240, 0.12)';
+    context.stroke();
+  }
+  context.restore();
+}
+
+function drawTargetZone(
+  context: CanvasRenderingContext2D,
+  params: {
+    x: number;
+    width: number;
+    top: number;
+    height: number;
+    label: string;
+    color: string;
+    isActive: boolean;
+    isOccupied: boolean;
+  },
+) {
+  const { x, width, top, height, label, color, isActive, isOccupied } = params;
+  const zoneGradient = context.createLinearGradient(0, top, 0, top + height);
+  zoneGradient.addColorStop(0, isActive ? `${color}${isOccupied ? '70' : '55'}` : `${color}24`);
+  zoneGradient.addColorStop(1, 'rgba(15, 23, 42, 0.02)');
+
+  context.save();
+  context.fillStyle = zoneGradient;
+  context.fillRect(x, top, width, height);
+  context.strokeStyle = isActive ? 'rgba(248, 250, 252, 0.68)' : 'rgba(226, 232, 240, 0.22)';
+  context.lineWidth = Math.max(3, context.canvas.width * 0.0032);
+  context.setLineDash(isActive ? [] : [14, 12]);
+  context.strokeRect(x, top, width, height);
+  context.setLineDash([]);
+
+  const pillWidth = Math.min(width * 0.74, context.canvas.width * 0.19);
+  const pillHeight = Math.max(34, context.canvas.height * 0.08);
+  const pillX = x + ((width - pillWidth) / 2);
+  const pillY = top + (context.canvas.height * 0.045);
+  const pillGradient = context.createLinearGradient(0, pillY, 0, pillY + pillHeight);
+  pillGradient.addColorStop(0, isActive ? 'rgba(15, 23, 42, 0.92)' : 'rgba(15, 23, 42, 0.68)');
+  pillGradient.addColorStop(1, isActive ? 'rgba(30, 41, 59, 0.88)' : 'rgba(30, 41, 59, 0.56)');
+  context.fillStyle = pillGradient;
+  context.beginPath();
+  context.roundRect(pillX, pillY, pillWidth, pillHeight, pillHeight / 2);
+  context.fill();
+  context.strokeStyle = isActive ? 'rgba(248, 250, 252, 0.36)' : 'rgba(148, 163, 184, 0.2)';
+  context.lineWidth = 2;
+  context.stroke();
+
+  context.shadowColor = 'rgba(15, 23, 42, 0.5)';
+  context.shadowBlur = 14;
+  context.fillStyle = '#f8fafc';
+  context.font = `900 ${Math.round(context.canvas.width * 0.024)}px Inter, sans-serif`;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(label, x + (width / 2), pillY + (pillHeight / 2) + 1);
+  context.restore();
+}
+
+function drawDirectionalArrow(
+  context: CanvasRenderingContext2D,
+  params: {
+    side: ArenaTargetSide;
+    centerX: number;
+    baseY: number;
+    width: number;
+    color: string;
+  },
+) {
+  if (params.side === 'center') {
+    context.save();
+    context.fillStyle = 'rgba(248, 250, 252, 0.82)';
+    context.font = `900 ${Math.round(context.canvas.width * 0.03)}px Inter, sans-serif`;
+    context.textAlign = 'center';
+    context.fillText('RESET', params.centerX, params.baseY);
+    context.restore();
+    return;
+  }
+
+  const direction = params.side === 'left' ? -1 : 1;
+  const tailLength = params.width * 0.12;
+  const headSize = params.width * 0.034;
+  const startX = params.centerX - (direction * tailLength * 0.5);
+  const endX = params.centerX + (direction * tailLength * 0.5);
+
+  context.save();
+  context.strokeStyle = params.color;
+  context.fillStyle = params.color;
+  context.lineCap = 'round';
+  context.lineWidth = Math.max(8, params.width * 0.008);
+  context.shadowColor = params.color;
+  context.shadowBlur = 18;
+  context.beginPath();
+  context.moveTo(startX, params.baseY);
+  context.lineTo(endX, params.baseY);
+  context.stroke();
+  context.beginPath();
+  context.moveTo(endX, params.baseY);
+  context.lineTo(endX - (direction * headSize), params.baseY - headSize * 0.68);
+  context.lineTo(endX - (direction * headSize), params.baseY + headSize * 0.68);
+  context.closePath();
+  context.fill();
+  context.restore();
+}
+
 function drawZoneGlow(
   context: CanvasRenderingContext2D,
   params: { x: number; width: number; height: number; color: string; edge: 'left' | 'right' },
@@ -1595,36 +1812,92 @@ function drawZoneGlow(
   context.fillRect(params.x, 0, params.width, params.height);
 }
 
-function drawCone(context: CanvasRenderingContext2D, x: number, y: number, isActive: boolean) {
-  const scale = isActive ? 1.58 : 1.36;
-  const height = 148 * scale;
-  const width = 84 * scale;
-  const baseWidth = 136 * scale;
+function drawCone(
+  context: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  params: { isActive: boolean; hitFlash: boolean; accent: 'orange' | 'gold' | 'blue' },
+) {
+  const scale = params.isActive ? 1.82 : 1.54;
+  const height = 156 * scale;
+  const width = 88 * scale;
+  const baseWidth = 142 * scale;
+  const baseHeight = 24 * scale;
+  const glowColor = params.accent === 'blue' ? 'rgba(56, 189, 248, 0.88)' : params.accent === 'gold' ? 'rgba(250, 204, 21, 0.92)' : 'rgba(249, 115, 22, 0.82)';
 
   context.save();
   context.translate(x, y);
 
-  context.shadowColor = isActive ? 'rgba(250, 204, 21, 0.72)' : 'rgba(249, 115, 22, 0.42)';
-  context.shadowBlur = isActive ? 34 : 20;
+  context.fillStyle = 'rgba(2, 6, 23, 0.42)';
+  context.beginPath();
+  context.ellipse(0, 14 * scale, baseWidth * 0.62, baseHeight, 0, 0, Math.PI * 2);
+  context.fill();
+
+  if (params.isActive || params.hitFlash) {
+    context.strokeStyle = params.hitFlash ? 'rgba(255,255,255,0.92)' : glowColor;
+    context.lineWidth = params.hitFlash ? 10 * scale : 8 * scale;
+    context.shadowColor = glowColor;
+    context.shadowBlur = params.hitFlash ? 36 : 26;
+    context.beginPath();
+    context.ellipse(0, 8 * scale, baseWidth * 0.72, baseHeight * 1.24, 0, 0, Math.PI * 2);
+    context.stroke();
+  }
+
+  context.shadowColor = params.isActive ? glowColor : 'rgba(249, 115, 22, 0.42)';
+  context.shadowBlur = params.isActive ? 30 : 18;
   context.shadowOffsetY = 0;
 
-  context.fillStyle = isActive ? 'rgba(250, 204, 21, 0.98)' : 'rgba(249, 115, 22, 0.98)';
+  const bodyGradient = context.createLinearGradient(0, -height, 0, 0);
+  bodyGradient.addColorStop(0, params.isActive ? '#ffd56b' : '#ffb347');
+  bodyGradient.addColorStop(0.18, '#ff9a3d');
+  bodyGradient.addColorStop(0.66, '#f97316');
+  bodyGradient.addColorStop(1, '#c2410c');
+  context.fillStyle = bodyGradient;
   context.beginPath();
   context.moveTo(0, -height);
-  context.lineTo(-width / 2, -12 * scale);
+  context.bezierCurveTo(-width * 0.04, -height * 0.76, -width * 0.18, -height * 0.42, -width * 0.5, -12 * scale);
   context.lineTo(-baseWidth / 2, 0);
   context.lineTo(baseWidth / 2, 0);
-  context.lineTo(width / 2, -12 * scale);
+  context.lineTo(width * 0.5, -12 * scale);
+  context.bezierCurveTo(width * 0.18, -height * 0.42, width * 0.04, -height * 0.76, 0, -height);
   context.closePath();
   context.fill();
 
   context.shadowBlur = 0;
-  context.fillStyle = 'rgba(255,255,255,0.96)';
-  context.fillRect(-width * 0.36, -height * 0.72, width * 0.72, 9 * scale);
-  context.fillRect(-width * 0.42, -height * 0.44, width * 0.84, 11 * scale);
+  context.strokeStyle = 'rgba(255,255,255,0.18)';
+  context.lineWidth = 2.5 * scale;
+  context.stroke();
 
-  context.fillStyle = 'rgba(15, 23, 42, 0.22)';
-  context.fillRect(-baseWidth * 0.52, 0, baseWidth * 1.04, 10 * scale);
+  const highlightGradient = context.createLinearGradient(-width * 0.3, -height * 0.92, width * 0.22, -height * 0.18);
+  highlightGradient.addColorStop(0, 'rgba(255,255,255,0.54)');
+  highlightGradient.addColorStop(1, 'rgba(255,255,255,0)');
+  context.fillStyle = highlightGradient;
+  context.beginPath();
+  context.moveTo(-width * 0.14, -height * 0.88);
+  context.quadraticCurveTo(-width * 0.34, -height * 0.46, -width * 0.18, -height * 0.12);
+  context.lineTo(-width * 0.02, -height * 0.12);
+  context.quadraticCurveTo(-width * 0.16, -height * 0.46, -width * 0.02, -height * 0.86);
+  context.closePath();
+  context.fill();
+
+  context.fillStyle = 'rgba(255,255,255,0.96)';
+  context.beginPath();
+  context.roundRect(-width * 0.39, -height * 0.7, width * 0.78, 11 * scale, 6 * scale);
+  context.fill();
+  context.beginPath();
+  context.roundRect(-width * 0.44, -height * 0.44, width * 0.88, 13 * scale, 6 * scale);
+  context.fill();
+
+  context.fillStyle = 'rgba(15, 23, 42, 0.2)';
+  context.beginPath();
+  context.roundRect(-baseWidth * 0.53, -2 * scale, baseWidth * 1.06, 12 * scale, 8 * scale);
+  context.fill();
+
+  context.fillStyle = 'rgba(248, 250, 252, 0.82)';
+  context.font = `900 ${Math.round(22 * scale)}px Inter, sans-serif`;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(params.accent === 'blue' ? 'L' : 'R', 0, -height * 0.22);
 
   context.restore();
 }
