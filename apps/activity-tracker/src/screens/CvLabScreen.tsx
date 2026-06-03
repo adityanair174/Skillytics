@@ -1251,11 +1251,12 @@ function FullScreenCvArena({
   onToggleDebugSkeleton,
 }: FullScreenCvArenaProps) {
   const showSetupPanel = phase === 'setup';
+  const showActiveHud = !showSetupPanel;
   const resultData = phase === 'complete' ? result : null;
   const showResultPanel = resultData !== null;
   const showCameraBootState = showSetupPanel && !isCameraRunning;
   const startButtonLabel = showCameraBootState ? (isStarting ? '…' : '↻') : '▶';
-  const showMinimalHud = phase === 'running' || phase === 'countdown';
+  const showRunHud = phase === 'running' || phase === 'countdown';
   const comboValue = labState.comboStreak > 0 ? `x${labState.comboStreak}` : 'x0';
   const readinessChips = [
     { done: setupChecklist.cameraReady, label: 'Camera ready' },
@@ -1276,20 +1277,24 @@ function FullScreenCvArena({
             <IconCircleButton icon={showDebugPanels ? '🐞' : '⚙'} label={showDebugPanels ? 'Hide debug controls' : 'Show debug controls'} onPress={onToggleDebugPanels} />
             <IconCircleButton icon="✕" label={phase === 'running' ? 'End drill' : 'Exit arena'} onPress={onExitArena} tone="danger" />
           </div>
-          <div style={stylesWeb.hudTopLeft}>
-            <HudCard label="Reps" value={`${labState.repCount}`} subvalue={labState.score > 0 ? `${labState.score} score` : 'Live count'} accent={phase === 'running' ? 'success' : 'neutral'} />
-          </div>
-          <div style={stylesWeb.hudTopRight}>
-            <HudCard label="Timer" value={timerLabel} subvalue={phase === 'running' ? 'Work window live' : sessionStatusLabel} accent={phase === 'running' ? 'warning' : 'neutral'} />
-          </div>
-          {showMinimalHud ? (
+          {showActiveHud ? (
+            <div style={stylesWeb.hudTopLeft}>
+              <HudCard label="Reps" value={`${labState.repCount}`} subvalue={labState.score > 0 ? `${labState.score} score` : 'Live count'} accent={phase === 'running' ? 'success' : 'neutral'} />
+            </div>
+          ) : null}
+          {showActiveHud ? (
+            <div style={stylesWeb.hudTopRight}>
+              <HudCard label="Timer" value={timerLabel} subvalue={phase === 'running' ? 'Work window live' : sessionStatusLabel} accent={phase === 'running' ? 'warning' : 'neutral'} />
+            </div>
+          ) : null}
+          {showRunHud ? (
             <div style={stylesWeb.hudBottomLeft}>
               <HudCard label="Combo" value={comboValue} subvalue={labState.bestCombo > 0 ? `Best ${labState.bestCombo}` : 'Build streak'} accent={labState.comboStreak >= 2 ? 'success' : 'neutral'} />
             </div>
           ) : null}
           <div style={stylesWeb.readinessDock}>
             {showSetupPanel ? (
-              <>
+              <div style={stylesWeb.setupDockCard}>
                 <div style={stylesWeb.readinessMeterCard}>
                   <div style={stylesWeb.readinessMeterHeader}>
                     <span style={stylesWeb.readinessMeterLabel}>Setup readiness</span>
@@ -1309,33 +1314,32 @@ function FullScreenCvArena({
                     <ReadyChip key={chip.label} done={chip.done} label={chip.label} />
                   ))}
                 </div>
-              </>
-            ) : null}
-            {showSetupPanel ? (
-              <div style={stylesWeb.startDock}>
-                {showCameraBootState ? (
-                  <div style={stylesWeb.bootStatusCard}>
-                    <div style={stylesWeb.bootStatusTitle}>{isStarting ? 'Camera starting…' : cameraStartAttempted ? 'Waiting for camera…' : 'Opening arena…'}</div>
-                    <div style={stylesWeb.bootStatusBody}>{cameraError ?? 'Allow camera access to begin.'}</div>
-                  </div>
-                ) : (
-                  <div style={stylesWeb.guidanceDock}>
-                    <div style={stylesWeb.guidanceTitle}>{setupInstructionTitle}</div>
-                    <div style={stylesWeb.guidanceBody}>{setupInstructionHint}</div>
-                    <div style={stylesWeb.guidanceFooter}>{setupReadyStable ? 'Start is unlocked.' : 'Start unlocks when all five setup checks are ready.'}</div>
-                  </div>
-                )}
-                <Pressable
-                  accessibilityLabel={showCameraBootState ? (isStarting ? 'Starting camera' : 'Retry camera') : labReady ? 'Start drill' : 'Start drill disabled until ready'}
-                  disabled={showCameraBootState ? isStarting : !labReady}
-                  onPress={showCameraBootState ? onStartCamera : onStartDrill}
-                  style={[
-                    styles.floatingPlayButton,
-                    (showCameraBootState ? isStarting : !labReady) ? styles.floatingPlayButtonDisabled : null,
-                  ]}
-                >
-                  <Text style={styles.floatingPlayButtonText}>{startButtonLabel}</Text>
-                </Pressable>
+                <div style={stylesWeb.startDock}>
+                  {showCameraBootState ? (
+                    <div style={stylesWeb.bootStatusCard}>
+                      <div style={stylesWeb.bootStatusTitle}>{isStarting ? 'Camera starting…' : cameraStartAttempted ? 'Waiting for camera…' : 'Opening arena…'}</div>
+                      <div style={stylesWeb.bootStatusBody}>{cameraError ?? 'Allow camera access to begin.'}</div>
+                    </div>
+                  ) : (
+                    <div style={stylesWeb.guidanceDock}>
+                      <div style={stylesWeb.guidanceTitle}>{setupInstructionTitle}</div>
+                      <div style={stylesWeb.guidanceBody}>{setupInstructionHint}</div>
+                      <div style={stylesWeb.guidanceFooter}>{setupReadyStable ? 'Start is unlocked.' : 'Start unlocks when all five setup checks are ready.'}</div>
+                    </div>
+                  )}
+                  <Pressable
+                    accessibilityLabel={showCameraBootState ? (isStarting ? 'Starting camera' : 'Retry camera') : labReady ? 'Start drill' : 'Start drill disabled until ready'}
+                    disabled={showCameraBootState ? isStarting : !labReady}
+                    onPress={showCameraBootState ? onStartCamera : onStartDrill}
+                    style={[
+                      styles.floatingPlayButton,
+                      styles.compactPlayButton,
+                      (showCameraBootState ? isStarting : !labReady) ? styles.floatingPlayButtonDisabled : null,
+                    ]}
+                  >
+                    <Text style={styles.floatingPlayButtonText}>{startButtonLabel}</Text>
+                  </Pressable>
+                </div>
               </div>
             ) : null}
           </div>
@@ -1348,9 +1352,11 @@ function FullScreenCvArena({
           </div>
         </div>
 
-        <div style={coachCueStyle}>
-          <CoachCueOverlay cue={coachCue} />
-        </div>
+        {showActiveHud ? (
+          <div style={coachCueStyle}>
+            <CoachCueOverlay cue={coachCue} />
+          </div>
+        ) : null}
 
         {showRotatePrompt ? (
           <div style={stylesWeb.rotatePromptWrap}>
@@ -2086,8 +2092,8 @@ const styles = StyleSheet.create({
     maxWidth: 760,
   },
   iconCircleButton: {
-    width: 48,
-    height: 48,
+    width: 42,
+    height: 42,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2105,8 +2111,14 @@ const styles = StyleSheet.create({
   },
   iconCircleButtonText: {
     color: '#f8fafc',
-    fontSize: 22,
+    fontSize: 18,
     fontWeight: '800',
+  },
+  compactPlayButton: {
+    width: 62,
+    height: 62,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 10 },
   },
   floatingPlayButton: {
     width: 78,
@@ -2321,24 +2333,33 @@ const stylesWeb: Record<string, React.CSSProperties> = {
   },
   readinessDock: {
     position: 'absolute',
-    left: '50%',
+    right: '16px',
     bottom: '22px',
-    transform: 'translateX(-50%)',
     display: 'flex',
     flexDirection: 'column',
-    alignItems: 'center',
-    gap: '12px',
-    width: 'min(92vw, 720px)',
+    alignItems: 'stretch',
+    width: 'min(420px, calc(100vw - 32px))',
     pointerEvents: 'none',
   },
+  setupDockCard: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '10px',
+    padding: '14px',
+    borderRadius: '22px',
+    background: 'rgba(15, 23, 42, 0.76)',
+    border: '1px solid rgba(148, 163, 184, 0.18)',
+    backdropFilter: 'blur(14px)',
+    boxShadow: '0 20px 48px rgba(15, 23, 42, 0.32)',
+    pointerEvents: 'auto',
+  },
   readinessMeterCard: {
-    width: 'min(92vw, 560px)',
-    borderRadius: '20px',
-    padding: '12px 16px',
-    background: 'rgba(15, 23, 42, 0.82)',
-    border: '1px solid rgba(148, 163, 184, 0.2)',
+    width: '100%',
+    borderRadius: '16px',
+    padding: '10px 12px',
+    background: 'rgba(2, 6, 23, 0.34)',
+    border: '1px solid rgba(148, 163, 184, 0.14)',
     color: '#f8fafc',
-    backdropFilter: 'blur(12px)',
   },
   readinessMeterHeader: {
     display: 'flex',
@@ -2376,8 +2397,8 @@ const stylesWeb: Record<string, React.CSSProperties> = {
   readinessChipRow: {
     display: 'flex',
     flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: '8px',
+    justifyContent: 'flex-start',
+    gap: '6px',
     maxWidth: '100%',
   },
   readyChipIdle: {
@@ -2407,28 +2428,25 @@ const stylesWeb: Record<string, React.CSSProperties> = {
     lineHeight: 1,
   },
   readyChipLabel: {
-    fontSize: '13px',
+    fontSize: '12px',
     fontWeight: 800,
     letterSpacing: '0.02em',
   },
   startDock: {
     display: 'flex',
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: '14px',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: '12px',
     width: '100%',
-    pointerEvents: 'auto',
   },
   bootStatusCard: {
-    maxWidth: 'min(68vw, 520px)',
-    borderRadius: '20px',
-    padding: '14px 18px',
-    background: 'rgba(15, 23, 42, 0.84)',
-    border: '1px solid rgba(148, 163, 184, 0.2)',
+    flex: 1,
+    borderRadius: '16px',
+    padding: '12px 14px',
+    background: 'rgba(2, 6, 23, 0.32)',
+    border: '1px solid rgba(148, 163, 184, 0.14)',
     color: '#f8fafc',
-    backdropFilter: 'blur(12px)',
-    boxShadow: '0 14px 32px rgba(15, 23, 42, 0.24)',
   },
   bootStatusTitle: {
     fontSize: '14px',
@@ -2441,34 +2459,33 @@ const stylesWeb: Record<string, React.CSSProperties> = {
     lineHeight: 1.4,
   },
   guidanceDock: {
-    maxWidth: 'min(68vw, 560px)',
-    borderRadius: '20px',
-    padding: '14px 18px',
-    background: 'rgba(15, 23, 42, 0.76)',
-    border: '1px solid rgba(148, 163, 184, 0.18)',
+    flex: 1,
+    borderRadius: '16px',
+    padding: '12px 14px',
+    background: 'rgba(2, 6, 23, 0.32)',
+    border: '1px solid rgba(148, 163, 184, 0.14)',
     color: '#f8fafc',
-    fontSize: '14px',
+    fontSize: '13px',
     fontWeight: 700,
     lineHeight: 1.4,
-    textAlign: 'center',
-    backdropFilter: 'blur(10px)',
+    textAlign: 'left',
   },
   guidanceTitle: {
-    fontSize: '20px',
+    fontSize: '18px',
     fontWeight: 900,
-    lineHeight: 1.1,
+    lineHeight: 1.15,
     color: '#f8fafc',
   },
   guidanceBody: {
-    marginTop: '8px',
-    fontSize: '13px',
+    marginTop: '6px',
+    fontSize: '12px',
     fontWeight: 700,
-    lineHeight: 1.45,
+    lineHeight: 1.4,
     color: '#cbd5e1',
   },
   guidanceFooter: {
-    marginTop: '10px',
-    fontSize: '12px',
+    marginTop: '8px',
+    fontSize: '11px',
     fontWeight: 800,
     color: '#93c5fd',
     textTransform: 'uppercase',
