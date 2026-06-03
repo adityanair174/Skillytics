@@ -6,6 +6,7 @@ import {
   getComboFeedback,
   getDrillSummaryLine,
   getGuidanceText,
+  getSetupChecklistState,
   getShuffleZone,
   mapNormalizedXForMirror,
   primeShuffleTrackerForRun,
@@ -102,6 +103,81 @@ describe('assessDrillReadyState', () => {
     });
 
     expect(assessDrillReadyState(assessment, 'left').ready).toBe(false);
+  });
+});
+
+describe('getSetupChecklistState', () => {
+  it('prioritizes rotating the phone before other setup fixes', () => {
+    const setup = getSetupChecklistState({
+      cameraReady: true,
+      isLandscapeViewport: false,
+      readyState: {
+        inFrame: true,
+        inStartZone: true,
+        stanceReady: true,
+        poseReady: true,
+        ready: true,
+      },
+    });
+
+    expect(setup.orientationReady).toBe(false);
+    expect(setup.primaryInstruction).toBe('Rotate phone / turn off orientation lock');
+    expect(setup.progressCount).toBe(4);
+    expect(setup.ready).toBe(false);
+  });
+
+  it('walks the player through setup until the drill is ready to start', () => {
+    expect(getSetupChecklistState({
+      cameraReady: true,
+      isLandscapeViewport: true,
+      readyState: {
+        inFrame: false,
+        inStartZone: false,
+        stanceReady: false,
+        poseReady: false,
+        ready: false,
+      },
+    }).primaryInstruction).toBe('Step back');
+
+    expect(getSetupChecklistState({
+      cameraReady: true,
+      isLandscapeViewport: true,
+      readyState: {
+        inFrame: true,
+        inStartZone: false,
+        stanceReady: true,
+        poseReady: true,
+        ready: false,
+      },
+    }).primaryInstruction).toBe('Move to center');
+
+    expect(getSetupChecklistState({
+      cameraReady: true,
+      isLandscapeViewport: true,
+      readyState: {
+        inFrame: true,
+        inStartZone: true,
+        stanceReady: false,
+        poseReady: true,
+        ready: false,
+      },
+    }).primaryInstruction).toBe('Widen stance');
+
+    const ready = getSetupChecklistState({
+      cameraReady: true,
+      isLandscapeViewport: true,
+      readyState: {
+        inFrame: true,
+        inStartZone: true,
+        stanceReady: true,
+        poseReady: true,
+        ready: true,
+      },
+    });
+
+    expect(ready.primaryInstruction).toBe('Ready to start');
+    expect(ready.progressCount).toBe(5);
+    expect(ready.ready).toBe(true);
   });
 });
 

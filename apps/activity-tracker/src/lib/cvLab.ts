@@ -40,6 +40,19 @@ export interface DrillReadyState {
   ready: boolean;
 }
 
+export interface SetupChecklistState {
+  cameraReady: boolean;
+  fullLowerBodyVisible: boolean;
+  playerCentered: boolean;
+  stanceWideEnough: boolean;
+  orientationReady: boolean;
+  ready: boolean;
+  progressCount: number;
+  totalCount: number;
+  primaryInstruction: string;
+  instructionHint: string;
+}
+
 export interface ZoneThresholds {
   leftMax: number;
   centerMin: number;
@@ -229,6 +242,94 @@ export function getComboFeedback(comboStreak: number): ComboFeedback {
     return 'Sharp';
   }
   return 'Clean';
+}
+
+export function getSetupChecklistState(params: {
+  cameraReady: boolean;
+  isLandscapeViewport: boolean;
+  readyState: DrillReadyState;
+}): SetupChecklistState {
+  const { cameraReady, isLandscapeViewport, readyState } = params;
+  const fullLowerBodyVisible = readyState.inFrame && readyState.poseReady;
+  const playerCentered = readyState.inStartZone;
+  const stanceWideEnough = readyState.stanceReady;
+  const orientationReady = isLandscapeViewport;
+  const progressCount = [cameraReady, fullLowerBodyVisible, playerCentered, stanceWideEnough, orientationReady].filter(Boolean).length;
+  const totalCount = 5;
+  const ready = progressCount === totalCount;
+
+  if (!orientationReady) {
+    return {
+      cameraReady,
+      fullLowerBodyVisible,
+      playerCentered,
+      stanceWideEnough,
+      orientationReady,
+      ready,
+      progressCount,
+      totalCount,
+      primaryInstruction: 'Rotate phone / turn off orientation lock',
+      instructionHint: 'Turn your phone sideways before the countdown so the lane and your movement both fit cleanly.',
+    };
+  }
+
+  if (!fullLowerBodyVisible) {
+    return {
+      cameraReady,
+      fullLowerBodyVisible,
+      playerCentered,
+      stanceWideEnough,
+      orientationReady,
+      ready,
+      progressCount,
+      totalCount,
+      primaryInstruction: 'Step back',
+      instructionHint: 'Keep your full lower body visible with space to move left and right.',
+    };
+  }
+
+  if (!playerCentered) {
+    return {
+      cameraReady,
+      fullLowerBodyVisible,
+      playerCentered,
+      stanceWideEnough,
+      orientationReady,
+      ready,
+      progressCount,
+      totalCount,
+      primaryInstruction: 'Move to center',
+      instructionHint: 'Start from the center reset zone so the first rep is believable.',
+    };
+  }
+
+  if (!stanceWideEnough) {
+    return {
+      cameraReady,
+      fullLowerBodyVisible,
+      playerCentered,
+      stanceWideEnough,
+      orientationReady,
+      ready,
+      progressCount,
+      totalCount,
+      primaryInstruction: 'Widen stance',
+      instructionHint: 'Open your base before you start so the app can trust your setup.',
+    };
+  }
+
+  return {
+    cameraReady,
+    fullLowerBodyVisible,
+    playerCentered,
+    stanceWideEnough,
+    orientationReady,
+    ready,
+    progressCount,
+    totalCount,
+    primaryInstruction: 'Ready to start',
+    instructionHint: 'Camera, framing, stance, and orientation are locked in.',
+  };
 }
 
 function getRepScore(comboStreak: number) {

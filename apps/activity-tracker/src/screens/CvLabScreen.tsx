@@ -9,6 +9,7 @@ import {
   getDrillSummaryLine,
   getGuidanceText,
   getQualityLabel,
+  getSetupChecklistState,
   getShuffleZone,
   mapNormalizedXForMirror,
   primeShuffleTrackerForRun,
@@ -97,6 +98,7 @@ const SKELETON_CONNECTIONS: Array<[number, number]> = [
   [26, 28],
 ];
 const FEEDBACK_DURATION_MS = 1100;
+const SETUP_READY_STABILIZATION_MS = 350;
 
 const EMPTY_READY_STATE: DrillReadyState = {
   inFrame: false,
@@ -153,6 +155,7 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
   const poseRef = useRef<MediaPipePoseLike | null>(null);
   const animationFrameRef = useRef<number | null>(null);
   const feedbackTimeoutRef = useRef<number | null>(null);
+  const setupReadyTimeoutRef = useRef<number | null>(null);
   const countdownTimeoutRef = useRef<number | null>(null);
   const runTimerRef = useRef<number | null>(null);
   const runStartedAtRef = useRef<number | null>(null);
@@ -165,7 +168,7 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
   const [isStarting, setIsStarting] = useState(false);
   const [isCameraRunning, setIsCameraRunning] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [showDebugSkeleton, setShowDebugSkeleton] = useState(true);
+  const [showDebugSkeleton, setShowDebugSkeleton] = useState(false);
   const [showDebugFrame, setShowDebugFrame] = useState(false);
   const [showDebugPanels, setShowDebugPanels] = useState(false);
   const [feedbackVisible, setFeedbackVisible] = useState(false);
@@ -178,6 +181,7 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
   const [result, setResult] = useState<DrillResult | null>(null);
   const [cameraArenaOpen, setCameraArenaOpen] = useState(false);
   const [cameraStartAttempted, setCameraStartAttempted] = useState(false);
+  const [setupReadyStable, setSetupReadyStable] = useState(false);
   const [viewportSize, setViewportSize] = useState(() => ({
     width: typeof window === 'undefined' ? 0 : window.innerWidth,
     height: typeof window === 'undefined' ? 0 : window.innerHeight,
@@ -253,11 +257,20 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
 
   const qualityLabel = useMemo(() => getQualityLabel(labState.quality), [labState.quality]);
   const confidenceLabel = useMemo(() => getConfidenceLabel(labState.confidence, labState.quality), [labState.confidence, labState.quality]);
-  const labReady = useMemo(
-    () => isCameraRunning && phase === 'setup' && labState.readyState.ready,
-    [isCameraRunning, phase, labState.readyState.ready],
+  const isLandscapeViewport = viewportSize.width >= viewportSize.height;
+  const setupChecklist = useMemo(
+    () => getSetupChecklistState({
+      cameraReady: isCameraRunning,
+      isLandscapeViewport,
+      readyState: labState.readyState,
+    }),
+    [isCameraRunning, isLandscapeViewport, labState.readyState],
   );
-  const readinessLabel = useMemo(() => (labState.readyState.ready ? 'Ready' : 'Not ready'), [labState.readyState.ready]);
+  const labReady = useMemo(
+    () => isCameraRunning && phase === 'setup' && setupReadyStable,
+    [isCameraRunning, phase, setupReadyStable],
+  );
+  const readinessLabel = useMemo(() => (setupChecklist.ready ? 'Ready' : 'Not ready'), [setupChecklist.ready]);
   const coachCue = useMemo(
     () => getCoachCue({ phase, quality: labState.quality, zone: labState.zone, lastDirection: labState.lastDirection, readyState: labState.readyState }),
     [labState.lastDirection, labState.quality, labState.readyState, labState.zone, phase],
@@ -273,17 +286,42 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
     }),
     [cameraError, isCameraRunning, isStarting, phase, readinessLabel],
   );
-  const guidanceText = useMemo(
+  const liveGuidanceText = useMemo(
     () => getGuidanceText(labState.quality, labState.zone, labState.readyState),
     [labState.quality, labState.readyState, labState.zone],
   );
+  const setupInstructionTitle = setupChecklist.primaryInstruction;
+  const setupInstructionHint = setupChecklist.instructionHint;
   const countdownLabel = countdownIndex === null ? null : COUNTDOWN_STEPS[countdownIndex];
   const timerLabel = phase === 'running' || phase === 'complete' ? formatDuration(timeRemainingMs) : formatDuration(DRILL_DURATION_MS);
   const personalBestLabel = personalBest ? `${personalBest.reps} reps • ${personalBest.score} score` : 'No mark yet';
-  const isLandscapeViewport = viewportSize.width >= viewportSize.height;
   const showRotatePrompt = cameraArenaOpen && !isLandscapeViewport;
   const showDebugCards = showDebugPanels;
   const rotationAppliedLabel = 'none';
+
+  useEffect(() => {
+    if (setupReadyTimeoutRef.current !== null) {
+      window.clearTimeout(setupReadyTimeoutRef.current);
+      setupReadyTimeoutRef.current = null;
+    }
+
+    if (phase !== 'setup' || !setupChecklist.ready) {
+      setSetupReadyStable(false);
+      return;
+    }
+
+    setupReadyTimeoutRef.current = window.setTimeout(() => {
+      setSetupReadyStable(true);
+      setupReadyTimeoutRef.current = null;
+    }, SETUP_READY_STABILIZATION_MS);
+
+    return () => {
+      if (setupReadyTimeoutRef.current !== null) {
+        window.clearTimeout(setupReadyTimeoutRef.current);
+        setupReadyTimeoutRef.current = null;
+      }
+    };
+  }, [phase, setupChecklist.ready]);
 
   const stopCamera = useCallback(() => {
     isCameraRunningRef.current = false;
@@ -297,6 +335,11 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
     if (feedbackTimeoutRef.current !== null) {
       window.clearTimeout(feedbackTimeoutRef.current);
       feedbackTimeoutRef.current = null;
+    }
+
+    if (setupReadyTimeoutRef.current !== null) {
+      window.clearTimeout(setupReadyTimeoutRef.current);
+      setupReadyTimeoutRef.current = null;
     }
 
     if (countdownTimeoutRef.current !== null) {
@@ -330,6 +373,7 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
     setPhase('setup');
     setResult(null);
     setTimeRemainingMs(DRILL_DURATION_MS);
+    setSetupReadyStable(false);
     setLabState(INITIAL_LAB_STATE);
     setVideoDimensions({ width: 0, height: 0 });
     setMirrorEnabled(true);
@@ -353,6 +397,7 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
     setPhase('setup');
     setResult(null);
     setTimeRemainingMs(DRILL_DURATION_MS);
+    setSetupReadyStable(false);
     if (feedbackTimeoutRef.current !== null) {
       window.clearTimeout(feedbackTimeoutRef.current);
       feedbackTimeoutRef.current = null;
@@ -360,6 +405,10 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
     if (countdownTimeoutRef.current !== null) {
       window.clearTimeout(countdownTimeoutRef.current);
       countdownTimeoutRef.current = null;
+    }
+    if (setupReadyTimeoutRef.current !== null) {
+      window.clearTimeout(setupReadyTimeoutRef.current);
+      setupReadyTimeoutRef.current = null;
     }
     if (runTimerRef.current !== null) {
       window.clearInterval(runTimerRef.current);
@@ -1022,7 +1071,11 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
         feedbackBurstKey={feedbackBurstKey}
         feedbackLabel={feedbackLabel}
         feedbackStyle={feedbackStyle}
-        guidanceText={guidanceText}
+        liveGuidanceText={liveGuidanceText}
+        setupChecklist={setupChecklist}
+        setupInstructionHint={setupInstructionHint}
+        setupInstructionTitle={setupInstructionTitle}
+        setupReadyStable={setupReadyStable}
         isCameraRunning={isCameraRunning}
         isStarting={isStarting}
         labReady={labReady}
@@ -1099,7 +1152,11 @@ interface FullScreenCvArenaProps {
   feedbackBurstKey: number;
   feedbackLabel: ComboFeedback;
   feedbackStyle: React.CSSProperties;
-  guidanceText: string;
+  liveGuidanceText: string;
+  setupChecklist: ReturnType<typeof getSetupChecklistState>;
+  setupInstructionHint: string;
+  setupInstructionTitle: string;
+  setupReadyStable: boolean;
   isCameraRunning: boolean;
   isStarting: boolean;
   labReady: boolean;
@@ -1151,7 +1208,11 @@ function FullScreenCvArena({
   feedbackBurstKey,
   feedbackLabel,
   feedbackStyle,
-  guidanceText,
+  liveGuidanceText,
+  setupChecklist,
+  setupInstructionHint,
+  setupInstructionTitle,
+  setupReadyStable,
   isCameraRunning,
   isStarting,
   labReady,
@@ -1197,10 +1258,11 @@ function FullScreenCvArena({
   const showMinimalHud = phase === 'running' || phase === 'countdown';
   const comboValue = labState.comboStreak > 0 ? `x${labState.comboStreak}` : 'x0';
   const readinessChips = [
-    { done: labState.readyState.inFrame, label: 'In frame' },
-    { done: labState.readyState.inStartZone, label: 'Start zone' },
-    { done: labState.readyState.stanceReady, label: 'Stance' },
-    { done: labState.readyState.ready, label: 'Ready' },
+    { done: setupChecklist.cameraReady, label: 'Camera ready' },
+    { done: setupChecklist.fullLowerBodyVisible, label: 'Full lower body visible' },
+    { done: setupChecklist.playerCentered, label: 'Player centered' },
+    { done: setupChecklist.stanceWideEnough, label: 'Stance wide enough' },
+    { done: setupChecklist.orientationReady, label: 'Orientation ready' },
   ];
 
   return (
@@ -1227,11 +1289,27 @@ function FullScreenCvArena({
           ) : null}
           <div style={stylesWeb.readinessDock}>
             {showSetupPanel ? (
-              <div style={stylesWeb.readinessChipRow}>
-                {readinessChips.map((chip) => (
-                  <ReadyChip key={chip.label} done={chip.done} label={chip.label} />
-                ))}
-              </div>
+              <>
+                <div style={stylesWeb.readinessMeterCard}>
+                  <div style={stylesWeb.readinessMeterHeader}>
+                    <span style={stylesWeb.readinessMeterLabel}>Setup readiness</span>
+                    <span style={stylesWeb.readinessMeterValue}>{setupChecklist.progressCount}/{setupChecklist.totalCount} ready</span>
+                  </div>
+                  <div style={stylesWeb.readinessMeterTrack}>
+                    <div
+                      style={{
+                        ...stylesWeb.readinessMeterFill,
+                        width: `${(setupChecklist.progressCount / setupChecklist.totalCount) * 100}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+                <div style={stylesWeb.readinessChipRow}>
+                  {readinessChips.map((chip) => (
+                    <ReadyChip key={chip.label} done={chip.done} label={chip.label} />
+                  ))}
+                </div>
+              </>
             ) : null}
             {showSetupPanel ? (
               <div style={stylesWeb.startDock}>
@@ -1241,7 +1319,11 @@ function FullScreenCvArena({
                     <div style={stylesWeb.bootStatusBody}>{cameraError ?? 'Allow camera access to begin.'}</div>
                   </div>
                 ) : (
-                  <div style={stylesWeb.guidanceDock}>{guidanceText}</div>
+                  <div style={stylesWeb.guidanceDock}>
+                    <div style={stylesWeb.guidanceTitle}>{setupInstructionTitle}</div>
+                    <div style={stylesWeb.guidanceBody}>{setupInstructionHint}</div>
+                    <div style={stylesWeb.guidanceFooter}>{setupReadyStable ? 'Start is unlocked.' : 'Start unlocks when all five setup checks are ready.'}</div>
+                  </div>
                 )}
                 <Pressable
                   accessibilityLabel={showCameraBootState ? (isStarting ? 'Starting camera' : 'Retry camera') : labReady ? 'Start drill' : 'Start drill disabled until ready'}
@@ -1321,7 +1403,7 @@ function FullScreenCvArena({
         <div style={stylesWeb.debugPanelWrap}>
           <SectionCard style={styles.arenaPanelCard}>
             <Subheading>Debug overlay</Subheading>
-            <BodyText>{guidanceText}</BodyText>
+            <BodyText>{liveGuidanceText}</BodyText>
             <BodyText muted>Live cue: {coachCue}</BodyText>
             <BodyText muted>Current target: {targetDirectionLabel}</BodyText>
             <BodyText muted>Personal best: {personalBestLabel}</BodyText>
@@ -1331,7 +1413,7 @@ function FullScreenCvArena({
             </View>
             <View style={styles.metricsGrid}>
               <MetricCard label="Camera" value={isCameraRunning ? 'Live' : 'Offline'} tone={isCameraRunning ? 'success' : 'neutral'} />
-              <MetricCard label="Readiness" value={readinessLabel} tone={labState.readyState.ready ? 'success' : 'neutral'} />
+              <MetricCard label="Readiness" value={readinessLabel} tone={setupChecklist.ready ? 'success' : 'neutral'} />
               <MetricCard label="Pose" value={labState.poseDetected ? 'Locked' : 'Searching'} tone={labState.poseDetected ? 'success' : 'neutral'} />
               <MetricCard label="Lower body" value={labState.lowerBodyVisible ? 'Visible' : 'Missing'} tone={labState.lowerBodyVisible ? 'success' : 'neutral'} />
               <MetricCard label="Confidence" value={confidenceLabel} tone={labState.quality === 'good' ? 'success' : 'neutral'} />
@@ -2249,6 +2331,48 @@ const stylesWeb: Record<string, React.CSSProperties> = {
     width: 'min(92vw, 720px)',
     pointerEvents: 'none',
   },
+  readinessMeterCard: {
+    width: 'min(92vw, 560px)',
+    borderRadius: '20px',
+    padding: '12px 16px',
+    background: 'rgba(15, 23, 42, 0.82)',
+    border: '1px solid rgba(148, 163, 184, 0.2)',
+    color: '#f8fafc',
+    backdropFilter: 'blur(12px)',
+  },
+  readinessMeterHeader: {
+    display: 'flex',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: '12px',
+  },
+  readinessMeterLabel: {
+    fontSize: '12px',
+    fontWeight: 800,
+    textTransform: 'uppercase',
+    letterSpacing: '0.08em',
+    color: '#cbd5e1',
+  },
+  readinessMeterValue: {
+    fontSize: '13px',
+    fontWeight: 800,
+    color: '#f8fafc',
+  },
+  readinessMeterTrack: {
+    marginTop: '10px',
+    width: '100%',
+    height: '10px',
+    borderRadius: '999px',
+    background: 'rgba(30, 41, 59, 0.95)',
+    overflow: 'hidden',
+  },
+  readinessMeterFill: {
+    height: '100%',
+    borderRadius: '999px',
+    background: 'linear-gradient(90deg, rgba(56,189,248,0.96), rgba(34,197,94,0.96))',
+    transition: 'width 180ms ease',
+  },
   readinessChipRow: {
     display: 'flex',
     flexWrap: 'wrap',
@@ -2328,6 +2452,27 @@ const stylesWeb: Record<string, React.CSSProperties> = {
     lineHeight: 1.4,
     textAlign: 'center',
     backdropFilter: 'blur(10px)',
+  },
+  guidanceTitle: {
+    fontSize: '20px',
+    fontWeight: 900,
+    lineHeight: 1.1,
+    color: '#f8fafc',
+  },
+  guidanceBody: {
+    marginTop: '8px',
+    fontSize: '13px',
+    fontWeight: 700,
+    lineHeight: 1.45,
+    color: '#cbd5e1',
+  },
+  guidanceFooter: {
+    marginTop: '10px',
+    fontSize: '12px',
+    fontWeight: 800,
+    color: '#93c5fd',
+    textTransform: 'uppercase',
+    letterSpacing: '0.06em',
   },
   rotatePromptWrap: {
     position: 'absolute',
