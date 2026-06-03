@@ -82,8 +82,9 @@ const DRILL_DURATION_MS = 30_000;
 const COUNTDOWN_STEPS = ['3', '2', '1', 'Go'] as const;
 const CANVAS_HEIGHT = 420;
 const MEDIAPIPE_POSE_SCRIPT = 'https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js';
-const LANDSCAPE_INSTRUCTION = 'Rotate your phone sideways for the best drill experience.';
+const SETUP_INSTRUCTION = 'Turn off orientation lock and rotate your phone sideways for the best drill experience.';
 const ROTATE_PROMPT = 'Turn your phone sideways.';
+const ROTATE_PROMPT_HINT = 'If the screen does not rotate, turn off orientation lock.';
 const SKELETON_CONNECTIONS: Array<[number, number]> = [
   [11, 12],
   [11, 23],
@@ -1022,7 +1023,7 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
         <Pill label="CV Lab isolated prototype" active />
         <Subheading>Ready the station</Subheading>
         <BodyText>Stand 6–10 feet back with your full body visible, then open the dedicated camera arena.</BodyText>
-        <BodyText>{LANDSCAPE_INSTRUCTION}</BodyText>
+        <BodyText>{SETUP_INSTRUCTION}</BodyText>
         <View style={styles.buttonRow}>
           <PrimaryButton onPress={openCameraArena} title="Start camera" />
         </View>
@@ -1221,7 +1222,7 @@ function FullScreenCvArena({
             <div style={stylesWeb.rotatePromptCard}>
               <div style={stylesWeb.rotatePromptIcon}>↻</div>
               <div style={stylesWeb.rotatePromptTitle}>{ROTATE_PROMPT}</div>
-              <div style={stylesWeb.rotatePromptBody}>{LANDSCAPE_INSTRUCTION}</div>
+              <div style={stylesWeb.rotatePromptBody}>{ROTATE_PROMPT_HINT}</div>
             </div>
           </div>
         ) : null}

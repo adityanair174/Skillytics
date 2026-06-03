@@ -7,6 +7,7 @@ import {
   getDrillSummaryLine,
   getGuidanceText,
   getShuffleZone,
+  mapNormalizedXForMirror,
   primeShuffleTrackerForRun,
   updateShuffleTracker,
 } from './cvLab';
@@ -71,6 +72,13 @@ describe('getShuffleZone', () => {
     expect(getShuffleZone(0.5)).toBe('center');
     expect(getShuffleZone(0.59)).toBe('transition');
     expect(getShuffleZone(0.78)).toBe('right');
+  });
+
+  it('maps mirrored front-camera coordinates into screen-left and screen-right zones', () => {
+    expect(mapNormalizedXForMirror(0.2, false)).toBeCloseTo(0.2, 5);
+    expect(mapNormalizedXForMirror(0.2, true)).toBeCloseTo(0.8, 5);
+    expect(getShuffleZone(mapNormalizedXForMirror(0.2, true))).toBe('right');
+    expect(getShuffleZone(mapNormalizedXForMirror(0.8, true))).toBe('left');
   });
 });
 

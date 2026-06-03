@@ -198,6 +198,14 @@ export function getShuffleZone(
   return 'transition';
 }
 
+export function mapNormalizedXForMirror(value: number | null, mirrorEnabled: boolean): number | null {
+  if (value === null || Number.isNaN(value)) {
+    return null;
+  }
+
+  return mirrorEnabled ? clamp01(1 - value) : clamp01(value);
+}
+
 export function assessDrillReadyState(assessment: PoseAssessment, zone: ShuffleZone): DrillReadyState {
   const inFrame = assessment.poseDetected && assessment.lowerBodyVisible;
   const inStartZone = zone === 'center';
