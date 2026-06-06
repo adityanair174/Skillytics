@@ -1,0 +1,11 @@
+# One-off launch config: 30s game4 extract, full pipeline WITH ball tracking.
+# Calibration comes from `--profile calibration-b` (do not set it here).
+left_video: data/test_clips/game4_30s_cam0.mp4
+right_video: data/test_clips/game4_30s_cam1.mp4
+field_spec: product_pipeline/calibration/field_37_25x27_75.yaml
+right_offset_frames: 0
+ball_weights: data/finetune/cam1_open_ground_v1/trained_artifacts/for_colab/cam1_open_ground_v1_phase1_hardneg20_best_ema.pth
+ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.json
+skip_team_detection: false
+output_root: output
+post_run_brain: false
