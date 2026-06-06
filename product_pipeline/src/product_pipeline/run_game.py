@@ -625,7 +625,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             homography_img_to_field=left_h,
             field_spec=field_spec,
             config=ball_config,
-            camera_intrinsics=camera_intrinsics.get("left_camera"),
+            image_point_transform=image_point_transforms.get("left_camera"),
         )
         right_ball = run_ball_tracking_single_camera(
             video_path=args.right_video,
@@ -635,7 +635,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             homography_img_to_field=right_h,
             field_spec=field_spec,
             config=ball_config,
-            camera_intrinsics=camera_intrinsics.get("right_camera"),
+            image_point_transform=image_point_transforms.get("right_camera"),
         )
         ball_timeline = fuse_ball_timelines(
             left_ball=left_ball,
