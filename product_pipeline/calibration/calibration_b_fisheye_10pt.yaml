@@ -1,0 +1,182 @@
+field:
+  length_m: 37.25
+  width_m: 27.75
+coordinate_space: fisheye_undistorted_balance_0.000
+image_points_space: fisheye_undistorted_balance_0.000
+runtime_input_space: raw_image_space
+detection_transform_before_homography: fisheye
+source_note: Promoted calibration B from passed manual calibration_audit artifacts;
+  runtime applies one fisheye undistort before homography.
+intrinsics_reference: product_pipeline/calibration/camera_intrinsics_fisheye_runtime_b.json
+undistort_mode: fisheye
+fisheye_balance: 0.0
+audit_geometry:
+  projection_mode: fisheye_undistorted_candidate_space
+  fisheye_balance: 0.0
+  notes:
+  - Declares the fisheye candidate projection space required by the run_game runtime
+    resolver when launched via the calibration-b opt-in profile (--undistort-mode fisheye).
+notes:
+- "Known benign limitation: right-camera near-touchline y\u224827.75 overshoot persists\
+  \ in a narrow pocket during some single-track episodes and clamps to roughly [26.5,\
+  \ 27.75]."
+- "Future fix (not part of this profile): add right-camera anchor P04 at field [27.94,\
+  \ 27.75] to better constrain the y=20\u219227.75 strip."
+left_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  image_size:
+    width_px: 1920
+    height_px: 1080
+  coordinate_space: fisheye_undistorted_balance_0.000
+  undistort_mode: fisheye
+  fisheye_balance: 0.0
+  intrinsics_reference: product_pipeline/calibration/camera_intrinsics_fisheye_runtime_b.json
+  cone_ids:
+  - M_y00_x00
+  - M_y00_x15
+  - M_y00_x30
+  - M_y00_x37_25
+  - M_y10_x05
+  - M_y10_x15
+  - M_y10_x25
+  - M_y20_x05
+  - M_y20_x15
+  - M_y20_x25
+  image_points:
+  - - 730.0
+    - 332.0
+  - - 1095.0
+    - 302.0
+  - - 1563.0
+    - 268.0
+  - - 1829.0
+    - 254.0
+  - - 695.0
+    - 426.0
+  - - 1050.0
+    - 404.0
+  - - 1497.0
+    - 381.0
+  - - 338.0
+    - 675.0
+  - - 935.0
+    - 679.0
+  - - 1826.0
+    - 708.0
+  field_points_m:
+  - &id001
+    - 0.0
+    - 0.0
+  - &id002
+    - 15.0
+    - 0.0
+  - &id003
+    - 30.0
+    - 0.0
+  - &id004
+    - 37.25
+    - 0.0
+  - - 5.0
+    - 10.0
+  - &id005
+    - 15.0
+    - 10.0
+  - &id006
+    - 25.0
+    - 10.0
+  - - 5.0
+    - 20.0
+  - &id007
+    - 15.0
+    - 20.0
+  - &id008
+    - 25.0
+    - 20.0
+  audit_metrics:
+    point_count: 10
+    inlier_count: 9
+    mean_error_m: 0.23297261744737624
+    rmse_m: 0.38855225016814554
+    median_error_m: 0.1361493393778801
+    max_error_m: 1.148375391960144
+    lower_band_mean_error_m: 0.11233598614732425
+    lower_band_max_error_m: 0.16497325897216797
+    ransac_threshold_m: 0.75
+    passed: true
+    fail_reasons: []
+    likely_bad_click_or_id_cones:
+    - M_y00_x37_25
+    outlier_cones:
+    - M_y00_x37_25
+right_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  image_size:
+    width_px: 1920
+    height_px: 1080
+  coordinate_space: fisheye_undistorted_balance_0.000
+  undistort_mode: fisheye
+  fisheye_balance: 0.0
+  intrinsics_reference: product_pipeline/calibration/camera_intrinsics_fisheye_runtime_b.json
+  cone_ids:
+  - M_y00_x00
+  - M_y00_x15
+  - M_y00_x30
+  - M_y00_x37_25
+  - M_y10_x15
+  - M_y10_x25
+  - M_y10_x35
+  - M_y20_x15
+  - M_y20_x25
+  - M_y20_x35
+  image_points:
+  - - 1.0
+    - 244.0
+  - - 609.0
+    - 281.0
+  - - 1042.0
+    - 309.0
+  - - 1205.0
+    - 316.0
+  - - 553.0
+    - 391.0
+  - - 988.0
+    - 399.0
+  - - 1319.0
+    - 406.0
+  - - 379.0
+    - 725.0
+  - - 1195.0
+    - 647.0
+  - - 1702.0
+    - 615.0
+  field_points_m:
+  - *id001
+  - *id002
+  - *id003
+  - *id004
+  - *id005
+  - *id006
+  - - 35.0
+    - 10.0
+  - *id007
+  - *id008
+  - - 35.0
+    - 20.0
+  audit_metrics:
+    point_count: 10
+    inlier_count: 10
+    mean_error_m: 0.13793565183877946
+    rmse_m: 0.1506840527887342
+    median_error_m: 0.1361914575099945
+    max_error_m: 0.2821541130542755
+    lower_band_mean_error_m: 0.12928043554226556
+    lower_band_max_error_m: 0.1702761948108673
+    ransac_threshold_m: 0.75
+    passed: true
+    fail_reasons: []
+    likely_bad_click_or_id_cones: []
+    outlier_cones: []

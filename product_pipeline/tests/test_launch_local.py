@@ -30,6 +30,9 @@ field_spec: product_pipeline/calibration/field_37_25x27_75.yaml
 right_offset_frames: 0
 ball_weights:
 ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.json
+camera_intrinsics:
+undistort_mode:
+fisheye_balance:
 skip_team_detection: false
 run_name_prefix: launch_smoke
 output_root: output
@@ -79,6 +82,9 @@ def test_load_launch_config_merges_defaults_and_local_overrides(tmp_path: Path) 
         repo_root / "product_pipeline" / "configs" / "ball_track_v2.hybrid_moderate.json"
     ).resolve()
     assert config.ball_weights == (repo_root / "models" / "ball-small.pth").resolve()
+    assert config.camera_intrinsics is None
+    assert config.undistort_mode is None
+    assert config.fisheye_balance is None
     assert config.skip_team_detection is True
     assert config.output_root == (repo_root / "output").resolve()
 
@@ -91,6 +97,46 @@ def test_load_launch_config_requires_local_override_by_default(tmp_path: Path) -
 
     assert "launch.local.yaml" in str(excinfo.value)
     assert "launch.local.example.yaml" in str(excinfo.value)
+
+
+def test_load_launch_config_profile_overlay_is_opt_in(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    profile_path = repo_root / "product_pipeline" / "configs" / "profiles" / "calibration-b.yaml"
+    _write_yaml(
+        profile_path,
+        """calibration_points: product_pipeline/calibration/calibration_b_fisheye_10pt.yaml
+camera_intrinsics: product_pipeline/calibration/camera_intrinsics_fisheye_runtime_b.json
+undistort_mode: fisheye
+fisheye_balance: 0.0
+run_name_prefix: calibration_b
+""",
+    )
+    for path in (
+        repo_root / "product_pipeline" / "calibration" / "calibration_b_fisheye_10pt.yaml",
+        repo_root / "product_pipeline" / "calibration" / "camera_intrinsics_fisheye_runtime_b.json",
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fixture", encoding="utf-8")
+
+    default_config = launch_local.load_launch_config(repo_root)
+    profile_config = launch_local.load_launch_config(repo_root, profile="calibration-b")
+
+    assert default_config.calibration_points == (
+        repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml"
+    ).resolve()
+    assert default_config.camera_intrinsics is None
+    assert default_config.undistort_mode is None
+    assert default_config.fisheye_balance is None
+
+    assert profile_config.calibration_points == (
+        repo_root / "product_pipeline" / "calibration" / "calibration_b_fisheye_10pt.yaml"
+    ).resolve()
+    assert profile_config.camera_intrinsics == (
+        repo_root / "product_pipeline" / "calibration" / "camera_intrinsics_fisheye_runtime_b.json"
+    ).resolve()
+    assert profile_config.undistort_mode == "fisheye"
+    assert profile_config.fisheye_balance == 0.0
+    assert profile_config.run_name_prefix == "calibration_b"
 
 
 def test_build_output_dir_uses_prefix_and_explicit_run_name(tmp_path: Path) -> None:
@@ -116,6 +162,9 @@ def test_build_run_game_argv_adds_team_seeds_when_configured(tmp_path: Path) -> 
     team_seeds = repo_root / "configs" / "team_seeds.json"
     team_seeds.parent.mkdir(parents=True, exist_ok=True)
     team_seeds.write_text("{}", encoding="utf-8")
+    camera_intrinsics = repo_root / "product_pipeline" / "calibration" / "camera_intrinsics_fisheye_runtime_b.json"
+    camera_intrinsics.parent.mkdir(parents=True, exist_ok=True)
+    camera_intrinsics.write_text("{}", encoding="utf-8")
 
     config = launch_local.LaunchConfig(
         left_video=(repo_root / "data" / "test_clips" / "left.mp4").resolve(),
@@ -126,6 +175,9 @@ def test_build_run_game_argv_adds_team_seeds_when_configured(tmp_path: Path) -> 
         team_seeds=team_seeds.resolve(),
         ball_weights=None,
         ball_config=None,
+        camera_intrinsics=camera_intrinsics.resolve(),
+        undistort_mode="fisheye",
+        fisheye_balance=0.0,
         skip_team_detection=False,
         run_name_prefix="seeded_match",
         output_root=(repo_root / "output").resolve(),
@@ -136,6 +188,12 @@ def test_build_run_game_argv_adds_team_seeds_when_configured(tmp_path: Path) -> 
 
     assert "--team-seeds" in argv
     assert str(team_seeds.resolve()) in argv
+    assert "--camera-intrinsics" in argv
+    assert str(camera_intrinsics.resolve()) in argv
+    assert "--undistort-mode" in argv
+    assert "fisheye" in argv
+    assert "--fisheye-balance" in argv
+    assert "0.0" in argv
 
 
 def test_launch_local_run_happy_path_refreshes_brain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

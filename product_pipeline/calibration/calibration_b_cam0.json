@@ -1,0 +1,77 @@
+{
+  "camera": "cam0",
+  "world_points_path": "product_pipeline/calibration/markings_audit_subset_world_points.csv",
+  "clicked_points_path": "product_pipeline/calibration/calibration_b_left_camera_clicked_points.csv",
+  "calibration_frame_path": "output/calibration_audit/cam0_old/representative_cam0.png",
+  "validation_frame_path": "output/calibration_audit/cam0_validation/representative_cam0.png",
+  "homography_image_to_field": [
+    [
+      -0.040961869266390914,
+      -0.0757083882694742,
+      54.98674559632819
+    ],
+    [
+      -0.010021363564821443,
+      -0.12707456506841988,
+      49.503772188494246
+    ],
+    [
+      -0.0005567930101167067,
+      -0.004122978381391041,
+      0.9999999999999999
+    ]
+  ],
+  "inlier_count": 9,
+  "point_count": 10,
+  "mean_error_m": 0.23297261744737624,
+  "rmse_m": 0.38855225016814554,
+  "median_error_m": 0.1361493393778801,
+  "max_error_m": 1.148375391960144,
+  "lower_band_mean_error_m": 0.11233598614732425,
+  "lower_band_max_error_m": 0.16497325897216797,
+  "ransac_threshold_m": 0.75,
+  "passed": true,
+  "fail_reasons": [],
+  "likely_bad_click_or_id_cones": [
+    "M_y00_x37_25"
+  ],
+  "outlier_cones": [
+    "M_y00_x37_25"
+  ],
+  "outputs": {
+    "calibration_json": "output/calibration_audit/cam0_old/calibration_cam0.json",
+    "reprojection_audit_csv": "output/calibration_audit/cam0_old/reprojection_audit_cam0.csv",
+    "visual_overlay_png": "output/calibration_audit/cam0_old/visual_overlay_cam0.png"
+  },
+  "camera_id": "cam0",
+  "coordinate_space": "fisheye_undistorted_balance_0.000",
+  "undistort_mode": "fisheye",
+  "fisheye_balance": 0.0,
+  "source_representative_frame_manifest_path": "output/calibration_audit/cam0_old/representative_cam0_manifest.json",
+  "intrinsics_reference_path": "product_pipeline/calibration/camera_intrinsics_fisheye_runtime_b.json",
+  "image_size": {
+    "width_px": 1920,
+    "height_px": 1080
+  },
+  "audit_metrics": {
+    "point_count": 10,
+    "inlier_count": 9,
+    "mean_error_m": 0.23297261744737624,
+    "rmse_m": 0.38855225016814554,
+    "median_error_m": 0.1361493393778801,
+    "max_error_m": 1.148375391960144,
+    "lower_band_mean_error_m": 0.11233598614732425,
+    "lower_band_max_error_m": 0.16497325897216797,
+    "ransac_threshold_m": 0.75,
+    "passed": true,
+    "fail_reasons": [],
+    "likely_bad_click_or_id_cones": [
+      "M_y00_x37_25"
+    ],
+    "outlier_cones": [
+      "M_y00_x37_25"
+    ]
+  },
+  "created_from_manual_clicks": true,
+  "promotion_note": "Promoted from calibration_audit output into a stable self-describing calibration asset for opt-in runtime profile B."
+}

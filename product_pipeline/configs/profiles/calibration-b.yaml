@@ -1,0 +1,5 @@
+calibration_points: product_pipeline/calibration/calibration_b_fisheye_10pt.yaml
+camera_intrinsics: product_pipeline/calibration/camera_intrinsics_fisheye_runtime_b.json
+undistort_mode: fisheye
+fisheye_balance: 0.0
+run_name_prefix: calibration_b
