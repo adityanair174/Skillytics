@@ -6,17 +6,22 @@ tags:
 - skillytics
 - brain
 - calibration-history
-run_count: 13
-calibration_count: 3
+run_count: 14
+calibration_count: 4
 ---
 
 # Current Calibration Landscape
 
 | Calibration | Runs | Best Left RMSE | Best Right RMSE | Warning-Free Runs | Latest Run |
 | --- | ---: | ---: | ---: | ---: | --- |
+| `calibration_b_fisheye_10pt.yaml` | 1 | 0.273m | 0.151m | 1 | `game4_b_validation` |
 | `calibration_points.yaml` | 5 | 0.249m | 0.342m | 0 | `10pt` |
 | `calibration_undistorted_8pt.yaml` | 6 | 0.313m | 0.141m | 6 | `candidate_fisheye_runtime_support_baseline_8pt_20260601_011730` |
 | `shared9_fisheye_candidate_calibration.yaml` | 2 | 1.070m | 1.054m | 0 | `candidate_fisheye_runtime_support_shared9_20260601_011730` |
+
+## `calibration_b_fisheye_10pt.yaml`
+
+- `game4_b_validation` | left `0.273m` | right `0.151m` | warnings `none`
 
 ## `calibration_points.yaml`
 
@@ -42,7 +47,7 @@ calibration_count: 3
 
 ---
 
-## 2026-05-31T19:47:54.947652+00:00 | calibration-rollup
+## 2026-06-06T17:56:09.152263+00:00 | calibration-rollup
 
-- Aggregated `13` run manifests into calibration history.
-- Unique calibration inputs tracked: `3`.
+- Aggregated `14` run manifests into calibration history.
+- Unique calibration inputs tracked: `4`.

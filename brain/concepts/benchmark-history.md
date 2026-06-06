@@ -6,13 +6,14 @@ tags:
 - skillytics
 - brain
 - benchmark-history
-run_count: 13
+run_count: 14
 ---
 
 # Benchmark Run Table
 
 | Run | Created | Calibration | Left RMSE | Right RMSE | Global Players | Metrics Rows | Passes | Touches |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `game4_b_validation` | `2026-06-06T17:56:09.152263+00:00` | `calibration_b_fisheye_10pt.yaml` | 0.273m | 0.151m | 20 | 17 | n/a | n/a |
 | `candidate_fisheye_runtime_support_shared9_20260601_011730` | `2026-05-31T19:47:54.947652+00:00` | `shared9_fisheye_candidate_calibration.yaml` | 1.070m | 1.054m | 1 | 1 | n/a | n/a |
 | `candidate_fisheye_runtime_support_baseline_8pt_20260601_011730` | `2026-05-31T19:47:42.755773+00:00` | `calibration_undistorted_8pt.yaml` | 0.313m | 0.141m | 2 | 2 | n/a | n/a |
 | `candidate_fisheye_runtime_support_shared9_20260601_011613` | `2026-05-31T19:46:40.031647+00:00` | `shared9_fisheye_candidate_calibration.yaml` | 1.070m | 1.054m | 1 | 1 | n/a | n/a |
@@ -31,11 +32,11 @@ run_count: 13
 
 - `limited_width_coverage`: `5` runs
 - `rmse_near_gate_threshold`: `2` runs
-- `warning-free`: `6` runs
+- `warning-free`: `7` runs
 
 ---
 
-## 2026-05-31T19:47:54.947652+00:00 | benchmark-rollup
+## 2026-06-06T17:56:09.152263+00:00 | benchmark-rollup
 
-- Aggregated `13` run manifests into the benchmark history page.
+- Aggregated `14` run manifests into the benchmark history page.
 - Warning categories tracked: `3`.

@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-04-12
+updated: 2026-06-07
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -99,3 +99,11 @@ This page answers what major product-facing truths changed, when they changed, a
 - [[wiki/audit/decision-register]]
 - [[wiki/audit/infra-change-log]]
 - [[wiki/current-state]]
+
+## [2026-06-07] calibration-b-optin | Fisheye calibration B merged as opt-in runtime profile
+
+- change_type: `product`
+- summary: Introduces calibration B (fisheye 10pt manual candidate) as an additive opt-in runtime profile. Fixes the support-hull coordinate-space contract (anchors were being double-undistorted). Adds per-camera anchor solver, A/B comparison harness, and runtime-launchability guards. Default calibration (A / pinhole 8pt) is unchanged. B reduces clamping from 5.2% to 0% and unsupported rate from 39% to 16% on the tested window. Validated end-to-end on real game4 footage with the detector stack.
+- affected_areas: [[wiki/core/calibration]], [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [calibration_b_fisheye_10pt.yaml](../../product_pipeline/calibration/calibration_b_fisheye_10pt.yaml), [calibration_b_fisheye_10pt_notes.md](../../product_pipeline/calibration/calibration_b_fisheye_10pt_notes.md), [calibration-b.yaml profile](../../product_pipeline/configs/profiles/calibration-b.yaml), [metric_projection.py](../../product_pipeline/src/product_pipeline/metric_projection.py), [calibration_comparison.py](../../product_pipeline/src/product_pipeline/calibration_comparison.py), [test_calibration_b_profile_runtime.py](../../product_pipeline/tests/test_calibration_b_profile_runtime.py)

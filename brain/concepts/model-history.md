@@ -6,7 +6,7 @@ tags:
 - skillytics
 - brain
 - model-history
-run_count: 13
+run_count: 14
 player_model_count: 1
 ball_model_count: 2
 ---
@@ -15,18 +15,18 @@ ball_model_count: 2
 
 | Player Model | Runs | Latest Run | Calibration Inputs |
 | --- | ---: | --- | --- |
-| `rfdetr-large` | 13 | `candidate_fisheye_runtime_support_shared9_20260601_011730` | `calibration_points.yaml, calibration_undistorted_8pt.yaml, shared9_fisheye_candidate_calibration.yaml` |
+| `rfdetr-large` | 14 | `game4_b_validation` | `calibration_points.yaml, calibration_undistorted_8pt.yaml, shared9_fisheye_candidate_calibration.yaml, calibration_b_fisheye_10pt.yaml` |
 
 # Ball Model History
 
 | Ball Model | Runs | Latest Run | Config Paths |
 | --- | ---: | --- | --- |
-| `not-recorded` | 8 | `candidate_fisheye_runtime_support_shared9_20260601_011730` | `not-recorded` |
+| `not-recorded` | 9 | `game4_b_validation` | `not-recorded` |
 | `rfdetr-base` | 5 | `game4_prokick_90s` | `product_pipeline/configs/ball_track_v2.hybrid_moderate.json` |
 
 ---
 
-## 2026-05-31T19:47:54.947652+00:00 | model-rollup
+## 2026-06-06T17:56:09.152263+00:00 | model-rollup
 
-- Aggregated `13` run manifests into model history.
+- Aggregated `14` run manifests into model history.
 - Player models tracked: `1`; ball models tracked: `2`.
