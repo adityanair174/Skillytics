@@ -49,7 +49,10 @@ Optional flags:
 ./scripts/run_skillytics.sh --run-name smoke_local
 ./scripts/run_skillytics.sh --no-brain
 ./scripts/run_skillytics.sh --dry-run
+./scripts/run_skillytics.sh --profile calibration-b
 ```
+
+Profile overlays are opt-in and additive. For example, `--profile calibration-b` switches only the calibration/intrinsics/undistort settings to the promoted manual-candidate B assets under `product_pipeline/calibration/`; omitting `--profile` keeps the current runtime path unchanged.
 
 The launcher writes successful product runs into root `output/` and, by default, refreshes `brain/` plus gBrain after the run succeeds.
 

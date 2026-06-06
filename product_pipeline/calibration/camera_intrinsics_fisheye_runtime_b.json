@@ -1,0 +1,107 @@
+{
+  "notes": [
+    "Runtime-ready fisheye intrinsics for calibration B opt-in profile.",
+    "Derived from camera_intrinsics_fisheye_candidate.json at selected balance 0.0."
+  ],
+  "selected_balance": 0.0,
+  "cameras": {
+    "left_camera": {
+      "model": "fisheye",
+      "source_npz": "multi-cam-tracker/Association/calib/left_fisheye_calib.npz",
+      "balance": 0.0,
+      "image_size_px": {
+        "width_px": 1920,
+        "height_px": 1080
+      },
+      "fisheye_K": [
+        [
+          874.4399910948252,
+          0.0,
+          998.2405900140011
+        ],
+        [
+          0.0,
+          866.0399181908213,
+          495.9677407763714
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "fisheye_D": [
+        0.09287553607103606,
+        0.03165230627323052,
+        -0.24161685863858884,
+        0.1993423375391265
+      ],
+      "newK_P": [
+        [
+          779.2582143069226,
+          0.0,
+          1016.5884717120297
+        ],
+        [
+          0.0,
+          771.7724795762563,
+          483.8977913539237
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    "right_camera": {
+      "model": "fisheye",
+      "source_npz": "multi-cam-tracker/Association/calib/right_fisheye_calib.npz",
+      "balance": 0.0,
+      "image_size_px": {
+        "width_px": 1920,
+        "height_px": 1080
+      },
+      "fisheye_K": [
+        [
+          861.6539052575496,
+          0.0,
+          962.2122470104142
+        ],
+        [
+          0.0,
+          860.2528822602768,
+          517.2655568233632
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "fisheye_D": [
+        0.15136828119283807,
+        -0.2916772141126207,
+        0.3029768053248056,
+        -0.12108735855444298
+      ],
+      "newK_P": [
+        [
+          775.6958331680252,
+          0.0,
+          965.9487062758159
+        ],
+        [
+          0.0,
+          774.4345753770189,
+          508.54904158548067
+        ],
+        [
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    }
+  }
+}

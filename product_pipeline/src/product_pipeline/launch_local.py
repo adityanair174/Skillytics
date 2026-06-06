@@ -19,6 +19,7 @@ PRODUCT_PIPELINE_ROOT = REPO_ROOT / "product_pipeline"
 DEFAULT_LAUNCH_CONFIG_PATH = PRODUCT_PIPELINE_ROOT / "configs" / "launch.default.yaml"
 DEFAULT_LOCAL_LAUNCH_CONFIG_PATH = PRODUCT_PIPELINE_ROOT / "configs" / "local" / "launch.local.yaml"
 EXAMPLE_LOCAL_LAUNCH_CONFIG_PATH = PRODUCT_PIPELINE_ROOT / "configs" / "local" / "launch.local.example.yaml"
+DEFAULT_PROFILE_CONFIG_DIR = PRODUCT_PIPELINE_ROOT / "configs" / "profiles"
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,9 @@ class LaunchConfig:
     team_seeds: Path | None
     ball_weights: Path | None
     ball_config: Path | None
+    camera_intrinsics: Path | None
+    undistort_mode: str | None
+    fisheye_balance: float | None
     skip_team_detection: bool
     run_name_prefix: str | None
     output_root: Path
@@ -51,6 +55,10 @@ def default_local_launch_config_path(repo_root: Path | None = None) -> Path:
 
 def example_local_launch_config_path(repo_root: Path | None = None) -> Path:
     return repo_root_for(repo_root) / "product_pipeline" / "configs" / "local" / "launch.local.example.yaml"
+
+
+def default_profile_config_dir(repo_root: Path | None = None) -> Path:
+    return repo_root_for(repo_root) / "product_pipeline" / "configs" / "profiles"
 
 
 def _load_yaml_dict(path: Path) -> dict[str, Any]:
@@ -106,7 +114,27 @@ def _local_config_help_text(repo_root: Path | None = None) -> str:
     )
 
 
-def load_launch_config(repo_root: Path | None = None, config_path: Path | None = None) -> LaunchConfig:
+def _resolve_profile_config_path(repo_root: Path, profile: str) -> Path:
+    profile_value = str(profile).strip()
+    if not profile_value:
+        raise SystemExit("Launch profile name must not be empty.")
+    profile_path = Path(profile_value).expanduser()
+    if profile_path.suffix:
+        if not profile_path.is_absolute():
+            profile_path = repo_root / profile_path
+    else:
+        profile_path = default_profile_config_dir(repo_root) / f"{profile_value}.yaml"
+    profile_path = profile_path.resolve()
+    if not profile_path.exists():
+        raise SystemExit(f"Launch profile not found: {profile_path}")
+    return profile_path
+
+
+def load_launch_config(
+    repo_root: Path | None = None,
+    config_path: Path | None = None,
+    profile: str | None = None,
+) -> LaunchConfig:
     resolved_root = repo_root_for(repo_root)
     base_config = _load_yaml_dict(default_launch_config_path(resolved_root))
 
@@ -122,6 +150,9 @@ def load_launch_config(repo_root: Path | None = None, config_path: Path | None =
 
     override_config = _load_yaml_dict(override_path)
     merged = _merge_flat_config(base_config, override_config)
+    if profile:
+        profile_config = _load_yaml_dict(_resolve_profile_config_path(resolved_root, profile))
+        merged = _merge_flat_config(merged, profile_config)
 
     missing = [key for key in ("left_video", "right_video", "calibration_points", "field_spec") if not merged.get(key)]
     if missing:
@@ -131,6 +162,9 @@ def load_launch_config(repo_root: Path | None = None, config_path: Path | None =
         )
 
     run_name_prefix = str(merged.get("run_name_prefix")).strip() if merged.get("run_name_prefix") is not None else None
+    undistort_mode = str(merged.get("undistort_mode")).strip().lower() if merged.get("undistort_mode") is not None else None
+    fisheye_balance_value = merged.get("fisheye_balance")
+    fisheye_balance = float(fisheye_balance_value) if fisheye_balance_value is not None else None
     return LaunchConfig(
         left_video=_resolve_repo_path(resolved_root, merged.get("left_video")) or Path(),
         right_video=_resolve_repo_path(resolved_root, merged.get("right_video")) or Path(),
@@ -140,6 +174,9 @@ def load_launch_config(repo_root: Path | None = None, config_path: Path | None =
         team_seeds=_resolve_repo_path(resolved_root, merged.get("team_seeds")),
         ball_weights=_resolve_repo_path(resolved_root, merged.get("ball_weights")),
         ball_config=_resolve_repo_path(resolved_root, merged.get("ball_config")),
+        camera_intrinsics=_resolve_repo_path(resolved_root, merged.get("camera_intrinsics")),
+        undistort_mode=undistort_mode or None,
+        fisheye_balance=fisheye_balance,
         skip_team_detection=_coerce_bool(merged.get("skip_team_detection"), default=False),
         run_name_prefix=run_name_prefix or None,
         output_root=_resolve_repo_path(resolved_root, merged.get("output_root")) or (resolved_root / "output"),
@@ -160,10 +197,18 @@ def validate_launch_inputs(config: LaunchConfig) -> None:
         checks["ball_config"] = config.ball_config
     if config.team_seeds is not None:
         checks["team_seeds"] = config.team_seeds
+    if config.camera_intrinsics is not None:
+        checks["camera_intrinsics"] = config.camera_intrinsics
 
     missing = [f"{name}={path}" for name, path in checks.items() if not path.exists()]
     if missing:
         raise SystemExit("Launch config points to missing inputs:\n- " + "\n- ".join(missing))
+    if config.undistort_mode not in {None, "none", "pinhole", "fisheye"}:
+        raise SystemExit(f"Unsupported undistort_mode in launch config: {config.undistort_mode!r}")
+    if config.undistort_mode in {"pinhole", "fisheye"} and config.camera_intrinsics is None:
+        raise SystemExit(
+            f"undistort_mode={config.undistort_mode!r} requires camera_intrinsics in the selected launch config/profile"
+        )
 
 
 def _sanitize_auto_slug(value: str) -> str:
@@ -210,6 +255,12 @@ def build_run_game_argv(config: LaunchConfig, output_dir: Path) -> list[str]:
         "--output-dir",
         str(output_dir),
     ]
+    if config.camera_intrinsics is not None:
+        argv.extend(["--camera-intrinsics", str(config.camera_intrinsics)])
+    if config.undistort_mode is not None:
+        argv.extend(["--undistort-mode", str(config.undistort_mode)])
+    if config.fisheye_balance is not None:
+        argv.extend(["--fisheye-balance", str(config.fisheye_balance)])
     if config.ball_weights is not None:
         argv.extend(["--ball-weights", str(config.ball_weights)])
         if config.ball_config is not None:
@@ -253,12 +304,13 @@ def launch_local_run(
     *,
     repo_root: Path | None = None,
     config_path: Path | None = None,
+    profile: str | None = None,
     run_name: str | None = None,
     no_brain: bool = False,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     resolved_root = repo_root_for(repo_root)
-    config = load_launch_config(resolved_root, config_path)
+    config = load_launch_config(resolved_root, config_path, profile)
     validate_launch_inputs(config)
     output_dir = build_output_dir(config, run_name=run_name)
     argv = build_run_game_argv(config, output_dir)
@@ -296,7 +348,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--config",
         type=Path,
         default=None,
-        help="Repo-root-relative alternate launch profile. Defaults to product_pipeline/configs/local/launch.local.yaml",
+        help="Repo-root-relative alternate launch config. Defaults to product_pipeline/configs/local/launch.local.yaml",
+    )
+    parser.add_argument(
+        "--profile",
+        type=str,
+        default=None,
+        help="Optional additive profile overlay name (or YAML path). Names resolve under product_pipeline/configs/profiles/.",
     )
     parser.add_argument("--run-name", type=str, default=None, help="Exact output directory name under the configured output root")
     parser.add_argument("--no-brain", action="store_true", help="Skip post-run product-brain and gBrain refresh")
@@ -309,6 +367,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     result = launch_local_run(
         config_path=args.config,
+        profile=args.profile,
         run_name=args.run_name,
         no_brain=bool(args.no_brain),
         dry_run=bool(args.dry_run),

@@ -203,6 +203,52 @@ def build_calibration_quality_warnings(
     return warnings
 
 
+def _field_points_by_cone_id(field_points: np.ndarray, cone_ids: List[str] | None) -> Dict[str, np.ndarray]:
+    if not cone_ids:
+        return {}
+    return {
+        str(cone_id): np.asarray(field_points[idx], dtype=np.float32)
+        for idx, cone_id in enumerate(cone_ids)
+    }
+
+
+def _shared_field_points_summary(
+    left_field: np.ndarray,
+    left_meta: Dict[str, Any],
+    right_field: np.ndarray,
+    right_meta: Dict[str, Any],
+    field_spec: FieldSpec,
+) -> tuple[int, List[str], Dict[str, Any]]:
+    left_cone_ids = left_meta.get("cone_ids") or []
+    right_cone_ids = right_meta.get("cone_ids") or []
+    if left_cone_ids and right_cone_ids:
+        left_by_id = _field_points_by_cone_id(left_field, left_cone_ids)
+        right_by_id = _field_points_by_cone_id(right_field, right_cone_ids)
+        shared_cone_ids = [cone_id for cone_id in left_cone_ids if cone_id in right_by_id]
+        shared_points: List[np.ndarray] = []
+        for cone_id in shared_cone_ids:
+            left_point = left_by_id[cone_id]
+            right_point = right_by_id[cone_id]
+            if not np.allclose(left_point, right_point):
+                raise ValueError(
+                    f"Shared cone_id {cone_id} maps to different field_points_m across cameras"
+                )
+            shared_points.append(left_point)
+        if len(shared_points) < 4:
+            raise ValueError(
+                "Need at least 4 shared cone_ids across cameras when using camera-specific field_points_m"
+            )
+        spread_points = np.asarray(shared_points, dtype=np.float32).reshape(-1, 2)
+        return len(shared_cone_ids), shared_cone_ids, summarize_field_point_spread(spread_points, field_spec)
+
+    if left_field.shape != right_field.shape or not np.allclose(left_field, right_field):
+        raise ValueError(
+            "left_camera and right_camera field_points_m must match exactly when per-camera cone_ids are absent"
+        )
+    matched_cone_ids = left_meta.get("cone_ids") or right_meta.get("cone_ids") or []
+    return int(len(left_field)), list(matched_cone_ids), summarize_field_point_spread(left_field, field_spec)
+
+
 def load_field_spec(field_spec_path: Path) -> FieldSpec:
     payload = _load_yaml(field_spec_path)
     field_data = payload.get("field", payload)
@@ -226,26 +272,25 @@ def solve_field_calibration_payload(points_payload: Dict[str, Any], field_spec: 
     left_img, left_field, left_meta = _validate_points("left_camera", points_payload)
     right_img, right_field, right_meta = _validate_points("right_camera", points_payload)
 
-    if left_field.shape != right_field.shape or not np.allclose(left_field, right_field):
-        raise ValueError("left_camera and right_camera field_points_m must match exactly")
-
-    if left_meta["cone_ids"] and right_meta["cone_ids"] and left_meta["cone_ids"] != right_meta["cone_ids"]:
-        raise ValueError("left_camera.cone_ids and right_camera.cone_ids must match exactly")
-
-    point_labels = list(left_meta["cone_ids"] or right_meta["cone_ids"] or [f"P{idx + 1:02d}" for idx in range(len(left_field))])
-    left_fit = analyze_homography_fit(left_img, left_field, point_labels=point_labels)
-    right_fit = analyze_homography_fit(right_img, right_field, point_labels=point_labels)
+    left_point_labels = list(left_meta["cone_ids"] or [f"P{idx + 1:02d}" for idx in range(len(left_field))])
+    right_point_labels = list(right_meta["cone_ids"] or [f"P{idx + 1:02d}" for idx in range(len(right_field))])
+    left_fit = analyze_homography_fit(left_img, left_field, point_labels=left_point_labels)
+    right_fit = analyze_homography_fit(right_img, right_field, point_labels=right_point_labels)
     left_h = np.asarray(left_fit["homography_img_to_field"], dtype=np.float64)
     right_h = np.asarray(right_fit["homography_img_to_field"], dtype=np.float64)
     left_rmse = float(left_fit["reprojection_rmse_m"])
     right_rmse = float(right_fit["reprojection_rmse_m"])
     left_inliers = int(left_fit["inliers"])
     right_inliers = int(right_fit["inliers"])
-    matched_point_count = int(len(left_field))
-    left_inlier_ratio = float(left_inliers / matched_point_count)
-    right_inlier_ratio = float(right_inliers / matched_point_count)
-    field_point_spread = summarize_field_point_spread(left_field, field_spec)
-    matched_cone_ids = left_meta["cone_ids"] or right_meta["cone_ids"] or []
+    matched_point_count, matched_cone_ids, field_point_spread = _shared_field_points_summary(
+        left_field,
+        left_meta,
+        right_field,
+        right_meta,
+        field_spec,
+    )
+    left_inlier_ratio = float(left_inliers / len(left_field))
+    right_inlier_ratio = float(right_inliers / len(right_field))
     warnings = build_calibration_quality_warnings(
         matched_point_count=matched_point_count,
         left_rmse_m=left_rmse,
@@ -268,7 +313,7 @@ def solve_field_calibration_payload(points_payload: Dict[str, Any], field_spec: 
             "reprojection_rmse_m": left_rmse,
             "inliers": left_inliers,
             "inlier_ratio": left_inlier_ratio,
-            "matched_point_count": matched_point_count,
+            "matched_point_count": int(len(left_field)),
             "cone_ids": left_meta["cone_ids"],
             "image_size_px": left_meta["image_size_px"],
             "inlier_mask": left_fit["inlier_mask"],
@@ -281,7 +326,7 @@ def solve_field_calibration_payload(points_payload: Dict[str, Any], field_spec: 
             "reprojection_rmse_m": right_rmse,
             "inliers": right_inliers,
             "inlier_ratio": right_inlier_ratio,
-            "matched_point_count": matched_point_count,
+            "matched_point_count": int(len(right_field)),
             "cone_ids": right_meta["cone_ids"],
             "image_size_px": right_meta["image_size_px"],
             "inlier_mask": right_fit["inlier_mask"],

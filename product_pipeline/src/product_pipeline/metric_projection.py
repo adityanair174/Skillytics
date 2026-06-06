@@ -33,6 +33,39 @@ class ImagePointTransform:
         return "undistorted_runtime_space"
 
 
+def calibration_anchor_coordinate_space(
+    calibration_points_payload: Dict[str, Any],
+    camera_key: str | None = None,
+) -> str | None:
+    sources: list[Dict[str, Any]] = []
+    if camera_key:
+        camera_payload = calibration_points_payload.get(camera_key)
+        if isinstance(camera_payload, dict):
+            sources.append(camera_payload)
+    if isinstance(calibration_points_payload, dict):
+        sources.append(calibration_points_payload)
+
+    for source in sources:
+        for key in ("image_points_space", "coordinate_space"):
+            value = source.get(key)
+            if value:
+                return str(value)
+    return None
+
+
+def expected_detection_transform_mode_for_anchor_space(coordinate_space: str | None) -> str | None:
+    if not coordinate_space:
+        return None
+    normalized = str(coordinate_space).strip().lower()
+    if normalized == "raw_image_space":
+        return "none"
+    if normalized == "undistorted_runtime_space":
+        return "pinhole"
+    if normalized.startswith("fisheye_undistorted"):
+        return "fisheye"
+    return None
+
+
 def _require_intrinsic_array(payload: Dict[str, Any] | None, key: str) -> np.ndarray:
     if not payload or key not in payload:
         raise ValueError(f"Missing {key} for image point transform")
@@ -162,17 +195,23 @@ def build_projection_support_reference(
         if transform is None:
             intrinsics_payload = (camera_intrinsics_by_camera or {}).get(camera_key)
             transform = make_image_point_transform(undistort_mode, intrinsics_payload)
-        if transform.mode != "none":
-            image_points = transform_points(image_points, transform)
-        coordinate_space = transform.coordinate_space
+        coordinate_space = calibration_anchor_coordinate_space(calibration_points_payload, camera_key)
+        if coordinate_space is None:
+            coordinate_space = transform.coordinate_space
+        expected_transform_mode = expected_detection_transform_mode_for_anchor_space(coordinate_space)
+        if expected_transform_mode is not None and transform.mode != expected_transform_mode:
+            raise ValueError(
+                "Calibration anchor space requires detection transform mode "
+                f"{expected_transform_mode!r} for {camera_key}, got {transform.mode!r}."
+            )
         hull = cv2.convexHull(image_points.reshape(-1, 1, 2))
         out[camera_key] = {
             "hull_px": hull,
             "max_anchor_y_px": float(np.max(image_points[:, 1])),
             "min_anchor_y_px": float(np.min(image_points[:, 1])),
             "coordinate_space": coordinate_space,
-            "undistortion_applied": bool(transform.mode != "none"),
-            "undistort_mode": transform.mode,
+            "undistortion_applied": False,
+            "undistort_mode": "none",
         }
     return out
 

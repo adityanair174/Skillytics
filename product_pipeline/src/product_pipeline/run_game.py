@@ -33,6 +33,8 @@ from .game_analytics import compute_game_analytics
 from .io_models import now_utc_iso
 from .metric_projection import (
     build_projection_support_reference,
+    calibration_anchor_coordinate_space,
+    expected_detection_transform_mode_for_anchor_space,
     make_image_point_transform,
     project_detections_to_field,
     summarize_projection_support,
@@ -100,6 +102,22 @@ def _calibration_declared_projection_mode(calibration_points_path: Path) -> str 
     return str(value) if value else None
 
 
+def _load_calibration_space_contract(calibration_points_path: Path) -> Dict[str, str | None]:
+    payload = _load_yaml(calibration_points_path)
+    return {
+        "anchor_coordinate_space": calibration_anchor_coordinate_space(payload),
+        "image_points_space": str(payload.get("image_points_space")) if payload.get("image_points_space") else None,
+        "coordinate_space": str(payload.get("coordinate_space")) if payload.get("coordinate_space") else None,
+        "runtime_input_space": str(payload.get("runtime_input_space")) if payload.get("runtime_input_space") else None,
+        "detection_transform_before_homography": (
+            str(payload.get("detection_transform_before_homography"))
+            if payload.get("detection_transform_before_homography")
+            else None
+        ),
+        "source_note": str(payload.get("source_note")) if payload.get("source_note") else None,
+    }
+
+
 def _resolve_projection_config(
     calibration_points_path: Path,
     *,
@@ -124,6 +142,7 @@ def _resolve_projection_config(
         ) == "undistorted_runtime_space" else "none"
 
     declared_mode = _calibration_declared_projection_mode(calibration_points_path)
+    calibration_space_contract = _load_calibration_space_contract(calibration_points_path)
     declared_lower = (declared_mode or "").lower()
     if "fisheye" in declared_lower and mode != "fisheye":
         raise ValueError(
@@ -135,6 +154,22 @@ def _resolve_projection_config(
         raise ValueError(
             "--undistort-mode fisheye requires a calibration YAML declaring "
             "audit_geometry.projection_mode=fisheye_undistorted_candidate_space"
+        )
+    expected_mode_from_anchor_space = expected_detection_transform_mode_for_anchor_space(
+        calibration_space_contract.get("anchor_coordinate_space")
+    )
+    declared_detection_transform = str(
+        calibration_space_contract.get("detection_transform_before_homography") or ""
+    ).strip().lower()
+    if expected_mode_from_anchor_space is not None and mode != expected_mode_from_anchor_space:
+        raise ValueError(
+            "Calibration anchor metadata requires detection transform mode "
+            f"{expected_mode_from_anchor_space!r}, got {mode!r}."
+        )
+    if declared_detection_transform and mode != declared_detection_transform:
+        raise ValueError(
+            "Calibration points declare detection_transform_before_homography="
+            f"{declared_detection_transform!r}; got mode {mode!r}."
         )
     if mode in {"pinhole", "fisheye"} and not camera_intrinsics:
         raise ValueError(
@@ -149,6 +184,7 @@ def _resolve_projection_config(
         "raw_intrinsics": raw_intrinsics,
         "camera_intrinsics": camera_intrinsics,
         "declared_calibration_projection_mode": declared_mode,
+        "calibration_space_contract": calibration_space_contract,
         "fisheye_balance": fisheye_balance,
     }
 

@@ -89,3 +89,29 @@ def test_resolve_projection_config_errors_on_fisheye_calibration_without_fisheye
             intrinsics_json=None,
             fisheye_balance=None,
         )
+
+
+def test_resolve_projection_config_validates_anchor_space_metadata(tmp_path: Path) -> None:
+    calibration_path = tmp_path / "calibration_undistorted_8pt.yaml"
+    calibration_path.write_text(
+        yaml.safe_dump(
+            {
+                "coordinate_space": "undistorted_runtime_space",
+                "image_points_space": "undistorted_runtime_space",
+                "runtime_input_space": "raw_image_space",
+                "detection_transform_before_homography": "pinhole",
+                "field": {"length_m": 37.25, "width_m": 27.75},
+                "left_camera": {},
+                "right_camera": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="requires detection transform mode 'pinhole'"):
+        _resolve_projection_config(
+            calibration_path,
+            undistort_mode="none",
+            intrinsics_json=None,
+            fisheye_balance=None,
+        )
