@@ -1,6 +1,11 @@
 field:
   length_m: 37.25
   width_m: 27.75
+coordinate_space: undistorted_runtime_space
+image_points_space: undistorted_runtime_space
+runtime_input_space: raw_image_space
+detection_transform_before_homography: pinhole
+source_note: anchors are already in undistorted runtime coordinate space
 left_camera:
   image_size_px:
     width_px: 1920

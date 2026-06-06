@@ -24,6 +24,18 @@ def _calibration_payload():
     }
 
 
+def _manual_support_reference(image_points: np.ndarray, coordinate_space: str) -> dict:
+    hull = cv2.convexHull(image_points.astype(np.float32).reshape(-1, 1, 2))
+    return {
+        "hull_px": hull,
+        "max_anchor_y_px": float(np.max(image_points[:, 1])),
+        "min_anchor_y_px": float(np.min(image_points[:, 1])),
+        "coordinate_space": coordinate_space,
+        "undistortion_applied": False,
+        "undistort_mode": "none",
+    }
+
+
 def test_classify_projection_support_exact_degraded_unsupported() -> None:
     support = build_projection_support_reference(_calibration_payload())
 
@@ -127,6 +139,79 @@ def test_fisheye_transform_uses_candidate_new_camera_matrix() -> None:
         P=np.asarray(intrinsics["newK_P"], dtype=np.float64),
     ).reshape(-1, 2)
     assert np.allclose(actual, expected.astype(np.float32), atol=1e-5)
+
+
+def test_support_hull_keeps_already_undistorted_yaml_anchors_as_is() -> None:
+    intrinsics = {
+        "K": [[300.0, 0.0, 160.0], [0.0, 300.0, 120.0], [0.0, 0.0, 1.0]],
+        "dist": [-0.15, 0.0, 0.0, 0.0, 0.0],
+    }
+    calibration_payload = {
+        "coordinate_space": "undistorted_runtime_space",
+        "image_points_space": "undistorted_runtime_space",
+        "runtime_input_space": "raw_image_space",
+        "detection_transform_before_homography": "pinhole",
+        "left_camera": {
+            "image_points": [[20.0, 20.0], [300.0, 20.0], [300.0, 220.0], [20.0, 220.0]],
+        },
+    }
+    transform = make_image_point_transform("pinhole", intrinsics)
+    transformed_anchors = transform_points(
+        np.asarray(calibration_payload["left_camera"]["image_points"], dtype=np.float32),
+        transform,
+    )
+
+    support = build_projection_support_reference(
+        calibration_payload,
+        image_point_transforms_by_camera={"left_camera": transform},
+    )
+
+    left_support = support["left_camera"]
+    assert left_support["coordinate_space"] == "undistorted_runtime_space"
+    assert left_support["max_anchor_y_px"] == pytest.approx(220.0)
+    assert left_support["min_anchor_y_px"] == pytest.approx(20.0)
+    assert left_support["max_anchor_y_px"] != pytest.approx(float(np.max(transformed_anchors[:, 1])), abs=1e-4)
+    assert left_support["undistortion_applied"] is False
+    assert left_support["undistort_mode"] == "none"
+
+
+def test_project_detections_transforms_footpoints_once_before_homography_and_support() -> None:
+    intrinsics = {
+        "fisheye_K": [[120.0, 0.0, 50.0], [0.0, 120.0, 40.0], [0.0, 0.0, 1.0]],
+        "fisheye_D": [0.05, -0.01, 0.001, 0.0],
+        "newK_P": [[100.0, 0.0, 55.0], [0.0, 100.0, 45.0], [0.0, 0.0, 1.0]],
+    }
+    detections = {"frames": [{"tracks": [{"class_name": "person", "bottom_center_px": [90.0, 70.0]}]}]}
+    transform = make_image_point_transform("fisheye", intrinsics)
+    expected_px = transform_points(np.asarray([[90.0, 70.0]], dtype=np.float32), transform)[0]
+    support_reference = _manual_support_reference(
+        np.asarray(
+            [
+                expected_px + np.asarray([-10.0, -10.0], dtype=np.float32),
+                expected_px + np.asarray([10.0, -10.0], dtype=np.float32),
+                expected_px + np.asarray([10.0, 10.0], dtype=np.float32),
+                expected_px + np.asarray([-10.0, 10.0], dtype=np.float32),
+            ],
+            dtype=np.float32,
+        ),
+        "fisheye_undistorted_balance_0.000",
+    )
+
+    project_detections_to_field(
+        detections,
+        np.eye(3, dtype=np.float64),
+        FieldSpec(length_m=200.0, width_m=200.0),
+        clamp=False,
+        support_reference=support_reference,
+        image_point_transform=transform,
+    )
+
+    track = detections["frames"][0]["tracks"][0]
+    assert np.allclose(track["field_xy_m_unclamped"], expected_px, atol=1e-5)
+    assert track["projection_input_px"] == pytest.approx(expected_px.tolist())
+    assert track["projection_support_coordinate_space"] == "fisheye_undistorted_balance_0.000"
+    assert track["inside_anchor_hull"] is True
+    assert track["projection_quality"] == "exact"
 
 
 def test_project_detections_transforms_footpoints_before_homography() -> None:
