@@ -120,9 +120,9 @@ def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypat
         homography_img_to_field,
         field_spec,
         config=None,
-        camera_intrinsics=None,
+        image_point_transform=None,
     ):
-        del video_path, weights_path, model_name, homography_img_to_field, field_spec, config, camera_intrinsics
+        del video_path, weights_path, model_name, homography_img_to_field, field_spec, config, image_point_transform
         return {
             "camera_id": camera_id,
             "fps": 30.0,
