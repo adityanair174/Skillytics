@@ -1,5 +1,23 @@
 Project: skillytics
 
+# Agent Operating Instructions
+
+Before doing any task in this repo, always read these files in order:
+
+1. AGENTS.md
+2. skills/TOKEN_EFFICIENT_HERMES.skill.md
+3. README.md
+4. Relevant docs under docs/ or product_pipeline/calibration/
+
+For calibration/minimap/projection work, also read:
+
+- product_pipeline/calibration/CALIBRATION_AUDIT_WORKFLOW.md
+- docs/agent-playbooks/minimap-projection-debug.md
+- product_pipeline/README.md
+
+Do not start implementation until the token-efficient Hermes instructions have been read.
+
+
 Purpose
 - Football analytics pipeline for amateur 5/6/7-a-side games.
 - Current mission: reliable pilot quality (not pro-grade perfection).
