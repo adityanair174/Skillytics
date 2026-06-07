@@ -7,14 +7,14 @@ tags:
 - brain
 - index
 decision_page_count: 8
-run_count: 14
+run_count: 15
 wiki_mirror_count: 9
 ---
 
 # Skillytics Brain Index
 
 - `decision_pages`: `8`
-- `pipeline_run_pages`: `14`
+- `pipeline_run_pages`: `15`
 - `rollup_pages`: `3`
 - `wiki_mirror_pages`: `9`
 
@@ -38,6 +38,7 @@ wiki_mirror_count: 9
 
 ## Run Pages
 
+- [game4_30s_ball_b_v2](sources/pipeline-runs/game4_30s_ball_b_v2.md)
 - [game4_b_validation](sources/pipeline-runs/game4_b_validation.md)
 - [candidate_fisheye_runtime_support_shared9_20260601_011730](sources/pipeline-runs/candidate_fisheye_runtime_support_shared9_20260601_011730.md)
 - [candidate_fisheye_runtime_support_baseline_8pt_20260601_011730](sources/pipeline-runs/candidate_fisheye_runtime_support_baseline_8pt_20260601_011730.md)
@@ -67,6 +68,6 @@ wiki_mirror_count: 9
 
 ---
 
-## 2026-06-06T17:56:09.152263+00:00 | index-refresh
+## 2026-06-06T21:22:17.295642+00:00 | index-refresh
 
-- Indexed `8` decision pages, `14` run pages, and `9` wiki mirrors.
+- Indexed `8` decision pages, `15` run pages, and `9` wiki mirrors.

@@ -6,7 +6,7 @@ tags:
 - skillytics
 - brain
 - log
-run_count: 14
+run_count: 15
 ---
 
 # Brain Refresh Log
@@ -15,6 +15,11 @@ run_count: 14
 - The timeline below is deterministic and summarizes the currently known run set.
 
 ---
+
+## 2026-06-06T21:22:17.295642+00:00 | `game4_30s_ball_b_v2`
+
+- Source: `output/game4_30s_ball_b_v2/run_manifest.json`
+- Calibration RMSE: left `0.273m`, right `0.151m`.
 
 ## 2026-06-06T17:56:09.152263+00:00 | `game4_b_validation`
 

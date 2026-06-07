@@ -62,8 +62,15 @@ def test_e2e_smoke(tmp_path: Path) -> None:
     assert "runtime" in manifest
     assert manifest["runtime"]["args"]["output_dir"] == str(out_dir)
     assert manifest["field_map"]["fusion_mode"] == "dual_camera_confidence_weighted"
-    assert manifest["field_map"]["render_projection_qualities"] == ["exact"]
-    assert manifest["field_map"]["render_trust_states"] == ["fused_agree", "single_camera_exact"]
+    assert manifest["field_map"]["render_projection_qualities"] == ["exact", "degraded"]
+    assert manifest["field_map"]["render_trust_states"] == [
+        "fused_agree",
+        "single_camera_exact",
+        "best_by_weight_disagreement",
+        "degraded",
+    ]
+    assert manifest["field_map"]["render_position_smoothing"]["enabled"] is True
+    assert manifest["field_map"]["render_position_smoothing"]["mode"] == "velocity_limited_ema"
     assert manifest["field_map"]["debug_overlay_projection_qualities"] == ["exact", "degraded"]
     assert manifest["field_map"]["debug_overlay_trust_states"] == [
         "fused_agree",
