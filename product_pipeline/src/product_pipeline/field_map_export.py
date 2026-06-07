@@ -467,6 +467,57 @@ def _build_field_canvas(
     return canvas
 
 
+def smooth_field_map_timeline(
+    field_map_timeline: Dict[str, Any],
+    *,
+    fps: float = 30.0,
+    max_speed_mps: float = 10.0,
+    alpha: float = 0.5,
+    reset_gap_frames: int = 8,
+) -> Dict[str, Any]:
+    """Velocity-limited EMA smoothing of rendered player positions, per global id.
+
+    Two effects, both targeting minimap jumpiness without changing which players
+    are present:
+      * velocity limit: caps per-frame displacement to ``max_speed_mps`` so the
+        2-3 m snaps caused by fusion switching the source camera (left<->right)
+        are removed (a real player cannot move 2.8 m in 1/30 s).
+      * EMA: blends toward the (clamped) new position to suppress sub-metre jitter
+        from two-camera disagreement.
+
+    Intended for the RENDER path only. Distance/speed metrics keep their own raw,
+    separately-validated smoothing, so this does not double-smooth analytics.
+    Original positions are preserved as ``x_m_raw`` / ``y_m_raw``.
+    """
+    state: Dict[int, Tuple[float, float, int]] = {}
+    out_frames: List[Dict[str, Any]] = []
+    for frame in field_map_timeline.get("frames", []):
+        idx = int(frame.get("aligned_frame_index", -1))
+        new_players: List[Dict[str, Any]] = []
+        for player in frame.get("players", []):
+            gid = int(player["global_player_id"])
+            x, y = float(player["x_m"]), float(player["y_m"])
+            prev = state.get(gid)
+            if prev is None or (idx - prev[2]) > reset_gap_frames:
+                sx, sy = x, y
+            else:
+                dt_s = max(1, idx - prev[2]) / float(fps)
+                max_step = float(max_speed_mps) * dt_s
+                dx, dy = x - prev[0], y - prev[1]
+                dist = (dx * dx + dy * dy) ** 0.5
+                if dist > max_step > 0.0 and dist > 1e-9:
+                    scale = max_step / dist
+                    x_lim, y_lim = prev[0] + dx * scale, prev[1] + dy * scale
+                else:
+                    x_lim, y_lim = x, y
+                sx = alpha * x_lim + (1.0 - alpha) * prev[0]
+                sy = alpha * y_lim + (1.0 - alpha) * prev[1]
+            state[gid] = (sx, sy, idx)
+            new_players.append({**player, "x_m": sx, "y_m": sy, "x_m_raw": x, "y_m_raw": y})
+        out_frames.append({**frame, "players": new_players})
+    return {**field_map_timeline, "frames": out_frames}
+
+
 def export_field_map_overlay(
     field_map_timeline: Dict[str, Any],
     field_spec: FieldSpec,

@@ -28,6 +28,7 @@ from .field_map_export import (
     export_field_map_overlay,
     field_map_timeline_to_track_timeline,
     filter_field_map_timeline,
+    smooth_field_map_timeline,
 )
 from .game_analytics import compute_game_analytics
 from .io_models import now_utc_iso
@@ -765,20 +766,33 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
 
     t0 = time.time()
     field_map_overlay_path = args.output_dir / "field_map_overlay.mp4"
+    # Rendered minimap: include degraded (lower-band) players so they do not flicker
+    # in/out, and apply velocity-limited EMA smoothing so fusion source-switches and
+    # two-camera disagreement do not produce visible 2-3 m jumps. Metrics are computed
+    # from the raw polished timeline above, so analytics are unaffected.
+    render_field_map_timeline = smooth_field_map_timeline(
+        filter_field_map_timeline(
+            field_map_timeline,
+            {PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED},
+            allowed_trust_states=debug_trust_states,
+        ),
+        fps=fps,
+        max_speed_mps=float(settings["max_speed_mps"]),
+    )
     field_map_info = export_field_map_overlay(
-        field_map_timeline=polished_field_map_timeline,
+        field_map_timeline=render_field_map_timeline,
         field_spec=field_spec,
         out_path=field_map_overlay_path,
         fps=fps,
         trail_frames=int(settings["field_map_trail_frames"]),
         pixels_per_meter=float(settings["field_map_pixels_per_meter"]),
         ball_timeline=ball_timeline,
-        allowed_projection_qualities={PROJECTION_QUALITY_EXACT},
-        allowed_trust_states=polished_trust_states,
+        allowed_projection_qualities={PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED},
+        allowed_trust_states=debug_trust_states,
         display_hold_frames=int(settings["field_map_display_hold_frames"]),
         display_fade_frames=int(settings["field_map_display_fade_frames"]),
         display_max_speed_mps=float(settings["field_map_display_max_speed_mps"]),
-        bridgeable_trust_states=polished_trust_states,
+        bridgeable_trust_states=debug_trust_states,
     )
     field_map_debug_overlay_path = args.output_dir / "field_map_overlay_debug.mp4"
     field_map_debug_info = export_field_map_overlay(
@@ -837,8 +851,13 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         "field_map": {
             **field_map_info,
             "fusion_mode": field_map_fusion_mode,
-            "render_projection_qualities": [PROJECTION_QUALITY_EXACT],
-            "render_trust_states": list(FIELD_MAP_POLISHED_TRUST_STATES),
+            "render_projection_qualities": [PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED],
+            "render_trust_states": list(FIELD_MAP_DEBUG_TRUST_STATES),
+            "render_position_smoothing": {
+                "enabled": True,
+                "mode": "velocity_limited_ema",
+                "max_speed_mps": float(settings["max_speed_mps"]),
+            },
             "debug_overlay_projection_qualities": [PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED],
             "debug_overlay_trust_states": list(FIELD_MAP_DEBUG_TRUST_STATES),
             "polished_render_stats": polished_render_stats,
