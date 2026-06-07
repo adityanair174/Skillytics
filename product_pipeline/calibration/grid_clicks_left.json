@@ -1,0 +1,493 @@
+{
+  "camera": "left",
+  "frame": "/Users/adityanair/Dev/skillytics/product_pipeline/calibration/cam0_marking_frame.png",
+  "image_size_px": {
+    "width_px": 1920,
+    "height_px": 1080
+  },
+  "coordinate_space": "raw_image_space",
+  "grid": {
+    "L_cols": [
+      0.0,
+      5.0,
+      10.0,
+      15.0,
+      20.0,
+      25.0,
+      30.0,
+      35.0,
+      37.25
+    ],
+    "W_rows": [
+      0.0,
+      5.0,
+      10.0,
+      15.0,
+      20.0,
+      25.0,
+      27.75
+    ]
+  },
+  "clicks": [
+    {
+      "w_m": 0.0,
+      "l_m": 0.0,
+      "x_m": 0.0,
+      "y_m": 0.0,
+      "u": 690.0,
+      "v": 329.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 0.0,
+      "l_m": 5.0,
+      "x_m": 5.0,
+      "y_m": 0.0,
+      "u": 806.0,
+      "v": 316.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 0.0,
+      "l_m": 10.0,
+      "x_m": 10.0,
+      "y_m": 0.0,
+      "u": 939.0,
+      "v": 304.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 0.0,
+      "l_m": 15.0,
+      "x_m": 15.0,
+      "y_m": 0.0,
+      "u": 1086.0,
+      "v": 292.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 0.0,
+      "l_m": 20.0,
+      "x_m": 20.0,
+      "y_m": 0.0,
+      "u": 1240.0,
+      "v": 286.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 0.0,
+      "l_m": 25.0,
+      "x_m": 25.0,
+      "y_m": 0.0,
+      "u": 1396.0,
+      "v": 280.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 0.0,
+      "l_m": 30.0,
+      "x_m": 30.0,
+      "y_m": 0.0,
+      "u": 1542.0,
+      "v": 281.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 0.0,
+      "l_m": 35.0,
+      "x_m": 35.0,
+      "y_m": 0.0,
+      "u": 1676.0,
+      "v": 284.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 0.0,
+      "l_m": 37.25,
+      "x_m": 37.25,
+      "y_m": 0.0,
+      "u": 1725.0,
+      "v": 287.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 5.0,
+      "l_m": 0.0,
+      "x_m": 0.0,
+      "y_m": 5.0,
+      "u": 611.0,
+      "v": 379.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 5.0,
+      "l_m": 5.0,
+      "x_m": 5.0,
+      "y_m": 5.0,
+      "u": 742.0,
+      "v": 367.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 5.0,
+      "l_m": 10.0,
+      "x_m": 10.0,
+      "y_m": 5.0,
+      "u": 894.0,
+      "v": 354.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 5.0,
+      "l_m": 15.0,
+      "x_m": 15.0,
+      "y_m": 5.0,
+      "u": 1064.0,
+      "v": 342.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 5.0,
+      "l_m": 20.0,
+      "x_m": 20.0,
+      "y_m": 5.0,
+      "u": 1249.0,
+      "v": 327.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 5.0,
+      "l_m": 25.0,
+      "x_m": 25.0,
+      "y_m": 5.0,
+      "u": 1434.0,
+      "v": 325.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 5.0,
+      "l_m": 30.0,
+      "x_m": 30.0,
+      "y_m": 5.0,
+      "u": 1603.0,
+      "v": 325.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 5.0,
+      "l_m": 35.0,
+      "x_m": 35.0,
+      "y_m": 5.0,
+      "u": 1749.0,
+      "v": 331.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 5.0,
+      "l_m": 37.25,
+      "x_m": 37.25,
+      "y_m": 5.0,
+      "u": 1804.0,
+      "v": 335.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 10.0,
+      "l_m": 0.0,
+      "x_m": 0.0,
+      "y_m": 10.0,
+      "u": 510.0,
+      "v": 445.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 10.0,
+      "l_m": 5.0,
+      "x_m": 5.0,
+      "y_m": 10.0,
+      "u": 651.0,
+      "v": 431.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 10.0,
+      "l_m": 10.0,
+      "x_m": 10.0,
+      "y_m": 10.0,
+      "u": 828.0,
+      "v": 420.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 10.0,
+      "l_m": 15.0,
+      "x_m": 15.0,
+      "y_m": 10.0,
+      "u": 1036.0,
+      "v": 406.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 10.0,
+      "l_m": 20.0,
+      "x_m": 20.0,
+      "y_m": 10.0,
+      "u": 1266.0,
+      "v": 400.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 10.0,
+      "l_m": 25.0,
+      "x_m": 25.0,
+      "y_m": 10.0,
+      "u": 1492.0,
+      "v": 391.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 10.0,
+      "l_m": 30.0,
+      "x_m": 30.0,
+      "y_m": 10.0,
+      "u": 1696.0,
+      "v": 396.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 10.0,
+      "l_m": 35.0,
+      "x_m": 35.0,
+      "y_m": 10.0,
+      "u": 1850.0,
+      "v": 397.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 10.0,
+      "l_m": 37.25,
+      "x_m": 37.25,
+      "y_m": 10.0,
+      "u": 1902.0,
+      "v": 397.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 15.0,
+      "l_m": 0.0,
+      "x_m": 0.0,
+      "y_m": 15.0,
+      "u": 392.0,
+      "v": 526.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 15.0,
+      "l_m": 5.0,
+      "x_m": 5.0,
+      "y_m": 15.0,
+      "u": 540.0,
+      "v": 518.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 15.0,
+      "l_m": 10.0,
+      "x_m": 10.0,
+      "y_m": 15.0,
+      "u": 744.0,
+      "v": 511.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 15.0,
+      "l_m": 15.0,
+      "x_m": 15.0,
+      "y_m": 15.0,
+      "u": 999.0,
+      "v": 501.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 15.0,
+      "l_m": 20.0,
+      "x_m": 20.0,
+      "y_m": 15.0,
+      "u": 1288.0,
+      "v": 496.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 15.0,
+      "l_m": 25.0,
+      "x_m": 25.0,
+      "y_m": 15.0,
+      "u": 1570.0,
+      "v": 490.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 15.0,
+      "l_m": 30.0,
+      "x_m": 30.0,
+      "y_m": 15.0,
+      "u": 1808.0,
+      "v": 488.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 15.0,
+      "l_m": 35.0,
+      "x_m": 35.0,
+      "y_m": 15.0,
+      "u": 219.0,
+      "v": 651.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 15.0,
+      "l_m": 37.25,
+      "x_m": 37.25,
+      "y_m": 15.0,
+      "u": 357.0,
+      "v": 676.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 20.0,
+      "l_m": 0.0,
+      "x_m": 0.0,
+      "y_m": 20.0,
+      "u": 579.0,
+      "v": 690.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 20.0,
+      "l_m": 5.0,
+      "x_m": 5.0,
+      "y_m": 20.0,
+      "u": 906.0,
+      "v": 710.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 20.0,
+      "l_m": 10.0,
+      "x_m": 10.0,
+      "y_m": 20.0,
+      "u": 1332.0,
+      "v": 710.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 20.0,
+      "l_m": 15.0,
+      "x_m": 15.0,
+      "y_m": 20.0,
+      "u": 1727.0,
+      "v": 698.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 20.0,
+      "l_m": 20.0,
+      "x_m": 20.0,
+      "y_m": 20.0,
+      "u": 54.0,
+      "v": 794.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 20.0,
+      "l_m": 25.0,
+      "x_m": 25.0,
+      "y_m": 20.0,
+      "u": 145.0,
+      "v": 875.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 20.0,
+      "l_m": 30.0,
+      "x_m": 30.0,
+      "y_m": 20.0,
+      "u": 338.0,
+      "v": 971.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 20.0,
+      "l_m": 35.0,
+      "x_m": 35.0,
+      "y_m": 20.0,
+      "u": 764.0,
+      "v": 1068.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 20.0,
+      "l_m": 37.25,
+      "x_m": 37.25,
+      "y_m": 20.0,
+      "u": 1916.0,
+      "v": 1075.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    },
+    {
+      "w_m": 25.0,
+      "l_m": 0.0,
+      "x_m": 0.0,
+      "y_m": 25.0,
+      "u": 61.0,
+      "v": 957.0,
+      "status": "clicked",
+      "coordinate_space": "raw_image_space"
+    }
+  ]
+}
