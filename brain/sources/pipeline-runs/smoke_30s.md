@@ -13,7 +13,7 @@ tags:
 - game-analytics
 run_slug: smoke_30s
 manifest_source_path: evidence/pipeline-runs/smoke_30s/run_manifest.json
-output_dir: output/smoke_30s
+output_dir: evidence/pipeline-runs/smoke_30s
 created_at_utc: '2026-04-06T20:45:24.694910+00:00'
 ---
 
@@ -69,13 +69,6 @@ created_at_utc: '2026-04-06T20:45:24.694910+00:00'
 ## Key Outputs
 
 - [evidence/pipeline-runs/smoke_30s/run_manifest.json](../../../evidence/pipeline-runs/smoke_30s/run_manifest.json)
-- [output/smoke_30s/run_manifest.json](../../../output/smoke_30s/run_manifest.json)
-- [output/smoke_30s/player_metrics.csv](../../../output/smoke_30s/player_metrics.csv)
-- [output/smoke_30s/player_metrics.json](../../../output/smoke_30s/player_metrics.json)
-- [output/smoke_30s/field_map_timeline.json](../../../output/smoke_30s/field_map_timeline.json)
-- [output/smoke_30s/field_map_overlay.mp4](../../../output/smoke_30s/field_map_overlay.mp4)
-- [output/smoke_30s/ball_timeline.json](../../../output/smoke_30s/ball_timeline.json)
-- [output/smoke_30s/game_analytics.json](../../../output/smoke_30s/game_analytics.json)
 
 ---
 

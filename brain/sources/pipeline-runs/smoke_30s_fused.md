@@ -11,7 +11,7 @@ tags:
 - smoke-run
 run_slug: smoke_30s_fused
 manifest_source_path: evidence/pipeline-runs/smoke_30s_fused/run_manifest.json
-output_dir: output/smoke_30s_fused
+output_dir: evidence/pipeline-runs/smoke_30s_fused
 created_at_utc: '2026-04-12T06:29:57.009814+00:00'
 ---
 
@@ -63,11 +63,6 @@ Ball tracking and game analytics were not recorded for this run.
 ## Key Outputs
 
 - [evidence/pipeline-runs/smoke_30s_fused/run_manifest.json](../../../evidence/pipeline-runs/smoke_30s_fused/run_manifest.json)
-- [output/smoke_30s_fused/run_manifest.json](../../../output/smoke_30s_fused/run_manifest.json)
-- [output/smoke_30s_fused/player_metrics.csv](../../../output/smoke_30s_fused/player_metrics.csv)
-- [output/smoke_30s_fused/player_metrics.json](../../../output/smoke_30s_fused/player_metrics.json)
-- [output/smoke_30s_fused/field_map_timeline.json](../../../output/smoke_30s_fused/field_map_timeline.json)
-- [output/smoke_30s_fused/field_map_overlay.mp4](../../../output/smoke_30s_fused/field_map_overlay.mp4)
 
 ---
 

@@ -13,7 +13,7 @@ tags:
 - game-analytics
 run_slug: smoke_30s_left_only
 manifest_source_path: evidence/pipeline-runs/smoke_30s_left_only/run_manifest.json
-output_dir: output/smoke_30s_left_only
+output_dir: evidence/pipeline-runs/smoke_30s_left_only
 created_at_utc: '2026-04-09T10:58:26.407686+00:00'
 ---
 
@@ -69,13 +69,6 @@ created_at_utc: '2026-04-09T10:58:26.407686+00:00'
 ## Key Outputs
 
 - [evidence/pipeline-runs/smoke_30s_left_only/run_manifest.json](../../../evidence/pipeline-runs/smoke_30s_left_only/run_manifest.json)
-- [output/smoke_30s_left_only/run_manifest.json](../../../output/smoke_30s_left_only/run_manifest.json)
-- [output/smoke_30s_left_only/player_metrics.csv](../../../output/smoke_30s_left_only/player_metrics.csv)
-- [output/smoke_30s_left_only/player_metrics.json](../../../output/smoke_30s_left_only/player_metrics.json)
-- [output/smoke_30s_left_only/field_map_timeline.json](../../../output/smoke_30s_left_only/field_map_timeline.json)
-- [output/smoke_30s_left_only/field_map_overlay.mp4](../../../output/smoke_30s_left_only/field_map_overlay.mp4)
-- [output/smoke_30s_left_only/ball_timeline.json](../../../output/smoke_30s_left_only/ball_timeline.json)
-- [output/smoke_30s_left_only/game_analytics.json](../../../output/smoke_30s_left_only/game_analytics.json)
 
 ---
 
