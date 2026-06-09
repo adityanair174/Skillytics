@@ -7,11 +7,19 @@ import {
   getDrillSummaryLine,
   getGuidanceText,
   getSetupChecklistState,
+  getShuffleScoreDecision,
   getShuffleZone,
   mapNormalizedXForMirror,
   primeShuffleTrackerForRun,
+  type ShuffleTrackerState,
   updateShuffleTracker,
 } from './cvLab';
+
+function dwell(tracker: ShuffleTrackerState, zone: 'left' | 'right' | 'center', startAtMs: number) {
+  let next = updateShuffleTracker(tracker, zone, startAtMs);
+  next = updateShuffleTracker(next, zone, startAtMs + 160);
+  return next;
+}
 
 describe('assessPose', () => {
   it('returns a usable body center and good quality for visible landmarks', () => {
@@ -69,7 +77,7 @@ describe('getGuidanceText', () => {
 
 describe('getShuffleZone', () => {
   it('maps normalized body centers into left, center, transition, and right zones', () => {
-    expect(getShuffleZone(0.25)).toBe('left');
+    expect(getShuffleZone(0.2)).toBe('left');
     expect(getShuffleZone(0.5)).toBe('center');
     expect(getShuffleZone(0.59)).toBe('transition');
     expect(getShuffleZone(0.78)).toBe('right');
@@ -78,8 +86,14 @@ describe('getShuffleZone', () => {
   it('maps mirrored front-camera coordinates into screen-left and screen-right zones', () => {
     expect(mapNormalizedXForMirror(0.2, false)).toBeCloseTo(0.2, 5);
     expect(mapNormalizedXForMirror(0.2, true)).toBeCloseTo(0.8, 5);
+    expect(mapNormalizedXForMirror(0.8, true)).toBeCloseTo(0.2, 5);
     expect(getShuffleZone(mapNormalizedXForMirror(0.2, true))).toBe('right');
     expect(getShuffleZone(mapNormalizedXForMirror(0.8, true))).toBe('left');
+  });
+
+  it('matches mirrored zone checks to raw landmark coordinates from the front camera', () => {
+    expect(getShuffleZone(mapNormalizedXForMirror(0.75, true))).toBe('left');
+    expect(getShuffleZone(mapNormalizedXForMirror(0.25, true))).toBe('right');
   });
 });
 
@@ -182,42 +196,101 @@ describe('getSetupChecklistState', () => {
 });
 
 describe('updateShuffleTracker', () => {
-  it('counts a rep only after a center-armed left-to-right shuffle', () => {
+  it('increments once when the body center reaches the active right target with confidence', () => {
     let tracker = primeShuffleTrackerForRun(0);
 
-    tracker = updateShuffleTracker(tracker, 'left', 0);
-    tracker = updateShuffleTracker(tracker, 'left', 160);
-    expect(tracker.repCount).toBe(0);
-    expect(tracker.lastSideZone).toBe('left');
+    expect(tracker.targetZone).toBe('right');
+    expect(tracker.trackerState).toBe('seeking-target');
 
-    tracker = updateShuffleTracker(tracker, 'right', 700);
-    tracker = updateShuffleTracker(tracker, 'right', 860);
+    tracker = dwell(tracker, 'right', 700);
 
     expect(tracker.repCount).toBe(1);
     expect(tracker.lastDirection).toBe('left-to-right');
     expect(tracker.comboStreak).toBe(1);
     expect(tracker.score).toBe(100);
     expect(tracker.lastFeedback).toBe('Clean');
-    expect(tracker.repArmed).toBe(false);
+    expect(tracker.trackerState).toBe('waiting-center');
   });
 
-  it('requires a return to center before counting the next rep', () => {
+  it('does not double count while the body center stays in the same active target zone', () => {
     let tracker = primeShuffleTrackerForRun(0);
 
-    tracker = updateShuffleTracker(tracker, 'left', 0);
-    tracker = updateShuffleTracker(tracker, 'left', 160);
-    tracker = updateShuffleTracker(tracker, 'right', 700);
-    tracker = updateShuffleTracker(tracker, 'right', 860);
+    tracker = dwell(tracker, 'right', 700);
     expect(tracker.repCount).toBe(1);
 
-    tracker = updateShuffleTracker(tracker, 'left', 1800);
-    tracker = updateShuffleTracker(tracker, 'left', 1960);
+    tracker = dwell(tracker, 'right', 1200);
+
+    expect(tracker.repCount).toBe(1);
+    expect(tracker.trackerState).toBe('waiting-center');
+  });
+
+  it('requires a center reset before the next target can score', () => {
+    let tracker = primeShuffleTrackerForRun(0);
+
+    tracker = dwell(tracker, 'right', 700);
+    expect(tracker.repCount).toBe(1);
+    expect(tracker.trackerState).toBe('waiting-center');
+
+    tracker = dwell(tracker, 'left', 1800);
+    expect(tracker.repCount).toBe(1);
+    expect(tracker.targetZone).toBe('right');
+    expect(tracker.trackerState).toBe('waiting-center');
+
+    tracker = dwell(tracker, 'center', 2400);
+    expect(tracker.trackerState).toBe('cooldown');
+    expect(tracker.targetZone).toBe('left');
+
+    tracker = updateShuffleTracker(tracker, 'center', 3260);
+    expect(tracker.trackerState).toBe('seeking-target');
+
+    tracker = dwell(tracker, 'left', 3400);
+
+    expect(tracker.repCount).toBe(2);
+    expect(tracker.lastDirection).toBe('right-to-left');
+    expect(tracker.targetZone).toBe('left');
+    expect(tracker.trackerState).toBe('waiting-center');
+  });
+
+  it('mirrors raw front-camera coordinates into the same screen-side target zones the player sees', () => {
+    let tracker = primeShuffleTrackerForRun(0);
+
+    tracker = dwell(tracker, getShuffleZone(mapNormalizedXForMirror(0.2, true)) as 'left' | 'right' | 'center', 700);
+    expect(tracker.repCount).toBe(1);
+    expect(tracker.targetZone).toBe('right');
+
+    tracker = dwell(tracker, 'center', 2400);
+    tracker = updateShuffleTracker(tracker, 'center', 3260);
+
+    tracker = dwell(tracker, getShuffleZone(mapNormalizedXForMirror(0.8, true)) as 'left' | 'right' | 'center', 3400);
+    expect(tracker.repCount).toBe(2);
+    expect(tracker.lastDirection).toBe('right-to-left');
+  });
+
+  it('does not count a rep when the next target arrives inside the 800ms cooldown', () => {
+    let tracker = createInitialShuffleTracker();
+    tracker = { ...primeShuffleTrackerForRun(0) };
+
+    tracker = dwell(tracker, 'right', 700);
     expect(tracker.repCount).toBe(1);
 
-    tracker = updateShuffleTracker(tracker, 'center', 2400);
-    tracker = updateShuffleTracker(tracker, 'center', 2560);
-    tracker = updateShuffleTracker(tracker, 'right', 3100);
-    tracker = updateShuffleTracker(tracker, 'right', 3260);
+    tracker = dwell(tracker, 'center', 900);
+    expect(tracker.trackerState).toBe('cooldown');
+
+    tracker = dwell(tracker, 'left', 1400);
+
+    expect(tracker.repCount).toBe(1);
+    expect(tracker.trackerState).toBe('cooldown');
+  });
+
+  it('allows the next rep once the 800ms cooldown has elapsed', () => {
+    let tracker = primeShuffleTrackerForRun(0);
+
+    tracker = dwell(tracker, 'right', 900);
+    expect(tracker.repCount).toBe(1);
+
+    tracker = dwell(tracker, 'center', 1200);
+    tracker = updateShuffleTracker(tracker, 'center', 1860);
+    tracker = dwell(tracker, 'left', 2020);
 
     expect(tracker.repCount).toBe(2);
     expect(tracker.bestCombo).toBe(2);
@@ -225,23 +298,89 @@ describe('updateShuffleTracker', () => {
     expect(tracker.score).toBe(225);
     expect(tracker.lastFeedback).toBe('Sharp');
   });
+});
 
-  it('does not count a rep when the side change happens inside cooldown', () => {
-    let tracker = createInitialShuffleTracker();
-    tracker = { ...tracker, lockedZone: 'center', repArmed: true };
+describe('getShuffleScoreDecision', () => {
+  it('blocks scoring until the body center reaches the active target zone', () => {
+    const tracker = primeShuffleTrackerForRun(0);
+    const assessment = assessPose({
+      leftHip: { x: 0.44, y: 0.5, visibility: 0.92 },
+      rightHip: { x: 0.56, y: 0.5, visibility: 0.9 },
+      leftKnee: { x: 0.43, y: 0.7, visibility: 0.89 },
+      rightKnee: { x: 0.57, y: 0.7, visibility: 0.87 },
+      leftAnkle: { x: 0.4, y: 0.9, visibility: 0.85 },
+      rightAnkle: { x: 0.6, y: 0.9, visibility: 0.84 },
+    });
 
-    tracker = updateShuffleTracker(tracker, 'left', 0);
-    tracker = updateShuffleTracker(tracker, 'left', 160);
-    tracker = updateShuffleTracker(tracker, 'right', 700);
-    tracker = updateShuffleTracker(tracker, 'right', 860);
-    expect(tracker.repCount).toBe(1);
+    expect(getShuffleScoreDecision({
+      tracker,
+      assessment,
+      observedZone: 'center',
+      nowMs: 500,
+    })).toMatchObject({
+      blockedReason: 'not-in-target',
+      canScore: false,
+    });
 
-    tracker = updateShuffleTracker(tracker, 'center', 900);
-    tracker = updateShuffleTracker(tracker, 'center', 1040);
-    tracker = updateShuffleTracker(tracker, 'left', 1100);
-    tracker = updateShuffleTracker(tracker, 'left', 1200);
+    expect(getShuffleScoreDecision({
+      tracker,
+      assessment,
+      observedZone: 'right',
+      nowMs: 700,
+    })).toMatchObject({
+      blockedReason: null,
+      canScore: true,
+    });
+  });
 
-    expect(tracker.repCount).toBe(1);
+  it('requires a center reset before the next target can score again', () => {
+    let tracker = primeShuffleTrackerForRun(0);
+    tracker = dwell(tracker, 'right', 700);
+
+    const assessment = assessPose({
+      leftHip: { x: 0.44, y: 0.5, visibility: 0.92 },
+      rightHip: { x: 0.56, y: 0.5, visibility: 0.9 },
+      leftKnee: { x: 0.43, y: 0.7, visibility: 0.89 },
+      rightKnee: { x: 0.57, y: 0.7, visibility: 0.87 },
+      leftAnkle: { x: 0.4, y: 0.9, visibility: 0.85 },
+      rightAnkle: { x: 0.6, y: 0.9, visibility: 0.84 },
+    });
+
+    expect(getShuffleScoreDecision({
+      tracker,
+      assessment,
+      observedZone: 'left',
+      nowMs: 1200,
+    })).toMatchObject({
+      blockedReason: 'reset-needed',
+      canTrack: true,
+      canScore: false,
+    });
+  });
+
+  it('blocks scoring while confidence is lost even if the center reaches the active target zone', () => {
+    const tracker = primeShuffleTrackerForRun(0);
+
+    expect(getShuffleScoreDecision({
+      tracker,
+      assessment: {
+        confidence: 0.42,
+        bodyCenterX: 0.78,
+        stanceWidth: 0.18,
+        quality: 'low',
+        poseDetected: true,
+        hipsVisible: true,
+        kneesVisible: true,
+        anklesVisible: true,
+        lowerBodyVisible: true,
+      },
+      observedZone: 'right',
+      nowMs: 700,
+    })).toMatchObject({
+      blockedReason: 'tracking-lost',
+      canTrack: false,
+      canScore: false,
+    });
   });
 });
 

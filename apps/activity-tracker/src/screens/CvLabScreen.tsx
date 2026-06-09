@@ -10,6 +10,7 @@ import {
   getGuidanceText,
   getQualityLabel,
   getSetupChecklistState,
+  getShuffleScoreDecision,
   getShuffleZone,
   mapNormalizedXForMirror,
   primeShuffleTrackerForRun,
@@ -18,7 +19,10 @@ import {
   type DrillReadyState,
   type PoseSnapshot,
   type PoseQualityState,
+  type ShuffleBlockedReason,
   type ShuffleDirection,
+  type ShuffleScoreDecision,
+  type ShuffleTrackerMode,
   type ShuffleTrackerState,
   type ShuffleZone,
 } from '../lib/cvLab';
@@ -36,7 +40,7 @@ type MediaPipePoseLike = {
   reset?: () => void;
 };
 
-type CoachCue = 'Drive right' | 'Drive left' | 'Return to center';
+type CoachCue = 'Drive right' | 'Drive left' | 'Return to center' | 'Tracking lost' | 'Step back';
 type DrillPhase = 'setup' | 'countdown' | 'running' | 'complete';
 type ArenaTargetSide = 'left' | 'right' | 'center';
 
@@ -53,8 +57,16 @@ interface CvLabState {
   confidence: number;
   stanceWidth: number;
   bodyCenterX: number | null;
+  targetZone: 'left' | 'right';
+  trackerState: ShuffleTrackerMode;
+  blockedReason: ShuffleBlockedReason | null;
+  scoreDecisionCanTrack: boolean;
+  scoreDecisionCanScore: boolean;
   lastDirection: ShuffleDirection;
   poseDetected: boolean;
+  faceVisible: boolean;
+  faceOnlyVisible: boolean;
+  partialBodyVisible: boolean;
   hipsVisible: boolean;
   kneesVisible: boolean;
   anklesVisible: boolean;
@@ -64,6 +76,15 @@ interface CvLabState {
   bestCombo: number;
   score: number;
   lastFeedback: ComboFeedback | null;
+}
+
+interface OverlayDebugFrame {
+  bodyCenterX: number | null;
+  zone: ShuffleZone;
+  targetZone: 'left' | 'right';
+  trackerState: ShuffleTrackerMode;
+  blockedReason: ShuffleBlockedReason | null;
+  confidence: number;
 }
 
 interface DrillResult {
@@ -87,6 +108,41 @@ const MEDIAPIPE_POSE_SCRIPT = 'https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose
 const SETUP_INSTRUCTION = 'Turn off orientation lock and rotate your phone sideways for the best drill experience.';
 const ROTATE_PROMPT = 'Turn your phone sideways.';
 const ROTATE_PROMPT_HINT = 'If the screen does not rotate, turn off orientation lock.';
+const CONDENSED_FONT_STACK = '"Barlow Condensed", "Arial Narrow", sans-serif';
+const ARENA_KEYFRAMES = `
+  @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;900&display=swap');
+
+  @keyframes cvLabConePulse {
+    0%, 100% {
+      transform: scale(1);
+      filter: drop-shadow(0 0 14px var(--cone-glow)) drop-shadow(0 0 24px var(--cone-glow));
+    }
+    50% {
+      transform: scale(1.06);
+      filter: drop-shadow(0 0 18px var(--cone-glow)) drop-shadow(0 0 38px var(--cone-glow));
+    }
+  }
+
+  @keyframes cvLabReadyPulse {
+    0%, 100% {
+      transform: scale(1);
+      box-shadow: 0 16px 32px rgba(34, 197, 94, 0.26);
+    }
+    50% {
+      transform: scale(1.04);
+      box-shadow: 0 18px 40px rgba(34, 197, 94, 0.42);
+    }
+  }
+
+  @keyframes cvLabResultGlow {
+    0%, 100% {
+      box-shadow: 0 24px 54px rgba(15, 23, 42, 0.5);
+    }
+    50% {
+      box-shadow: 0 28px 72px rgba(249, 115, 22, 0.18);
+    }
+  }
+`;
 const SKELETON_CONNECTIONS: Array<[number, number]> = [
   [11, 12],
   [11, 23],
@@ -97,6 +153,9 @@ const SKELETON_CONNECTIONS: Array<[number, number]> = [
   [25, 27],
   [26, 28],
 ];
+const FACE_LANDMARK_INDICES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+const UPPER_BODY_LANDMARK_INDICES = [11, 12] as const;
+const LOWER_BODY_LANDMARK_INDICES = [23, 24, 25, 26, 27, 28] as const;
 const FEEDBACK_DURATION_MS = 1100;
 const SETUP_READY_STABILIZATION_MS = 350;
 
@@ -115,8 +174,16 @@ const INITIAL_LAB_STATE: CvLabState = {
   confidence: 0,
   stanceWidth: 0,
   bodyCenterX: null,
+  targetZone: 'right',
+  trackerState: 'seeking-target',
+  blockedReason: 'tracking-lost',
+  scoreDecisionCanTrack: false,
+  scoreDecisionCanScore: false,
   lastDirection: null,
   poseDetected: false,
+  faceVisible: false,
+  faceOnlyVisible: false,
+  partialBodyVisible: false,
   hipsVisible: false,
   kneesVisible: false,
   anklesVisible: false,
@@ -189,6 +256,7 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
   const [videoDimensions, setVideoDimensions] = useState({ width: 0, height: 0 });
   const [mirrorEnabled, setMirrorEnabled] = useState(true);
   const isArenaMode = cameraArenaOpen;
+  const debugUiEnabled = useMemo(() => getCvLabDebugEnabled(), []);
 
   useEffect(() => {
     drillPhaseRef.current = phase;
@@ -272,8 +340,15 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
   );
   const readinessLabel = useMemo(() => (setupChecklist.ready ? 'Ready' : 'Not ready'), [setupChecklist.ready]);
   const coachCue = useMemo(
-    () => getCoachCue({ phase, quality: labState.quality, zone: labState.zone, lastDirection: labState.lastDirection, readyState: labState.readyState }),
-    [labState.lastDirection, labState.quality, labState.readyState, labState.zone, phase],
+    () => getCoachCue({
+      phase,
+      quality: labState.quality,
+      zone: labState.zone,
+      targetZone: labState.targetZone,
+      trackerState: labState.trackerState,
+      readyState: labState.readyState,
+    }),
+    [labState.quality, labState.readyState, labState.targetZone, labState.trackerState, labState.zone, phase],
   );
   const targetDirectionLabel = useMemo(() => getTargetDirectionLabel(coachCue), [coachCue]);
   const sessionStatusLabel = useMemo(
@@ -296,7 +371,11 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
   const timerLabel = phase === 'running' || phase === 'complete' ? formatDuration(timeRemainingMs) : formatDuration(DRILL_DURATION_MS);
   const personalBestLabel = personalBest ? `${personalBest.reps} reps • ${personalBest.score} score` : 'No mark yet';
   const showRotatePrompt = cameraArenaOpen && !isLandscapeViewport;
-  const showDebugCards = showDebugPanels;
+  const showDebugCards = debugUiEnabled && showDebugPanels;
+  const distanceCoachingMessage = useMemo(
+    () => getDistanceCoachingMessage({ isCameraRunning, labState, phase, showRotatePrompt }),
+    [isCameraRunning, labState, phase, showRotatePrompt],
+  );
   const rotationAppliedLabel = 'none';
 
   useEffect(() => {
@@ -418,7 +497,7 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
   }, []);
 
   const drawOverlay = useCallback(
-    (landmarks?: MediaPipeLandmark[]) => {
+    (landmarks?: MediaPipeLandmark[], overlayFrame?: OverlayDebugFrame) => {
       const canvas = canvasRef.current;
       const video = videoRef.current;
       if (!canvas || !video) {
@@ -442,36 +521,37 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
         return;
       }
 
+      const frameBodyCenterX = overlayFrame?.bodyCenterX ?? labState.bodyCenterX;
+      const frameZone = overlayFrame?.zone ?? labState.zone;
+      const frameTargetZone = overlayFrame?.targetZone ?? labState.targetZone;
+      const frameTrackerState = overlayFrame?.trackerState ?? labState.trackerState;
+      const frameBlockedReason = overlayFrame?.blockedReason ?? labState.blockedReason;
+      const frameConfidence = overlayFrame?.confidence ?? labState.confidence;
+      const targetSide = getArenaActiveTargetSide(frameTargetZone, frameTrackerState);
+      const hitSide = feedbackVisible ? getHitTargetSide(labState.lastDirection) : null;
+
       context.clearRect(0, 0, canvas.width, canvas.height);
 
       const leftZoneWidth = canvas.width * DEFAULT_ZONE_THRESHOLDS.leftMax;
       const rightZoneStart = canvas.width * DEFAULT_ZONE_THRESHOLDS.rightMin;
       const centerZoneX = canvas.width * DEFAULT_ZONE_THRESHOLDS.centerMin;
       const centerZoneWidth = canvas.width * (DEFAULT_ZONE_THRESHOLDS.centerMax - DEFAULT_ZONE_THRESHOLDS.centerMin);
-      const targetSide = getCueTargetSide(coachCue);
-      const hitSide = feedbackVisible ? getHitTargetSide(labState.lastDirection) : null;
       const zoneTop = canvas.height * 0.18;
       const zoneHeight = canvas.height * 0.56;
-
-      const vignette = context.createRadialGradient(canvas.width * 0.5, canvas.height * 0.54, canvas.width * 0.18, canvas.width * 0.5, canvas.height * 0.58, canvas.width * 0.72);
-      vignette.addColorStop(0, 'rgba(15, 23, 42, 0)');
-      vignette.addColorStop(1, 'rgba(2, 6, 23, 0.5)');
-      context.fillStyle = vignette;
-      context.fillRect(0, 0, canvas.width, canvas.height);
 
       drawArenaFloor(context, canvas.width, canvas.height);
       drawZoneGlow(context, {
         x: 0,
         width: leftZoneWidth,
         height: canvas.height,
-        color: `rgba(56, 189, 248, ${getZoneHighlightAlpha('left', labState.zone, targetSide)})`,
+        color: `rgba(249, 115, 22, ${getZoneHighlightAlpha('left', frameZone, targetSide)})`,
         edge: 'left',
       });
       drawZoneGlow(context, {
         x: rightZoneStart,
         width: canvas.width - rightZoneStart,
         height: canvas.height,
-        color: `rgba(250, 204, 21, ${getZoneHighlightAlpha('right', labState.zone, targetSide)})`,
+        color: `rgba(96, 165, 250, ${getZoneHighlightAlpha('right', frameZone, targetSide)})`,
         edge: 'right',
       });
 
@@ -480,30 +560,30 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
         width: leftZoneWidth,
         top: zoneTop,
         height: zoneHeight,
-        label: 'LEFT TARGET',
-        color: '#38bdf8',
+        label: 'LEFT',
+        color: 'rgba(249, 115, 22, 1)',
         isActive: targetSide === 'left',
-        isOccupied: labState.zone === 'left',
+        isOccupied: frameZone === 'left',
       });
       drawTargetZone(context, {
         x: centerZoneX,
         width: centerZoneWidth,
         top: canvas.height * 0.24,
         height: canvas.height * 0.44,
-        label: 'RESET ZONE',
-        color: '#34d399',
+        label: '',
+        color: 'rgba(255, 255, 255, 1)',
         isActive: targetSide === 'center',
-        isOccupied: labState.zone === 'center',
+        isOccupied: frameZone === 'center',
       });
       drawTargetZone(context, {
         x: rightZoneStart,
         width: canvas.width - rightZoneStart,
         top: zoneTop,
         height: zoneHeight,
-        label: 'RIGHT TARGET',
-        color: '#facc15',
+        label: 'RIGHT',
+        color: 'rgba(59, 130, 246, 1)',
         isActive: targetSide === 'right',
-        isOccupied: labState.zone === 'right',
+        isOccupied: frameZone === 'right',
       });
 
       context.save();
@@ -523,30 +603,52 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
         context.setLineDash([]);
       }
 
-      drawDirectionalArrow(context, {
-        side: targetSide,
-        centerX: canvas.width * 0.5,
-        baseY: canvas.height * 0.14,
-        width: canvas.width,
-        color: targetSide === 'left' ? 'rgba(56, 189, 248, 0.96)' : targetSide === 'right' ? 'rgba(250, 204, 21, 0.96)' : 'rgba(248, 250, 252, 0.94)',
-      });
+      const toScreenX = (value: number) => {
+        const rawX = value * canvas.width;
+        return mirrorEnabled ? canvas.width - rawX : rawX;
+      };
 
-      drawCone(context, canvas.width * 0.12, canvas.height * 0.86, {
-        isActive: targetSide === 'left',
-        hitFlash: hitSide === 'left',
-        accent: targetSide === 'left' ? 'blue' : 'orange',
-      });
-      drawCone(context, canvas.width * 0.88, canvas.height * 0.86, {
-        isActive: targetSide === 'right',
-        hitFlash: hitSide === 'right',
-        accent: targetSide === 'right' ? 'gold' : 'orange',
-      });
+      if ((showDebugPanels || showDebugSkeleton) && frameBodyCenterX !== null) {
+        const markerX = frameBodyCenterX * canvas.width;
+        const markerY = canvas.height * 0.56;
+        context.save();
+        context.strokeStyle = 'rgba(16, 185, 129, 0.98)';
+        context.fillStyle = 'rgba(16, 185, 129, 0.98)';
+        context.lineWidth = 3;
+        context.beginPath();
+        context.moveTo(markerX, canvas.height * 0.28);
+        context.lineTo(markerX, canvas.height * 0.84);
+        context.stroke();
+        context.beginPath();
+        context.arc(markerX, markerY, 10, 0, Math.PI * 2);
+        context.fill();
+        context.font = '700 14px Inter, sans-serif';
+        context.fillText('BODY CENTER', Math.max(24, markerX - 52), markerY - 18);
+        if (showDebugPanels) {
+          const debugX = Math.max(24, Math.min(canvas.width - 296, markerX - 132));
+          const debugLines = [
+            `TRACKED X: ${frameBodyCenterX.toFixed(2)}`,
+            `TRACKED ZONE: ${frameZone.toUpperCase()}`,
+            `ACTIVE TARGET: ${targetSide.toUpperCase()}`,
+            `TRACKER STATE: ${getTrackerStateLabel(frameTrackerState).toUpperCase()}`,
+            `POSE CONFIDENCE: ${frameConfidence.toFixed(2)}`,
+            `BLOCKED: ${getBlockedReasonLabel(frameBlockedReason)}`,
+            `ZONES L<=${DEFAULT_ZONE_THRESHOLDS.leftMax.toFixed(2)} C=${DEFAULT_ZONE_THRESHOLDS.centerMin.toFixed(2)}-${DEFAULT_ZONE_THRESHOLDS.centerMax.toFixed(2)} R>=${DEFAULT_ZONE_THRESHOLDS.rightMin.toFixed(2)}`,
+          ];
+          context.fillStyle = 'rgba(2, 6, 23, 0.9)';
+          context.fillRect(debugX - 10, canvas.height * 0.1, 292, 136);
+          context.fillStyle = 'rgba(241, 245, 249, 0.96)';
+          context.font = '700 13px Inter, sans-serif';
+          debugLines.forEach((line, index) => {
+            context.fillText(line, debugX, canvas.height * 0.14 + (index * 17));
+          });
+        }
+        context.restore();
+      }
 
       if (!landmarks?.length || !showDebugSkeleton) {
         return;
       }
-
-      const toScreenX = (value: number) => mapNormalizedXForMirror(value, mirrorEnabled) ?? value;
 
       context.strokeStyle = 'rgba(56, 189, 248, 0.95)';
       context.lineWidth = 4;
@@ -557,26 +659,32 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
           continue;
         }
         context.beginPath();
-        context.moveTo(toScreenX(from.x) * canvas.width, from.y * canvas.height);
-        context.lineTo(toScreenX(to.x) * canvas.width, to.y * canvas.height);
+        context.moveTo(toScreenX(from.x), from.y * canvas.height);
+        context.lineTo(toScreenX(to.x), to.y * canvas.height);
         context.stroke();
       }
 
       for (const landmark of landmarks) {
         context.fillStyle = 'rgba(250, 204, 21, 0.95)';
         context.beginPath();
-        context.arc(toScreenX(landmark.x) * canvas.width, landmark.y * canvas.height, 4.5, 0, Math.PI * 2);
+        context.arc(toScreenX(landmark.x), landmark.y * canvas.height, 4.5, 0, Math.PI * 2);
         context.fill();
       }
     },
-    [coachCue, labState.readyState.inStartZone, mirrorEnabled, showDebugFrame, showDebugSkeleton],
+    [feedbackVisible, labState.blockedReason, labState.bodyCenterX, labState.confidence, labState.lastDirection, labState.targetZone, labState.trackerState, labState.zone, mirrorEnabled, showDebugFrame, showDebugPanels, showDebugSkeleton],
   );
 
   const processPoseResults = useCallback(
     (results: MediaPipeResults) => {
-      drawOverlay(results.poseLandmarks);
-
       if (!results.poseLandmarks?.length) {
+        drawOverlay(undefined, {
+          bodyCenterX: null,
+          zone: 'unknown',
+          targetZone: trackerRef.current.targetZone,
+          trackerState: trackerRef.current.trackerState,
+          blockedReason: 'tracking-lost',
+          confidence: 0,
+        });
         setLabState((previous) => ({
           ...previous,
           quality: 'missing',
@@ -584,7 +692,13 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
           confidence: 0,
           stanceWidth: 0,
           bodyCenterX: null,
+          blockedReason: 'tracking-lost',
+          scoreDecisionCanTrack: false,
+          scoreDecisionCanScore: false,
           poseDetected: false,
+          faceVisible: false,
+          faceOnlyVisible: false,
+          partialBodyVisible: false,
           hipsVisible: false,
           kneesVisible: false,
           anklesVisible: false,
@@ -607,14 +721,30 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
       };
 
       const assessment = assessPose(snapshot);
+      const landmarkVisibility = assessLandmarkVisibility(results.poseLandmarks);
       const screenBodyCenterX = mapNormalizedXForMirror(assessment.bodyCenterX, mirrorEnabled);
       const zone = getShuffleZone(screenBodyCenterX);
       const readyState = assessDrillReadyState(assessment, zone);
-      const isReadyForReps = assessment.lowerBodyVisible && (assessment.quality === 'good' || assessment.quality === 'fair');
+      const nowMs = performance.now();
+      const scoreDecision: ShuffleScoreDecision = getShuffleScoreDecision({
+        tracker: trackerRef.current,
+        assessment,
+        observedZone: zone,
+        nowMs,
+      });
 
-      if (drillPhaseRef.current === 'running' && isReadyForReps && zone !== 'unknown') {
-        trackerRef.current = updateShuffleTracker(trackerRef.current, zone, performance.now());
+      if (drillPhaseRef.current === 'running' && scoreDecision.canTrack) {
+        trackerRef.current = updateShuffleTracker(trackerRef.current, zone, nowMs);
       }
+
+      drawOverlay(results.poseLandmarks, {
+        bodyCenterX: screenBodyCenterX,
+        zone,
+        targetZone: trackerRef.current.targetZone,
+        trackerState: trackerRef.current.trackerState,
+        blockedReason: scoreDecision.blockedReason,
+        confidence: assessment.confidence,
+      });
 
       setLabState((previous) => {
         const nextState: CvLabState = {
@@ -624,8 +754,16 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
           confidence: assessment.confidence,
           stanceWidth: assessment.stanceWidth,
           bodyCenterX: screenBodyCenterX,
+          targetZone: trackerRef.current.targetZone,
+          trackerState: trackerRef.current.trackerState,
+          blockedReason: scoreDecision.blockedReason,
+          scoreDecisionCanTrack: scoreDecision.canTrack,
+          scoreDecisionCanScore: scoreDecision.canScore,
           lastDirection: trackerRef.current.lastDirection,
           poseDetected: assessment.poseDetected,
+          faceVisible: landmarkVisibility.faceVisible,
+          faceOnlyVisible: landmarkVisibility.faceOnlyVisible,
+          partialBodyVisible: landmarkVisibility.partialBodyVisible,
           hipsVisible: assessment.hipsVisible,
           kneesVisible: assessment.kneesVisible,
           anklesVisible: assessment.anklesVisible,
@@ -641,8 +779,16 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
           previous.repCount === nextState.repCount &&
           previous.zone === nextState.zone &&
           previous.quality === nextState.quality &&
+          previous.targetZone === nextState.targetZone &&
+          previous.trackerState === nextState.trackerState &&
+          previous.blockedReason === nextState.blockedReason &&
+          previous.scoreDecisionCanTrack === nextState.scoreDecisionCanTrack &&
+          previous.scoreDecisionCanScore === nextState.scoreDecisionCanScore &&
           previous.lastDirection === nextState.lastDirection &&
           previous.poseDetected === nextState.poseDetected &&
+          previous.faceVisible === nextState.faceVisible &&
+          previous.faceOnlyVisible === nextState.faceOnlyVisible &&
+          previous.partialBodyVisible === nextState.partialBodyVisible &&
           previous.hipsVisible === nextState.hipsVisible &&
           previous.kneesVisible === nextState.kneesVisible &&
           previous.anklesVisible === nextState.anklesVisible &&
@@ -667,6 +813,14 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
     },
     [drawOverlay, mirrorEnabled],
   );
+
+  useEffect(() => {
+    if (!poseRef.current) {
+      return;
+    }
+
+    poseRef.current.onResults(processPoseResults);
+  }, [processPoseResults]);
 
   useEffect(() => {
     if (!isCameraRunning) {
@@ -1068,6 +1222,8 @@ function WebCvLabScreen({ onBack }: { onBack: () => void }) {
         confidenceLabel={confidenceLabel}
         countdownLabel={countdownLabel}
         countdownStyle={countdownStyle}
+        debugUiEnabled={debugUiEnabled}
+        distanceCoachingMessage={distanceCoachingMessage}
         feedbackBurstKey={feedbackBurstKey}
         feedbackLabel={feedbackLabel}
         feedbackStyle={feedbackStyle}
@@ -1149,6 +1305,8 @@ interface FullScreenCvArenaProps {
   confidenceLabel: string;
   countdownLabel: string | null;
   countdownStyle: React.CSSProperties;
+  debugUiEnabled: boolean;
+  distanceCoachingMessage: string | null;
   feedbackBurstKey: number;
   feedbackLabel: ComboFeedback;
   feedbackStyle: React.CSSProperties;
@@ -1205,6 +1363,8 @@ function FullScreenCvArena({
   confidenceLabel,
   countdownLabel,
   countdownStyle,
+  debugUiEnabled,
+  distanceCoachingMessage,
   feedbackBurstKey,
   feedbackLabel,
   feedbackStyle,
@@ -1251,13 +1411,15 @@ function FullScreenCvArena({
   onToggleDebugSkeleton,
 }: FullScreenCvArenaProps) {
   const showSetupPanel = phase === 'setup';
+  const showLandscapeSetupPanel = showSetupPanel && viewportSize.width > viewportSize.height;
   const showActiveHud = !showSetupPanel;
   const resultData = phase === 'complete' ? result : null;
   const showResultPanel = resultData !== null;
   const showCameraBootState = showSetupPanel && !isCameraRunning;
   const startButtonLabel = showCameraBootState ? (isStarting ? '…' : '↻') : '▶';
   const showRunHud = phase === 'running' || phase === 'countdown';
-  const comboValue = labState.comboStreak > 0 ? `x${labState.comboStreak}` : 'x0';
+  const targetSide = getCueTargetSide(coachCue);
+  const hitSide = showActiveHud ? getHitTargetSide(labState.lastDirection) : null;
   const readinessChips = [
     { done: setupChecklist.cameraReady, label: 'Camera ready' },
     { done: setupChecklist.fullLowerBodyVisible, label: 'Full lower body visible' },
@@ -1265,84 +1427,99 @@ function FullScreenCvArena({
     { done: setupChecklist.stanceWideEnough, label: 'Stance wide enough' },
     { done: setupChecklist.orientationReady, label: 'Orientation ready' },
   ];
+  const setupPanelContent = showSetupPanel ? (
+    <div style={showLandscapeSetupPanel ? stylesWeb.setupSidePanelCard : stylesWeb.setupDockCard}>
+      <div style={stylesWeb.readinessMeterCard}>
+        <div style={stylesWeb.readinessMeterHeader}>
+          <span style={stylesWeb.readinessMeterLabel}>Setup readiness</span>
+          <span style={stylesWeb.readinessMeterValue}>{setupChecklist.progressCount}/{setupChecklist.totalCount} ready</span>
+        </div>
+        <div style={stylesWeb.readinessMeterTrack}>
+          <div
+            style={{
+              ...stylesWeb.readinessMeterFill,
+              width: `${(setupChecklist.progressCount / setupChecklist.totalCount) * 100}%`,
+            }}
+          />
+        </div>
+      </div>
+      <div style={stylesWeb.readinessChipRow}>
+        {readinessChips.map((chip) => (
+          <ReadyChip key={chip.label} done={chip.done} label={chip.label} />
+        ))}
+      </div>
+      <div style={stylesWeb.startDock}>
+        {showCameraBootState ? (
+          <div style={stylesWeb.bootStatusCard}>
+            <div style={stylesWeb.bootStatusTitle}>{isStarting ? 'Camera starting…' : cameraStartAttempted ? 'Waiting for camera…' : 'Opening arena…'}</div>
+            <div style={stylesWeb.bootStatusBody}>{cameraError ?? 'Allow camera access to begin.'}</div>
+          </div>
+        ) : (
+          <div style={stylesWeb.guidanceDock}>
+            <div style={stylesWeb.guidanceTitle}>{setupInstructionTitle}</div>
+            <div style={stylesWeb.guidanceBody}>{setupInstructionHint}</div>
+            <div style={stylesWeb.guidanceFooter}>{setupReadyStable ? 'Start is unlocked.' : 'Start unlocks when all five setup checks are ready.'}</div>
+          </div>
+        )}
+        <Pressable
+          accessibilityLabel={showCameraBootState ? (isStarting ? 'Starting camera' : 'Retry camera') : labReady ? 'Start drill' : 'Start drill disabled until ready'}
+          disabled={showCameraBootState ? isStarting : !labReady}
+          onPress={showCameraBootState ? onStartCamera : onStartDrill}
+          style={[
+            styles.floatingPlayButton,
+            styles.compactPlayButton,
+            !showCameraBootState && labReady ? styles.floatingPlayButtonReady : null,
+            (showCameraBootState ? isStarting : !labReady) ? styles.floatingPlayButtonDisabled : null,
+            !showCameraBootState && labReady ? ({ animation: 'cvLabReadyPulse 1.2s ease-in-out infinite' } as never) : null,
+          ]}
+        >
+          <Text style={styles.floatingPlayButtonText}>{startButtonLabel}</Text>
+        </Pressable>
+      </div>
+    </div>
+  ) : null;
 
   return (
-    <div style={stylesWeb.fullScreenArenaRoot}>
-      <div style={previewFrameStyle}>
+    <div style={{ ...stylesWeb.fullScreenArenaRoot, ...(showLandscapeSetupPanel ? stylesWeb.fullScreenArenaSplitRoot : null) }}>
+      <style>{ARENA_KEYFRAMES}</style>
+      <div style={{ ...previewFrameStyle, ...(showLandscapeSetupPanel ? stylesWeb.previewFrameSplitLayout : null) }}>
         <video muted playsInline ref={videoRef} style={videoStyle} />
         <canvas ref={canvasRef} style={canvasStyle} />
+        <div style={stylesWeb.vignetteOverlay} />
+        <div style={stylesWeb.scanlineOverlay} />
+        <div style={stylesWeb.coneRail}>
+          <ArenaCone active={targetSide === 'left'} color="left" flash={hitSide === 'left'} side="left" />
+          <ArenaCone active={targetSide === 'right'} color="right" flash={hitSide === 'right'} side="right" />
+        </div>
 
         <div style={overlayHudStyle}>
           <div style={stylesWeb.navTopRight}>
-            <IconCircleButton icon={showDebugPanels ? '🐞' : '⚙'} label={showDebugPanels ? 'Hide debug controls' : 'Show debug controls'} onPress={onToggleDebugPanels} />
-            <IconCircleButton icon="✕" label={phase === 'running' ? 'End drill' : 'Exit arena'} onPress={onExitArena} tone="danger" />
+            <div style={stylesWeb.topControlCluster}>
+              {debugUiEnabled ? (
+                <IconCircleButton icon={showDebugPanels ? '🐞' : '⚙'} label={showDebugPanels ? 'Hide debug controls' : 'Show debug controls'} onPress={onToggleDebugPanels} />
+              ) : null}
+              <IconCircleButton icon="✕" label={phase === 'running' ? 'End drill' : 'Exit arena'} onPress={onExitArena} tone="danger" />
+            </div>
           </div>
           {showActiveHud ? (
             <div style={stylesWeb.hudTopLeft}>
-              <HudCard label="Reps" value={`${labState.repCount}`} subvalue={labState.score > 0 ? `${labState.score} score` : 'Live count'} accent={phase === 'running' ? 'success' : 'neutral'} />
+              <HudCard label="Reps" value={`${labState.repCount}`} subvalue={labState.score > 0 ? `${labState.score} score` : 'Live count'} accent="success" />
             </div>
           ) : null}
           {showActiveHud ? (
             <div style={stylesWeb.hudTopRight}>
-              <HudCard label="Timer" value={timerLabel} subvalue={phase === 'running' ? 'Work window live' : sessionStatusLabel} accent={phase === 'running' ? 'warning' : 'neutral'} />
+              <HudCard label="Timer" value={timerLabel} subvalue={phase === 'running' ? 'Work window live' : sessionStatusLabel} accent="warning" />
             </div>
           ) : null}
-          {showRunHud ? (
+          {showRunHud && labState.comboStreak > 0 ? (
             <div style={stylesWeb.hudBottomLeft}>
-              <HudCard label="Combo" value={comboValue} subvalue={labState.bestCombo > 0 ? `Best ${labState.bestCombo}` : 'Build streak'} accent={labState.comboStreak >= 2 ? 'success' : 'neutral'} />
+              <div style={getHudCardStyle('warning')}>
+                <div style={stylesWeb.comboHudText}>{`COMBO ×${labState.comboStreak} 🔥`}</div>
+                {labState.bestCombo > 0 ? <div style={stylesWeb.hudSubvalue}>{`Best ×${labState.bestCombo}`}</div> : null}
+              </div>
             </div>
           ) : null}
-          <div style={stylesWeb.readinessDock}>
-            {showSetupPanel ? (
-              <div style={stylesWeb.setupDockCard}>
-                <div style={stylesWeb.readinessMeterCard}>
-                  <div style={stylesWeb.readinessMeterHeader}>
-                    <span style={stylesWeb.readinessMeterLabel}>Setup readiness</span>
-                    <span style={stylesWeb.readinessMeterValue}>{setupChecklist.progressCount}/{setupChecklist.totalCount} ready</span>
-                  </div>
-                  <div style={stylesWeb.readinessMeterTrack}>
-                    <div
-                      style={{
-                        ...stylesWeb.readinessMeterFill,
-                        width: `${(setupChecklist.progressCount / setupChecklist.totalCount) * 100}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-                <div style={stylesWeb.readinessChipRow}>
-                  {readinessChips.map((chip) => (
-                    <ReadyChip key={chip.label} done={chip.done} label={chip.label} />
-                  ))}
-                </div>
-                <div style={stylesWeb.startDock}>
-                  {showCameraBootState ? (
-                    <div style={stylesWeb.bootStatusCard}>
-                      <div style={stylesWeb.bootStatusTitle}>{isStarting ? 'Camera starting…' : cameraStartAttempted ? 'Waiting for camera…' : 'Opening arena…'}</div>
-                      <div style={stylesWeb.bootStatusBody}>{cameraError ?? 'Allow camera access to begin.'}</div>
-                    </div>
-                  ) : (
-                    <div style={stylesWeb.guidanceDock}>
-                      <div style={stylesWeb.guidanceTitle}>{setupInstructionTitle}</div>
-                      <div style={stylesWeb.guidanceBody}>{setupInstructionHint}</div>
-                      <div style={stylesWeb.guidanceFooter}>{setupReadyStable ? 'Start is unlocked.' : 'Start unlocks when all five setup checks are ready.'}</div>
-                    </div>
-                  )}
-                  <Pressable
-                    accessibilityLabel={showCameraBootState ? (isStarting ? 'Starting camera' : 'Retry camera') : labReady ? 'Start drill' : 'Start drill disabled until ready'}
-                    disabled={showCameraBootState ? isStarting : !labReady}
-                    onPress={showCameraBootState ? onStartCamera : onStartDrill}
-                    style={[
-                      styles.floatingPlayButton,
-                      styles.compactPlayButton,
-                      (showCameraBootState ? isStarting : !labReady) ? styles.floatingPlayButtonDisabled : null,
-                    ]}
-                  >
-                    <Text style={styles.floatingPlayButtonText}>{startButtonLabel}</Text>
-                  </Pressable>
-                </div>
-              </div>
-            ) : null}
-          </div>
+          {!showLandscapeSetupPanel ? <div style={stylesWeb.readinessDock}>{setupPanelContent}</div> : null}
         </div>
 
         <div key={feedbackBurstKey} style={feedbackStyle}>
@@ -1355,6 +1532,12 @@ function FullScreenCvArena({
         {showActiveHud ? (
           <div style={coachCueStyle}>
             <CoachCueOverlay cue={coachCue} />
+          </div>
+        ) : null}
+
+        {distanceCoachingMessage ? (
+          <div style={stylesWeb.distanceCoachingWrap}>
+            <div style={stylesWeb.distanceCoachingCard}>{distanceCoachingMessage}</div>
           </div>
         ) : null}
 
@@ -1373,11 +1556,13 @@ function FullScreenCvArena({
         </div>
       </div>
 
+      {showLandscapeSetupPanel ? <div style={stylesWeb.setupSidePanel}>{setupPanelContent}</div> : null}
+
       {showResultPanel ? (
         <div style={stylesWeb.bottomPanelWrap}>
           <SectionCard style={styles.arenaPanelCard}>
             <Pill label={resultData!.isPersonalBest ? 'New personal best' : 'Run complete'} active={resultData!.isPersonalBest} />
-            <Subheading>Score screen</Subheading>
+            <Subheading>Pride card</Subheading>
             <View style={styles.metricsGrid}>
               <MetricCard label="Total reps" value={`${resultData!.reps}`} tone={resultData!.reps > 0 ? 'success' : 'neutral'} />
               <MetricCard label="Best combo" value={`x${resultData!.bestCombo}`} tone={resultData!.bestCombo >= 2 ? 'success' : 'neutral'} />
@@ -1393,6 +1578,7 @@ function FullScreenCvArena({
           </SectionCard>
 
           <RewardSummaryCard
+            cardStyle={stylesWeb.prideCardFrame}
             profileName={profileName}
             rewardTitle={resultData!.rewardTitle}
             reps={resultData!.reps}
@@ -1412,6 +1598,7 @@ function FullScreenCvArena({
             <BodyText>{liveGuidanceText}</BodyText>
             <BodyText muted>Live cue: {coachCue}</BodyText>
             <BodyText muted>Current target: {targetDirectionLabel}</BodyText>
+            <BodyText muted>Scoring uses hip/body center only — hand or finger touches do not count.</BodyText>
             <BodyText muted>Personal best: {personalBestLabel}</BodyText>
             <View style={styles.toggleRow}>
               <DebugToggle active={showDebugSkeleton} label={showDebugSkeleton ? '🐞 Skeleton' : '🐞 Skeleton off'} onPress={onToggleDebugSkeleton} />
@@ -1424,14 +1611,20 @@ function FullScreenCvArena({
               <MetricCard label="Lower body" value={labState.lowerBodyVisible ? 'Visible' : 'Missing'} tone={labState.lowerBodyVisible ? 'success' : 'neutral'} />
               <MetricCard label="Confidence" value={confidenceLabel} tone={labState.quality === 'good' ? 'success' : 'neutral'} />
               <MetricCard label="Phase" value={phase.toUpperCase()} tone={phase === 'running' ? 'success' : 'neutral'} />
+              <MetricCard label="Tracker state" value={getTrackerStateLabel(labState.trackerState).toUpperCase()} tone={labState.trackerState === 'seeking-target' ? 'success' : 'neutral'} />
+              <MetricCard label="Active target" value={targetDirectionLabel.toUpperCase()} tone="neutral" />
+              <MetricCard label="Tracked zone" value={labState.zone.toUpperCase()} tone="neutral" />
+              <MetricCard label="Tracked x" value={labState.bodyCenterX === null ? '—' : labState.bodyCenterX.toFixed(2)} tone="neutral" />
+              <MetricCard label="Pose gate" value={labState.scoreDecisionCanTrack ? 'TRACKING' : 'BLOCKED'} tone={labState.scoreDecisionCanTrack ? 'success' : 'neutral'} />
+              <MetricCard label="Scoring gate" value={labState.scoreDecisionCanScore ? 'CAN SCORE' : 'NO SCORE'} tone={labState.scoreDecisionCanScore ? 'success' : 'neutral'} />
+              <MetricCard label="Blocked reason" value={getBlockedReasonLabel(labState.blockedReason).toUpperCase()} tone={labState.blockedReason ? 'neutral' : 'success'} />
+              <MetricCard label="Zone thresholds" value={`L≤${DEFAULT_ZONE_THRESHOLDS.leftMax.toFixed(2)} C ${DEFAULT_ZONE_THRESHOLDS.centerMin.toFixed(2)}-${DEFAULT_ZONE_THRESHOLDS.centerMax.toFixed(2)} R≥${DEFAULT_ZONE_THRESHOLDS.rightMin.toFixed(2)}`} tone="neutral" />
               <MetricCard label="Hips visible" value={getVisibleLabel(labState.hipsVisible)} tone={labState.hipsVisible ? 'success' : 'neutral'} />
               <MetricCard label="Knees visible" value={getVisibleLabel(labState.kneesVisible)} tone={labState.kneesVisible ? 'success' : 'neutral'} />
               <MetricCard label="Ankles visible" value={getVisibleLabel(labState.anklesVisible)} tone={labState.anklesVisible ? 'success' : 'neutral'} />
-              <MetricCard label="Current zone" value={labState.zone.toUpperCase()} tone="neutral" />
               <MetricCard label="Quality" value={qualityLabel} tone={labState.quality === 'good' ? 'success' : 'neutral'} />
               <MetricCard label="Last direction" value={labState.lastDirection ?? '—'} tone="neutral" />
               <MetricCard label="Stance width" value={`${(labState.stanceWidth * 100).toFixed(0)}%`} tone="neutral" />
-              <MetricCard label="Hip center" value={labState.bodyCenterX === null ? '—' : labState.bodyCenterX.toFixed(2)} tone="neutral" />
               <MetricCard label="Viewport" value={`${isLandscapeViewportLabel(viewportSize)} • ${viewportSize.width}×${viewportSize.height}`} tone="neutral" />
               <MetricCard label="Video" value={videoDimensions.width > 0 && videoDimensions.height > 0 ? `${videoDimensions.width}×${videoDimensions.height}` : '—'} tone="neutral" />
               <MetricCard label="Mirror" value={mirrorEnabled ? 'On' : 'Off'} tone="neutral" />
@@ -1462,6 +1655,82 @@ function ReadyChip({ done, label }: { done: boolean; label: string }) {
   );
 }
 
+function ArenaCone({
+  active,
+  color,
+  flash,
+  side,
+}: {
+  active: boolean;
+  color: 'left' | 'right';
+  flash: boolean;
+  side: 'left' | 'right';
+}) {
+  const label = side.toUpperCase();
+  const palette = color === 'left'
+    ? {
+        glow: '#fb923c',
+        inner: '#fb923c',
+        outer: '#c2410c',
+        stripe: 'rgba(255,255,255,0.78)',
+      }
+    : {
+        glow: '#60a5fa',
+        inner: '#60a5fa',
+        outer: '#1d4ed8',
+        stripe: 'rgba(255,255,255,0.78)',
+      };
+
+  return (
+    <div
+      style={{
+        ...stylesWeb.coneShell,
+        ...(side === 'left' ? stylesWeb.coneShellLeft : stylesWeb.coneShellRight),
+        opacity: active ? 1 : 0.45,
+        transform: 'scale(1)',
+        filter: active
+          ? `drop-shadow(0 0 18px ${palette.glow}) drop-shadow(0 0 34px ${palette.glow})`
+          : 'none',
+        boxShadow: 'none',
+        animation: active ? 'cvLabConePulse 1.45s ease-in-out infinite' : 'none',
+        ['--cone-glow' as string]: palette.glow,
+      }}
+    >
+      <svg aria-hidden="true" style={stylesWeb.coneSvg} viewBox="0 0 220 280">
+        <defs>
+          <radialGradient cx="36%" cy="24%" id={`cone-gradient-${color}`} r="88%">
+            <stop offset="0%" stopColor={palette.inner} />
+            <stop offset="100%" stopColor={palette.outer} />
+          </radialGradient>
+        </defs>
+        <ellipse cx="110" cy="246" fill="rgba(2,6,23,0.36)" rx="82" ry="18" />
+        {(active || flash) ? (
+          <ellipse
+            cx="110"
+            cy="180"
+            fill="none"
+            rx="98"
+            ry="72"
+            stroke={flash ? 'rgba(255,255,255,0.9)' : palette.glow}
+            strokeWidth={flash ? 9 : 7}
+          />
+        ) : null}
+        <path
+          d="M110 18 C100 54 78 104 52 210 L168 210 C142 104 120 54 110 18 Z"
+          fill={`url(#cone-gradient-${color})`}
+          stroke="rgba(255,255,255,0.22)"
+          strokeWidth="3"
+        />
+        <path d="M110 18 C90 60 78 120 88 184" fill="none" opacity="0.5" stroke="rgba(255,255,255,0.34)" strokeLinecap="round" strokeWidth="14" />
+        <rect fill={palette.stripe} height="16" opacity="0.78" rx="8" width="96" x="62" y="94" />
+        <rect fill={palette.stripe} height="18" opacity="0.68" rx="9" width="114" x="53" y="140" />
+        <rect fill="rgba(15,23,42,0.18)" height="14" rx="8" width="140" x="40" y="206" />
+      </svg>
+      <div style={{ ...stylesWeb.coneLabel, color: palette.glow }}>{label}</div>
+    </div>
+  );
+}
+
 function IconCircleButton({
   icon,
   label,
@@ -1481,6 +1750,7 @@ function IconCircleButton({
 }
 
 function RewardSummaryCard({
+  cardStyle,
   profileName,
   rewardTitle,
   reps,
@@ -1490,6 +1760,7 @@ function RewardSummaryCard({
   progressLabel,
   baseAttributes,
 }: {
+  cardStyle?: React.CSSProperties;
   profileName: string;
   rewardTitle: string;
   reps: number;
@@ -1504,43 +1775,45 @@ function RewardSummaryCard({
   const reactionBoost = bestCombo >= 3 ? 2 : 1;
 
   return (
-    <SectionCard style={styles.rewardCard}>
-      <View style={styles.rewardHeader}>
-        <View style={styles.rewardIdentity}>
-          <Text style={styles.rewardName}>{profileName}</Text>
-          <Text style={styles.rewardSubtitle}>{rewardTitle} • Magical Drill Engine</Text>
+    <div style={cardStyle}>
+      <SectionCard style={styles.rewardCard}>
+        <View style={styles.rewardHeader}>
+          <View style={styles.rewardIdentity}>
+            <Text style={styles.rewardName}>{profileName}</Text>
+            <Text style={styles.rewardSubtitle}>{rewardTitle} • Magical Drill Engine</Text>
+          </View>
+          <Pill label={progressLabel} active />
         </View>
-        <Pill label={progressLabel} active />
-      </View>
 
-      <View style={styles.rewardStatsRow}>
-        <View style={styles.rewardStatBox}>
-          <Text style={styles.rewardStatValue}>{reps}</Text>
-          <Text style={styles.rewardStatLabel}>Reps</Text>
+        <View style={styles.rewardStatsRow}>
+          <View style={styles.rewardStatBox}>
+            <Text style={styles.rewardStatValue}>{reps}</Text>
+            <Text style={styles.rewardStatLabel}>Reps</Text>
+          </View>
+          <View style={styles.rewardStatBox}>
+            <Text style={styles.rewardStatValue}>{score}</Text>
+            <Text style={styles.rewardStatLabel}>Score</Text>
+          </View>
+          <View style={styles.rewardStatBox}>
+            <Text style={styles.rewardStatValue}>x{bestCombo}</Text>
+            <Text style={styles.rewardStatLabel}>Best combo</Text>
+          </View>
         </View>
-        <View style={styles.rewardStatBox}>
-          <Text style={styles.rewardStatValue}>{score}</Text>
-          <Text style={styles.rewardStatLabel}>Score</Text>
-        </View>
-        <View style={styles.rewardStatBox}>
-          <Text style={styles.rewardStatValue}>x{bestCombo}</Text>
-          <Text style={styles.rewardStatLabel}>Best combo</Text>
-        </View>
-      </View>
 
-      <View style={styles.rewardGrid}>
-        <RewardAttributeTile label="Agility" value={`+${agilityBoost}`} />
-        <RewardAttributeTile label="Stamina" value={`+${staminaBoost}`} />
-        <RewardAttributeTile label="Reaction" value={`+${reactionBoost}`} />
-        <RewardAttributeTile label="Engine" value={reps >= 6 ? 'UP' : 'LIVE'} />
-        <RewardAttributeTile label="Match-readiness" value={score >= 300 ? 'HIGH' : 'BUILD'} />
-        <RewardAttributeTile label="Card note" value={isPersonalBest ? 'PB' : 'LOCKED'} />
-      </View>
+        <View style={styles.rewardGrid}>
+          <RewardAttributeTile label="Agility" value={`+${agilityBoost}`} />
+          <RewardAttributeTile label="Stamina" value={`+${staminaBoost}`} />
+          <RewardAttributeTile label="Reaction" value={`+${reactionBoost}`} />
+          <RewardAttributeTile label="Engine" value={reps >= 6 ? 'UP' : 'LIVE'} />
+          <RewardAttributeTile label="Match-readiness" value={score >= 300 ? 'HIGH' : 'BUILD'} />
+          <RewardAttributeTile label="Card note" value={isPersonalBest ? 'PB' : 'LOCKED'} />
+        </View>
 
-      <Text style={styles.rewardFootnote}>
-        {baseAttributes ? `Base agility ${baseAttributes.agility} • base stamina ${baseAttributes.stamina} • base reaction ${baseAttributes.reaction}` : 'Reward summary only — CV Lab stays isolated from mission progression.'}
-      </Text>
-    </SectionCard>
+        <Text style={styles.rewardFootnote}>
+          {baseAttributes ? `Base agility ${baseAttributes.agility} • base stamina ${baseAttributes.stamina} • base reaction ${baseAttributes.reaction}` : 'Reward summary only — CV Lab stays isolated from mission progression.'}
+        </Text>
+      </SectionCard>
+    </div>
   );
 }
 
@@ -1601,14 +1874,80 @@ function HudCard({
 function CoachCueOverlay({ cue }: { cue: CoachCue }) {
   return (
     <div style={getCoachCueStyle(cue)}>
-      <div style={stylesWeb.coachCueEyebrow}>Coach cue</div>
-      <div style={stylesWeb.coachCueText}>{cue}</div>
+      <div style={stylesWeb.coachCueText}>{getCoachCueDisplayText(cue)}</div>
     </div>
   );
 }
 
 function getVisibleLabel(isVisible: boolean) {
   return isVisible ? 'Yes' : 'No';
+}
+
+function getCvLabDebugEnabled() {
+  const runtime = globalThis as typeof globalThis & {
+    process?: { env?: Record<string, string | undefined> };
+    location?: { search?: string };
+  };
+  const queryEnabled = typeof runtime.location?.search === 'string'
+    && new URLSearchParams(runtime.location.search).get('debug') === '1';
+  const envEnabled = runtime.process?.env?.EXPO_PUBLIC_CV_LAB_DEBUG === '1';
+  return queryEnabled || envEnabled;
+}
+
+function hasVisibleLandmark(
+  landmarks: MediaPipeLandmark[] | undefined,
+  indices: readonly number[],
+  minimumVisibility = 0.35,
+) {
+  if (!landmarks?.length) {
+    return false;
+  }
+
+  return indices.some((index) => {
+    const landmark = landmarks[index];
+    if (!landmark) {
+      return false;
+    }
+    if (typeof landmark.visibility !== 'number') {
+      return true;
+    }
+    return landmark.visibility >= minimumVisibility;
+  });
+}
+
+function assessLandmarkVisibility(landmarks?: MediaPipeLandmark[]) {
+  const faceVisible = hasVisibleLandmark(landmarks, FACE_LANDMARK_INDICES);
+  const upperBodyVisible = hasVisibleLandmark(landmarks, UPPER_BODY_LANDMARK_INDICES);
+  const lowerBodyVisible = hasVisibleLandmark(landmarks, LOWER_BODY_LANDMARK_INDICES);
+  const faceOnlyVisible = faceVisible && !upperBodyVisible && !lowerBodyVisible;
+  return {
+    faceVisible,
+    faceOnlyVisible,
+    partialBodyVisible: upperBodyVisible || lowerBodyVisible,
+  };
+}
+
+function getDistanceCoachingMessage({
+  isCameraRunning,
+  labState,
+  phase,
+  showRotatePrompt,
+}: {
+  isCameraRunning: boolean;
+  labState: CvLabState;
+  phase: DrillPhase;
+  showRotatePrompt: boolean;
+}) {
+  if (!isCameraRunning || showRotatePrompt || phase === 'complete' || labState.lowerBodyVisible) {
+    return null;
+  }
+  if (labState.faceOnlyVisible) {
+    return 'STEP BACK — I can only see your face';
+  }
+  if (labState.partialBodyVisible || labState.faceVisible || labState.poseDetected || labState.quality === 'missing') {
+    return 'Show your full lower body';
+  }
+  return null;
 }
 
 function isLandscapeViewportLabel(viewportSize: { width: number; height: number }) {
@@ -1632,34 +1971,44 @@ function getCoachCue({
   phase,
   quality,
   zone,
-  lastDirection,
+  targetZone,
+  trackerState,
   readyState,
 }: {
   phase: DrillPhase;
   quality: PoseQualityState;
   zone: ShuffleZone;
-  lastDirection: ShuffleDirection;
+  targetZone: 'left' | 'right';
+  trackerState: ShuffleTrackerMode;
   readyState: DrillReadyState;
 }): CoachCue {
-  if (phase === 'setup' || phase === 'countdown') {
-    return readyState.inStartZone ? 'Return to center' : 'Return to center';
-  }
-  if (phase === 'complete') {
+  if (phase === 'setup' || phase === 'countdown' || phase === 'complete') {
     return 'Return to center';
   }
-  if (quality === 'missing' || quality === 'low' || zone === 'transition') {
-    return 'Return to center';
+  if (quality === 'missing') {
+    return 'Step back';
   }
-  if (zone === 'left') {
-    return 'Drive right';
+  if (quality === 'low') {
+    return 'Tracking lost';
   }
-  if (zone === 'right') {
-    return 'Drive left';
+  if (trackerState === 'waiting-center' || trackerState === 'cooldown') {
+    return zone === 'center' && trackerState === 'cooldown'
+      ? (targetZone === 'left' ? 'Drive left' : 'Drive right')
+      : 'Return to center';
   }
-  if (lastDirection === 'left-to-right') {
-    return 'Drive left';
+  return targetZone === 'left' ? 'Drive left' : 'Drive right';
+}
+
+function getTrackerStateLabel(trackerState: ShuffleTrackerMode) {
+  switch (trackerState) {
+    case 'waiting-center':
+      return 'waiting center';
+    case 'cooldown':
+      return 'cooldown';
+    case 'seeking-target':
+    default:
+      return 'seeking target';
   }
-  return 'Drive right';
 }
 
 function getTargetDirectionLabel(cue: CoachCue) {
@@ -1723,6 +2072,49 @@ function getCueTargetSide(cue: CoachCue): ArenaTargetSide {
   return 'center';
 }
 
+function getArenaActiveTargetSide(targetZone: 'left' | 'right', trackerState: ShuffleTrackerMode): ArenaTargetSide {
+  if (trackerState === 'waiting-center') {
+    return 'center';
+  }
+  if (trackerState === 'cooldown') {
+    return 'center';
+  }
+  return targetZone;
+}
+
+function getBlockedReasonLabel(blockedReason: ShuffleBlockedReason | null) {
+  switch (blockedReason) {
+    case 'not-in-target':
+      return 'not in target';
+    case 'reset-needed':
+      return 'reset needed';
+    case 'cooldown':
+      return 'cooldown';
+    case 'lower-body-missing':
+      return 'lower body missing';
+    case 'tracking-lost':
+      return 'tracking lost';
+    default:
+      return 'clear';
+  }
+}
+
+function getCoachCueDisplayText(cue: CoachCue) {
+  if (cue === 'Drive left') {
+    return '◀ DRIVE LEFT';
+  }
+  if (cue === 'Drive right') {
+    return 'DRIVE RIGHT ▶';
+  }
+  if (cue === 'Tracking lost') {
+    return 'TRACKING LOST';
+  }
+  if (cue === 'Step back') {
+    return 'STEP BACK';
+  }
+  return 'RESET CENTER';
+}
+
 function getHitTargetSide(direction: ShuffleDirection): ArenaTargetSide | null {
   if (direction === 'left-to-right') {
     return 'right';
@@ -1734,16 +2126,13 @@ function getHitTargetSide(direction: ShuffleDirection): ArenaTargetSide | null {
 }
 
 function getZoneHighlightAlpha(side: ArenaTargetSide, zone: ShuffleZone, targetSide: ArenaTargetSide) {
-  if (side === targetSide) {
-    return zone === side ? 0.34 : 0.24;
+  if (side === 'center') {
+    return 0.04;
   }
-  if (side === 'center' && zone === 'center') {
-    return 0.28;
-  }
-  if (zone === side) {
+  if (side === targetSide || zone === side) {
     return 0.18;
   }
-  return 0.1;
+  return 0.08;
 }
 
 function drawArenaFloor(context: CanvasRenderingContext2D, width: number, height: number) {
@@ -1793,41 +2182,24 @@ function drawTargetZone(
   },
 ) {
   const { x, width, top, height, label, color, isActive, isOccupied } = params;
-  const zoneGradient = context.createLinearGradient(0, top, 0, top + height);
-  zoneGradient.addColorStop(0, isActive ? `${color}${isOccupied ? '70' : '55'}` : `${color}24`);
-  zoneGradient.addColorStop(1, 'rgba(15, 23, 42, 0.02)');
+  const fillAlpha = color === 'rgba(255, 255, 255, 1)'
+    ? 0.04
+    : isActive || isOccupied
+      ? 0.18
+      : 0.08;
 
   context.save();
-  context.fillStyle = zoneGradient;
+  context.fillStyle = color.replace(', 1)', `, ${fillAlpha})`);
   context.fillRect(x, top, width, height);
-  context.strokeStyle = isActive ? 'rgba(248, 250, 252, 0.68)' : 'rgba(226, 232, 240, 0.22)';
-  context.lineWidth = Math.max(3, context.canvas.width * 0.0032);
-  context.setLineDash(isActive ? [] : [14, 12]);
-  context.strokeRect(x, top, width, height);
-  context.setLineDash([]);
-
-  const pillWidth = Math.min(width * 0.74, context.canvas.width * 0.19);
-  const pillHeight = Math.max(34, context.canvas.height * 0.08);
-  const pillX = x + ((width - pillWidth) / 2);
-  const pillY = top + (context.canvas.height * 0.045);
-  const pillGradient = context.createLinearGradient(0, pillY, 0, pillY + pillHeight);
-  pillGradient.addColorStop(0, isActive ? 'rgba(15, 23, 42, 0.92)' : 'rgba(15, 23, 42, 0.68)');
-  pillGradient.addColorStop(1, isActive ? 'rgba(30, 41, 59, 0.88)' : 'rgba(30, 41, 59, 0.56)');
-  context.fillStyle = pillGradient;
-  context.beginPath();
-  context.roundRect(pillX, pillY, pillWidth, pillHeight, pillHeight / 2);
-  context.fill();
-  context.strokeStyle = isActive ? 'rgba(248, 250, 252, 0.36)' : 'rgba(148, 163, 184, 0.2)';
-  context.lineWidth = 2;
-  context.stroke();
-
-  context.shadowColor = 'rgba(15, 23, 42, 0.5)';
-  context.shadowBlur = 14;
-  context.fillStyle = '#f8fafc';
-  context.font = `900 ${Math.round(context.canvas.width * 0.024)}px Inter, sans-serif`;
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  context.fillText(label, x + (width / 2), pillY + (pillHeight / 2) + 1);
+  if (label) {
+    context.shadowColor = 'rgba(15, 23, 42, 0.5)';
+    context.shadowBlur = 14;
+    context.fillStyle = color.replace(', 1)', isActive ? ', 1)' : ', 0.78)');
+    context.font = `900 ${Math.round(context.canvas.width * 0.022)}px ${CONDENSED_FONT_STACK}`;
+    context.textAlign = 'center';
+    context.textBaseline = 'top';
+    context.fillText(label, x + (width / 2), top + 18);
+  }
   context.restore();
 }
 
@@ -1900,96 +2272,6 @@ function drawZoneGlow(
   context.fillRect(params.x, 0, params.width, params.height);
 }
 
-function drawCone(
-  context: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  params: { isActive: boolean; hitFlash: boolean; accent: 'orange' | 'gold' | 'blue' },
-) {
-  const scale = params.isActive ? 1.82 : 1.54;
-  const height = 156 * scale;
-  const width = 88 * scale;
-  const baseWidth = 142 * scale;
-  const baseHeight = 24 * scale;
-  const glowColor = params.accent === 'blue' ? 'rgba(56, 189, 248, 0.88)' : params.accent === 'gold' ? 'rgba(250, 204, 21, 0.92)' : 'rgba(249, 115, 22, 0.82)';
-
-  context.save();
-  context.translate(x, y);
-
-  context.fillStyle = 'rgba(2, 6, 23, 0.42)';
-  context.beginPath();
-  context.ellipse(0, 14 * scale, baseWidth * 0.62, baseHeight, 0, 0, Math.PI * 2);
-  context.fill();
-
-  if (params.isActive || params.hitFlash) {
-    context.strokeStyle = params.hitFlash ? 'rgba(255,255,255,0.92)' : glowColor;
-    context.lineWidth = params.hitFlash ? 10 * scale : 8 * scale;
-    context.shadowColor = glowColor;
-    context.shadowBlur = params.hitFlash ? 36 : 26;
-    context.beginPath();
-    context.ellipse(0, 8 * scale, baseWidth * 0.72, baseHeight * 1.24, 0, 0, Math.PI * 2);
-    context.stroke();
-  }
-
-  context.shadowColor = params.isActive ? glowColor : 'rgba(249, 115, 22, 0.42)';
-  context.shadowBlur = params.isActive ? 30 : 18;
-  context.shadowOffsetY = 0;
-
-  const bodyGradient = context.createLinearGradient(0, -height, 0, 0);
-  bodyGradient.addColorStop(0, params.isActive ? '#ffd56b' : '#ffb347');
-  bodyGradient.addColorStop(0.18, '#ff9a3d');
-  bodyGradient.addColorStop(0.66, '#f97316');
-  bodyGradient.addColorStop(1, '#c2410c');
-  context.fillStyle = bodyGradient;
-  context.beginPath();
-  context.moveTo(0, -height);
-  context.bezierCurveTo(-width * 0.04, -height * 0.76, -width * 0.18, -height * 0.42, -width * 0.5, -12 * scale);
-  context.lineTo(-baseWidth / 2, 0);
-  context.lineTo(baseWidth / 2, 0);
-  context.lineTo(width * 0.5, -12 * scale);
-  context.bezierCurveTo(width * 0.18, -height * 0.42, width * 0.04, -height * 0.76, 0, -height);
-  context.closePath();
-  context.fill();
-
-  context.shadowBlur = 0;
-  context.strokeStyle = 'rgba(255,255,255,0.18)';
-  context.lineWidth = 2.5 * scale;
-  context.stroke();
-
-  const highlightGradient = context.createLinearGradient(-width * 0.3, -height * 0.92, width * 0.22, -height * 0.18);
-  highlightGradient.addColorStop(0, 'rgba(255,255,255,0.54)');
-  highlightGradient.addColorStop(1, 'rgba(255,255,255,0)');
-  context.fillStyle = highlightGradient;
-  context.beginPath();
-  context.moveTo(-width * 0.14, -height * 0.88);
-  context.quadraticCurveTo(-width * 0.34, -height * 0.46, -width * 0.18, -height * 0.12);
-  context.lineTo(-width * 0.02, -height * 0.12);
-  context.quadraticCurveTo(-width * 0.16, -height * 0.46, -width * 0.02, -height * 0.86);
-  context.closePath();
-  context.fill();
-
-  context.fillStyle = 'rgba(255,255,255,0.96)';
-  context.beginPath();
-  context.roundRect(-width * 0.39, -height * 0.7, width * 0.78, 11 * scale, 6 * scale);
-  context.fill();
-  context.beginPath();
-  context.roundRect(-width * 0.44, -height * 0.44, width * 0.88, 13 * scale, 6 * scale);
-  context.fill();
-
-  context.fillStyle = 'rgba(15, 23, 42, 0.2)';
-  context.beginPath();
-  context.roundRect(-baseWidth * 0.53, -2 * scale, baseWidth * 1.06, 12 * scale, 8 * scale);
-  context.fill();
-
-  context.fillStyle = 'rgba(248, 250, 252, 0.82)';
-  context.font = `900 ${Math.round(22 * scale)}px Inter, sans-serif`;
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  context.fillText(params.accent === 'blue' ? 'L' : 'R', 0, -height * 0.22);
-
-  context.restore();
-}
-
 function getHudCardStyle(accent: 'success' | 'neutral' | 'warning'): React.CSSProperties {
   if (accent === 'success') {
     return stylesWeb.hudCardSuccess;
@@ -2002,10 +2284,10 @@ function getHudCardStyle(accent: 'success' | 'neutral' | 'warning'): React.CSSPr
 
 function getCoachCueStyle(cue: CoachCue): React.CSSProperties {
   if (cue === 'Drive left') {
-    return stylesWeb.coachCueBlue;
+    return stylesWeb.coachCueOrange;
   }
   if (cue === 'Drive right') {
-    return stylesWeb.coachCueGold;
+    return stylesWeb.coachCueBlue;
   }
   return stylesWeb.coachCueNeutral;
 }
@@ -2135,7 +2417,17 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 12 },
   },
   floatingPlayButtonDisabled: {
-    opacity: 0.56,
+    backgroundColor: '#475569',
+    borderColor: 'rgba(226, 232, 240, 0.18)',
+    shadowColor: '#0f172a',
+    shadowOpacity: 0.12,
+    opacity: 1,
+  },
+  floatingPlayButtonReady: {
+    backgroundColor: '#22c55e',
+    borderColor: 'rgba(220, 252, 231, 0.64)',
+    shadowColor: '#22c55e',
+    shadowOpacity: 0.4,
   },
   floatingPlayButtonText: {
     color: '#0f172a',
@@ -2222,6 +2514,54 @@ const stylesWeb: Record<string, React.CSSProperties> = {
     zIndex: 9999,
     overflow: 'hidden',
   },
+  fullScreenArenaSplitRoot: {
+    display: 'flex',
+    flexDirection: 'row',
+  },
+  previewFrameSplitLayout: {
+    position: 'relative',
+    inset: 'auto',
+    flex: '0 0 62%',
+    width: '62%',
+    minHeight: '100dvh',
+    height: '100dvh',
+  },
+  setupSidePanel: {
+    flex: '0 0 38%',
+    width: '38%',
+    minWidth: '320px',
+    height: '100dvh',
+    background: 'rgba(10,15,20,0.96)',
+    borderLeft: '1px solid rgba(148, 163, 184, 0.16)',
+    padding: '88px 20px 24px',
+    boxSizing: 'border-box',
+    display: 'flex',
+    alignItems: 'stretch',
+    justifyContent: 'flex-start',
+    overflowY: 'auto',
+  },
+  setupSidePanelCard: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '10px',
+    width: '100%',
+    background: 'transparent',
+    color: '#f8fafc',
+  },
+  vignetteOverlay: {
+    position: 'absolute',
+    inset: 0,
+    background: 'radial-gradient(ellipse, transparent 40%, rgba(0,0,0,0.7) 100%)',
+    pointerEvents: 'none',
+  },
+  scanlineOverlay: {
+    position: 'absolute',
+    inset: 0,
+    backgroundImage: 'repeating-linear-gradient(180deg, rgba(255,255,255,0.03) 0 1px, transparent 1px 4px)',
+    opacity: 1,
+    mixBlendMode: 'screen',
+    pointerEvents: 'none',
+  },
   bottomPanelWrap: {
     position: 'absolute',
     left: '50%',
@@ -2257,11 +2597,25 @@ const stylesWeb: Record<string, React.CSSProperties> = {
     gap: '12px',
     pointerEvents: 'auto',
   },
+  topControlCluster: {
+    display: 'inline-flex',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: '10px',
+    padding: '8px',
+    borderRadius: '18px',
+    background: 'rgba(2, 6, 23, 0.72)',
+    border: '1px solid rgba(148, 163, 184, 0.22)',
+    backdropFilter: 'blur(12px)',
+    boxShadow: '0 16px 36px rgba(15, 23, 42, 0.32)',
+  },
   hudCardNeutral: {
     borderRadius: 18,
     padding: '12px 14px',
-    background: 'rgba(15, 23, 42, 0.66)',
+    background: 'rgba(0, 0, 0, 0.6)',
     border: '1px solid rgba(255,255,255,0.12)',
+    borderTopWidth: '4px',
+    borderTopColor: 'rgba(148, 163, 184, 0.55)',
     backdropFilter: 'blur(12px)',
     boxShadow: '0 12px 28px rgba(15, 23, 42, 0.22)',
     color: '#f8fafc',
@@ -2269,39 +2623,57 @@ const stylesWeb: Record<string, React.CSSProperties> = {
   hudCardSuccess: {
     borderRadius: 18,
     padding: '12px 14px',
-    background: 'rgba(22, 163, 74, 0.74)',
-    border: '1px solid rgba(187, 247, 208, 0.5)',
+    background: 'rgba(0, 0, 0, 0.6)',
+    border: '1px solid rgba(255,255,255,0.12)',
+    borderTopWidth: '4px',
+    borderTopColor: '#22c55e',
     backdropFilter: 'blur(12px)',
-    boxShadow: '0 12px 28px rgba(22, 163, 74, 0.24)',
+    boxShadow: '0 12px 28px rgba(15, 23, 42, 0.22)',
     color: '#f8fafc',
   },
   hudCardWarning: {
     borderRadius: 18,
     padding: '12px 14px',
-    background: 'rgba(245, 158, 11, 0.76)',
-    border: '1px solid rgba(254, 240, 138, 0.5)',
+    background: 'rgba(0, 0, 0, 0.6)',
+    border: '1px solid rgba(255,255,255,0.12)',
+    borderTopWidth: '4px',
+    borderTopColor: '#f59e0b',
     backdropFilter: 'blur(12px)',
-    boxShadow: '0 12px 28px rgba(245, 158, 11, 0.26)',
-    color: '#0f172a',
+    boxShadow: '0 12px 28px rgba(15, 23, 42, 0.22)',
+    color: '#f8fafc',
   },
   hudLabel: {
-    fontSize: 11,
-    fontWeight: 800,
+    fontSize: 12,
+    fontWeight: 700,
+    fontFamily: CONDENSED_FONT_STACK,
     textTransform: 'uppercase',
-    letterSpacing: '0.08em',
+    letterSpacing: '0.12em',
     opacity: 0.82,
   },
   hudValue: {
     marginTop: 6,
-    fontSize: 32,
-    fontWeight: 800,
+    fontSize: 34,
+    fontWeight: 900,
+    fontFamily: CONDENSED_FONT_STACK,
     lineHeight: 1.05,
   },
   hudSubvalue: {
     marginTop: 6,
-    fontSize: 12,
-    fontWeight: 600,
+    fontSize: 13,
+    fontWeight: 700,
+    fontFamily: CONDENSED_FONT_STACK,
+    textTransform: 'uppercase',
+    letterSpacing: '0.08em',
     opacity: 0.88,
+  },
+  comboHudText: {
+    fontSize: 'clamp(20px, 2.2vw, 28px)',
+    fontWeight: 900,
+    fontFamily: CONDENSED_FONT_STACK,
+    textTransform: 'uppercase',
+    letterSpacing: '0.08em',
+    color: '#fbbf24',
+    lineHeight: 1.05,
   },
   hudTopLeft: {
     position: 'absolute',
@@ -2397,16 +2769,17 @@ const stylesWeb: Record<string, React.CSSProperties> = {
   readinessChipRow: {
     display: 'flex',
     flexWrap: 'wrap',
-    justifyContent: 'flex-start',
-    gap: '6px',
+    justifyContent: 'space-between',
+    gap: '8px',
     maxWidth: '100%',
   },
   readyChipIdle: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '8px',
+    width: 'calc(50% - 4px)',
     borderRadius: '999px',
-    padding: '8px 12px',
+    padding: '7px 10px',
     background: 'rgba(15, 23, 42, 0.76)',
     border: '1px solid rgba(148, 163, 184, 0.22)',
     color: '#cbd5e1',
@@ -2416,8 +2789,9 @@ const stylesWeb: Record<string, React.CSSProperties> = {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '8px',
+    width: 'calc(50% - 4px)',
     borderRadius: '999px',
-    padding: '8px 12px',
+    padding: '7px 10px',
     background: 'rgba(22, 163, 74, 0.82)',
     border: '1px solid rgba(187, 247, 208, 0.42)',
     color: '#f8fafc',
@@ -2428,7 +2802,7 @@ const stylesWeb: Record<string, React.CSSProperties> = {
     lineHeight: 1,
   },
   readyChipLabel: {
-    fontSize: '12px',
+    fontSize: '11px',
     fontWeight: 800,
     letterSpacing: '0.02em',
   },
@@ -2548,42 +2922,93 @@ const stylesWeb: Record<string, React.CSSProperties> = {
     fontWeight: 800,
     letterSpacing: '0.02em',
   },
-  coachCueGold: {
-    borderRadius: '24px',
-    padding: '18px 22px',
-    background: 'linear-gradient(135deg, rgba(245,158,11,0.92), rgba(249,115,22,0.92))',
-    color: '#0f172a',
+  coneRail: {
+    position: 'absolute',
+    inset: 0,
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    padding: 'clamp(18px, 4vw, 44px)',
+    pointerEvents: 'none',
+  },
+  coneShell: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    width: 'clamp(120px, 14vw, 190px)',
+    transition: 'transform 180ms ease, opacity 180ms ease, filter 180ms ease, box-shadow 180ms ease',
+    transformOrigin: 'center bottom',
+    borderRadius: '28px',
+    paddingBottom: '4px',
+  },
+  coneShellLeft: {
+    marginLeft: 'max(0px, 1vw)',
+  },
+  coneShellRight: {
+    marginRight: 'max(0px, 1vw)',
+  },
+  coneSvg: {
+    width: '100%',
+    height: 'auto',
+    overflow: 'visible',
+  },
+  coneLabel: {
+    marginTop: '-4px',
+    fontSize: 'clamp(14px, 1.65vw, 20px)',
+    fontWeight: 900,
+    fontFamily: CONDENSED_FONT_STACK,
+    letterSpacing: '0.16em',
+    textTransform: 'uppercase',
+    textShadow: '0 8px 16px rgba(15,23,42,0.42)',
+  },
+  coachCueOrange: {
     textAlign: 'center',
-    boxShadow: '0 12px 28px rgba(249,115,22,0.26)',
+    color: '#fb923c',
+    textShadow: '0 0 14px rgba(251,146,60,0.9), 0 0 32px rgba(251,146,60,0.6)',
   },
   coachCueBlue: {
-    borderRadius: '24px',
-    padding: '18px 22px',
-    background: 'linear-gradient(135deg, rgba(56,189,248,0.92), rgba(59,130,246,0.92))',
-    color: '#f8fafc',
     textAlign: 'center',
-    boxShadow: '0 12px 28px rgba(59,130,246,0.26)',
+    color: '#60a5fa',
+    textShadow: '0 0 14px rgba(96,165,250,0.9), 0 0 32px rgba(96,165,250,0.62)',
   },
   coachCueNeutral: {
-    borderRadius: '24px',
-    padding: '18px 22px',
-    background: 'linear-gradient(135deg, rgba(30,41,59,0.92), rgba(51,65,85,0.92))',
-    color: '#f8fafc',
     textAlign: 'center',
-    boxShadow: '0 12px 28px rgba(15,23,42,0.26)',
-  },
-  coachCueEyebrow: {
-    fontSize: 14,
-    fontWeight: 800,
-    textTransform: 'uppercase',
-    letterSpacing: '0.12em',
-    opacity: 0.8,
+    color: '#f8fafc',
+    textShadow: '0 0 12px rgba(248,250,252,0.45)',
   },
   coachCueText: {
-    marginTop: 8,
-    fontSize: 40,
+    fontSize: 'clamp(40px, 4.6vw, 52px)',
     fontWeight: 900,
-    lineHeight: 1.05,
+    fontFamily: CONDENSED_FONT_STACK,
+    lineHeight: 1,
+    textTransform: 'uppercase',
+    letterSpacing: '0.06em',
+  },
+  distanceCoachingWrap: {
+    position: 'absolute',
+    inset: 0,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '32px',
+    pointerEvents: 'none',
+  },
+  distanceCoachingCard: {
+    maxWidth: 'min(82vw, 900px)',
+    padding: '22px 28px',
+    borderRadius: '28px',
+    background: 'rgba(2, 6, 23, 0.78)',
+    border: '1px solid rgba(15, 23, 42, 0.9)',
+    color: '#f8fafc',
+    fontSize: 'clamp(34px, 5.8vw, 68px)',
+    fontWeight: 900,
+    fontFamily: CONDENSED_FONT_STACK,
+    lineHeight: 0.95,
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    textAlign: 'center',
+    boxShadow: '0 26px 64px rgba(2, 6, 23, 0.5)',
   },
   countdownText: {
     fontSize: 'clamp(72px, 14vw, 132px)',
@@ -2591,5 +3016,10 @@ const stylesWeb: Record<string, React.CSSProperties> = {
     color: '#f8fafc',
     textShadow: '0 18px 42px rgba(15, 23, 42, 0.44)',
     letterSpacing: '-0.04em',
+  },
+  prideCardFrame: {
+    background: 'linear-gradient(160deg, rgba(15,23,42,0.96), rgba(30,41,59,0.92))',
+    border: '1px solid rgba(251,191,36,0.22)',
+    animation: 'cvLabResultGlow 2.8s ease-in-out infinite',
   },
 };

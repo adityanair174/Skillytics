@@ -19,6 +19,19 @@ export type PoseQualityState = 'good' | 'fair' | 'low' | 'missing';
 export type ShuffleZone = 'left' | 'right' | 'center' | 'transition' | 'unknown';
 export type ShuffleDirection = 'left-to-right' | 'right-to-left' | null;
 export type ComboFeedback = 'Clean' | 'Sharp' | 'Strong run';
+export type ShuffleTrackerMode = 'seeking-target' | 'waiting-center' | 'cooldown';
+export type ShuffleBlockedReason =
+  | 'not-in-target'
+  | 'reset-needed'
+  | 'cooldown'
+  | 'tracking-lost'
+  | 'lower-body-missing';
+
+export interface ShuffleScoreDecision {
+  blockedReason: ShuffleBlockedReason | null;
+  canTrack: boolean;
+  canScore: boolean;
+}
 
 export interface PoseAssessment {
   confidence: number;
@@ -64,9 +77,12 @@ export interface ShuffleTrackerState {
   candidateZone: ShuffleZone;
   candidateSinceMs: number;
   lockedZone: ShuffleZone;
+  targetZone: 'left' | 'right';
+  trackerState: ShuffleTrackerMode;
   lastSideZone: 'left' | 'right' | null;
   repCount: number;
   lastRepAtMs: number;
+  lastCenterResetAtMs: number;
   lastDirection: ShuffleDirection;
   repArmed: boolean;
   comboStreak: number;
@@ -76,14 +92,14 @@ export interface ShuffleTrackerState {
 }
 
 export const DEFAULT_ZONE_THRESHOLDS: ZoneThresholds = {
-  leftMax: 0.36,
+  leftMax: 0.3,
   centerMin: 0.46,
   centerMax: 0.54,
-  rightMin: 0.64,
+  rightMin: 0.7,
 };
 
 export const ZONE_DWELL_MS = 120;
-export const REP_COOLDOWN_MS = 450;
+export const REP_COOLDOWN_MS = 800;
 export const LOWER_BODY_VISIBILITY_THRESHOLD = 0.65;
 export const READY_STANCE_WIDTH_MIN = 0.14;
 export const READY_CONFIDENCE_MIN = 0.58;
@@ -110,9 +126,12 @@ export function createInitialShuffleTracker(): ShuffleTrackerState {
     candidateZone: 'unknown',
     candidateSinceMs: 0,
     lockedZone: 'unknown',
+    targetZone: 'right',
+    trackerState: 'seeking-target',
     lastSideZone: null,
     repCount: 0,
     lastRepAtMs: 0,
+    lastCenterResetAtMs: 0,
     lastDirection: null,
     repArmed: false,
     comboStreak: 0,
@@ -128,8 +147,13 @@ export function primeShuffleTrackerForRun(nowMs: number): ShuffleTrackerState {
     candidateZone: 'center',
     candidateSinceMs: nowMs,
     lockedZone: 'center',
+    lastCenterResetAtMs: nowMs,
     repArmed: true,
   };
+}
+
+function getOppositeTarget(targetZone: 'left' | 'right'): 'left' | 'right' {
+  return targetZone === 'left' ? 'right' : 'left';
 }
 
 export function assessPose(snapshot: PoseSnapshot): PoseAssessment {
@@ -336,6 +360,69 @@ function getRepScore(comboStreak: number) {
   return 100 + (Math.max(1, comboStreak) - 1) * 25;
 }
 
+export function getShuffleScoreDecision(params: {
+  tracker: ShuffleTrackerState;
+  assessment: PoseAssessment;
+  observedZone: ShuffleZone;
+  nowMs: number;
+}): ShuffleScoreDecision {
+  const { tracker, assessment, observedZone, nowMs } = params;
+
+  if (!assessment.lowerBodyVisible) {
+    return {
+      blockedReason: 'lower-body-missing',
+      canTrack: false,
+      canScore: false,
+    };
+  }
+
+  if (!assessment.poseDetected || assessment.bodyCenterX === null || observedZone === 'unknown') {
+    return {
+      blockedReason: 'tracking-lost',
+      canTrack: false,
+      canScore: false,
+    };
+  }
+
+  if (assessment.quality === 'low' || assessment.confidence < READY_CONFIDENCE_MIN) {
+    return {
+      blockedReason: 'tracking-lost',
+      canTrack: false,
+      canScore: false,
+    };
+  }
+
+  if (tracker.trackerState === 'waiting-center') {
+    return {
+      blockedReason: observedZone === 'center' ? null : 'reset-needed',
+      canTrack: true,
+      canScore: false,
+    };
+  }
+
+  if (tracker.trackerState === 'cooldown') {
+    return {
+      blockedReason: nowMs - tracker.lastRepAtMs >= REP_COOLDOWN_MS && observedZone === 'center' ? null : 'cooldown',
+      canTrack: true,
+      canScore: false,
+    };
+  }
+
+  if (tracker.targetZone !== observedZone) {
+    return {
+      blockedReason: 'not-in-target',
+      canTrack: true,
+      canScore: false,
+    };
+  }
+
+  return {
+    blockedReason: null,
+    canTrack: true,
+    canScore: true,
+  };
+}
+
 export function updateShuffleTracker(
   current: ShuffleTrackerState,
   observedZone: ShuffleZone,
@@ -353,6 +440,19 @@ export function updateShuffleTracker(
   }
 
   if (observedZone === current.lockedZone) {
+    if (observedZone === 'center' && current.trackerState === 'cooldown') {
+      const cooldownElapsed = nowMs - current.lastRepAtMs >= REP_COOLDOWN_MS;
+      if (cooldownElapsed) {
+        return {
+          ...current,
+          candidateZone: nextCandidateZone,
+          candidateSinceMs: nextCandidateSince,
+          trackerState: 'seeking-target',
+          repArmed: true,
+        };
+      }
+    }
+
     return {
       ...current,
       candidateZone: nextCandidateZone,
@@ -371,6 +471,31 @@ export function updateShuffleTracker(
   const lockedZone = observedZone;
 
   if (lockedZone === 'center') {
+    if (current.trackerState === 'waiting-center') {
+      return {
+        ...current,
+        candidateZone: nextCandidateZone,
+        candidateSinceMs: nextCandidateSince,
+        lockedZone,
+        targetZone: getOppositeTarget(current.targetZone),
+        trackerState: 'cooldown',
+        lastCenterResetAtMs: nowMs,
+        repArmed: false,
+      };
+    }
+
+    if (current.trackerState === 'cooldown') {
+      const cooldownElapsed = nowMs - current.lastRepAtMs >= REP_COOLDOWN_MS;
+      return {
+        ...current,
+        candidateZone: nextCandidateZone,
+        candidateSinceMs: nextCandidateSince,
+        lockedZone,
+        trackerState: cooldownElapsed ? 'seeking-target' : 'cooldown',
+        repArmed: cooldownElapsed,
+      };
+    }
+
     return {
       ...current,
       candidateZone: nextCandidateZone,
@@ -389,16 +514,24 @@ export function updateShuffleTracker(
     };
   }
 
-  const changedSides = current.lastSideZone !== null && current.lastSideZone !== lockedZone;
-  const cooldownElapsed = nowMs - current.lastRepAtMs >= REP_COOLDOWN_MS;
+  if (current.trackerState === 'cooldown') {
+    return {
+      ...current,
+      candidateZone: nextCandidateZone,
+      candidateSinceMs: nextCandidateSince,
+      lockedZone,
+      lastSideZone: lockedZone,
+    };
+  }
 
-  if (changedSides && current.repArmed && cooldownElapsed) {
+  if (current.trackerState === 'seeking-target' && lockedZone === current.targetZone && current.repArmed) {
     const nextComboStreak = current.lastRepAtMs > 0 && nowMs - current.lastRepAtMs <= COMBO_WINDOW_MS
       ? current.comboStreak + 1
       : 1;
-    const lastDirection: ShuffleDirection = current.lastSideZone === 'left' ? 'left-to-right' : 'right-to-left';
+    const lastDirection: ShuffleDirection = lockedZone === 'right' ? 'left-to-right' : 'right-to-left';
 
     return {
+      ...current,
       candidateZone: nextCandidateZone,
       candidateSinceMs: nextCandidateSince,
       lockedZone,
@@ -407,6 +540,7 @@ export function updateShuffleTracker(
       lastRepAtMs: nowMs,
       lastDirection,
       repArmed: false,
+      trackerState: 'waiting-center',
       comboStreak: nextComboStreak,
       bestCombo: Math.max(current.bestCombo, nextComboStreak),
       score: current.score + getRepScore(nextComboStreak),
