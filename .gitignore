@@ -180,3 +180,6 @@ frontend/
 # Root .gitignore has a broad src/ ignore rule, but this app must track src.
 !apps/activity-tracker/src/
 !apps/activity-tracker/src/**
+
+# Re-ignore local backup artifacts inside the Activity Tracker source tree.
+apps/activity-tracker/src/**/*.bak
