@@ -107,3 +107,11 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/calibration]], [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]]
 - decision_refs: none
 - evidence: [calibration_b_fisheye_10pt.yaml](../../product_pipeline/calibration/calibration_b_fisheye_10pt.yaml), [calibration_b_fisheye_10pt_notes.md](../../product_pipeline/calibration/calibration_b_fisheye_10pt_notes.md), [calibration-b.yaml profile](../../product_pipeline/configs/profiles/calibration-b.yaml), [metric_projection.py](../../product_pipeline/src/product_pipeline/metric_projection.py), [calibration_comparison.py](../../product_pipeline/src/product_pipeline/calibration_comparison.py), [test_calibration_b_profile_runtime.py](../../product_pipeline/tests/test_calibration_b_profile_runtime.py)
+
+## [2026-06-07] minimap-smoothness | Smooth minimap + render lower-band players; lower-band calibration diagnosis
+
+- change_type: `product`
+- summary: Fixed visible minimap jumpiness and players appearing/disappearing. Added velocity-limited EMA smoothing to rendered field-map positions (caps fusion source-switch snaps; jumps 25->0 per 30s window) and changed the main minimap to render degraded lower-band players instead of dropping them (flicker ~21->4). Metrics keep their own raw smoothing, so analytics are unaffected. Also diagnosed that the near-touchline (W>=20) calibration weakness is residual peripheral fisheye distortion (not anchor count) and added a checkerboard recalibration protocol + tooling as the durable fix.
+- affected_areas: [[wiki/core/calibration]], [[wiki/core/outputs-and-data-contract]], [[wiki/current-state]]
+- decision_refs: none
+- evidence: [field_map_export.py](../../product_pipeline/src/product_pipeline/field_map_export.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [test_field_map_smoothing.py](../../product_pipeline/tests/test_field_map_smoothing.py), [DENSE_GRID_DIAGNOSIS.md](../../product_pipeline/calibration/DENSE_GRID_DIAGNOSIS.md), [CHECKERBOARD_CALIBRATION_PROTOCOL.md](../../product_pipeline/calibration/CHECKERBOARD_CALIBRATION_PROTOCOL.md)
