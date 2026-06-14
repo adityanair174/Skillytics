@@ -33,14 +33,16 @@ from .field_map_export import (
 from .game_analytics import compute_game_analytics
 from .io_models import now_utc_iso
 from .metric_projection import (
+    annotate_on_field_player_candidates,
     build_projection_support_reference,
     calibration_anchor_coordinate_space,
     expected_detection_transform_mode_for_anchor_space,
     make_image_point_transform,
     project_detections_to_field,
+    summarize_on_field_player_candidates,
     summarize_projection_support,
 )
-from .overlay_export import export_global_overlay
+from .overlay_export import export_global_overlay, export_review_combo_overlay
 from .pipeline_constants import (
     FIELD_MAP_DEBUG_TRUST_STATES,
     FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED,
@@ -274,12 +276,27 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         if args.calibration_rmse_hard_fail_m is not None
         else float(dist_cfg.get("calibration_rmse_hard_fail_m", 0.5)),
         "overlay_scale": args.overlay_scale if args.overlay_scale is not None else float(overlay_cfg.get("scale", 0.6)),
+        "review_combo_enabled": bool(overlay_cfg.get("review_combo_enabled", True)),
+        "review_combo_width": int(overlay_cfg.get("review_combo_width", 1280)),
+        "review_combo_top_row_height": int(overlay_cfg.get("review_combo_top_row_height", 360)),
+        "review_combo_minimap_height": int(overlay_cfg.get("review_combo_minimap_height", 540)),
         "field_map_trail_frames": args.field_map_trail_frames
         if args.field_map_trail_frames is not None
         else int(field_map_cfg.get("trail_frames", 30)),
         "field_map_pixels_per_meter": args.field_map_pixels_per_meter
         if args.field_map_pixels_per_meter is not None
         else float(field_map_cfg.get("pixels_per_meter", 28.0)),
+        "field_map_pitch_style": str(field_map_cfg.get("pitch_style", "pipeline")),
+        "field_map_active_player_filter_enabled": bool(field_map_cfg.get("active_player_filter_enabled", True)),
+        "field_map_active_player_max_clamp_distance_m": float(
+            field_map_cfg.get("active_player_max_clamp_distance_m", 0.75)
+        ),
+        "field_map_active_player_max_track_off_field_pct": float(
+            field_map_cfg.get("active_player_max_track_off_field_pct", 25.0)
+        ),
+        "field_map_active_player_min_track_frames": int(
+            field_map_cfg.get("active_player_min_track_frames", 15)
+        ),
         "field_map_display_hold_frames": int(field_map_cfg.get("display_hold_frames", 3)),
         "field_map_display_fade_frames": int(field_map_cfg.get("display_fade_frames", 5)),
         "field_map_display_max_speed_mps": float(
@@ -560,6 +577,25 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         support_reference=projection_support_reference.get("right_camera"),
         image_point_transform=image_point_transforms.get("right_camera"),
     )
+    active_player_filter_summary = {}
+    if bool(settings["field_map_active_player_filter_enabled"]):
+        annotate_on_field_player_candidates(
+            left_detections,
+            field_spec,
+            max_clamp_distance_m=float(settings["field_map_active_player_max_clamp_distance_m"]),
+            max_track_off_field_pct=float(settings["field_map_active_player_max_track_off_field_pct"]),
+            min_track_frames=int(settings["field_map_active_player_min_track_frames"]),
+        )
+        annotate_on_field_player_candidates(
+            right_detections,
+            field_spec,
+            max_clamp_distance_m=float(settings["field_map_active_player_max_clamp_distance_m"]),
+            max_track_off_field_pct=float(settings["field_map_active_player_max_track_off_field_pct"]),
+            min_track_frames=int(settings["field_map_active_player_min_track_frames"]),
+        )
+        active_player_filter_summary = summarize_on_field_player_candidates(
+            {"left": left_detections, "right": right_detections}
+        )
     timings["project_field"] = time.time() - t0
 
     t0 = time.time()
@@ -582,6 +618,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     field_map_timeline = build_field_map_timeline(
         global_timeline=association["timeline"],
         camera_rmse_m={"left": left_rmse, "right": right_rmse},
+        require_on_field_player=bool(settings["field_map_active_player_filter_enabled"]),
     )
     polished_trust_states = set(FIELD_MAP_POLISHED_TRUST_STATES)
     debug_trust_states = set(FIELD_MAP_DEBUG_TRUST_STATES)
@@ -610,6 +647,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
 
     # --- Ball tracking (optional) ---
     ball_timeline = None
+    ball_camera_tracks = None
     ball_stats = {}
     if getattr(args, "ball_weights", None) and args.ball_weights:
         t0 = time.time()
@@ -645,6 +683,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             alignment_right_start=alignment.right_start_frame,
             aligned_frames=alignment.aligned_frames,
         )
+        ball_camera_tracks = {"left": left_ball, "right": right_ball}
         ball_stats = {
             "weights_path": str(args.ball_weights),
             "model_name": ball_model_name,
@@ -793,6 +832,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         display_fade_frames=int(settings["field_map_display_fade_frames"]),
         display_max_speed_mps=float(settings["field_map_display_max_speed_mps"]),
         bridgeable_trust_states=debug_trust_states,
+        pitch_style=str(settings["field_map_pitch_style"]),
     )
     field_map_debug_overlay_path = args.output_dir / "field_map_overlay_debug.mp4"
     field_map_debug_info = export_field_map_overlay(
@@ -808,7 +848,23 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         debug_annotations=True,
         display_hold_frames=0,
         display_fade_frames=0,
+        pitch_style=str(settings["field_map_pitch_style"]),
     )
+    review_combo_overlay_path = args.output_dir / "review_combo_overlay.mp4"
+    review_combo_info = None
+    if bool(settings["review_combo_enabled"]):
+        review_combo_info = export_review_combo_overlay(
+            left_video=args.left_video,
+            right_video=args.right_video,
+            field_map_video=field_map_overlay_path,
+            left_detections=left_detections,
+            right_detections=right_detections,
+            alignment=alignment,
+            out_path=review_combo_overlay_path,
+            output_width=int(settings["review_combo_width"]),
+            top_row_height=int(settings["review_combo_top_row_height"]),
+            minimap_height=int(settings["review_combo_minimap_height"]),
+        )
     timings["field_map_export"] = time.time() - t0
     field_map_fusion_mode = FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED
     fusion_stats = compute_fusion_stats(field_map_timeline)
@@ -862,7 +918,15 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             "debug_overlay_trust_states": list(FIELD_MAP_DEBUG_TRUST_STATES),
             "polished_render_stats": polished_render_stats,
             "debug_render_stats": debug_render_stats,
+            "active_player_filter": {
+                "enabled": bool(settings["field_map_active_player_filter_enabled"]),
+                "max_clamp_distance_m": float(settings["field_map_active_player_max_clamp_distance_m"]),
+                "max_track_off_field_pct": float(settings["field_map_active_player_max_track_off_field_pct"]),
+                "min_track_frames": int(settings["field_map_active_player_min_track_frames"]),
+                "summary": active_player_filter_summary,
+            },
             "debug_overlay": field_map_debug_info,
+            "review_combo_overlay": review_combo_info,
         },
         "fusion_stats": fusion_stats,
         "distance_quality": {
@@ -994,8 +1058,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         field_map_timeline_polished=polished_field_map_timeline,
         field_map_overlay_path=field_map_overlay_path,
         field_map_overlay_debug_path=field_map_debug_overlay_path,
+        review_combo_overlay_path=review_combo_overlay_path if review_combo_info is not None else None,
         manifest=manifest,
         ball_timeline=ball_timeline,
+        ball_camera_tracks=ball_camera_tracks,
         game_analytics=game_analytics_result,
         team_identification=team_identification_result if str(team_identification_result.get("status")) == "ok" else None,
         field_positions_camera_filter=None,

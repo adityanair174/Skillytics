@@ -175,6 +175,168 @@ def clamp_to_field(xy_m: Tuple[float, float], field_spec: FieldSpec) -> Tuple[fl
     return x, y
 
 
+def _projection_clamp_distance_m(track: Dict[str, Any]) -> float | None:
+    unclamped = track.get("field_xy_m_unclamped")
+    clamped = track.get("field_xy_m")
+    if not unclamped or not clamped:
+        return None
+    dx = float(clamped[0]) - float(unclamped[0])
+    dy = float(clamped[1]) - float(unclamped[1])
+    return float((dx * dx + dy * dy) ** 0.5)
+
+
+def annotate_on_field_player_candidates(
+    detections: Dict[str, Any],
+    field_spec: FieldSpec,
+    *,
+    max_clamp_distance_m: float = 0.75,
+    max_track_off_field_pct: float = 25.0,
+    min_track_frames: int = 15,
+) -> Dict[str, Any]:
+    """Annotate person tracks for active on-field rendering/analytics.
+
+    Raw detections are left intact. The filter adds per-detection metadata and a
+    boolean ``on_field_player_candidate`` consumed by the field-map renderer.
+    This prevents clamped spectators/subs/edge false positives from being drawn
+    as active players while keeping the original projection available for audit.
+    """
+
+    track_stats: Dict[int, Dict[str, Any]] = {}
+    max_clamp = float(max_clamp_distance_m)
+
+    for frame in detections.get("frames", []):
+        for track in frame.get("tracks", []):
+            if track.get("class_name") != "person":
+                continue
+            local_id = int(track.get("local_track_id", -1))
+            if local_id < 0:
+                continue
+            stats = track_stats.setdefault(local_id, {"frames": 0, "off_field": 0})
+            stats["frames"] += 1
+
+            unclamped = track.get("field_xy_m_unclamped")
+            clamped = track.get("field_xy_m")
+            if not unclamped or not clamped:
+                track["projection_clamp_distance_m"] = None
+                track["projection_in_field_unclamped"] = None
+                track["_field_role_detection_off_field"] = True
+                stats["off_field"] += 1
+                continue
+
+            clamp_distance = _projection_clamp_distance_m(track)
+            x_u, y_u = float(unclamped[0]), float(unclamped[1])
+            in_field_unclamped = (
+                0.0 <= x_u <= float(field_spec.length_m)
+                and 0.0 <= y_u <= float(field_spec.width_m)
+            )
+            detection_off_field = bool(
+                clamp_distance is None
+                or clamp_distance > max_clamp
+                or x_u < -max_clamp
+                or x_u > float(field_spec.length_m) + max_clamp
+                or y_u < -max_clamp
+                or y_u > float(field_spec.width_m) + max_clamp
+            )
+
+            track["projection_clamp_distance_m"] = float(clamp_distance or 0.0)
+            track["projection_in_field_unclamped"] = bool(in_field_unclamped)
+            track["_field_role_detection_off_field"] = detection_off_field
+            if detection_off_field:
+                stats["off_field"] += 1
+
+    track_roles: Dict[int, Dict[str, Any]] = {}
+    for local_id, stats in track_stats.items():
+        frames = int(stats["frames"])
+        off_field = int(stats["off_field"])
+        off_pct = (100.0 * off_field / frames) if frames else 100.0
+        eligible = frames >= int(min_track_frames) and off_pct <= float(max_track_off_field_pct)
+        if frames < int(min_track_frames):
+            reason = "short_track"
+        elif off_pct > float(max_track_off_field_pct):
+            reason = "track_often_off_field"
+        else:
+            reason = "on_field_projection"
+        track_roles[local_id] = {
+            "eligible": eligible,
+            "frames": frames,
+            "off_field_frames": off_field,
+            "off_field_pct": off_pct,
+            "reason": reason,
+        }
+
+    for frame in detections.get("frames", []):
+        for track in frame.get("tracks", []):
+            if track.get("class_name") != "person":
+                continue
+            local_id = int(track.get("local_track_id", -1))
+            role = track_roles.get(local_id)
+            if role is None:
+                continue
+            detection_off_field = bool(track.pop("_field_role_detection_off_field", False))
+            on_field = bool(role["eligible"] and not detection_off_field)
+            if on_field:
+                reason = "on_field_projection"
+            elif detection_off_field:
+                reason = "detection_projection_off_field"
+            else:
+                reason = str(role["reason"])
+            track["on_field_player_candidate"] = on_field
+            track["field_role"] = "on_field_player" if on_field else "off_field_person"
+            track["field_role_reason"] = reason
+            track["field_role_track_frames"] = int(role["frames"])
+            track["field_role_track_off_field_pct"] = float(role["off_field_pct"])
+
+    return detections
+
+
+def summarize_on_field_player_candidates(detections_by_camera: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    summary: Dict[str, Any] = {}
+    total_person = 0
+    total_on_field = 0
+    reason_counts_total: Dict[str, int] = {}
+    for camera_id, detections in detections_by_camera.items():
+        person_count = 0
+        on_field_count = 0
+        reason_counts: Dict[str, int] = {}
+        track_ids: set[int] = set()
+        on_field_track_ids: set[int] = set()
+        for frame in detections.get("frames", []):
+            for track in frame.get("tracks", []):
+                if track.get("class_name") != "person":
+                    continue
+                local_id = int(track.get("local_track_id", -1))
+                if local_id < 0:
+                    continue
+                track_ids.add(local_id)
+                person_count += 1
+                reason = str(track.get("field_role_reason") or "unclassified")
+                reason_counts[reason] = reason_counts.get(reason, 0) + 1
+                reason_counts_total[reason] = reason_counts_total.get(reason, 0) + 1
+                if track.get("on_field_player_candidate") is True:
+                    on_field_count += 1
+                    if local_id >= 0:
+                        on_field_track_ids.add(local_id)
+        total_person += person_count
+        total_on_field += on_field_count
+        summary[camera_id] = {
+            "person_detections": int(person_count),
+            "on_field_player_detections": int(on_field_count),
+            "filtered_person_detections": int(person_count - on_field_count),
+            "on_field_pct": round(100.0 * on_field_count / max(person_count, 1), 4),
+            "local_tracks": int(len(track_ids)),
+            "local_tracks_with_on_field_frames": int(len(on_field_track_ids)),
+            "reason_counts": dict(sorted(reason_counts.items())),
+        }
+    summary["combined"] = {
+        "person_detections": int(total_person),
+        "on_field_player_detections": int(total_on_field),
+        "filtered_person_detections": int(total_person - total_on_field),
+        "on_field_pct": round(100.0 * total_on_field / max(total_person, 1), 4),
+        "reason_counts": dict(sorted(reason_counts_total.items())),
+    }
+    return summary
+
+
 def build_projection_support_reference(
     calibration_points_payload: Dict[str, Any],
     *,

@@ -124,11 +124,14 @@ def _observation_to_frame_entry(
         }
 
     center = observation.center_xy
-    px, py = float(center[0]), float(center[1])
+    raw_px, raw_py = float(center[0]), float(center[1])
+    px, py = raw_px, raw_py
     if image_point_transform is not None and image_point_transform.mode != "none":
         px, py = transform_point((px, py), image_point_transform)
     field_xy = project_point_to_field((px, py), homography)
     field_xy = clamp_to_field(field_xy, field_spec)
+    bbox = getattr(observation, "bbox_xyxy", None)
+    size_wh = getattr(observation, "size_wh", None)
 
     return {
         "frame_index": frame_index,
@@ -138,7 +141,25 @@ def _observation_to_frame_entry(
         "score": float(observation.score),
         "source": str(observation.source),
         "mode": str(observation.mode.value),
-        "center_px": [float(center[0]), float(center[1])],
+        "center_px": [raw_px, raw_py],
+        "raw_center_px": [raw_px, raw_py],
+        "projection_input_px": [float(px), float(py)],
+        "projection_undistort_mode": (
+            str(image_point_transform.mode)
+            if image_point_transform is not None
+            else "none"
+        ),
+        "track_id": int(getattr(observation, "track_id", -1)),
+        "bbox_xyxy": (
+            [float(v) for v in np.asarray(bbox, dtype=np.float64).reshape(-1)[:4]]
+            if bbox is not None
+            else None
+        ),
+        "size_wh": (
+            [float(v) for v in np.asarray(size_wh, dtype=np.float64).reshape(-1)[:2]]
+            if size_wh is not None
+            else None
+        ),
     }
 
 
@@ -189,14 +210,28 @@ def fuse_ball_timelines(
             winner = None
 
         if winner and winner.get("ball_detected"):
-            timeline.append({
+            entry = {
                 "aligned_frame_index": aligned_idx,
                 "ball_detected": True,
                 "ball_xy_m": winner["ball_xy_m"],
                 "score": float(winner.get("score", 0.0)),
                 "source": winner.get("source", "detection"),
                 "camera_id": winner.get("camera_id", "unknown"),
-            })
+                "camera_frame_index": int(winner.get("frame_index", -1)),
+            }
+            for key in (
+                "center_px",
+                "raw_center_px",
+                "projection_input_px",
+                "projection_undistort_mode",
+                "bbox_xyxy",
+                "size_wh",
+                "track_id",
+                "mode",
+            ):
+                if key in winner:
+                    entry[key] = winner.get(key)
+            timeline.append(entry)
         else:
             timeline.append({
                 "aligned_frame_index": aligned_idx,

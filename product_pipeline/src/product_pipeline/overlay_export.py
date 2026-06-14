@@ -123,3 +123,112 @@ def export_global_overlay(
         "fps": fps,
         "frames": alignment.aligned_frames,
     }
+
+
+def _fit_into_canvas(frame: np.ndarray, width: int, height: int, fill: Tuple[int, int, int] = (18, 20, 19)) -> np.ndarray:
+    canvas = np.full((height, width, 3), fill, dtype=np.uint8)
+    h, w = frame.shape[:2]
+    if h <= 0 or w <= 0:
+        return canvas
+    scale = min(width / float(w), height / float(h))
+    out_w = max(1, int(round(w * scale)))
+    out_h = max(1, int(round(h * scale)))
+    resized = cv2.resize(frame, (out_w, out_h))
+    x0 = (width - out_w) // 2
+    y0 = (height - out_h) // 2
+    canvas[y0 : y0 + out_h, x0 : x0 + out_w] = resized
+    return canvas
+
+
+def export_review_combo_overlay(
+    left_video: Path,
+    right_video: Path,
+    field_map_video: Path,
+    left_detections: Dict[str, Any],
+    right_detections: Dict[str, Any],
+    alignment: AlignmentPlan,
+    out_path: Path,
+    *,
+    output_width: int = 1280,
+    top_row_height: int = 360,
+    minimap_height: int = 540,
+) -> Dict[str, Any]:
+    """Export the standard review layout: left/right detections above minimap.
+
+    This is the human audit artifact. It intentionally keeps raw camera evidence
+    visible while the minimap plays underneath, so calibration/association issues
+    can be judged frame-by-frame.
+    """
+
+    cap_left = cv2.VideoCapture(str(left_video))
+    cap_right = cv2.VideoCapture(str(right_video))
+    cap_map = cv2.VideoCapture(str(field_map_video))
+    if not cap_left.isOpened() or not cap_right.isOpened() or not cap_map.isOpened():
+        cap_left.release()
+        cap_right.release()
+        cap_map.release()
+        raise RuntimeError("Failed to open source videos for review combo overlay")
+
+    cap_left.set(cv2.CAP_PROP_POS_FRAMES, alignment.left_start_frame)
+    cap_right.set(cv2.CAP_PROP_POS_FRAMES, alignment.right_start_frame)
+    cap_map.set(cv2.CAP_PROP_POS_FRAMES, 0)
+
+    fps = float(left_detections.get("video_meta", {}).get("fps", 30.0) or 30.0)
+    out_w = int(output_width)
+    top_h = int(top_row_height)
+    map_h = int(minimap_height)
+    out_h = top_h + map_h
+    camera_w = out_w // 2
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    writer = cv2.VideoWriter(
+        str(out_path),
+        cv2.VideoWriter_fourcc(*"mp4v"),
+        fps,
+        (out_w, out_h),
+    )
+    if not writer.isOpened():
+        cap_left.release()
+        cap_right.release()
+        cap_map.release()
+        raise RuntimeError(f"Failed to open review combo writer: {out_path}")
+
+    frames_written = 0
+    for i in range(alignment.aligned_frames):
+        ok_left, frame_left = cap_left.read()
+        ok_right, frame_right = cap_right.read()
+        ok_map, frame_map = cap_map.read()
+        if not ok_left or not ok_right or not ok_map:
+            break
+
+        left_idx = alignment.left_start_frame + i
+        right_idx = alignment.right_start_frame + i
+        left_tracks = left_detections["frames"][left_idx].get("tracks", [])
+        right_tracks = right_detections["frames"][right_idx].get("tracks", [])
+
+        _draw_tracks(frame_left, left_tracks, f"LEFT detections frame={left_idx}")
+        _draw_tracks(frame_right, right_tracks, f"RIGHT detections frame={right_idx}")
+
+        left_panel = _fit_into_canvas(frame_left, camera_w, top_h)
+        right_panel = _fit_into_canvas(frame_right, out_w - camera_w, top_h)
+        top = np.hstack([left_panel, right_panel])
+        minimap = _fit_into_canvas(frame_map, out_w, map_h)
+
+        cv2.line(minimap, (0, 0), (out_w, 0), (55, 65, 58), 2)
+        combined = np.vstack([top, minimap])
+        writer.write(combined)
+        frames_written += 1
+
+    cap_left.release()
+    cap_right.release()
+    cap_map.release()
+    writer.release()
+
+    return {
+        "path": str(out_path),
+        "fps": fps,
+        "frames": int(frames_written),
+        "layout": "left_detections_right_detections_minimap_below",
+        "width": out_w,
+        "height": out_h,
+    }

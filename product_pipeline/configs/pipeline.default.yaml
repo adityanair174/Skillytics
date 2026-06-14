@@ -24,10 +24,19 @@ distance_metrics:
 
 overlay:
   scale: 0.6
+  review_combo_enabled: true
+  review_combo_width: 1280
+  review_combo_top_row_height: 360
+  review_combo_minimap_height: 540
 
 field_map:
+  pitch_style: claude_dark
   trail_frames: 30
   pixels_per_meter: 28.0
+  active_player_filter_enabled: true
+  active_player_max_clamp_distance_m: 0.75
+  active_player_max_track_off_field_pct: 25.0
+  active_player_min_track_frames: 15
   display_hold_frames: 3
   display_fade_frames: 5
   display_max_speed_mps: 12.5
