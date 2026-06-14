@@ -6,14 +6,14 @@ tags:
 - skillytics
 - brain
 - index
-decision_page_count: 8
+decision_page_count: 10
 run_count: 15
 wiki_mirror_count: 9
 ---
 
 # Skillytics Brain Index
 
-- `decision_pages`: `8`
+- `decision_pages`: `10`
 - `pipeline_run_pages`: `15`
 - `rollup_pages`: `3`
 - `wiki_mirror_pages`: `9`
@@ -29,6 +29,8 @@ wiki_mirror_count: 9
 - [ADR-0006 Review-Gated Auto Audit Drafts](decisions/ADR-0006-review-gated-auto-audit-drafts.md)
 - [DEC-2026-04-17-TEAM-ID-V1 Seeded Team Identification V1](decisions/DEC-2026-04-17-seeded-team-identification-v1.md)
 - [DEC-2026-04-20-BRAIN-FIRST Brain-First Decision Memory Contract](decisions/DEC-2026-04-20-brain-first-decision-memory.md)
+- [DEC-2026-06-13-CHECKERBOARD-INTRINSICS Checkerboard Fisheye Intrinsics And Near-Touchline Capture Gap](decisions/DEC-2026-06-13-checkerboard-intrinsics-and-touchline-capture-gap.md)
+- [DEC-2026-06-14-MINIMAP-REVIEW-OUTPUT Minimap Review Output And Promotion Gates](decisions/DEC-2026-06-14-minimap-review-output-and-promotion-gates.md)
 
 ## Rollups
 
@@ -70,4 +72,4 @@ wiki_mirror_count: 9
 
 ## 2026-06-06T21:22:17.295642+00:00 | index-refresh
 
-- Indexed `8` decision pages, `15` run pages, and `9` wiki mirrors.
+- Indexed `10` decision pages, `15` run pages, and `9` wiki mirrors.

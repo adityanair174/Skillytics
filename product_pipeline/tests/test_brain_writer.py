@@ -70,7 +70,7 @@ def test_bootstrap_builds_expected_brain_pages(tmp_path: Path) -> None:
 
     assert len(run_pages) == 6
     assert len(wiki_pages) == 9
-    assert len(decision_pages) == 9
+    assert len(decision_pages) == 11
     assert repo_root / "brain" / "sources" / "pipeline-runs" / "smoke_30s_undistorted.md" in changed
     assert (repo_root / "brain" / "concepts" / "wiki" / "core-team-identification.md").exists()
     assert (repo_root / "brain" / "decisions" / "DEC-2026-04-20-brain-first-decision-memory.md").exists()
@@ -81,15 +81,19 @@ def test_bootstrap_builds_expected_brain_pages(tmp_path: Path) -> None:
     assert run_frontmatter["type"] == "source"
     assert run_frontmatter["slug"] == "smoke_30s_undistorted"
     assert run_frontmatter["manifest_source_path"] == "evidence/pipeline-runs/smoke_30s_undistorted/run_manifest.json"
-    assert run_frontmatter["output_dir"] == "output/smoke_30s_undistorted"
+    # No local output/ dir for this slug (gitignored runtime output, absent on clean
+    # checkouts/CI), so output_dir falls back to the evidence manifest parent. The
+    # output/<slug> preference branch is covered by
+    # test_collect_run_records_prefers_evidence_over_output_by_slug.
+    assert run_frontmatter["output_dir"] == "evidence/pipeline-runs/smoke_30s_undistorted"
 
     index_frontmatter = _parse_frontmatter((repo_root / "brain" / "index.md").read_text(encoding="utf-8"))
-    assert index_frontmatter["decision_page_count"] == 8
+    assert index_frontmatter["decision_page_count"] == 10
 
     decision_index_frontmatter = _parse_frontmatter(
         (repo_root / "brain" / "decisions" / "index.md").read_text(encoding="utf-8")
     )
-    assert decision_index_frontmatter["decision_page_count"] == 8
+    assert decision_index_frontmatter["decision_page_count"] == 10
 
 
 def test_record_run_is_idempotent(tmp_path: Path) -> None:
@@ -277,7 +281,7 @@ def test_collect_decision_records_reads_brain_decisions(tmp_path: Path) -> None:
 
     decisions = brain_writer.collect_decision_records(repo_root)
 
-    assert len(decisions) == 8
+    assert len(decisions) == 10
     assert decisions[0].decision_id == "ADR-0001"
     assert any(record.decision_id == "DEC-2026-04-20-BRAIN-FIRST" for record in decisions)
 
