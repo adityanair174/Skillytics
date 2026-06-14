@@ -1,0 +1,140 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>__GAME__ Field Click Tool</title>
+  <style>
+    body { margin: 0; background: #1e1e1e; color: #eee; font-family: Arial, sans-serif; }
+    #bar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; background: #292929; }
+    button, select, input { padding: 5px 8px; font-size: 14px; }
+    #wrap { position: relative; display: inline-block; }
+    #img { display: block; max-width: 100vw; cursor: crosshair; filter: brightness(1.35); }
+    #ov { position: absolute; left: 0; top: 0; pointer-events: none; }
+    #out { width: calc(100vw - 16px); height: 145px; margin: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .hint { margin: 8px; line-height: 1.4; max-width: 1200px; }
+    b { color: #8fd3ff; }
+    #status { color: #91ff91; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div id="bar">
+    <b>Frame</b>
+    <select id="frameSelect" onchange="loadFrame()"></select>
+    <b>Point</b>
+    <select id="pointType" onchange="toggleCustom()">
+__POINT_OPTIONS__
+    </select>
+    <span id="customBox">
+      L <input id="customL" type="number" step="0.01" value="0" style="width:72px">
+      W <input id="customW" type="number" step="0.01" value="0" style="width:72px">
+    </span>
+    <button onclick="undo()">Undo</button>
+    <button onclick="clearCurrent()">Clear current frame</button>
+    <button onclick="copyOut()">Copy JSON</button>
+    <button onclick="downloadOut()">⬇ Download __CLICKS_NAME__</button>
+    <label>Brightness <input id="brightness" type="range" min="0.7" max="2.4" step="0.05" value="1.35" oninput="setBrightness()"></label>
+    <span id="status">0 pts</span>
+  </div>
+
+  <div class="hint">
+    Pick the landmark from <b>Point</b>, then click its exact spot. Switch cameras with <b>Frame</b>.
+    Corners + goal-post bases + halfway points are <b>full points</b> (red). If a line is clearer than its endpoints,
+    use the <b>line-only</b> options (blue) and trace several points along it. Aim for ≥4 full points or solid line
+    traces per camera. Use brightness for faint lines. When done, <b>Download __CLICKS_NAME__</b> and give it to the build step.
+  </div>
+
+  <div id="wrap"><img id="img"><canvas id="ov"></canvas></div>
+  <textarea id="out" readonly>[]</textarea>
+
+  <script>
+    const FRAMES = __FRAMES_JSON__;
+    const CLICKS_NAME = "__CLICKS_NAME__";
+
+    const frameSelect = document.getElementById("frameSelect");
+    const img = document.getElementById("img");
+    const ov = document.getElementById("ov");
+    const ctx = ov.getContext("2d");
+    let points = [];
+
+    FRAMES.forEach((f, i) => {
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = `${f.cam} (${f.side} view) frame ${f.frame}`;
+      frameSelect.appendChild(opt);
+    });
+
+    function currentFrame() { return FRAMES[Number(frameSelect.value || 0)]; }
+    function setBrightness() { img.style.filter = `brightness(${document.getElementById("brightness").value})`; }
+    function toggleCustom() {
+      document.getElementById("customBox").style.display =
+        document.getElementById("pointType").value === "C" ? "inline" : "none";
+    }
+    function loadFrame() { img.src = currentFrame().data; setBrightness(); update(); }
+
+    img.onload = () => { ov.width = img.clientWidth; ov.height = img.clientHeight; draw(); };
+    window.onresize = () => { ov.width = img.clientWidth; ov.height = img.clientHeight; draw(); };
+
+    img.onclick = (event) => {
+      const rect = img.getBoundingClientRect();
+      const u = Math.round((event.clientX - rect.left) * img.naturalWidth / rect.width);
+      const v = Math.round((event.clientY - rect.top) * img.naturalHeight / rect.height);
+      const f = currentFrame();
+      const value = document.getElementById("pointType").value;
+      let L = null, W = null;
+      if (value.startsWith("F:")) { const p = value.slice(2).split(","); L = Number(p[0]); W = Number(p[1]); }
+      else if (value.startsWith("W:")) { W = Number(value.slice(2)); }
+      else if (value.startsWith("L:")) { L = Number(value.slice(2)); }
+      else { L = Number(document.getElementById("customL").value); W = Number(document.getElementById("customW").value); }
+      points.push({ cam: f.cam, side: f.side, frame: f.frame, image: f.file, L, W, u, v });
+      update();
+    };
+
+    function undo() {
+      const f = currentFrame();
+      for (let i = points.length - 1; i >= 0; i--) {
+        if (points[i].cam === f.cam && points[i].frame === f.frame) { points.splice(i, 1); break; }
+      }
+      update();
+    }
+    function clearCurrent() {
+      const f = currentFrame();
+      points = points.filter(p => !(p.cam === f.cam && p.frame === f.frame));
+      update();
+    }
+    function draw() {
+      ctx.clearRect(0, 0, ov.width, ov.height);
+      if (!img.naturalWidth) return;
+      const f = currentFrame();
+      const sx = img.clientWidth / img.naturalWidth, sy = img.clientHeight / img.naturalHeight;
+      points.forEach((p, idx) => {
+        if (p.cam !== f.cam || p.frame !== f.frame) return;
+        const x = p.u * sx, y = p.v * sy;
+        const full = p.L !== null && p.W !== null;
+        ctx.fillStyle = full ? "#ff3b3b" : "#35d8ff";
+        ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#ffff66"; ctx.font = "12px Arial";
+        ctx.fillText(`${idx}: ${p.L ?? "?"},${p.W ?? "?"}`, x + 8, y - 5);
+      });
+    }
+    function update() {
+      document.getElementById("out").value = JSON.stringify(points, null, 2);
+      document.getElementById("status").textContent = `${points.length} total pts`;
+      draw();
+    }
+    function copyOut() {
+      const out = document.getElementById("out"); out.select(); document.execCommand("copy");
+      document.getElementById("status").textContent = `COPIED ${points.length} pts`;
+    }
+    function downloadOut() {
+      const blob = new Blob([JSON.stringify(points, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = CLICKS_NAME; a.click();
+      URL.revokeObjectURL(a.href);
+      document.getElementById("status").textContent = `DOWNLOADED ${points.length} pts`;
+    }
+
+    toggleCustom();
+    loadFrame();
+  </script>
+</body>
+</html>
