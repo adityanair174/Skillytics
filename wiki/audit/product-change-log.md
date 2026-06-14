@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-06-07
+updated: 2026-06-14
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -21,6 +21,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-06-14] onboard-calibration | New-game manual-calibration onboarding CLI
+
+- change_type: `product`
+- summary: Added `product_pipeline.onboard_game` (prepare/build/run) to onboard a new game by clicking field landmarks. It solves a per-camera point+line DLT homography in fisheye-undistorted space using the checkerboard intrinsics, emits a run_game-native fisheye calibration YAML, and runs the canonical pipeline to the standard fused output (cam0 left, cam1 right, minimap below). Validated on Pro-Kick QF-1 (cam0 0.28 m / cam1 0.36 m reprojection); the minimap is spatially correct vs the old 8pt baseline. The live default launch calibration is unchanged (still 8pt) — onboarding produces per-game calibrations on demand; promoting one to the default remains a separate decision.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/repo-map]]
+- decision_refs: none
+- evidence: [onboard_game.py](../../product_pipeline/src/product_pipeline/onboard_game.py), [calibration_from_clicks.py](../../product_pipeline/src/product_pipeline/calibration_from_clicks.py), [field click tool template](../../product_pipeline/src/product_pipeline/assets/field_click_tool.template.html), [test_onboard_calibration.py](../../product_pipeline/tests/test_onboard_calibration.py)
 
 ## [2026-04-12] canonical-launch | Added one-command local launcher and cleaned the runtime surface
 
