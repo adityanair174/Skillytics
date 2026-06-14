@@ -1,0 +1,90 @@
+field:
+  length_m: 37.25
+  width_m: 27.75
+coordinate_space: fisheye_undistorted_balance_0.000
+image_points_space: fisheye_undistorted_balance_0.000
+runtime_input_space: raw_image_space
+detection_transform_before_homography: fisheye
+undistort_mode: fisheye
+fisheye_balance: 0.0
+audit_geometry:
+  projection_mode: fisheye_undistorted_candidate_space
+  fisheye_balance: 0.0
+source_note: 'game4 VALIDATION: native YAML bridged from point+line DLT homographies
+  via exact synthetic correspondences.'
+left_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  image_points:
+  - - 802.06
+    - 463.33
+  - - 1792.36
+    - 388.6
+  - - 4113.79
+    - 1186.77
+  - - 250.98
+    - 836.98
+  - - 1228.09
+    - 562.94
+  - - 1221.2
+    - 431.7
+  - - 660.93
+    - 681.87
+  - - 2135.34
+    - 697.77
+  field_points_m:
+  - - 5.0
+    - 5.0
+  - - 32.0
+    - 5.0
+  - - 32.0
+    - 22.0
+  - - 5.0
+    - 22.0
+  - - 18.625
+    - 13.875
+  - - 18.625
+    - 5.0
+  - - 9.0
+    - 18.0
+  - - 28.0
+    - 18.0
+right_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  image_points:
+  - - 141.57
+    - 440.97
+  - - 1127.84
+    - 421.86
+  - - 1658.43
+    - 712.78
+  - - -1405.03
+    - 1150.45
+  - - 715.22
+    - 549.56
+  - - 709.4
+    - 429.97
+  - - -101.06
+    - 727.98
+  - - 1261.0
+    - 610.0
+  field_points_m:
+  - - 5.0
+    - 5.0
+  - - 32.0
+    - 5.0
+  - - 32.0
+    - 22.0
+  - - 5.0
+    - 22.0
+  - - 18.625
+    - 13.875
+  - - 18.625
+    - 5.0
+  - - 9.0
+    - 18.0
+  - - 28.0
+    - 18.0

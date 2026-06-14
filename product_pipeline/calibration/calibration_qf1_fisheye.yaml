@@ -1,0 +1,90 @@
+field:
+  length_m: 37.25
+  width_m: 27.75
+coordinate_space: fisheye_undistorted_balance_0.000
+image_points_space: fisheye_undistorted_balance_0.000
+runtime_input_space: raw_image_space
+detection_transform_before_homography: fisheye
+undistort_mode: fisheye
+fisheye_balance: 0.0
+audit_geometry:
+  projection_mode: fisheye_undistorted_candidate_space
+  fisheye_balance: 0.0
+source_note: QF-1 manual clicks; per-camera point+line DLT in fisheye-undistorted
+  space; native YAML bridged via synthetic correspondences.
+left_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  image_points:
+  - - -360.83
+    - 146.3
+  - - 1024.01
+    - 264.48
+  - - 1466.94
+    - 563.09
+  - - -17695.11
+    - 3940.93
+  - - 567.15
+    - 364.74
+  - - 562.16
+    - 225.07
+  - - -987.65
+    - 577.85
+  - - 1149.88
+    - 459.88
+  field_points_m:
+  - - 5.0
+    - 5.0
+  - - 32.0
+    - 5.0
+  - - 32.0
+    - 22.0
+  - - 5.0
+    - 22.0
+  - - 18.625
+    - 13.875
+  - - 18.625
+    - 5.0
+  - - 9.0
+    - 18.0
+  - - 28.0
+    - 18.0
+right_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  image_points:
+  - - 755.26
+    - 394.32
+  - - 1841.74
+    - 299.24
+  - - 7010.4
+    - 1483.56
+  - - 252.21
+    - 718.49
+  - - 1201.09
+    - 477.98
+  - - 1182.44
+    - 356.94
+  - - 626.59
+    - 587.48
+  - - 2363.16
+    - 613.95
+  field_points_m:
+  - - 5.0
+    - 5.0
+  - - 32.0
+    - 5.0
+  - - 32.0
+    - 22.0
+  - - 5.0
+    - 22.0
+  - - 18.625
+    - 13.875
+  - - 18.625
+    - 5.0
+  - - 9.0
+    - 18.0
+  - - 28.0
+    - 18.0

@@ -1,0 +1,29 @@
+{
+  "camera": "cam0",
+  "homography_image_to_field": [
+    [
+      0.009847268073066552,
+      0.10173043473308098,
+      0.012218392183018508
+    ],
+    [
+      -0.018844624076154556,
+      0.17376548398831335,
+      -20.879360823534288
+    ],
+    [
+      -0.0012747156645555114,
+      0.0055263708530402115,
+      1.0
+    ]
+  ],
+  "coordinate_space": "fisheye_undistorted_balance_0.000",
+  "undistort_mode": "fisheye",
+  "fisheye_balance": 0.0,
+  "intrinsics_reference_path": "product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json",
+  "clicked_points_path": "product_pipeline/calibration/qf1_clicks.json",
+  "solve_method": "normalized point+line DLT",
+  "full_point_mean_error_m": 0.28371557379554374,
+  "full_point_max_error_m": 0.3797650756843256,
+  "created_from_manual_clicks": true
+}
