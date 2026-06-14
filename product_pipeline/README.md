@@ -23,8 +23,8 @@ Out of scope:
 1. Create environment and install dependencies (Python 3.11 recommended; Python 3.14 is not supported by pinned NumPy wheel set):
 
 ```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
+python3.11 -m venv .vision
+source .vision/bin/activate
 python -m pip install -U pip
 python -m pip install -r requirements.txt
 ```

@@ -107,8 +107,9 @@ product_pipeline/calibration/markings_anchor_check_layout.yaml
 product_pipeline/calibration/markings_anchor_check_seed_from_baseline.json
 
 # Local Python/vision environments
+# .vision is the single canonical env; .venv*/ covers any stray/legacy venvs (.venv, .venv-detector, ...)
 .vision/
-.venv/
+.venv*/
 venv/
 env/
 
