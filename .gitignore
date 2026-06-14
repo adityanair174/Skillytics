@@ -154,6 +154,9 @@ product_pipeline/calibration/reclicks/
 product_pipeline/calibration/reclicks_pgrid/
 product_pipeline/web/calibration_sidecar/
 
+# Generated game4 overlay/debug images (output of the game4 overlay tooling scripts)
+scripts/_game4_overlay/
+
 # Backups
 website_v1_backup/
 
