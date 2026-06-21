@@ -1,0 +1,26 @@
+{
+  "benchmark_set": "player_tracking_v1",
+  "candidate_id": "rfdetr_large_bytetrack_baseline",
+  "workspace_dir": "/abs/path/data_output/player_tracking_gt/player_tracking_v1",
+  "notes": "Template manifest for evaluating multiple single-camera player GT files against saved product detections.",
+  "clips": [
+    {
+      "clip_id": "game4_anchor_cam0",
+      "label": "Game4 anchor cam0",
+      "camera": "cam0",
+      "scenario": "regression_anchor",
+      "detections_json": "/abs/path/output/game4/detections_left_tracks.json",
+      "gt_json": "/abs/path/player_tracking_v1/game4_anchor_cam0.gt.json",
+      "gt_eval_report_json": "/abs/path/player_tracking_v1/reports/game4_anchor_cam0.report.json"
+    },
+    {
+      "clip_id": "game4_anchor_cam1",
+      "label": "Game4 anchor cam1",
+      "camera": "cam1",
+      "scenario": "regression_anchor",
+      "detections_json": "/abs/path/output/game4/detections_right_tracks.json",
+      "gt_json": "/abs/path/player_tracking_v1/game4_anchor_cam1.gt.json",
+      "gt_eval_report_json": "/abs/path/player_tracking_v1/reports/game4_anchor_cam1.report.json"
+    }
+  ]
+}

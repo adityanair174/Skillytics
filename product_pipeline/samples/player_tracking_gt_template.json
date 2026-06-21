@@ -1,0 +1,42 @@
+{
+  "clip_id": "example_match_cam0_45s",
+  "camera": "cam0",
+  "fps": 30.0,
+  "notes": "Template for single-camera player tracking evaluation against detections_left/right_tracks.json.",
+  "frames": [
+    {
+      "frame_index": 0,
+      "status": "labeled",
+      "players": [
+        {
+          "gt_id": "p01",
+          "visibility": "visible",
+          "bbox_xyxy": [420.0, 220.0, 470.0, 360.0],
+          "role": "player"
+        },
+        {
+          "gt_id": "p02",
+          "visibility": "occluded",
+          "role": "player",
+          "notes": "Known player hidden behind p01; not expected to be detected."
+        },
+        {
+          "gt_id": "spectator_01",
+          "visibility": "visible",
+          "bbox_xyxy": [1810.0, 130.0, 1880.0, 310.0],
+          "role": "spectator",
+          "ignore": true
+        }
+      ],
+      "ignore_regions_xyxy": [
+        [1760.0, 90.0, 1910.0, 360.0]
+      ]
+    },
+    {
+      "frame_index": 1,
+      "status": "todo",
+      "players": [],
+      "notes": "Unlabeled frames are skipped by the evaluator."
+    }
+  ]
+}
