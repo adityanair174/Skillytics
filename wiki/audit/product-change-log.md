@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-06-14
+updated: 2026-06-22
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -21,6 +21,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-06-22] player-tracking-identity | GT benchmark toolkit, global-identity ceiling, and appearance de-crossing
+
+- change_type: `product`
+- summary: Added the `player_tracking_v1` benchmark toolkit (GT bootstrap/labeling, per-camera and pack evaluation, failure and global-identity review exports, tracker and tracklet-stitching sweeps, MOTChallenge export, raw candidate caching) plus two cross-camera identity tools. `evaluate_player_tracking_global_identity_oracle` measures the identity ceiling by assigning each local track to its dominant GT id, decomposing the gap into association headroom vs tracker floor; it showed cross-camera ReID alone caps at 0.818 IDF1 on game4 (below the 0.90 gate) because 18/49 local tracks are impure. `split_player_impure_tracklets` de-crosses impure tracks at torso-appearance change-points (GT-free, with the feature as a drop-in slot for a learned ReID embedding) and lifts the game4 oracle ceiling to 0.907 at the default threshold (0.94-0.96 if split more aggressively). This is benchmark/diagnostic tooling only — the canonical runtime detector/tracker and global-ID defaults are unchanged. 35 player-tracking tests pass.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [evaluate_player_tracking_global_identity_oracle.py](../../product_pipeline/src/product_pipeline/evaluate_player_tracking_global_identity_oracle.py), [split_player_impure_tracklets.py](../../product_pipeline/src/product_pipeline/split_player_impure_tracklets.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md), [test_evaluate_player_tracking_global_identity_oracle.py](../../product_pipeline/tests/test_evaluate_player_tracking_global_identity_oracle.py), [test_split_player_impure_tracklets.py](../../product_pipeline/tests/test_split_player_impure_tracklets.py)
 
 ## [2026-06-14] onboard-calibration | New-game manual-calibration onboarding CLI
 
