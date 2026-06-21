@@ -22,6 +22,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-06-22] player-tracking-decross-feature | Pluggable de-crossing feature and association-bottleneck finding
+
+- change_type: `product`
+- summary: Made the de-crossing splitter's appearance feature pluggable (`--feature torso|cnn`, `--cnn-backbone`) with disk-cacheable precomputed features, so a person-ReID embedding can drop in. Two game4 benchmark findings: a generic ImageNet CNN embedding (`mobilenet_v3_small`) does not beat the torso-color histogram for de-crossing at matched track counts (generic embeddings encode "person", not identity); and de-crossing lifts the oracle identity ceiling (0.818 -> 0.907) but the existing geometry-only associator re-merges the pure fragments to only 0.520 actual global IDF1 (below the 0.561 no-split baseline), so the cross-camera/temporal association/merge step is the real bottleneck and needs appearance/ReID-aware merging, not geometry. No runtime defaults changed.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [split_player_impure_tracklets.py](../../product_pipeline/src/product_pipeline/split_player_impure_tracklets.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md), [test_split_player_impure_tracklets.py](../../product_pipeline/tests/test_split_player_impure_tracklets.py)
+
 ## [2026-06-22] player-tracking-identity | GT benchmark toolkit, global-identity ceiling, and appearance de-crossing
 
 - change_type: `product`
