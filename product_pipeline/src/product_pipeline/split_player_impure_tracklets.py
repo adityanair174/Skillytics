@@ -22,7 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -51,6 +51,108 @@ def _resolve_video_path(
     if not candidate.is_absolute():
         candidate = (repo_root / candidate).resolve()
     return candidate
+
+
+# --- Appearance feature providers -------------------------------------------------
+# A featurizer maps a per-frame batch of BGR crops to (feature_vector, valid_fraction)
+# pairs. The change-point detector is feature-agnostic (cosine distance), so a torso
+# color histogram and a learned CNN/ReID embedding are interchangeable here.
+
+FeatureBatch = List[Tuple[np.ndarray, float]]
+
+
+def _torso_featurizer(crops: Sequence[np.ndarray]) -> FeatureBatch:
+    return [_extract_torso_feature(crop) for crop in crops]
+
+
+_CNN_BACKBONES = {
+    "mobilenet_v3_small": ("mobilenet_v3_small", "MobileNet_V3_Small_Weights"),
+    "resnet18": ("resnet18", "ResNet18_Weights"),
+}
+
+
+class _CnnFeaturizer:
+    """ImageNet-pretrained CNN embedding as a stand-in ReID feature (CPU, batched).
+
+    This is a deliberate placeholder for a person-ReID-specific model (e.g. OSNet):
+    swap the backbone for ReID weights and the rest of the splitter is unchanged.
+    """
+
+    def __init__(
+        self,
+        backbone: str = "mobilenet_v3_small",
+        *,
+        num_threads: int = 4,
+        min_box_hw: Tuple[int, int] = (24, 12),
+        size_hw: Tuple[int, int] = (256, 128),
+    ) -> None:
+        if backbone not in _CNN_BACKBONES:
+            raise ValueError(
+                f"Unsupported cnn backbone {backbone!r}; expected {sorted(_CNN_BACKBONES)}"
+            )
+        import torch
+        from torchvision import models
+
+        self._torch = torch
+        torch.set_num_threads(int(num_threads))
+        ctor_name, weights_name = _CNN_BACKBONES[backbone]
+        weights = getattr(models, weights_name).IMAGENET1K_V1
+        model = getattr(models, ctor_name)(weights=weights)
+        if hasattr(model, "classifier"):
+            model.classifier = torch.nn.Identity()
+        if hasattr(model, "fc"):
+            model.fc = torch.nn.Identity()
+        model.eval()
+        self._model = model
+        self._backbone = backbone
+        self._size_hw = size_hw
+        self._min_box_hw = min_box_hw
+        self._mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
+        self._std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+
+    def _embed(self, batch: "Any") -> np.ndarray:
+        torch = self._torch
+        with torch.no_grad():
+            if self._backbone == "resnet18":
+                out = self._model(batch)
+            else:
+                feats = self._model.features(batch)
+                out = torch.nn.functional.adaptive_avg_pool2d(feats, 1).flatten(1)
+        return out.cpu().numpy().astype(np.float32)
+
+    def __call__(self, crops: Sequence[np.ndarray]) -> FeatureBatch:
+        torch = self._torch
+        height, width = self._size_hw
+        min_h, min_w = self._min_box_hw
+        tensors: List[Any] = []
+        valid_index: List[int] = []
+        for index, crop in enumerate(crops):
+            if crop is None or crop.size == 0 or crop.shape[0] < min_h or crop.shape[1] < min_w:
+                continue
+            rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
+            resized = cv2.resize(rgb, (width, height))
+            tensors.append(torch.from_numpy(resized).float().permute(2, 0, 1) / 255.0)
+            valid_index.append(index)
+
+        results: FeatureBatch = [(np.zeros(1, dtype=np.float32), 0.0) for _ in crops]
+        if tensors:
+            batch = (torch.stack(tensors, dim=0) - self._mean) / self._std
+            embeddings = self._embed(batch)
+            for row, index in enumerate(valid_index):
+                vector = embeddings[row]
+                norm = float(np.linalg.norm(vector))
+                if norm > 1e-8:
+                    vector = (vector / norm).astype(np.float32)
+                results[index] = (vector.astype(np.float32), 1.0)
+        return results
+
+
+def _make_featurizer(feature: str, *, cnn_backbone: str, num_threads: int):
+    if feature == "torso":
+        return _torso_featurizer
+    if feature == "cnn":
+        return _CnnFeaturizer(cnn_backbone, num_threads=num_threads)
+    raise ValueError(f"Unsupported feature {feature!r}; expected 'torso' or 'cnn'")
 
 
 def _track_boxes(payload: Dict[str, Any]) -> Dict[int, List[Tuple[int, List[float]]]]:
@@ -85,8 +187,12 @@ def _collect_features(
     *,
     stride: int,
     min_valid_fraction: float,
+    featurizer: Callable[[Sequence[np.ndarray]], FeatureBatch],
 ) -> Dict[int, List[Tuple[int, np.ndarray]]]:
-    """Sample an appearance feature along each track in a single sequential video pass."""
+    """Sample an appearance feature along each track in a single sequential video pass.
+
+    Crops for a frame are featurized as one batch (lets a CNN/ReID featurizer amortize).
+    """
     stride = max(1, int(stride))
     # frame_index -> [(local_id, bbox)] but only at stride positions for that track.
     wanted: Dict[int, List[Tuple[int, List[float]]]] = {}
@@ -112,11 +218,11 @@ def _collect_features(
             ok, frame = cap.read()
             if not ok or frame is None:
                 break
-            for local_id, bbox in wanted[frame_index]:
-                crop = _crop_frame(frame, bbox)
-                feature, valid_fraction = _extract_torso_feature(crop)
+            entries = wanted[frame_index]
+            crops = [_crop_frame(frame, bbox) for _local_id, bbox in entries]
+            for (local_id, _bbox), (feature, valid_fraction) in zip(entries, featurizer(crops)):
                 if valid_fraction >= float(min_valid_fraction):
-                    features.setdefault(local_id, []).append((frame_index, feature))
+                    features.setdefault(int(local_id), []).append((frame_index, feature))
             frame_index += 1
     finally:
         cap.release()
@@ -175,20 +281,31 @@ def split_tracklets(
     payload: Dict[str, Any],
     video_path: Path,
     *,
+    featurizer: Optional[Callable[[Sequence[np.ndarray]], FeatureBatch]] = None,
+    feature_name: str = "torso",
+    features: Optional[Dict[int, List[Tuple[int, np.ndarray]]]] = None,
     stride: int = 3,
     change_threshold: float = 0.35,
     persistence: int = 2,
     window: int = 8,
     min_valid_fraction: float = 0.10,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Return a new detections payload with appearance-split local ids, plus a report."""
+    """Return a new detections payload with appearance-split local ids, plus a report.
+
+    Pass precomputed ``features`` (from ``_collect_features``) to reuse one expensive video
+    pass across a change-threshold sweep.
+    """
+    if featurizer is None:
+        featurizer = _torso_featurizer
     track_boxes = _track_boxes(payload)
-    features = _collect_features(
-        track_boxes,
-        video_path,
-        stride=stride,
-        min_valid_fraction=min_valid_fraction,
-    )
+    if features is None:
+        features = _collect_features(
+            track_boxes,
+            video_path,
+            stride=stride,
+            min_valid_fraction=min_valid_fraction,
+            featurizer=featurizer,
+        )
 
     # original local_id -> sorted boundary frame indices.
     boundaries_by_track: Dict[int, List[int]] = {}
@@ -263,6 +380,7 @@ def split_tracklets(
         "tracks_split_count": int(len(segments_report)),
         "new_segment_count": int(next_id - len(track_boxes)),
         "settings": {
+            "feature": str(feature_name),
             "stride": int(stride),
             "change_threshold": float(change_threshold),
             "persistence": int(persistence),
@@ -285,12 +403,16 @@ def split_clip(
     persistence: int,
     window: int,
     min_valid_fraction: float,
+    featurizer: Optional[Callable[[Sequence[np.ndarray]], FeatureBatch]] = None,
+    feature_name: str = "torso",
 ) -> Dict[str, Any]:
     payload = _load_payload(detections_json)
     video_path = _resolve_video_path(payload, explicit=video, repo_root=repo_root)
     new_payload, report = split_tracklets(
         payload,
         video_path,
+        featurizer=featurizer,
+        feature_name=feature_name,
         stride=stride,
         change_threshold=change_threshold,
         persistence=persistence,
@@ -315,6 +437,8 @@ def split_pack(
     persistence: int,
     window: int,
     min_valid_fraction: float,
+    featurizer: Optional[Callable[[Sequence[np.ndarray]], FeatureBatch]] = None,
+    feature_name: str = "torso",
 ) -> Dict[str, Any]:
     manifest = _load_payload(manifest_json)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -340,6 +464,8 @@ def split_pack(
             persistence=persistence,
             window=window,
             min_valid_fraction=min_valid_fraction,
+            featurizer=featurizer,
+            feature_name=feature_name,
         )
         report["clip_id"] = clip_id
         clip_reports.append(report)
@@ -350,7 +476,7 @@ def split_pack(
     new_manifest = dict(manifest)
     new_manifest["clips"] = new_clips
     base_candidate = str(manifest.get("candidate_id", "candidate"))
-    new_manifest["candidate_id"] = f"{base_candidate}_appearance_split"
+    new_manifest["candidate_id"] = f"{base_candidate}_split_{feature_name}"
     manifest_out = out_dir / "manifest.json"
     manifest_out.write_text(json.dumps(new_manifest, indent=2), encoding="utf-8")
 
@@ -376,6 +502,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--manifest-json", type=Path, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    parser.add_argument("--feature", choices=["torso", "cnn"], default="torso")
+    parser.add_argument("--cnn-backbone", choices=sorted(_CNN_BACKBONES), default="mobilenet_v3_small")
+    parser.add_argument("--num-threads", type=int, default=4)
     parser.add_argument("--stride", type=int, default=3)
     parser.add_argument("--change-threshold", type=float, default=0.35)
     parser.add_argument("--persistence", type=int, default=2)
@@ -386,8 +515,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    featurizer = _make_featurizer(
+        args.feature,
+        cnn_backbone=args.cnn_backbone,
+        num_threads=int(args.num_threads),
+    )
     common = dict(
         repo_root=args.repo_root,
+        featurizer=featurizer,
+        feature_name=str(args.feature),
         stride=int(args.stride),
         change_threshold=float(args.change_threshold),
         persistence=int(args.persistence),

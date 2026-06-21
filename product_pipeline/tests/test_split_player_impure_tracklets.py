@@ -3,6 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 
 from product_pipeline.split_player_impure_tracklets import split_clip
 
@@ -151,3 +152,33 @@ def test_no_split_on_uniform_appearance(tmp_path: Path):
     )
     assert report["tracks_split_count"] == 0
     assert report["output_local_track_count"] == 1
+
+
+def test_cnn_featurizer_embeds_normalizes_and_gates_tiny_crops():
+    # Verifies the learned-embedding feature provider directly: normalized vectors of a
+    # consistent dim for valid crops, distinct crops produce distinct embeddings, and a
+    # too-small crop is marked invalid. (Does not assert flat-color splitting — ImageNet
+    # CNNs key on texture/structure, so that is validated on real footage, not synthetics.)
+    pytest.importorskip("torch")
+    pytest.importorskip("torchvision")
+    from product_pipeline.split_player_impure_tracklets import _make_featurizer
+    from product_pipeline.stitch_player_tracklets import _feature_distance
+
+    try:
+        featurizer = _make_featurizer("cnn", cnn_backbone="mobilenet_v3_small", num_threads=2)
+    except Exception as exc:  # pragma: no cover - offline / weights unavailable
+        pytest.skip(f"cnn weights unavailable: {exc}")
+
+    solid = np.zeros((120, 60, 3), dtype=np.uint8)
+    solid[:] = (0, 0, 200)
+    checker = ((np.indices((120, 60)).sum(axis=0) % 2) * 255).astype(np.uint8)
+    checker = np.stack([checker] * 3, axis=-1)
+    tiny = np.zeros((4, 4, 3), dtype=np.uint8)
+
+    (vec0, valid0), (vec1, valid1), (vec2, valid2) = featurizer([solid, checker, tiny])
+
+    assert valid0 == 1.0 and valid1 == 1.0
+    assert valid2 == 0.0  # too small -> invalid, filtered before change-point detection
+    assert vec0.shape == vec1.shape and vec0.shape[0] > 1
+    assert abs(float(np.linalg.norm(vec0)) - 1.0) < 1e-4
+    assert _feature_distance(vec0, vec1) > 0.0

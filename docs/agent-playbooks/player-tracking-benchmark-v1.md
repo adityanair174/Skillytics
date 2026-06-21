@@ -263,12 +263,22 @@ PYTHONPATH=product_pipeline/src .vision/bin/python \
   --change-threshold 0.35
 ```
 
-This samples a torso-appearance feature along each local track (one sequential video pass), runs an online
+This samples an appearance feature along each local track (one sequential video pass), runs an online
 change-point detector, and cuts the track wherever appearance shifts in a sustained way. Each segment becomes a
 new local id and a candidate manifest is written. Re-run the oracle on that manifest to measure the lift. Over-
 splitting a clean track is harmless to the ceiling (the oracle re-merges by dominant GT), so a lower
-`--change-threshold` raises the ceiling but pushes more re-association work downstream. The torso-color feature is
-a placeholder: it misses same-team crossings, and swapping in a learned ReID embedding is a drop-in replacement.
+`--change-threshold` raises the ceiling but pushes more re-association work downstream.
+
+The feature is pluggable via `--feature {torso,cnn}` (`--cnn-backbone` selects a torchvision embedding), so a
+person-ReID embedding can be dropped in. On game4 a generic ImageNet CNN (`mobilenet_v3_small`) did **not** beat
+the torso-color histogram at matched track counts — generic embeddings encode "person", not identity, so only a
+person-ReID-specific embedding (metric-learned, e.g. OSNet) is expected to help, and mainly for same-team crossings.
+
+Critical: de-crossing only helps if it is paired with an association/merge step that can re-join the fragments.
+On game4, de-crossing (torso, default threshold) lifts the oracle ceiling to 0.907 but the existing geometry-only
+`associate_player_tracking_gt_pack_global_ids` re-merges them to only 0.520 actual global IDF1 (worse than the
+0.561 no-split baseline, because it cannot rejoin pure fragments). The ceiling-vs-actual gap (0.907 vs 0.520) is
+the association step, which is now the bottleneck: it needs appearance/ReID-aware track merging, not geometry alone.
 
 Recompute product-style global IDs for a candidate manifest, such as a stitched-tracklet run:
 
