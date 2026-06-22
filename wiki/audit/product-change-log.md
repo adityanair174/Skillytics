@@ -22,6 +22,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-06-22] player-tracking-reid-merge | Appearance-aware track merge for global identity
+
+- change_type: `product`
+- summary: Added `product_pipeline.merge_player_tracklets_reid` (CLI `product-player-tracking-reid-merge`), which merges de-crossed local tracks into global identities by per-track ReID embedding (pluggable torso/cnn, OSNet-ready) plus field proximity, under a hard constraint that two tracks overlapping in time within the same camera never merge. On game4 it lifts actual global IDF1 from 0.520 (geometry-only on de-crossed tracks) to 0.668 (best config field 5m, appearance-weight 0.3); widening the field gate cuts switches/conflicts because tight gating fails in the far band where calibration is off, but IDF1 plateaus ~0.65-0.67 — the torso-color feature caps cross-camera linking ~0.24 below the 0.907 oracle ceiling, so a person-ReID embedding (OSNet) is the next lever. Benchmark/diagnostic tooling only; no runtime defaults changed.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [merge_player_tracklets_reid.py](../../product_pipeline/src/product_pipeline/merge_player_tracklets_reid.py), [test_merge_player_tracklets_reid.py](../../product_pipeline/tests/test_merge_player_tracklets_reid.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md)
+
 ## [2026-06-22] player-tracking-decross-feature | Pluggable de-crossing feature and association-bottleneck finding
 
 - change_type: `product`
