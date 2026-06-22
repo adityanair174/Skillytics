@@ -46,6 +46,7 @@ product-player-tracking-gt-pack-eval = "product_pipeline.evaluate_player_trackin
 product-player-tracking-global-id-pack-eval = "product_pipeline.evaluate_player_tracking_global_identity_gt_pack:main"
 product-player-tracking-global-id-oracle = "product_pipeline.evaluate_player_tracking_global_identity_oracle:main"
 product-player-tracking-split-tracklets = "product_pipeline.split_player_impure_tracklets:main"
+product-player-tracking-reid-merge = "product_pipeline.merge_player_tracklets_reid:main"
 product-player-tracking-gt-pack-reuse = "product_pipeline.reuse_player_tracking_gt_pack_labels:main"
 product-player-tracking-gt-pack-compare = "product_pipeline.compare_player_tracking_gt_pack_summaries:main"
 product-player-tracking-gt-frame-export = "product_pipeline.export_player_tracking_gt_frames:main"

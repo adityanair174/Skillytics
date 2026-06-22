@@ -280,6 +280,24 @@ On game4, de-crossing (torso, default threshold) lifts the oracle ceiling to 0.9
 0.561 no-split baseline, because it cannot rejoin pure fragments). The ceiling-vs-actual gap (0.907 vs 0.520) is
 the association step, which is now the bottleneck: it needs appearance/ReID-aware track merging, not geometry alone.
 
+Merge the de-crossed fragments into global identities with appearance + geometry:
+
+```bash
+PYTHONPATH=product_pipeline/src .vision/bin/python \
+  -m product_pipeline.merge_player_tracklets_reid \
+  --manifest-json data_output/player_tracking_gt/player_tracking_v1/appearance_split/manifest.json \
+  --out-dir data_output/player_tracking_gt/player_tracking_v1/reid_merged \
+  --feature torso --field-distance-max-m 5.0 --appearance-weight 0.3
+```
+
+This computes a per-track ReID embedding (pluggable `--feature torso|cnn`, OSNet-ready), then greedily merges
+tracks by appearance + field proximity under a hard constraint: two tracks overlapping in time in the *same
+camera* are different players and never merge. On game4 it raised actual global IDF1 from 0.520 (geometry) to
+**0.668** (best config: `--field-distance-max-m 5 --appearance-weight 0.3`). Widening `--field-distance-max-m`
+(2.5 -> 15) monotonically cut switches and cross-camera conflicts (far-band calibration makes tight field gating
+fail), but IDF1 plateaus ~0.65-0.67: the torso-color feature caps cross-camera linking ~0.24 below the 0.907
+ceiling. Closing that gap needs a person-ReID embedding (OSNet) able to link same-team fragments across cameras.
+
 Recompute product-style global IDs for a candidate manifest, such as a stitched-tracklet run:
 
 ```bash
