@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-06-22
+updated: 2026-06-25
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -21,6 +21,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-06-25] player-tracking-osnet-reid | OSNet person-ReID embedding for track merge
+
+- change_type: `product`
+- summary: Added `--feature osnet` to the ReID track merge: OSNet-IBN trained on MSMT17-combineall, with the architecture vendored (`product_pipeline/vendor/osnet.py`, MIT) and weights fetched at runtime via `huggingface_hub` (no `.vision` install, no env mutation). On game4 the person-ReID embedding lifts actual global IDF1 to 0.795 (switches 72, conflicts 0.127), the best of the embedding ladder on de-crossed tracks (torso 0.668 -> generic CNN 0.746 -> OSNet 0.795; geometry-only 0.520, no-split baseline 0.561, oracle ceiling 0.907). Benchmark/diagnostic tooling only; no runtime defaults changed. Remaining 0.795 -> 0.907 is merge-algorithm headroom, and a validated 95% additionally needs more labeled games, detection precision (~0.80), and far-band calibration.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [merge_player_tracklets_reid.py](../../product_pipeline/src/product_pipeline/merge_player_tracklets_reid.py), [vendor/osnet.py](../../product_pipeline/src/product_pipeline/vendor/osnet.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md)
 
 ## [2026-06-22] player-tracking-reid-merge | Appearance-aware track merge for global identity
 
