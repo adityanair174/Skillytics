@@ -22,6 +22,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-06-25] player-track-score-filter | Per-track mean-score non-player FP filter
+
+- change_type: `product`
+- summary: Added `product_pipeline.filter_player_tracks_by_score` (CLI `product-player-tracking-filter-tracks-by-score`), which drops whole person tracks whose mean detection score is below a threshold to remove non-player false positives (refs/staff/spectators are detected with consistently lower confidence than players). On game4 (threshold 0.50): precision cam0 0.776 -> 0.829, cam1 0.829 -> 0.848 with recall preserved (0.964/0.991). A real, no-recall-loss gain but modest — only ~36 of 140 cam0 FPs sit in low-mean tracks; the remaining higher-confidence non-player FPs need appearance/team filtering. Experimental tool; does NOT pass the 0.90 precision gate, so the runtime default is unchanged.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [filter_player_tracks_by_score.py](../../product_pipeline/src/product_pipeline/filter_player_tracks_by_score.py), [test_filter_player_tracks_by_score.py](../../product_pipeline/tests/test_filter_player_tracks_by_score.py)
+
 ## [2026-06-25] ball-track-retrain-tools | Ball labeling helper + COCO training-set converter
 
 - change_type: `product`
