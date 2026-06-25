@@ -22,6 +22,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-06-25] ball-track-hard-mining | Hard-example frame export for ball-detector retrain
+
+- change_type: `product`
+- summary: Added `product_pipeline.export_ball_hard_mining_frames` (CLI `product-ball-track-v2-hard-mining-export`), which extracts the frames where the ball is GT-visible but the frozen detector produced nothing (`core_miss`) plus false-positive frames (`hard_negative`) from the benchmark footage into a labeling-ready pack. Motivated by measured findings on the benchmark of record: ball-recall config tuning is exhausted (lowering detection thresholds gives 0 recall gain because the misses are true non-detections; higher-res tiling + wider ROI adds only ~0.05, anchor_jan19_cam0 0.272 -> 0.321 with FP 0.109 -> 0.065). Real recall gains require a detector retrain on hard examples; this pack yields 196 core-miss frames across the 10 benchmark clips for ball-bbox labeling. The frozen `hybrid_moderate` baseline (ADR-0003) is unchanged.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/benchmarks-and-gt]], [[wiki/research/ball-tracker-program]]
+- decision_refs: [[wiki/audit/decisions/ADR-0003-frozen-hybrid-moderate-ball-baseline]]
+- evidence: [export_ball_hard_mining_frames.py](../../product_pipeline/src/product_pipeline/export_ball_hard_mining_frames.py), [test_export_ball_hard_mining_frames.py](../../product_pipeline/tests/test_export_ball_hard_mining_frames.py)
+
 ## [2026-06-25] player-tracking-osnet-reid | OSNet person-ReID embedding for track merge
 
 - change_type: `product`
