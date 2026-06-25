@@ -22,6 +22,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-06-25] ball-track-retrain-tools | Ball labeling helper + COCO training-set converter
+
+- change_type: `product`
+- summary: Completed the ball-detector retrain prep pipeline. `product_pipeline.serve_ball_hard_mining_labeler` (CLI `product-ball-track-v2-hard-mining-labeler`) is a local web tool to draw one ball box per core_miss frame (or mark no-ball), saving `ball_labels.json` incrementally with a `.bak` backup. `product_pipeline.export_ball_training_coco` (CLI `product-ball-track-v2-training-coco-export`) turns the labeled boxes into an RF-DETR/COCO train+valid dataset ready for a Colab fine-tune from the current checkpoint. Together with the hard-mining frame export, this gives the full label->train->re-benchmark path for the 196-frame ball hard-example pack. No runtime defaults changed; the frozen `hybrid_moderate` baseline (ADR-0003) stands until a candidate beats it on the benchmark of record.
+- affected_areas: [[wiki/current-state]], [[wiki/research/ball-tracker-program]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0003-frozen-hybrid-moderate-ball-baseline]]
+- evidence: [serve_ball_hard_mining_labeler.py](../../product_pipeline/src/product_pipeline/serve_ball_hard_mining_labeler.py), [export_ball_training_coco.py](../../product_pipeline/src/product_pipeline/export_ball_training_coco.py)
+
 ## [2026-06-25] ball-track-hard-mining | Hard-example frame export for ball-detector retrain
 
 - change_type: `product`
