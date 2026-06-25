@@ -290,13 +290,26 @@ PYTHONPATH=product_pipeline/src .vision/bin/python \
   --feature torso --field-distance-max-m 5.0 --appearance-weight 0.3
 ```
 
-This computes a per-track ReID embedding (pluggable `--feature torso|cnn`, OSNet-ready), then greedily merges
-tracks by appearance + field proximity under a hard constraint: two tracks overlapping in time in the *same
-camera* are different players and never merge. On game4 it raised actual global IDF1 from 0.520 (geometry) to
-**0.668** (best config: `--field-distance-max-m 5 --appearance-weight 0.3`). Widening `--field-distance-max-m`
-(2.5 -> 15) monotonically cut switches and cross-camera conflicts (far-band calibration makes tight field gating
-fail), but IDF1 plateaus ~0.65-0.67: the torso-color feature caps cross-camera linking ~0.24 below the 0.907
-ceiling. Closing that gap needs a person-ReID embedding (OSNet) able to link same-team fragments across cameras.
+This computes a per-track ReID embedding (pluggable `--feature torso|cnn|osnet`), then greedily merges tracks by
+appearance + field proximity under a hard constraint: two tracks overlapping in time in the *same camera* are
+different players and never merge. Use `--feature osnet` for the person-ReID embedding (OSNet-IBN trained on
+MSMT17-combineall), fetched from HuggingFace via `huggingface_hub` (no venv install; architecture vendored under
+`product_pipeline/vendor/osnet.py`, MIT licensed):
+
+```bash
+PYTHONPATH=product_pipeline/src .vision/bin/python \
+  -m product_pipeline.merge_player_tracklets_reid \
+  --manifest-json .../appearance_split/manifest.json --out-dir .../reid_merged_osnet \
+  --feature osnet --field-distance-max-m 5 --appearance-weight 0.5
+```
+
+game4 actual global IDF1 by embedding (de-crossed input, vs 0.520 geometry / 0.561 no-split baseline / 0.907
+ceiling): torso **0.668**, generic CNN (mobilenet) **0.746**, OSNet **0.795**. A deep embedding helps merging (it
+did not help de-crossing); a person-ReID embedding helps most. Widening `--field-distance-max-m` (2.5 -> 15) cuts
+switches/conflicts because tight field gating fails in the far band where calibration is off. The remaining
+0.795 -> 0.907 gap is merge-algorithm imperfection; 0.907 -> higher needs more aggressive de-crossing. None of this
+is promoted: it is one-game (game4) benchmark tooling, and 95% requires more labeled games plus detection-precision
+and far-band-calibration work on separate fronts.
 
 Recompute product-style global IDs for a candidate manifest, such as a stitched-tracklet run:
 

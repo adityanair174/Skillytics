@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+import cv2
 import numpy as np
 
 from product_pipeline.evaluate_player_tracking_gt_pack import _load_manifest
@@ -37,6 +38,88 @@ from product_pipeline.split_player_impure_tracklets import (
     _track_boxes,
 )
 from product_pipeline.stitch_player_tracklets import _feature_distance
+
+
+# Person-ReID embedding: OSNet-IBN trained on MSMT17 (combineall) — the most
+# domain-generalizable public OSNet, fetched via huggingface_hub (no venv install).
+_OSNET_DEFAULT_REPO = "kaiyangzhou/osnet"
+_OSNET_DEFAULT_FILE = (
+    "osnet_ibn_x1_0_msmt17_combineall_256x128_amsgrad_ep150_stp60_lr0.0015_b64_fb10_"
+    "softmax_labelsmooth_flip_jitter.pth"
+)
+_OSNET_NUM_CLASSES = 4101  # MSMT17-combineall identity count (matches the classifier head)
+
+
+class _OsnetFeaturizer:
+    """Per-crop OSNet person-ReID embedding (CPU, batched). Vendored arch + HF weights."""
+
+    def __init__(
+        self,
+        repo: str = _OSNET_DEFAULT_REPO,
+        weight_file: str = _OSNET_DEFAULT_FILE,
+        *,
+        num_threads: int = 4,
+        min_box_hw: Tuple[int, int] = (24, 12),
+        size_hw: Tuple[int, int] = (256, 128),
+    ) -> None:
+        import torch
+        from huggingface_hub import hf_hub_download
+
+        from product_pipeline.vendor.osnet import osnet_ibn_x1_0
+
+        self._torch = torch
+        torch.set_num_threads(int(num_threads))
+        weight_path = hf_hub_download(repo, weight_file)
+        model = osnet_ibn_x1_0(num_classes=_OSNET_NUM_CLASSES, pretrained=False, loss="softmax")
+        state = torch.load(weight_path, map_location="cpu")
+        if isinstance(state, dict) and "state_dict" in state:
+            state = state["state_dict"]
+        model.load_state_dict(state, strict=True)
+        model.eval()
+        self._model = model
+        self._size_hw = size_hw
+        self._min_box_hw = min_box_hw
+        self._mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
+        self._std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+
+    def __call__(self, crops: Sequence[np.ndarray]) -> FeatureBatch:
+        torch = self._torch
+        height, width = self._size_hw
+        min_h, min_w = self._min_box_hw
+        tensors: List[Any] = []
+        valid_index: List[int] = []
+        for index, crop in enumerate(crops):
+            if crop is None or crop.size == 0 or crop.shape[0] < min_h or crop.shape[1] < min_w:
+                continue
+            rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
+            resized = cv2.resize(rgb, (width, height))
+            tensors.append(torch.from_numpy(resized).float().permute(2, 0, 1) / 255.0)
+            valid_index.append(index)
+        results: FeatureBatch = [(np.zeros(1, dtype=np.float32), 0.0) for _ in crops]
+        if tensors:
+            batch = (torch.stack(tensors, dim=0) - self._mean) / self._std
+            with torch.no_grad():
+                embeddings = self._model(batch).cpu().numpy().astype(np.float32)
+            for row, index in enumerate(valid_index):
+                vector = embeddings[row]
+                norm = float(np.linalg.norm(vector))
+                if norm > 1e-8:
+                    vector = (vector / norm).astype(np.float32)
+                results[index] = (vector.astype(np.float32), 1.0)
+        return results
+
+
+def _merge_featurizer(
+    feature: str,
+    *,
+    cnn_backbone: str,
+    num_threads: int,
+    osnet_repo: str = _OSNET_DEFAULT_REPO,
+    osnet_weight_file: str = _OSNET_DEFAULT_FILE,
+) -> Callable[[Sequence[np.ndarray]], FeatureBatch]:
+    if feature == "osnet":
+        return _OsnetFeaturizer(osnet_repo, osnet_weight_file, num_threads=num_threads)
+    return _make_featurizer(feature, cnn_backbone=cnn_backbone, num_threads=num_threads)
 
 
 @dataclass
@@ -296,6 +379,8 @@ def merge_pack(
     repo_root: Path,
     feature: str = "torso",
     cnn_backbone: str = "mobilenet_v3_small",
+    osnet_repo: str = _OSNET_DEFAULT_REPO,
+    osnet_weight_file: str = _OSNET_DEFAULT_FILE,
     num_threads: int = 4,
     stride: int = 3,
     min_valid_fraction: float = 0.10,
@@ -307,7 +392,13 @@ def merge_pack(
     features_cache: Optional[Dict[str, Dict[int, List[Tuple[int, np.ndarray]]]]] = None,
 ) -> Dict[str, Any]:
     manifest = _load_manifest(manifest_json)
-    featurizer = _make_featurizer(feature, cnn_backbone=cnn_backbone, num_threads=num_threads)
+    featurizer = _merge_featurizer(
+        feature,
+        cnn_backbone=cnn_backbone,
+        num_threads=num_threads,
+        osnet_repo=osnet_repo,
+        osnet_weight_file=osnet_weight_file,
+    )
     records = _build_track_records(
         manifest,
         repo_root=repo_root,
@@ -354,8 +445,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--manifest-json", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
-    parser.add_argument("--feature", choices=["torso", "cnn"], default="torso")
+    parser.add_argument("--feature", choices=["torso", "cnn", "osnet"], default="torso")
     parser.add_argument("--cnn-backbone", default="mobilenet_v3_small")
+    parser.add_argument("--osnet-repo", default=_OSNET_DEFAULT_REPO)
+    parser.add_argument("--osnet-weight-file", default=_OSNET_DEFAULT_FILE)
     parser.add_argument("--num-threads", type=int, default=4)
     parser.add_argument("--stride", type=int, default=3)
     parser.add_argument("--min-track-frames", type=int, default=5)
@@ -374,6 +467,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         repo_root=args.repo_root,
         feature=str(args.feature),
         cnn_backbone=str(args.cnn_backbone),
+        osnet_repo=str(args.osnet_repo),
+        osnet_weight_file=str(args.osnet_weight_file),
         num_threads=int(args.num_threads),
         stride=int(args.stride),
         min_track_frames=int(args.min_track_frames),
