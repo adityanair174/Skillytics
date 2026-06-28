@@ -6,14 +6,14 @@ tags:
 - skillytics
 - brain
 - index
-decision_page_count: 10
+decision_page_count: 12
 run_count: 18
 wiki_mirror_count: 9
 ---
 
 # Skillytics Brain Index
 
-- `decision_pages`: `10`
+- `decision_pages`: `12`
 - `pipeline_run_pages`: `18`
 - `rollup_pages`: `3`
 - `wiki_mirror_pages`: `9`
@@ -31,6 +31,8 @@ wiki_mirror_count: 9
 - [DEC-2026-04-20-BRAIN-FIRST Brain-First Decision Memory Contract](decisions/DEC-2026-04-20-brain-first-decision-memory.md)
 - [DEC-2026-06-13-CHECKERBOARD-INTRINSICS Checkerboard Fisheye Intrinsics And Near-Touchline Capture Gap](decisions/DEC-2026-06-13-checkerboard-intrinsics-and-touchline-capture-gap.md)
 - [DEC-2026-06-14-MINIMAP-REVIEW-OUTPUT Minimap Review Output And Promotion Gates](decisions/DEC-2026-06-14-minimap-review-output-and-promotion-gates.md)
+- [DEC-2026-06-20-FIXED-MOUNT-ARCH Fixed-Mount Deployment Architecture And Per-Game Drift Gate](decisions/DEC-2026-06-20-fixed-mount-architecture.md)
+- [DEC-2026-06-26-BALL-RES-TILING Ball Resolution And Finer-Tiling Audit](decisions/DEC-2026-06-26-ball-resolution-tiling-audit.md)
 
 ## Rollups
 
@@ -75,4 +77,4 @@ wiki_mirror_count: 9
 
 ## 2026-06-14T15:41:27.408901+00:00 | index-refresh
 
-- Indexed `10` decision pages, `18` run pages, and `9` wiki mirrors.
+- Indexed `12` decision pages, `18` run pages, and `9` wiki mirrors.

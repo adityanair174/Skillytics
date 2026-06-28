@@ -1,0 +1,60 @@
+<svg width="680" viewBox="0 0 680 516" role="img" xmlns="http://www.w3.org/2000/svg">
+<title>Fixed-mount football analytics pipeline concept</title>
+<desc>End-to-end flow from a fixed ground camera through cloud calibration drift-checking to delivered stats, marking which stages are already built versus still to build.</desc>
+<style>
+.th{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;font-weight:500}
+.ts{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:12px;font-weight:400;fill:#5b6068}
+.c-green rect,rect.c-green{fill:#E6F4EA;stroke:#2E7D46;stroke-width:1}
+.c-green .th{fill:#1E5631}
+.c-green .ts{fill:#3a7d52}
+.c-amber rect,rect.c-amber{fill:#FBEFD6;stroke:#C77800;stroke-width:1}
+.c-amber .th{fill:#7A4F01}
+.c-amber .ts{fill:#9a6a12}
+</style>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+
+<rect class="c-green" x="230" y="14" width="13" height="13" rx="3"/>
+<text class="ts" x="248" y="24" text-anchor="start">built &amp; validated</text>
+<rect class="c-amber" x="372" y="14" width="13" height="13" rx="3"/>
+<text class="ts" x="390" y="24" text-anchor="start">to build</text>
+
+<g class="c-green"><rect x="80" y="44" width="160" height="44" rx="8"/><text class="th" x="160" y="62" text-anchor="middle">Fixed camera</text><text class="ts" x="160" y="77" text-anchor="middle">records the match</text></g>
+<g class="c-amber"><rect x="290" y="44" width="150" height="44" rx="8"/><text class="th" x="365" y="62" text-anchor="middle">Upload to cloud</text><text class="ts" x="365" y="77" text-anchor="middle">over ground wifi</text></g>
+<g class="c-green"><rect x="512" y="44" width="128" height="44" rx="8"/><text class="th" x="576" y="62" text-anchor="middle">One-time clicks</text><text class="ts" x="576" y="77" text-anchor="middle">once per ground</text></g>
+
+<path d="M240,66 L290,66" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M365,88 L365,118" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M576,88 L576,118" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+<g class="c-amber"><rect x="240" y="118" width="250" height="44" rx="8"/><text class="th" x="365" y="136" text-anchor="middle">Cloud job · select ground</text><text class="ts" x="365" y="151" text-anchor="middle">operator picks the venue</text></g>
+<g class="c-amber"><rect x="512" y="118" width="128" height="44" rx="8"/><text class="th" x="576" y="136" text-anchor="middle">Ground registry</text><text class="ts" x="576" y="151" text-anchor="middle">dims + calib</text></g>
+<path d="M512,140 L490,140" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M365,162 L365,192" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+<g class="c-amber"><rect x="240" y="192" width="250" height="44" rx="8"/><text class="th" x="365" y="210" text-anchor="middle">Drift gate</text><text class="ts" x="365" y="225" text-anchor="middle">compare vs stored frame</text></g>
+
+<path d="M365,236 L365,254" fill="none" stroke="#8a8f98" stroke-width="1.5"/>
+<path d="M142,254 L534,254" fill="none" stroke="#8a8f98" stroke-width="1.5"/>
+<path d="M142,254 L142,270" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M338,254 L338,270" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M534,254 L534,270" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+<g class="c-amber"><rect x="56" y="270" width="172" height="46" rx="8"/><text class="th" x="142" y="289" text-anchor="middle">Reuse calibration</text><text class="ts" x="142" y="304" text-anchor="middle">camera stable</text></g>
+<g class="c-amber"><rect x="252" y="270" width="172" height="46" rx="8"/><text class="th" x="338" y="289" text-anchor="middle">Auto-correct</text><text class="ts" x="338" y="304" text-anchor="middle">small drift</text></g>
+<g class="c-amber"><rect x="448" y="270" width="172" height="46" rx="8"/><text class="th" x="534" y="289" text-anchor="middle">Flag for re-click</text><text class="ts" x="534" y="304" text-anchor="middle">camera knocked</text></g>
+
+<path d="M534,270 L534,176 L576,176 L576,162" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+<text class="ts" x="544" y="210" text-anchor="start">re-click</text>
+
+<path d="M142,316 L142,334 L220,334 L220,350" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M338,316 L338,350" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+<g class="c-amber"><rect x="140" y="350" width="260" height="44" rx="8"/><text class="th" x="270" y="368" text-anchor="middle">Proceed with calibration</text><text class="ts" x="270" y="383" text-anchor="middle">feeds the pipeline</text></g>
+<path d="M270,394 L270,412 L142,412 L142,430" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+<g class="c-green"><rect x="56" y="430" width="172" height="46" rx="8"/><text class="th" x="142" y="449" text-anchor="middle">Detector + tracker</text><text class="ts" x="142" y="464" text-anchor="middle">rf-detr, byte-track</text></g>
+<g class="c-green"><rect x="252" y="430" width="172" height="46" rx="8"/><text class="th" x="338" y="449" text-anchor="middle">Minimap projection</text><text class="ts" x="338" y="464" text-anchor="middle">field coordinates</text></g>
+<g class="c-amber"><rect x="448" y="430" width="172" height="46" rx="8"/><text class="th" x="534" y="449" text-anchor="middle">Stats to the app</text><text class="ts" x="534" y="464" text-anchor="middle">distance, heatmaps</text></g>
+<path d="M228,453 L252,453" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+<path d="M424,453 L448,453" fill="none" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arrow)"/>
+</svg>
