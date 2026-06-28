@@ -63,6 +63,14 @@ def compare_gt_pack_summaries(
             base["longest_visible_miss_streak_labeled_frames"]
         )
         fp_delta = float(cand["non_visible_false_positive_rate"]) - float(base["non_visible_false_positive_rate"])
+        iou25_delta = float(cand.get("iou_at_0_25_recall", 0.0)) - float(base.get("iou_at_0_25_recall", 0.0))
+        iou50_delta = float(cand.get("iou_at_0_50_recall", 0.0)) - float(base.get("iou_at_0_50_recall", 0.0))
+        oof_fp_delta = int(cand.get("out_of_frame_false_positive_frames", 0)) - int(
+            base.get("out_of_frame_false_positive_frames", 0)
+        )
+        occluded_fp_delta = int(cand.get("occluded_false_positive_frames", 0)) - int(
+            base.get("occluded_false_positive_frames", 0)
+        )
         delta = {
             "clip_id": clip_id,
             "label": str(cand.get("label", base.get("label", clip_id))),
@@ -77,6 +85,18 @@ def compare_gt_pack_summaries(
             "baseline_non_visible_false_positive_rate": float(base["non_visible_false_positive_rate"]),
             "candidate_non_visible_false_positive_rate": float(cand["non_visible_false_positive_rate"]),
             "non_visible_false_positive_rate_delta": fp_delta,
+            "baseline_iou_at_0_25_recall": float(base.get("iou_at_0_25_recall", 0.0)),
+            "candidate_iou_at_0_25_recall": float(cand.get("iou_at_0_25_recall", 0.0)),
+            "iou_at_0_25_recall_delta": iou25_delta,
+            "baseline_iou_at_0_50_recall": float(base.get("iou_at_0_50_recall", 0.0)),
+            "candidate_iou_at_0_50_recall": float(cand.get("iou_at_0_50_recall", 0.0)),
+            "iou_at_0_50_recall_delta": iou50_delta,
+            "baseline_out_of_frame_false_positive_frames": int(base.get("out_of_frame_false_positive_frames", 0)),
+            "candidate_out_of_frame_false_positive_frames": int(cand.get("out_of_frame_false_positive_frames", 0)),
+            "out_of_frame_false_positive_frames_delta": oof_fp_delta,
+            "baseline_occluded_false_positive_frames": int(base.get("occluded_false_positive_frames", 0)),
+            "candidate_occluded_false_positive_frames": int(cand.get("occluded_false_positive_frames", 0)),
+            "occluded_false_positive_frames_delta": occluded_fp_delta,
         }
         clip_deltas.append(delta)
 
@@ -91,6 +111,12 @@ def compare_gt_pack_summaries(
     baseline_mean = float(baseline.get("visible_recall_stats", {}).get("mean", 0.0))
     candidate_mean = float(candidate.get("visible_recall_stats", {}).get("mean", 0.0))
     mean_delta = candidate_mean - baseline_mean
+    baseline_micro = baseline.get("micro_metrics", {})
+    candidate_micro = candidate.get("micro_metrics", {})
+    baseline_iou50 = float(baseline_micro.get("iou_at_0_50_recall", 0.0))
+    candidate_iou50 = float(candidate_micro.get("iou_at_0_50_recall", 0.0))
+    baseline_oof_fp = int(baseline_micro.get("out_of_frame_false_positive_frames", 0))
+    candidate_oof_fp = int(candidate_micro.get("out_of_frame_false_positive_frames", 0))
     anchor_mean_delta = (
         sum(primary_anchor_improvements) / len(primary_anchor_improvements) if primary_anchor_improvements else 0.0
     )
@@ -111,6 +137,10 @@ def compare_gt_pack_summaries(
         "baseline_visible_recall_mean": baseline_mean,
         "candidate_visible_recall_mean": candidate_mean,
         "visible_recall_mean_delta": mean_delta,
+        "baseline_micro_metrics": baseline_micro,
+        "candidate_micro_metrics": candidate_micro,
+        "micro_iou_at_0_50_recall_delta": candidate_iou50 - baseline_iou50,
+        "out_of_frame_false_positive_frames_delta": candidate_oof_fp - baseline_oof_fp,
         "anchor_pair_visible_recall_mean_delta": anchor_mean_delta,
         "same_family_holdout_visible_recall_mean_delta": holdout_mean_delta,
         "regressed_clip_ids": regressions,
@@ -125,6 +155,10 @@ def _print_summary(summary: Dict[str, Any]) -> None:
         f"visible_recall_mean_delta={summary['visible_recall_mean_delta']:+.3f} "
         f"anchor_pair_delta={summary['anchor_pair_visible_recall_mean_delta']:+.3f} "
         f"same_family_holdout_delta={summary['same_family_holdout_visible_recall_mean_delta']:+.3f}"
+    )
+    print(
+        f"micro_iou50_delta={summary['micro_iou_at_0_50_recall_delta']:+.3f} "
+        f"oof_fp_delta={summary['out_of_frame_false_positive_frames_delta']:+d}"
     )
     print(f"advance_candidate={summary['decision']['advance_candidate']}")
     if summary["regressed_clip_ids"]:

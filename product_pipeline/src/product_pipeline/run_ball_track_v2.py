@@ -54,6 +54,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-draw-base-roi", action="store_true")
     parser.add_argument("--no-draw-active-search", action="store_true")
     parser.add_argument("--no-draw-trace", action="store_true")
+    parser.add_argument(
+        "--no-annotated-video",
+        action="store_true",
+        help="Skip annotated MP4 writing and emit only JSON artifacts.",
+    )
     return parser
 
 
@@ -139,7 +144,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         raise FileNotFoundError(f"Config JSON not found: {args.config_json}")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    local_output_path = args.output_dir / f"annotated_{args.run_tag}.mp4"
+    local_output_path = None if args.no_annotated_video else args.output_dir / f"annotated_{args.run_tag}.mp4"
     local_coco_json_path = args.output_dir / f"detections_coco_{args.run_tag}.json"
     local_meta_json_path = args.output_dir / f"detections_meta_{args.run_tag}.json"
 
@@ -151,11 +156,13 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
     frame_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
     frame_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
     input_frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-    writer = cv2.VideoWriter(str(local_output_path), fourcc, fps, (frame_width, frame_height))
-    if not writer.isOpened():
-        cap.release()
-        raise RuntimeError(f"Failed to open output video for writing: {local_output_path}")
+    writer = None
+    if local_output_path is not None:
+        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+        writer = cv2.VideoWriter(str(local_output_path), fourcc, fps, (frame_width, frame_height))
+        if not writer.isOpened():
+            cap.release()
+            raise RuntimeError(f"Failed to open output video for writing: {local_output_path}")
 
     config = load_ball_track_config(
         config_json=args.config_json,
@@ -188,34 +195,40 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         coco_data["images"].append(_coco_image(frame_index, frame_width, frame_height, args.input_video.stem))
 
         observation, debug = manager.step(frame, frame_index)
-        annotated = frame.copy()
 
-        if not args.no_draw_base_roi:
-            bx1, by1, bx2, by2 = [int(v) for v in debug["base_roi_xyxy"]]
-            cv2.rectangle(annotated, (bx1, by1), (bx2, by2), (0, 255, 255), 2)
-        if not args.no_draw_active_search and debug.get("active_search_xyxy") is not None:
-            sx1, sy1, sx2, sy2 = [int(v) for v in debug["active_search_xyxy"]]
-            cv2.rectangle(annotated, (sx1, sy1), (sx2, sy2), (255, 128, 0), 1)
+        annotated = None
+        if writer is not None:
+            annotated = frame.copy()
+            if not args.no_draw_base_roi:
+                bx1, by1, bx2, by2 = [int(v) for v in debug["base_roi_xyxy"]]
+                cv2.rectangle(annotated, (bx1, by1), (bx2, by2), (0, 255, 255), 2)
+            if not args.no_draw_active_search and debug.get("active_search_xyxy") is not None:
+                sx1, sy1, sx2, sy2 = [int(v) for v in debug["active_search_xyxy"]]
+                cv2.rectangle(annotated, (sx1, sy1), (sx2, sy2), (255, 128, 0), 1)
 
         if observation is not None:
             bbox_xyxy = np.asarray(observation.bbox_xyxy, dtype=np.float32)
-            color = (60, 220, 60) if observation.source == "detection" else (0, 165, 255)
-            x1, y1, x2, y2 = [int(v) for v in bbox_xyxy]
-            cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
-            if not args.no_draw_trace:
-                annotated = _draw_polyline(annotated, observation.trace_xy, color)
+            if annotated is not None:
+                color = (60, 220, 60) if observation.source == "detection" else (0, 165, 255)
+                x1, y1, x2, y2 = [int(v) for v in bbox_xyxy]
+                cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
+                if not args.no_draw_trace:
+                    annotated = _draw_polyline(annotated, observation.trace_xy, color)
 
-            label = f"B#{observation.track_id} {observation.mode.value} {observation.source} {observation.score:.2f}"
-            cv2.putText(
-                annotated,
-                label,
-                (x1, max(20, y1 - 8)),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.55,
-                color,
-                2,
-                lineType=cv2.LINE_AA,
-            )
+                label = (
+                    f"B#{observation.track_id} {observation.mode.value} "
+                    f"{observation.source} {observation.score:.2f}"
+                )
+                cv2.putText(
+                    annotated,
+                    label,
+                    (x1, max(20, y1 - 8)),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.55,
+                    color,
+                    2,
+                    lineType=cv2.LINE_AA,
+                )
 
             bbox_xywh = xyxy_to_xywh(bbox_xyxy)
             coco_data["annotations"].append(
@@ -239,11 +252,13 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
             )
             next_annotation_id += 1
 
-        writer.write(annotated)
+        if writer is not None and annotated is not None:
+            writer.write(annotated)
         frame_index += 1
 
     cap.release()
-    writer.release()
+    if writer is not None:
+        writer.release()
 
     with local_coco_json_path.open("w", encoding="utf-8") as f:
         json.dump(coco_data, f, indent=2)
@@ -254,7 +269,8 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
 
     meta = {
         "input_video": str(args.input_video),
-        "annotated_video": str(local_output_path),
+        "annotated_video": str(local_output_path) if local_output_path is not None else "",
+        "annotated_video_enabled": bool(local_output_path is not None),
         "coco_json": str(local_coco_json_path),
         "fps": fps,
         "frame_width": frame_width,
@@ -279,7 +295,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     meta = run(args)
-    print(f"Saved annotated video: {meta['annotated_video']}")
+    if meta.get("annotated_video_enabled", True):
+        print(f"Saved annotated video: {meta['annotated_video']}")
+    else:
+        print("Skipped annotated video")
     print(f"Saved COCO JSON: {meta['coco_json']}")
     print(f"Coverage ratio: {meta['coverage_ratio']:.3f}")
     return 0

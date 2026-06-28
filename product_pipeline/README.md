@@ -12,6 +12,8 @@ Scope:
 Experimental additive path:
 - single-camera tiled ball tracker with explicit occlusion/reacquire state machine
 - entrypoint: `python -m product_pipeline.run_ball_track_v2`
+- high-res ball tracker validation lane for the June 27 full-sensor capture:
+  [HIGHRES_BALL_TRACKER_VALIDATION.md](/Users/adityanair/Dev/skillytics/product_pipeline/HIGHRES_BALL_TRACKER_VALIDATION.md)
 
 Out of scope:
 - Stitching pipeline

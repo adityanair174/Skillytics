@@ -9,6 +9,8 @@ def test_resolve_preset_names_defaults_to_all_presets():
         "continuity",
         "hybrid_fallback",
         "hybrid_moderate",
+        "hybrid_moderate_finer_tiling_4k",
+        "hybrid_moderate_finer_tiling_4x8",
         "wider_search",
         "aggressive_reacquire",
     ]

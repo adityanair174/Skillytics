@@ -89,3 +89,19 @@ def test_clip_specs_for_benchmark_keeps_legacy_set_available():
 
     assert len(specs) == 3
     assert specs[0].clip_id == "cam1_canonical_jan19"
+
+
+def test_clip_specs_for_highres_ball_benchmark_v1():
+    specs = clip_specs_for_benchmark("highres_ball_benchmark_v1")
+
+    assert len(specs) == 6
+    assert [spec.clip_id for spec in specs[:2]] == [
+        "highres_cam0_cone_fp_3m11",
+        "highres_cam1_cone_fp_3m11",
+    ]
+    assert specs[-1].clip_id == "highres_cam1_far_clutter_7m14"
+    assert {spec.scenario for spec in specs} == {
+        "cone_false_positive_stress",
+        "far_clean",
+        "far_clutter",
+    }
