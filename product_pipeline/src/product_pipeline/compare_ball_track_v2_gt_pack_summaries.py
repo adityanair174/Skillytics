@@ -13,6 +13,14 @@ PRIMARY_CLIP_IDS = {
     "jan19_g2_cam1",
 }
 
+# A candidate may not advance if it inflates the non-visible (out-of-frame +
+# occluded) false-positive rate beyond this absolute increase over baseline.
+# Recall gains must not come at the cost of painting "ghost balls" when the ball
+# is genuinely absent. Tuned against the phase2g+4x8 run, where recall rose
+# +0.194 but the non-visible FP rate jumped ~0.07 -> ~0.50 and the recall-only
+# gate still said advance_candidate=True.
+MAX_NON_VISIBLE_FP_RATE_INCREASE = 0.10
+
 
 def _load_json(path: Path) -> Dict[str, Any]:
     with path.open("r", encoding="utf-8") as f:
@@ -117,6 +125,9 @@ def compare_gt_pack_summaries(
     candidate_iou50 = float(candidate_micro.get("iou_at_0_50_recall", 0.0))
     baseline_oof_fp = int(baseline_micro.get("out_of_frame_false_positive_frames", 0))
     candidate_oof_fp = int(candidate_micro.get("out_of_frame_false_positive_frames", 0))
+    baseline_nv_fp_rate = float(baseline_micro.get("non_visible_false_positive_rate", 0.0))
+    candidate_nv_fp_rate = float(candidate_micro.get("non_visible_false_positive_rate", 0.0))
+    nv_fp_rate_delta = candidate_nv_fp_rate - baseline_nv_fp_rate
     anchor_mean_delta = (
         sum(primary_anchor_improvements) / len(primary_anchor_improvements) if primary_anchor_improvements else 0.0
     )
@@ -124,11 +135,18 @@ def compare_gt_pack_summaries(
         sum(primary_holdout_improvements) / len(primary_holdout_improvements) if primary_holdout_improvements else 0.0
     )
 
+    false_positive_non_regression = bool(nv_fp_rate_delta <= MAX_NON_VISIBLE_FP_RATE_INCREASE)
     decision = {
         "anchor_pair_improved": bool(anchor_mean_delta > 0.0),
         "same_family_holdout_non_regression": bool(holdout_mean_delta >= -0.01),
         "full_pack_mean_non_regression": bool(mean_delta >= -0.01),
-        "advance_candidate": bool(anchor_mean_delta > 0.0 and holdout_mean_delta >= -0.01 and mean_delta >= -0.01),
+        "false_positive_non_regression": false_positive_non_regression,
+        "advance_candidate": bool(
+            anchor_mean_delta > 0.0
+            and holdout_mean_delta >= -0.01
+            and mean_delta >= -0.01
+            and false_positive_non_regression
+        ),
     }
 
     return {
@@ -141,6 +159,9 @@ def compare_gt_pack_summaries(
         "candidate_micro_metrics": candidate_micro,
         "micro_iou_at_0_50_recall_delta": candidate_iou50 - baseline_iou50,
         "out_of_frame_false_positive_frames_delta": candidate_oof_fp - baseline_oof_fp,
+        "baseline_non_visible_false_positive_rate": baseline_nv_fp_rate,
+        "candidate_non_visible_false_positive_rate": candidate_nv_fp_rate,
+        "non_visible_false_positive_rate_delta": nv_fp_rate_delta,
         "anchor_pair_visible_recall_mean_delta": anchor_mean_delta,
         "same_family_holdout_visible_recall_mean_delta": holdout_mean_delta,
         "regressed_clip_ids": regressions,
@@ -158,9 +179,13 @@ def _print_summary(summary: Dict[str, Any]) -> None:
     )
     print(
         f"micro_iou50_delta={summary['micro_iou_at_0_50_recall_delta']:+.3f} "
-        f"oof_fp_delta={summary['out_of_frame_false_positive_frames_delta']:+d}"
+        f"oof_fp_delta={summary['out_of_frame_false_positive_frames_delta']:+d} "
+        f"non_visible_fp_rate_delta={summary['non_visible_false_positive_rate_delta']:+.3f}"
     )
-    print(f"advance_candidate={summary['decision']['advance_candidate']}")
+    print(
+        f"fp_non_regression={summary['decision']['false_positive_non_regression']} "
+        f"advance_candidate={summary['decision']['advance_candidate']}"
+    )
     if summary["regressed_clip_ids"]:
         print(f"regressed_clips={','.join(summary['regressed_clip_ids'])}")
 
