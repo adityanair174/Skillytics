@@ -38,6 +38,7 @@ VIDEO_ROOT = Path.home() / "Desktop/Footy-videos-Adi/test_videos/paired_benchmar
 NON_VISIBLE = {"occluded", "out_of_frame"}
 # Preference order for which run's detections to audit (highest recall first).
 COCO_PREFERENCE = [
+    ("paired_benchmark_v2_phase2g_finer_tiling_4x8_exit_gate", "finer_tiling_4x8_phase2g_exit_gate"),
     ("paired_benchmark_v2_phase2g_finer_tiling_4x8", "finer_tiling_4x8"),
     ("paired_benchmark_v2", "hybrid_moderate"),
 ]
