@@ -77,6 +77,13 @@ def _near(a: Tuple[float, float], b: Tuple[float, float], tol: float) -> bool:
     return abs(a[0] - b[0]) <= tol and abs(a[1] - b[1]) <= tol
 
 
+def _load_static_classifications(review_pack: Path) -> List[Dict[str, Any]]:
+    path = review_pack / "static_object_classifications.json"
+    if not path.exists():
+        return []
+    return json.loads(path.read_text()).get("classifications", [])
+
+
 def export(
     review_pack: Path,
     runs_root: Path,
@@ -88,6 +95,7 @@ def export(
     manifest = json.loads((review_pack / "manifest.json").read_text())
     decisions = json.loads((review_pack / "decisions.json").read_text())["decisions"]
     rows = {f"{r['clip']}:{r['frame_index']}": r for r in manifest["rows_sorted_by_score"]}
+    static_classifications = _load_static_classifications(review_pack)
 
     # Group verdicts by clip.
     not_ball: Dict[str, List[Dict[str, Any]]] = {}
@@ -136,11 +144,44 @@ def export(
             points, StaticObjectFilterConfig(min_frame_span_fraction=0.0)
         )
         confirmed_centers: List[Tuple[float, float]] = list(sideline_locs.get(clip, []))
+        not_ball_centers: List[Tuple[float, float]] = []
+        for entry in static_classifications:
+            if entry.get("clip") != clip:
+                continue
+            center = (float(entry["center_xy"][0]), float(entry["center_xy"][1]))
+            if entry.get("verdict") == "ball":
+                confirmed_centers.append(center)
+            elif entry.get("verdict") == "not_ball":
+                not_ball_centers.append(center)
+
         clip_unresolved: List[Dict[str, Any]] = []
+        confirmed_objects: List[Dict[str, Any]] = []
         for cluster in clusters:
             center = (cluster["center_xy"][0], cluster["center_xy"][1])
             if any(_near(center, s, CONFIRMED_BALL_MATCH_PX) for s in confirmed_centers):
                 confirmed_centers.append(center)
+                # A confirmed static ball is physically present for its whole
+                # active window, detected or not — record its window and a
+                # representative bbox so every exported frame in the window
+                # gets a positive annotation (an unannotated visible ball
+                # would teach the detector to ignore balls).
+                member_whs = [
+                    (a["bbox"][2], a["bbox"][3])
+                    for a in annotations
+                    if _near(_center(a["bbox"]), center, CONFIRMED_BALL_MATCH_PX)
+                ]
+                member_whs.sort()
+                med_w, med_h = member_whs[len(member_whs) // 2] if member_whs else (12.0, 12.0)
+                confirmed_objects.append(
+                    {
+                        "center": center,
+                        "first_frame": cluster["first_frame"],
+                        "last_frame": cluster["last_frame"],
+                        "bbox_wh": (float(med_w), float(med_h)),
+                    }
+                )
+            elif any(_near(center, s, CONFIRMED_BALL_MATCH_PX) for s in not_ball_centers):
+                pass  # human-classified not-a-ball: safe negative, no quarantine
             else:
                 clip_unresolved.append(cluster)
                 unresolved_clusters.append({"clip": clip, **cluster})
@@ -172,10 +213,27 @@ def export(
                 cv2.imwrite(str(out_dir / crop_rel), frame[top:bottom, left:right])
 
                 frame_dets = dets_by_frame.get(frame_index, [])
-                positives = [
-                    a for a in frame_dets
-                    if any(_near(_center(a["bbox"]), c, CONFIRMED_BALL_MATCH_PX) for c in confirmed_centers)
-                ]
+                # Positive ball annotations for this frame: prefer the actual
+                # detection bbox when the confirmed ball was detected here;
+                # otherwise synthesize from the cluster's location/size for
+                # any confirmed object whose active window covers this frame.
+                positives: List[Dict[str, Any]] = []
+                for obj in confirmed_objects:
+                    if not (obj["first_frame"] <= frame_index <= obj["last_frame"]):
+                        continue
+                    det = next(
+                        (a for a in frame_dets
+                         if _near(_center(a["bbox"]), obj["center"], CONFIRMED_BALL_MATCH_PX)),
+                        None,
+                    )
+                    if det is not None:
+                        positives.append({"bbox": det["bbox"], "synthesized": False})
+                    else:
+                        cx_o, cy_o = obj["center"]
+                        bw, bh = obj["bbox_wh"]
+                        positives.append(
+                            {"bbox": [cx_o - bw / 2, cy_o - bh / 2, bw, bh], "synthesized": True}
+                        )
                 has_unresolved = any(
                     any(_near(_center(a["bbox"]), c, CONFIRMED_BALL_MATCH_PX) for c in unresolved_centers)
                     for a in frame_dets
@@ -203,15 +261,16 @@ def export(
                             "frame_index": frame_index,
                         }
                     )
-                    for ann in positives:
+                    for pos in positives:
                         coco_annotations.append(
                             {
                                 "id": len(coco_annotations) + 1,
                                 "image_id": image_id,
                                 "category_id": 1,
-                                "bbox": [float(v) for v in ann["bbox"]],
-                                "area": float(ann["bbox"][2] * ann["bbox"][3]),
+                                "bbox": [float(v) for v in pos["bbox"]],
+                                "area": float(pos["bbox"][2] * pos["bbox"][3]),
                                 "iscrowd": 0,
+                                "synthesized": bool(pos["synthesized"]),
                                 "note": "user-confirmed stationary (sideline) ball",
                             }
                         )
