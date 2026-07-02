@@ -43,11 +43,20 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 @dataclass(frozen=True)
 class StaticObjectFilterConfig:
-    """Thresholds for declaring a detection cluster a stationary object."""
+    """Thresholds for declaring a detection cluster a stationary object.
+
+    ``min_frame_span_fraction`` guards against killing the real match ball at
+    rest: a kickoff/free-kick ball can sit still for 10-30s (validated on
+    qf1: 331/359-frame bursts, GT visible throughout), while a genuine dead
+    ball stays static for most of the clip (observed 65-99% span). A cluster
+    is static only if its span also covers at least this fraction of the
+    observed frame range.
+    """
 
     cell_px: int = 12
     min_hits: int = 8
     min_frame_span: int = 300
+    min_frame_span_fraction: float = 0.5
     max_position_span_px: float = 8.0
 
 
@@ -62,9 +71,15 @@ def find_static_point_indices(
     annotations and fused ball timelines alike.
     """
     cells: Dict[Tuple[int, int], List[int]] = {}
-    for idx, (cx, cy, _frame) in enumerate(points):
+    all_frames: List[int] = []
+    for idx, (cx, cy, frame) in enumerate(points):
         key = (round(cx / config.cell_px), round(cy / config.cell_px))
         cells.setdefault(key, []).append(idx)
+        all_frames.append(frame)
+    observed_range = (max(all_frames) - min(all_frames)) if all_frames else 0
+    required_span = max(
+        config.min_frame_span, int(config.min_frame_span_fraction * observed_range)
+    )
 
     static_indices: Set[int] = set()
     clusters: List[Dict[str, Any]] = []
@@ -73,16 +88,19 @@ def find_static_point_indices(
             continue
         xs = [points[i][0] for i in members]
         ys = [points[i][1] for i in members]
-        frames = [points[i][2] for i in members]
+        frames = sorted(points[i][2] for i in members)
         position_span = max(max(xs) - min(xs), max(ys) - min(ys))
-        frame_span = max(frames) - min(frames)
-        if position_span <= config.max_position_span_px and frame_span >= config.min_frame_span:
+        frame_span = frames[-1] - frames[0]
+        if position_span <= config.max_position_span_px and frame_span >= required_span:
             static_indices.update(members)
             clusters.append(
                 {
                     "center_xy": [round(sum(xs) / len(xs), 1), round(sum(ys) / len(ys), 1)],
                     "hits": len(members),
                     "frame_span": int(frame_span),
+                    "first_frame": int(frames[0]),
+                    "median_frame": int(frames[len(frames) // 2]),
+                    "last_frame": int(frames[-1]),
                     "position_span_px": round(float(position_span), 2),
                 }
             )

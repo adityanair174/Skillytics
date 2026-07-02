@@ -32,6 +32,27 @@ def test_brief_stationary_ball_kept():
     assert clusters == []
 
 
+def test_resting_match_ball_burst_kept():
+    # qf1 regression: ball at rest for ~12s (an intense detection burst early
+    # in the clip) must NOT be classified static — a dead ball spans most of
+    # the clip, a resting match ball does not.
+    rest_burst = [(800.0, 500.0, i) for i in range(0, 330, 10)]  # 33 hits, span 329
+    rest_of_clip = _moving_points(30, start_frame=400)
+    late_play = [(1500.0, 900.0 + 6.0 * i, 1300 + i) for i in range(10)]
+    static_idx, clusters = find_static_point_indices(rest_burst + rest_of_clip + late_play)
+    assert static_idx == set()  # observed range ~1310 -> required span 655 > 329
+    assert clusters == []
+
+
+def test_cluster_info_includes_frame_window():
+    static = [(500.0, 400.0, i * 15) for i in range(60)]  # span 885
+    _, clusters = find_static_point_indices(static + _moving_points(10))
+    assert len(clusters) == 1
+    assert clusters[0]["first_frame"] == 0
+    assert clusters[0]["last_frame"] == 885
+    assert 0 < clusters[0]["median_frame"] < 885
+
+
 def test_sparse_static_below_min_hits_kept():
     sparse = [(300.0, 300.0, i * 200) for i in range(5)]  # long span, only 5 hits
     static_idx, _ = find_static_point_indices(sparse)
