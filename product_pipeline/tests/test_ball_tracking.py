@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from product_pipeline.ball_tracking import fuse_ball_timelines
+from product_pipeline.io_models import FieldSpec
 
 
 def test_fuse_picks_higher_confidence():
@@ -149,3 +150,42 @@ def test_fuse_pick_consistent_unit():
     assert _fuse_pick_consistent(L, R_far, np.array([10.0, 10.0]), 1, 1.5, 2.0, 8)["camera_id"] == "left"
     # disagree but no recent trajectory -> fall back to higher score
     assert _fuse_pick_consistent(L, R_far, None, 1, 1.5, 2.0, 8)["camera_id"] == "right"
+
+
+def test_fuse_rejects_low_score_prediction_clamped_to_field_edge():
+    left = {"frames": [
+        {
+            "frame_index": 0,
+            "camera_id": "left",
+            "ball_detected": True,
+            "ball_xy_m": [36.8, 10.0],
+            "score": 0.74,
+            "source": "detection",
+        },
+        {
+            "frame_index": 1,
+            "camera_id": "left",
+            "ball_detected": True,
+            "ball_xy_m": [37.25, 10.4],
+            "score": 0.22,
+            "source": "prediction",
+        },
+    ]}
+    right = {"frames": [
+        {"frame_index": 0, "camera_id": "right", "ball_detected": False},
+        {"frame_index": 1, "camera_id": "right", "ball_detected": False},
+    ]}
+
+    timeline = fuse_ball_timelines(
+        left_ball=left,
+        right_ball=right,
+        alignment_left_start=0,
+        alignment_right_start=0,
+        aligned_frames=2,
+        interpolate_max_gap=0,
+        field_spec=FieldSpec(length_m=37.25, width_m=27.75),
+    )
+
+    assert timeline[0]["ball_detected"] is True
+    assert timeline[1]["ball_detected"] is False
+    assert timeline[1]["source"] == "rejected_edge_prediction"

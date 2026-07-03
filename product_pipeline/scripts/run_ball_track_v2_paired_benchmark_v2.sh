@@ -23,6 +23,8 @@ CONFIG_JSON="${PRODUCT_ROOT}/configs/ball_track_v2.hybrid_moderate.json"
 RUN_TAG="hybrid_moderate"
 MODEL_NAME="rfdetr-base"
 NO_ANNOTATED_VIDEO=0
+START_FRAME=""
+MAX_FRAMES=""
 DRY_RUN=0
 SKIP_EXISTING=1
 PREPARE_MISSING=1
@@ -44,6 +46,8 @@ Options:
   --model-name NAME       RF-DETR model name. Default: ${MODEL_NAME}
   --no-annotated-video    Skip annotated MP4 output and emit only JSON artifacts.
   --clip-id ID            Restrict to one clip id. Repeat to run multiple.
+  --start-frame N         Start processing at source frame N.
+  --max-frames N          Process at most N frames.
   --dry-run               Print commands without running them.
   --no-skip-existing      Re-run clips even if outputs already exist.
   --no-prepare-missing    Fail if a trimmed benchmark clip is missing.
@@ -86,6 +90,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --clip-id)
       FILTER_CLIP_IDS+=("$2")
+      shift 2
+      ;;
+    --start-frame)
+      START_FRAME="$2"
+      shift 2
+      ;;
+    --max-frames)
+      MAX_FRAMES="$2"
       shift 2
       ;;
     --dry-run)
@@ -174,6 +186,12 @@ run_clip() {
   if [[ ${NO_ANNOTATED_VIDEO} -eq 1 ]]; then
     video_args+=(--no-annotated-video)
   fi
+  if [[ -n "${START_FRAME}" ]]; then
+    video_args+=(--start-frame "${START_FRAME}")
+  fi
+  if [[ -n "${MAX_FRAMES}" ]]; then
+    video_args+=(--max-frames "${MAX_FRAMES}")
+  fi
 
   bash "${SCRIPT_DIR}/run_ball_track_v2.sh" \
     --input-video "${input_video}" \
@@ -184,7 +202,7 @@ run_clip() {
     --config-json "${CONFIG_JSON}" \
     --no-draw-base-roi \
     --no-draw-active-search \
-    "${video_args[@]}"
+    ${video_args[@]+"${video_args[@]}"}
 
   "${PYTHON_EXEC}" -m product_pipeline.benchmark_ball_track_v2 \
     --meta-json "${meta_json}" \

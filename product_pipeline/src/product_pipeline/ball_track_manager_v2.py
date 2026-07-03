@@ -142,6 +142,13 @@ class BallTrackConfig:
     acquire_min_motion: float = 2.0
     trace_history: int = 45
 
+    # Optional continuity confirm gate (disabled by default; enable via experiment config JSON).
+    continuity_confirm_gate_enabled: bool = False
+    continuity_confirm_min_hits: int = 3
+    continuity_confirm_min_score: float = 0.85
+    continuity_confirm_max_jump_px: float = 90.0
+    continuity_confirm_predict_window: int = 2
+
 
 @dataclass
 class RoiDetection:
@@ -256,6 +263,7 @@ class BallTrackState:
     age: int = 0
     trace_xy: List[Tuple[float, float]] = field(default_factory=list)
     detection_history: List[DetectionPoint] = field(default_factory=list)
+    consecutive_high_score_hits: int = 0
 
 
 @dataclass
@@ -369,6 +377,8 @@ class BallTrackManagerV2:
             "frame_exit_full_frame_blocks": 0,
             "post_track_loss_broad_search_blocks": 0,
             "post_track_loss_high_conf_overrides": 0,
+            "continuity_jump_rejects": 0,
+            "continuity_score_streak_resets": 0,
             "max_local_half_w_px": float(self.config.local_roi_half_w_px),
             "max_local_half_h_px": float(self.config.local_roi_half_h_px),
         }
@@ -639,6 +649,7 @@ class BallTrackManagerV2:
                 )
                 for point in state.detection_history
             ],
+            consecutive_high_score_hits=int(state.consecutive_high_score_hits),
         )
 
     def _prune_recoverable_track(self, frame_index: int) -> None:
@@ -772,6 +783,61 @@ class BallTrackManagerV2:
             return None
         return self.state.center_xy + self.state.velocity_xy
 
+    def _continuity_gate_active(self) -> bool:
+        return bool(self.config.continuity_confirm_gate_enabled)
+
+    def _is_continuity_confirmed(self) -> bool:
+        if self.state is None:
+            return False
+        if not self._continuity_gate_active():
+            return self.state.hits >= self.config.min_confirm_hits
+        return (
+            self.state.hits >= self.config.min_confirm_hits
+            and len(self.state.detection_history) >= self.config.min_confirm_hits
+        )
+
+    def _track_meets_confirm_threshold(self) -> bool:
+        if self.state is None:
+            return False
+        return self.state.hits >= self.config.min_confirm_hits
+
+    def _predict_center_for_association(self) -> Optional[np.ndarray]:
+        if self.state is None:
+            return None
+        if (
+            self._continuity_gate_active()
+            and self._is_continuity_confirmed()
+            and len(self.state.detection_history) >= 2
+        ):
+            window = max(2, int(self.config.continuity_confirm_predict_window))
+            points = self.state.detection_history[-window:]
+            if len(points) >= 2:
+                last = points[-1]
+                prev = points[-2]
+                dt = max(1, int(last.frame_index - prev.frame_index))
+                velocity = (last.center_xy - prev.center_xy) / float(dt)
+                return last.center_xy + velocity
+        return self._predict_center()
+
+    def _update_high_score_streak(self, score: float) -> None:
+        if self.state is None or not self._continuity_gate_active():
+            return
+        if float(score) >= float(self.config.continuity_confirm_min_score):
+            self.state.consecutive_high_score_hits += 1
+        else:
+            if int(self.state.consecutive_high_score_hits) > 0:
+                self.stats["continuity_score_streak_resets"] += 1
+            self.state.consecutive_high_score_hits = 0
+
+    def _continuity_rejects_candidate(self, candidate: BallCandidate, predicted_center: np.ndarray) -> bool:
+        if not self._continuity_gate_active() or not self._is_continuity_confirmed():
+            return False
+        dist = float(np.linalg.norm(candidate.center_xy - predicted_center))
+        if dist > float(self.config.continuity_confirm_max_jump_px):
+            self.stats["continuity_jump_rejects"] += 1
+            return True
+        return False
+
     def _predicted_bbox(self) -> Optional[np.ndarray]:
         if self.state is None:
             return None
@@ -858,6 +924,8 @@ class BallTrackManagerV2:
         ranked: List[Tuple[float, BallCandidate]] = []
         for cand in candidates:
             dist = float(np.linalg.norm(cand.center_xy - predicted_center))
+            if self._continuity_rejects_candidate(cand, predicted_center):
+                continue
             if dist > max_dist:
                 continue
             if dist > self.config.max_speed_px_per_frame * max(1, misses + 1):
@@ -1185,10 +1253,18 @@ class BallTrackManagerV2:
             age=age,
             trace_xy=trace_xy,
             detection_history=detection_history,
+            consecutive_high_score_hits=0,
         )
         self.next_track_id += 1
         self._append_trace()
         self._append_detection_history(frame_index, candidate)
+        if pending_context is not None and self._continuity_gate_active():
+            if float(pending_context.first_score) >= float(self.config.continuity_confirm_min_score):
+                self.state.consecutive_high_score_hits = int(pending_context.hits)
+            else:
+                self.state.consecutive_high_score_hits = 0
+        else:
+            self._update_high_score_streak(float(candidate.score))
         observation = self._build_observation(candidate.bbox_xyxy, candidate.score, "detection", candidate.tile_id, search_scope)
         self.pending_commit_context = None
         return observation
@@ -1212,6 +1288,7 @@ class BallTrackManagerV2:
         self.state.age += 1
         self._append_trace()
         self._append_detection_history(frame_index, candidate)
+        self._update_high_score_streak(float(candidate.score))
         return self._build_observation(
             candidate.bbox_xyxy,
             float(candidate.score),
@@ -1266,7 +1343,7 @@ class BallTrackManagerV2:
             center_xy=self.state.center_xy.copy(),
             size_wh=self.state.size_wh.copy(),
             trace_xy=list(self.state.trace_xy),
-            confirmed=bool(self.state.hits >= self.config.min_confirm_hits),
+            confirmed=bool(self._track_meets_confirm_threshold()),
             mode=self.state.mode,
             misses=int(self.state.misses),
         )
@@ -1283,6 +1360,8 @@ class BallTrackManagerV2:
         from_reacquire: bool,
         from_cold_start_full_frame: bool,
     ) -> int:
+        if self.config.continuity_confirm_gate_enabled and (from_reacquire or from_cold_start_full_frame):
+            return max(1, int(self.config.continuity_confirm_min_hits))
         if from_cold_start_full_frame:
             return max(
                 int(self.config.fallback_probation_frames),
@@ -1305,6 +1384,8 @@ class BallTrackManagerV2:
     ) -> bool:
         if from_full_frame:
             return True
+        if self.config.continuity_confirm_gate_enabled:
+            return bool(from_reacquire)
         if not self.config.strict_no_ball_gate_enabled:
             return False
         if from_cold_start_full_frame:
@@ -1331,7 +1412,7 @@ class BallTrackManagerV2:
         }
 
         active = self.state is not None and self.state.misses <= self.config.max_possession_gap
-        predicted_center = self._predict_center() if active else None
+        predicted_center = self._predict_center_for_association() if active else None
         predicted_frame_exit = self._track_likely_exiting_frame(predicted_center) if predicted_center is not None else False
         observation: Optional[BallTrackObservation] = None
         selected: Optional[BallCandidate] = None
@@ -1512,7 +1593,7 @@ class BallTrackManagerV2:
                 observation = None
         elif (
             self.state is not None
-            and self.state.hits >= self.config.min_confirm_hits
+            and self._track_meets_confirm_threshold()
             and self.state.confidence >= self.config.min_conf_for_prediction
             and self.state.misses < self.config.max_prediction_gap
         ):
@@ -1528,7 +1609,7 @@ class BallTrackManagerV2:
                 )
         elif (
             self.state is not None
-            and self.state.hits >= self.config.min_confirm_hits
+            and self._track_meets_confirm_threshold()
             and self.state.confidence >= self.config.min_conf_for_possession
             and self.state.misses < self.config.max_possession_gap
             and self._recent_speed() <= self.config.possession_max_recent_speed_px

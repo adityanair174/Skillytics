@@ -682,6 +682,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             alignment_left_start=alignment.left_start_frame,
             alignment_right_start=alignment.right_start_frame,
             aligned_frames=alignment.aligned_frames,
+            field_spec=field_spec,
         )
         ball_camera_tracks = {"left": left_ball, "right": right_ball}
         ball_stats = {

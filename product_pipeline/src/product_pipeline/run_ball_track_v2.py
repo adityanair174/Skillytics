@@ -59,6 +59,18 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Skip annotated MP4 writing and emit only JSON artifacts.",
     )
+    parser.add_argument(
+        "--start-frame",
+        type=int,
+        default=0,
+        help="Original video frame index to start processing from. Default: 0.",
+    )
+    parser.add_argument(
+        "--max-frames",
+        type=int,
+        default=None,
+        help="Maximum number of frames to process after --start-frame. Default: full remaining clip.",
+    )
     return parser
 
 
@@ -142,6 +154,11 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         raise FileNotFoundError(f"Model weights not found: {args.weights}")
     if args.config_json is not None and not args.config_json.exists():
         raise FileNotFoundError(f"Config JSON not found: {args.config_json}")
+    start_frame = max(0, int(getattr(args, "start_frame", 0) or 0))
+    max_frames_raw = getattr(args, "max_frames", None)
+    max_frames = None if max_frames_raw is None else int(max_frames_raw)
+    if max_frames is not None and max_frames <= 0:
+        raise ValueError("--max-frames must be positive when provided")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     local_output_path = None if args.no_annotated_video else args.output_dir / f"annotated_{args.run_tag}.mp4"
@@ -156,6 +173,8 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
     frame_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
     frame_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
     input_frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    if start_frame > 0:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
     writer = None
     if local_output_path is not None:
         fourcc = cv2.VideoWriter_fourcc(*"mp4v")
@@ -184,9 +203,12 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "categories": [{"id": 1, "name": "sports ball", "supercategory": "sports"}],
     }
     next_annotation_id = 1
-    frame_index = 0
+    processed_frames = 0
+    frame_index = start_frame
 
     while True:
+        if max_frames is not None and processed_frames >= max_frames:
+            break
         ok, frame = cap.read()
         if not ok:
             break
@@ -254,6 +276,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
 
         if writer is not None and annotated is not None:
             writer.write(annotated)
+        processed_frames += 1
         frame_index += 1
 
     cap.release()
@@ -276,6 +299,8 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "frame_width": frame_width,
         "frame_height": frame_height,
         "input_frame_count": input_frame_count,
+        "start_frame": start_frame,
+        "max_frames": max_frames,
         "processed_frame_count": len(coco_data["images"]),
         "annotation_count": len(coco_data["annotations"]),
         "frames_with_ball": frames_with_ball,

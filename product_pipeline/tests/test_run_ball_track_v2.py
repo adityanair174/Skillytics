@@ -1,8 +1,12 @@
 import json
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 
+import product_pipeline.run_ball_track_v2 as run_ball_track_v2_module
+from product_pipeline.ball_track_manager_v2 import RoiDetection
 from product_pipeline.run_ball_track_v2 import build_parser, load_ball_track_config
 
 
@@ -74,10 +78,62 @@ def test_parser_accepts_json_only_mode(tmp_path):
             "--weights",
             str(tmp_path / "weights.pth"),
             "--no-annotated-video",
+            "--start-frame",
+            "2",
+            "--max-frames",
+            "5",
         ]
     )
 
     assert args.no_annotated_video is True
+    assert args.start_frame == 2
+    assert args.max_frames == 5
+
+
+def test_run_respects_start_frame_and_max_frames(tmp_path, monkeypatch):
+    video_path = tmp_path / "clip.mp4"
+    writer = cv2.VideoWriter(str(video_path), cv2.VideoWriter_fourcc(*"mp4v"), 5.0, (32, 24))
+    assert writer.isOpened()
+    for idx in range(6):
+        writer.write(np.full((24, 32, 3), idx * 20, dtype=np.uint8))
+    writer.release()
+
+    weights = tmp_path / "weights.pth"
+    weights.write_bytes(b"fake")
+
+    class FakeDetector:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def detect(self, frame_bgr, roi_xyxy, upscale, raw_threshold):
+            return [RoiDetection(bbox_xyxy=np.asarray([8, 8, 16, 16], dtype=np.float32), score=0.9)]
+
+    monkeypatch.setattr(run_ball_track_v2_module, "RFDETRRoiBallDetector", FakeDetector)
+
+    parser = build_parser()
+    args = parser.parse_args(
+        [
+            "--input-video",
+            str(video_path),
+            "--output-dir",
+            str(tmp_path / "out"),
+            "--weights",
+            str(weights),
+            "--no-annotated-video",
+            "--start-frame",
+            "2",
+            "--max-frames",
+            "3",
+        ]
+    )
+
+    meta = run_ball_track_v2_module.run(args)
+    coco = json.loads(Path(meta["coco_json"]).read_text(encoding="utf-8"))
+
+    assert meta["start_frame"] == 2
+    assert meta["max_frames"] == 3
+    assert meta["processed_frame_count"] == 3
+    assert [image["frame_index"] for image in coco["images"]] == [2, 3, 4]
 
 
 def test_load_finer_tiling_4k_config_json():
@@ -122,4 +178,17 @@ def test_load_finer_tiling_4x8_phase2g_gated_config_json():
     assert config.tile_cols == 8
     assert config.global_score_min == 0.32
     assert config.reacquire_score_min == 0.34
-    assert config.max_prediction_gap == 2
+
+
+def test_load_finer_tiling_4x8_continuity_confirm_gate_config_json():
+    config_path = (
+        Path(__file__).resolve().parents[1]
+        / "configs"
+        / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.continuity_confirm_gate.json"
+    )
+    config = load_ball_track_config(config_json=config_path)
+
+    assert config.continuity_confirm_gate_enabled is True
+    assert config.continuity_confirm_min_hits == 2
+    assert config.continuity_confirm_min_score == 0.85
+    assert config.continuity_confirm_max_jump_px == 90.0

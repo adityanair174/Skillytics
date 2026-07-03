@@ -213,6 +213,9 @@ def fuse_ball_timelines(
     agree_tol_m: float = 1.5,
     trajectory_tol_m: float = 2.0,
     max_trajectory_gap: int = 8,
+    field_spec: FieldSpec | None = None,
+    edge_prediction_score_max: float = 0.30,
+    edge_prediction_margin_m: float = 0.35,
 ) -> List[Dict[str, Any]]:
     """Fuse ball detections from two cameras, picking the higher-confidence detection per frame.
 
@@ -298,7 +301,12 @@ def fuse_ball_timelines(
                 "ball_detected": False,
             })
 
-    timeline = sanitise_ball_timeline(timeline)
+    timeline = sanitise_ball_timeline(
+        timeline,
+        field_spec=field_spec,
+        edge_prediction_score_max=edge_prediction_score_max,
+        edge_prediction_margin_m=edge_prediction_margin_m,
+    )
 
     if interpolate_max_gap > 0:
         timeline = interpolate_ball_timeline(timeline, max_gap=interpolate_max_gap)
@@ -313,6 +321,9 @@ def sanitise_ball_timeline(
     reentry_gap_frames: int = 15,
     reentry_min_consecutive: int = 2,
     reentry_max_jump_m: float = 2.0,
+    field_spec: FieldSpec | None = None,
+    edge_prediction_score_max: float = 0.30,
+    edge_prediction_margin_m: float = 0.35,
 ) -> List[Dict[str, Any]]:
     """Remove physically impossible detections from the fused ball timeline.
 
@@ -357,9 +368,37 @@ def sanitise_ball_timeline(
             _reject(pi, reason)
         pending.clear()
 
+    def _is_low_score_edge_prediction(frame: Dict[str, Any]) -> bool:
+        if field_spec is None:
+            return False
+        if frame.get("source") != "prediction":
+            return False
+        if float(frame.get("score", 0.0)) > float(edge_prediction_score_max):
+            return False
+        xy = frame.get("ball_xy_m")
+        if xy is None:
+            return False
+        x_m, y_m = float(xy[0]), float(xy[1])
+        margin = max(0.0, float(edge_prediction_margin_m))
+        return (
+            x_m <= margin
+            or x_m >= float(field_spec.length_m) - margin
+            or y_m <= margin
+            or y_m >= float(field_spec.width_m) - margin
+        )
+
     for i, frame in enumerate(result):
         if not frame.get("ball_detected"):
             # Track gap for re-entry guard trigger
+            if last_accepted_i is not None and not in_reentry:
+                gap = i - last_accepted_i
+                if gap > reentry_gap_frames:
+                    in_reentry = True
+                    pending.clear()
+            continue
+
+        if _is_low_score_edge_prediction(frame):
+            _reject(i, "rejected_edge_prediction")
             if last_accepted_i is not None and not in_reentry:
                 gap = i - last_accepted_i
                 if gap > reentry_gap_frames:
@@ -449,7 +488,12 @@ def interpolate_ball_timeline(
 
     det_indices: List[int] = [
         i for i, f in enumerate(timeline)
-        if f.get("ball_detected") and f.get("source", "") not in ("interpolated", "rejected_velocity", "rejected_reentry")
+        if f.get("ball_detected") and f.get("source", "") not in (
+            "interpolated",
+            "rejected_velocity",
+            "rejected_reentry",
+            "rejected_edge_prediction",
+        )
     ]
 
     if len(det_indices) < 2:

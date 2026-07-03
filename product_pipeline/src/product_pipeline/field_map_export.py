@@ -636,6 +636,8 @@ def export_field_map_overlay(
     track_histories: Dict[int, Dict[str, Any]] = {}
     ball_trail: deque[Tuple[int, int]] = deque(maxlen=trail_frames)
     last_ball_pixel: Tuple[int, int] | None = None
+    last_ball_frame: int = -1
+    last_ball_xy: Tuple[float, float] | None = None
     last_ball_source: str = "detection"
     ball_gap_frames: int = 0  # frames since last real/interpolated ball position
     _BALL_GHOST_MAX_FRAMES = 12  # show ghost dot for up to this many frames after last known position
@@ -643,6 +645,7 @@ def export_field_map_overlay(
     ghost_player_frames = 0
     ghost_player_fade_frames = 0
     history_speed_resets = 0
+    ball_trail_resets = 0
 
     for frame_i, frame in enumerate(frames):
         canvas = base.copy()
@@ -807,9 +810,35 @@ def export_field_map_overlay(
         ball_frame = ball_by_frame.get(aligned_idx)
         if ball_frame:
             bx_m, by_m = ball_frame["ball_xy_m"]
+            current_ball_xy = (float(bx_m), float(by_m))
+            reset_ball_trail = False
+            if last_ball_frame >= 0:
+                gap_since_ball = int(aligned_idx - last_ball_frame)
+                if gap_since_ball > _BALL_GHOST_MAX_FRAMES:
+                    reset_ball_trail = True
+                elif (
+                    display_max_speed_mps is not None
+                    and display_max_speed_mps > 0.0
+                    and gap_since_ball > 1
+                    and last_ball_xy is not None
+                ):
+                    dt_s = float(gap_since_ball) / max(float(fps), 1e-6)
+                    dist_m = float(
+                        np.linalg.norm(
+                            np.asarray(current_ball_xy, dtype=np.float64)
+                            - np.asarray(last_ball_xy, dtype=np.float64)
+                        )
+                    )
+                    if dt_s > 0.0 and (dist_m / dt_s) > float(display_max_speed_mps):
+                        reset_ball_trail = True
+                if reset_ball_trail:
+                    ball_trail.clear()
+                    ball_trail_resets += 1
             bpx, bpy = _field_to_pixel(bx_m, by_m, field_spec, margin_px, pixels_per_meter)
             ball_trail.append((bpx, bpy))
             last_ball_pixel = (bpx, bpy)
+            last_ball_frame = aligned_idx
+            last_ball_xy = current_ball_xy
             last_ball_source = str(ball_frame.get("source", "detection"))
             ball_gap_frames = 0
         else:
@@ -879,5 +908,6 @@ def export_field_map_overlay(
             "ghost_player_frames": int(ghost_player_frames),
             "ghost_player_fade_frames": int(ghost_player_fade_frames),
             "history_speed_resets": int(history_speed_resets),
+            "ball_trail_resets": int(ball_trail_resets),
         },
     }
