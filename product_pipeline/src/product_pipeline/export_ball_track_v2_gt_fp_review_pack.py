@@ -34,10 +34,16 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[3]
 GT_DIR = REPO_ROOT / "data_output/ball_track_v2_gt/paired_benchmark_v2/gt_labels"
 RUNS_ROOT = REPO_ROOT / "data_output/ball_track_v2_runs"
-VIDEO_ROOT = Path.home() / "Desktop/Footy-videos-Adi/test_videos/paired_benchmark_v2"
+# Prefer the in-repo copy (no macOS Desktop TCC prompt); fall back to Desktop.
+_REPO_VIDEOS = REPO_ROOT / "data/test_videos/paired_benchmark_v2"
+_DESKTOP_VIDEOS = Path.home() / "Desktop/Footy-videos-Adi/test_videos/paired_benchmark_v2"
+VIDEO_ROOT = _REPO_VIDEOS if _REPO_VIDEOS.exists() else _DESKTOP_VIDEOS
 NON_VISIBLE = {"occluded", "out_of_frame"}
 # Preference order for which run's detections to audit (highest recall first).
+# The staticfiltered phase2h dir has dead-ball detections pre-removed so the
+# reviewer is not re-asked about known stationary sideline balls.
 COCO_PREFERENCE = [
+    ("paired_benchmark_v2_phase2h_fpneg_staticfiltered", "finer_tiling_4x8_phase2h_fpneg"),
     ("paired_benchmark_v2_phase2g_finer_tiling_4x8_exit_gate", "finer_tiling_4x8_phase2g_exit_gate"),
     ("paired_benchmark_v2_phase2g_finer_tiling_4x8", "finer_tiling_4x8"),
     ("paired_benchmark_v2", "hybrid_moderate"),
