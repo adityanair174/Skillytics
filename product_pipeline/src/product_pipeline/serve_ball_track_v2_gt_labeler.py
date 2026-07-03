@@ -47,11 +47,19 @@ def _normalize_bbox(value: Any) -> Optional[List[float]]:
 
 
 class BallTrackV2GtLabelStore:
-    def __init__(self, manifest_json: Path) -> None:
+    def __init__(self, manifest_json: Path, focus_json: Optional[Path] = None) -> None:
         self.manifest_json = manifest_json
         self.manifest = _load_json(manifest_json)
         self.clips: Dict[str, Dict[str, Any]] = {}
         self.predictions: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
+        # Optional focus list {clip_id: [frame_index, ...]}: restricts the
+        # frames listed in the UI (labels still write to the full GT json).
+        self.focus: Dict[str, set] = {}
+        if focus_json is not None:
+            self.focus = {
+                clip: {int(f) for f in frames}
+                for clip, frames in _load_json(focus_json).items()
+            }
         self._load_clips()
 
     def _load_clips(self) -> None:
@@ -70,6 +78,12 @@ class BallTrackV2GtLabelStore:
             frames_by_index = {_safe_int(frame.get("frame_index"), -1): frame for frame in frames}
             if -1 in frames_by_index:
                 raise ValueError(f"GT frame missing frame_index in {gt_json}")
+            listed_frames = sorted(frames, key=lambda row: _safe_int(row.get("frame_index"), 0))
+            if self.focus:
+                wanted = self.focus.get(clip_id, set())
+                listed_frames = [
+                    f for f in listed_frames if _safe_int(f.get("frame_index"), -1) in wanted
+                ]
             self.clips[clip_id] = {
                 "clip_id": clip_id,
                 "label": str(clip.get("label", clip_id)),
@@ -78,7 +92,7 @@ class BallTrackV2GtLabelStore:
                 "gt_json": gt_json,
                 "gt_payload": gt_payload,
                 "video": Path(str(gt_payload.get("video", clip.get("input_video", "")))),
-                "frames": sorted(frames, key=lambda row: _safe_int(row.get("frame_index"), 0)),
+                "frames": listed_frames,
                 "frames_by_index": frames_by_index,
                 "coco_json": Path(str(clip.get("coco_json", ""))),
             }
@@ -342,6 +356,12 @@ def make_handler(store: BallTrackV2GtLabelStore):
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Serve a local BallTrackV2 GT labeling helper.")
     parser.add_argument("--manifest-json", type=Path, required=True)
+    parser.add_argument(
+        "--focus-json",
+        type=Path,
+        default=None,
+        help="Optional {clip_id: [frame_index,...]} filter for the frames listed in the UI.",
+    )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8790)
     return parser
@@ -349,7 +369,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
-    store = BallTrackV2GtLabelStore(args.manifest_json)
+    store = BallTrackV2GtLabelStore(args.manifest_json, focus_json=args.focus_json)
     server = ThreadingHTTPServer((args.host, int(args.port)), make_handler(store))
     print(f"BallTrackV2 GT labeler: {store.state()['progress']['total']} frames. Open http://{args.host}:{args.port}")
     print(f"Manifest: {args.manifest_json}")
