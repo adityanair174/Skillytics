@@ -185,3 +185,68 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def filter_confirmed_static_locations(
+    coco: Dict[str, Any],
+    locations: Sequence[Tuple[float, float]],
+    tolerance_px: float = 14.0,
+) -> Tuple[Dict[str, Any], int]:
+    """Drop detections at human-confirmed stationary-ball locations.
+
+    ``locations`` are per-clip sideline/dead-ball spots confirmed in review
+    (fixed-mount cameras make these stable within a recording). Returns a
+    filtered copy and the number of removed annotations.
+    """
+    id_to_frame = {im["id"]: int(im["frame_index"]) for im in coco.get("images", [])}  # noqa: F841
+    kept = []
+    removed = 0
+    for ann in coco.get("annotations", []):
+        x, y, w, h = ann["bbox"]
+        cx, cy = x + w / 2.0, y + h / 2.0
+        if any(abs(cx - lx) <= tolerance_px and abs(cy - ly) <= tolerance_px for lx, ly in locations):
+            removed += 1
+            continue
+        kept.append(ann)
+    filtered = dict(coco)
+    filtered["annotations"] = kept
+    return filtered, removed
+
+
+def filter_track_excursions(
+    coco: Dict[str, Any],
+    jump_px_per_frame: float = 180.0,
+    max_excursion_detections: int = 3,
+) -> Tuple[Dict[str, Any], int]:
+    """Drop short teleport excursions from a single-ball timeline.
+
+    Splits the detection timeline into segments wherever consecutive
+    detections move implausibly fast (> ``jump_px_per_frame`` x frame gap),
+    then removes interior segments of <= ``max_excursion_detections``
+    detections — the 1-3 frame junk captures that make the trail teleport
+    and snap back. Long segments (a real track) are never touched, so the
+    recall cost is bounded and measurable.
+    """
+    id_to_frame = {im["id"]: int(im["frame_index"]) for im in coco.get("images", [])}
+    anns = sorted(coco.get("annotations", []), key=lambda a: id_to_frame[a["image_id"]])
+    segments: List[List[Dict[str, Any]]] = []
+    prev = None
+    for ann in anns:
+        x, y, w, h = ann["bbox"]
+        cx, cy, f = x + w / 2.0, y + h / 2.0, id_to_frame[ann["image_id"]]
+        if prev is not None:
+            gap = max(1, f - prev[2])
+            dist = ((cx - prev[0]) ** 2 + (cy - prev[1]) ** 2) ** 0.5
+            if dist > jump_px_per_frame * gap:
+                segments.append([])
+        if not segments:
+            segments.append([])
+        segments[-1].append(ann)
+        prev = (cx, cy, f)
+    removed_ids = set()
+    for i, seg in enumerate(segments):
+        if 0 < i < len(segments) - 1 and len(seg) <= max_excursion_detections:
+            removed_ids.update(a["id"] for a in seg)
+    filtered = dict(coco)
+    filtered["annotations"] = [a for a in anns if a["id"] not in removed_ids]
+    return filtered, len(removed_ids)

@@ -121,3 +121,24 @@ def test_cli_writes_filtered_output_and_report(tmp_path):
     report = json.loads(report_path.read_text())
     assert report["removed_annotations"] == 40
     assert report["static_clusters"][0]["hits"] == 40
+
+
+def test_confirmed_location_filter_removes_only_matching():
+    from product_pipeline.ball_static_object_filter import filter_confirmed_static_locations
+    moving = _moving_points(20)
+    dead = [(700.0, 300.0, i * 30) for i in range(10)]
+    coco = _make_coco(moving + dead)
+    filtered, removed = filter_confirmed_static_locations(coco, [(700.0, 300.0)])
+    assert removed == 10
+    assert len(filtered["annotations"]) == 20
+
+
+def test_excursion_filter_drops_short_teleports_keeps_track():
+    from product_pipeline.ball_static_object_filter import filter_track_excursions
+    track_a = [(100.0 + 5 * i, 200.0, i) for i in range(30)]            # frames 0-29
+    junk = [(1500.0, 900.0, 30), (1502.0, 901.0, 31)]                    # 2-frame teleport
+    track_b = [(260.0 + 5 * i, 205.0, 32 + i) for i in range(30)]        # resumes near track_a
+    coco = _make_coco(track_a + junk + track_b)
+    filtered, removed = filter_track_excursions(coco)
+    assert removed == 2
+    assert len(filtered["annotations"]) == 60
