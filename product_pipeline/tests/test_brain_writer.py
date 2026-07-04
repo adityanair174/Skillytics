@@ -281,7 +281,9 @@ def test_collect_decision_records_reads_brain_decisions(tmp_path: Path) -> None:
 
     decisions = brain_writer.collect_decision_records(repo_root)
 
-    assert len(decisions) == 10
+    # The fixture copies the live brain/ pages, so the count grows as real
+    # decisions are recorded; assert the floor and ordering, not an exact count.
+    assert len(decisions) >= 10
     assert decisions[0].decision_id == "ADR-0001"
     assert any(record.decision_id == "DEC-2026-04-20-BRAIN-FIRST" for record in decisions)
 
