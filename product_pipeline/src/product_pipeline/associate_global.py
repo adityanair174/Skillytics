@@ -218,6 +218,13 @@ def _build_timeline(
                         "below_anchor_band_px": track.get("below_anchor_band_px"),
                         "projection_quality": track.get("projection_quality"),
                         "projection_support_score": track.get("projection_support_score"),
+                        "projection_clamp_distance_m": track.get("projection_clamp_distance_m"),
+                        "projection_in_field_unclamped": track.get("projection_in_field_unclamped"),
+                        "on_field_player_candidate": track.get("on_field_player_candidate"),
+                        "field_role": track.get("field_role"),
+                        "field_role_reason": track.get("field_role_reason"),
+                        "field_role_track_frames": track.get("field_role_track_frames"),
+                        "field_role_track_off_field_pct": track.get("field_role_track_off_field_pct"),
                     }
                 )
 

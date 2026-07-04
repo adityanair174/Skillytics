@@ -1,0 +1,36 @@
+{
+  "camera": "cam1",
+  "camera_id": "cam1",
+  "homography_image_to_field": [
+    [
+      -0.03908090390872694,
+      -0.12250528420963339,
+      50.03770420454408
+    ],
+    [
+      -0.0017324608195867246,
+      -0.2135559889099928,
+      84.9009695798256
+    ],
+    [
+      0.00035136333776661106,
+      -0.006696575321900957,
+      1.0
+    ]
+  ],
+  "coordinate_space": "fisheye_undistorted_balance_0.000",
+  "undistort_mode": "fisheye",
+  "fisheye_balance": 0.0,
+  "intrinsics_reference_path": "product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json",
+  "clicked_points_path": "product_pipeline/calibration/game4_frame236_clicks.json",
+  "calibration_frame_path": "output/game4_manual_calibration_frames/right_frame_0236_raw.png",
+  "image_size": {
+    "width_px": 1920,
+    "height_px": 1080
+  },
+  "solve_method": "normalized point+line DLT (corners + far/mid/near line traces)",
+  "full_point_mean_error_m": 0.16501779438297892,
+  "full_point_max_error_m": 0.3015846197967042,
+  "created_from_manual_clicks": true,
+  "promotion_note": "CANDIDATE game4-pose profile. NOT promoted; validate minimap before replacing runtime profile B."
+}

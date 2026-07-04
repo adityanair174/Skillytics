@@ -17,7 +17,9 @@ class FakeDetector:
     def detect(self, frame_bgr, roi_xyxy, upscale, raw_threshold):
         key = tuple(int(round(v)) for v in roi_xyxy.tolist())
         self.calls.append(key)
-        payload = self.detections_by_tile.get(key, [])
+        payload = self.detections_by_tile.get("__any__")
+        if payload is None:
+            payload = self.detections_by_tile.get(key, [])
         return [
             RoiDetection(bbox_xyxy=np.asarray(item["bbox_xyxy"], dtype=np.float32), score=float(item["score"]))
             for item in payload
@@ -554,3 +556,416 @@ def test_reacquire_ranking_prefers_directionally_consistent_candidate():
 
     assert selected is not None
     assert np.allclose(selected.center_xy, forward_candidate.center_xy)
+
+
+def test_exit_gate_suppresses_prediction_when_track_leaves_frame_edge():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector(
+        {
+            global_roi: [
+                {"bbox_xyxy": [260, 60, 268, 68], "score": 0.88},
+            ]
+        }
+    )
+    manager = _manager(
+        detector,
+        exit_gate_enabled=True,
+        exit_edge_margin_px=20.0,
+        exit_min_outward_speed_px=5.0,
+        exit_full_frame_cooldown_frames=4,
+    )
+    frame = _frame()
+
+    obs0, _ = manager.step(frame, 0)
+    assert obs0 is not None
+
+    detector.detections_by_tile = {
+        global_roi: [
+            {"bbox_xyxy": [285, 60, 293, 68], "score": 0.90},
+        ]
+    }
+    obs1, _ = manager.step(frame, 1)
+    assert obs1 is not None
+    assert obs1.confirmed is True
+
+    detector.detections_by_tile = {}
+    obs2, _ = manager.step(frame, 2)
+
+    assert obs2 is None
+    assert manager.state is None
+    assert manager.recoverable_track is None
+    assert manager.stats["frame_exit_resets"] == 1
+    assert manager.stats["frames_with_prediction"] == 0
+
+
+def test_exit_gate_blocks_cold_start_full_frame_during_exit_cooldown():
+    base_roi = (0, 0, 270, 200)
+    full_frame_roi = (0, 0, 300, 200)
+    detector = FakeDetector(
+        {
+            base_roi: [
+                {"bbox_xyxy": [240, 60, 248, 68], "score": 0.88},
+            ],
+            full_frame_roi: [
+                {"bbox_xyxy": [120, 80, 128, 88], "score": 0.92},
+            ],
+        }
+    )
+    manager = _manager(
+        detector,
+        base_roi_x1=0.9,
+        full_frame_fallback_enabled=True,
+        full_frame_cold_start_interval=1,
+        full_frame_reacquire_after_misses=1,
+        full_frame_tile_rows=1,
+        full_frame_tile_cols=1,
+        full_frame_score_min=0.27,
+        fallback_probation_frames=1,
+        exit_gate_enabled=True,
+        exit_edge_margin_px=40.0,
+        exit_min_outward_speed_px=4.0,
+        exit_full_frame_cooldown_frames=3,
+    )
+    frame = _frame()
+
+    obs0, _ = manager.step(frame, 0)
+    assert obs0 is not None
+
+    detector.detections_by_tile = {
+        base_roi: [
+            {"bbox_xyxy": [252, 60, 260, 68], "score": 0.90},
+        ],
+        full_frame_roi: [
+            {"bbox_xyxy": [120, 80, 128, 88], "score": 0.92},
+        ],
+    }
+    obs1, _ = manager.step(frame, 1)
+    assert obs1 is not None
+
+    detector.detections_by_tile = {
+        full_frame_roi: [
+            {"bbox_xyxy": [120, 80, 128, 88], "score": 0.92},
+        ],
+    }
+    obs2, _ = manager.step(frame, 2)
+    assert obs2 is None
+    assert manager.stats["frame_exit_resets"] == 1
+
+    obs3, _ = manager.step(frame, 3)
+    assert obs3 is None
+    assert manager.stats["frame_exit_full_frame_blocks"] >= 1
+    assert manager.stats["full_frame_sweeps"] == 0
+
+
+def test_strict_no_ball_gate_probates_idle_global_candidate_before_emit():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector(
+        {
+            global_roi: [
+                {"bbox_xyxy": [100, 60, 108, 68], "score": 0.90},
+            ]
+        }
+    )
+    manager = _manager(
+        detector,
+        strict_no_ball_gate_enabled=True,
+        global_acquire_probation_frames=3,
+        candidate_probation_min_total_displacement_px=2.0,
+        candidate_probation_max_frames=4,
+    )
+    frame = _frame()
+
+    obs0, debug0 = manager.step(frame, 0)
+
+    assert obs0 is None
+    assert debug0["fallback_probation_active"] is True
+    assert manager.pending_fallback is not None
+    assert manager.stats["candidate_probation_starts"] == 1
+    assert manager.stats["frames_with_detection"] == 0
+
+
+def test_strict_no_ball_gate_commits_moving_global_candidate_after_confirmation():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector(
+        {
+            global_roi: [
+                {"bbox_xyxy": [100, 60, 108, 68], "score": 0.90},
+            ]
+        }
+    )
+    manager = _manager(
+        detector,
+        strict_no_ball_gate_enabled=True,
+        global_acquire_probation_frames=3,
+        candidate_probation_min_total_displacement_px=2.0,
+        candidate_probation_max_frames=5,
+    )
+    frame = _frame()
+
+    obs0, _ = manager.step(frame, 0)
+    assert obs0 is None
+
+    detector.detections_by_tile = {
+        global_roi: [
+            {"bbox_xyxy": [101, 60, 109, 68], "score": 0.91},
+        ]
+    }
+    obs1, _ = manager.step(frame, 1)
+    assert obs1 is None
+
+    detector.detections_by_tile = {
+        global_roi: [
+            {"bbox_xyxy": [104, 60, 112, 68], "score": 0.92},
+        ]
+    }
+    obs2, debug2 = manager.step(frame, 2)
+
+    assert obs2 is not None
+    assert obs2.source == "detection"
+    assert obs2.search_scope == "global_tiles_roi"
+    assert obs2.confirmed is True
+    assert debug2["fallback_probation_active"] is False
+    assert manager.pending_fallback is None
+    assert manager.state is not None
+    assert manager.state.hits == 3
+    assert np.allclose(manager.state.velocity_xy, np.asarray([2.0, 0.0], dtype=np.float32))
+    assert manager.stats["candidate_probation_commits"] == 1
+
+
+def test_strict_no_ball_gate_rejects_static_global_candidate():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector(
+        {
+            global_roi: [
+                {"bbox_xyxy": [100, 60, 108, 68], "score": 0.90},
+            ]
+        }
+    )
+    manager = _manager(
+        detector,
+        strict_no_ball_gate_enabled=True,
+        global_acquire_probation_frames=3,
+        candidate_probation_min_total_displacement_px=2.0,
+        candidate_probation_max_frames=4,
+    )
+    frame = _frame()
+
+    observations = []
+    for frame_index in range(4):
+        detector.detections_by_tile = {
+            global_roi: [
+                {"bbox_xyxy": [100, 60, 108, 68], "score": 0.90},
+            ]
+        }
+        obs, _ = manager.step(frame, frame_index)
+        observations.append(obs)
+
+    assert observations == [None, None, None, None]
+    assert manager.pending_fallback is None
+    assert manager.state is None
+    assert manager.stats["candidate_probation_rejects"] == 1
+    assert manager.stats["frames_with_detection"] == 0
+
+
+def test_post_track_loss_cooldown_blocks_global_false_reacquire():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector(
+        {
+            global_roi: [
+                {"bbox_xyxy": [100, 60, 108, 68], "score": 0.90},
+            ]
+        }
+    )
+    manager = _manager(
+        detector,
+        strict_no_ball_gate_enabled=True,
+        max_prediction_gap=0,
+        max_possession_gap=0,
+        min_conf_for_possession=1.0,
+        post_track_loss_broad_search_cooldown_frames=10,
+        post_track_loss_broad_search_min_hits=2,
+        post_track_loss_broad_search_score_min=0.97,
+        post_track_loss_allow_rejoin=False,
+    )
+    frame = _frame()
+
+    obs0, _ = manager.step(frame, 0)
+    assert obs0 is not None
+    obs1, _ = manager.step(frame, 1)
+    assert obs1 is not None
+    assert obs1.confirmed is True
+
+    detector.detections_by_tile = {}
+    obs2, _ = manager.step(frame, 2)
+    assert obs2 is None
+    assert manager.state is None
+    assert manager.post_track_loss_broad_search_cooldown_until == 12
+
+    detector.detections_by_tile = {
+        global_roi: [
+            {"bbox_xyxy": [150, 90, 158, 98], "score": 0.94},
+        ]
+    }
+    obs3, _ = manager.step(frame, 3)
+
+    assert obs3 is None
+    assert manager.state is None
+    assert manager.pending_fallback is None
+    assert manager.stats["post_track_loss_broad_search_blocks"] >= 1
+
+
+def test_post_track_loss_cooldown_allows_extreme_confidence_override_with_probation():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector(
+        {
+            global_roi: [
+                {"bbox_xyxy": [100, 60, 108, 68], "score": 0.90},
+            ]
+        }
+    )
+    manager = _manager(
+        detector,
+        strict_no_ball_gate_enabled=True,
+        global_acquire_probation_frames=2,
+        candidate_probation_min_total_displacement_px=1.0,
+        max_prediction_gap=0,
+        max_possession_gap=0,
+        min_conf_for_possession=1.0,
+        post_track_loss_broad_search_cooldown_frames=10,
+        post_track_loss_broad_search_min_hits=2,
+        post_track_loss_broad_search_score_min=0.97,
+        post_track_loss_allow_rejoin=False,
+    )
+    frame = _frame()
+
+    obs0, _ = manager.step(frame, 0)
+    assert obs0 is None
+    detector.detections_by_tile = {
+        global_roi: [
+            {"bbox_xyxy": [102, 60, 110, 68], "score": 0.91},
+        ]
+    }
+    obs1, _ = manager.step(frame, 1)
+    assert obs1 is not None
+    assert obs1.confirmed is True
+
+    detector.detections_by_tile = {}
+    obs2, _ = manager.step(frame, 2)
+    assert obs2 is None
+
+    detector.detections_by_tile = {
+        global_roi: [
+            {"bbox_xyxy": [150, 90, 158, 98], "score": 0.98},
+        ]
+    }
+    obs3, _ = manager.step(frame, 3)
+    assert obs3 is None
+    assert manager.pending_fallback is not None
+
+    detector.detections_by_tile = {
+        global_roi: [
+            {"bbox_xyxy": [152, 90, 160, 98], "score": 0.99},
+        ]
+    }
+    obs4, _ = manager.step(frame, 4)
+
+    assert obs4 is not None
+    assert obs4.source == "detection"
+    assert obs4.confirmed is True
+    assert manager.state is not None
+    assert manager.state.hits == 2
+    assert np.allclose(manager.state.velocity_xy, np.asarray([2.0, 0.0], dtype=np.float32))
+    assert manager.stats["post_track_loss_high_conf_overrides"] >= 1
+
+
+def test_continuity_gate_does_not_delay_normal_track_confirmation():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector({})
+    manager = _manager(
+        detector,
+        full_frame_fallback_enabled=False,
+        continuity_confirm_gate_enabled=True,
+        continuity_confirm_min_hits=3,
+        continuity_confirm_min_score=0.85,
+    )
+    frame = _frame()
+
+    for idx in range(2):
+        x = 100 + idx * 3
+        detector.detections_by_tile = {
+            global_roi: [{"bbox_xyxy": [x, 60, x + 8, 68], "score": 0.70}],
+        }
+        obs, _ = manager.step(frame, idx)
+        assert obs is not None
+        assert manager.pending_fallback is None
+        assert obs.confirmed is (idx == 1)
+
+    assert manager.state is not None
+    assert manager.state.hits == 2
+    assert manager.state.consecutive_high_score_hits == 0
+
+
+def test_continuity_gate_rejects_teleport_after_confirmation():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector({})
+    manager = _manager(
+        detector,
+        full_frame_fallback_enabled=False,
+        continuity_confirm_gate_enabled=True,
+        continuity_confirm_min_hits=3,
+        continuity_confirm_min_score=0.85,
+        continuity_confirm_max_jump_px=24.0,
+        max_prediction_gap=2,
+    )
+    frame = _frame()
+
+    for idx in range(3):
+        x = 100 + idx * 3
+        detector.detections_by_tile = {
+            "__any__": [{"bbox_xyxy": [x, 60, x + 8, 68], "score": 0.90}],
+        }
+        obs, _ = manager.step(frame, idx)
+        assert obs is not None
+
+    assert manager.state is not None
+    assert manager.state.consecutive_high_score_hits == 3
+
+    detector.detections_by_tile = {
+        "__any__": [{"bbox_xyxy": [220, 60, 228, 68], "score": 0.92}],
+    }
+    obs_jump, _ = manager.step(frame, 3)
+    assert manager.stats["continuity_jump_rejects"] >= 1
+    assert obs_jump is not None
+    assert obs_jump.source == "prediction"
+    assert obs_jump.center_xy[0] < 150.0
+
+
+def test_continuity_gate_low_score_resets_high_score_streak():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector({})
+    manager = _manager(
+        detector,
+        full_frame_fallback_enabled=False,
+        continuity_confirm_gate_enabled=True,
+        continuity_confirm_min_hits=3,
+        continuity_confirm_min_score=0.85,
+    )
+    frame = _frame()
+
+    for idx in range(3):
+        x = 100 + idx * 3
+        detector.detections_by_tile = {
+            "__any__": [{"bbox_xyxy": [x, 60, x + 8, 68], "score": 0.90}],
+        }
+        manager.step(frame, idx)
+    assert manager.state.consecutive_high_score_hits == 3
+
+    detector.detections_by_tile = {
+        "__any__": [{"bbox_xyxy": [112, 62, 120, 70], "score": 0.70}],
+    }
+    obs, _ = manager.step(frame, 3)
+    assert obs is not None
+    assert obs.source == "detection"
+    assert obs.confirmed is True
+    assert manager.state.consecutive_high_score_hits == 0
+    assert manager.stats["continuity_score_streak_resets"] == 1

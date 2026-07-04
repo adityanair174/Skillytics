@@ -565,3 +565,34 @@ def test_export_field_map_overlay_resets_history_for_implausible_gap_jump(tmp_pa
     )
 
     assert info["display_smoothing"]["history_speed_resets"] == 1
+
+
+def test_export_field_map_overlay_resets_ball_trail_after_long_gap(tmp_path: Path) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 20},
+        "frames": [
+            {
+                "aligned_frame_index": idx,
+                "left_frame_index": idx,
+                "right_frame_index": idx,
+                "players": [],
+            }
+            for idx in range(20)
+        ],
+    }
+    ball_timeline = [
+        {"aligned_frame_index": 0, "ball_detected": True, "ball_xy_m": [1.0, 1.0], "source": "detection"},
+        {"aligned_frame_index": 19, "ball_detected": True, "ball_xy_m": [20.0, 1.0], "source": "detection"},
+    ]
+
+    info = export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=30.0, width_m=10.0),
+        out_path=tmp_path / "field_map_ball_gap.mp4",
+        fps=10.0,
+        trail_frames=10,
+        pixels_per_meter=20.0,
+        ball_timeline=ball_timeline,
+    )
+
+    assert info["display_smoothing"]["ball_trail_resets"] == 1

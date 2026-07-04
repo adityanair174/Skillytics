@@ -7,7 +7,7 @@ re-projecting the fused ball field position back onto each camera's raw frame
 The ball is drawn only on the camera that detected it for that frame.
 
 Usage:
-    .venv-detector/bin/python scripts/render_per_camera_overlays.py <run_dir> \
+    .vision/bin/python scripts/render_per_camera_overlays.py <run_dir> \
         [--left-video PATH] [--right-video PATH]
 """
 from __future__ import annotations

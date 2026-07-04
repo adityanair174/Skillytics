@@ -19,6 +19,12 @@ TEST_VIDEO_ROOT="${SKILLYTICS_TEST_VIDEO_ROOT:-${TEST_VIDEO_ROOT}}"
 VIDEO_ROOT="${TEST_VIDEO_ROOT}/paired_benchmark_v2"
 OUTPUT_ROOT="${WORKSPACE_ROOT}/data_output/ball_track_v2_runs/paired_benchmark_v2"
 WEIGHTS="${WORKSPACE_ROOT}/data/finetune/cam1_open_ground_v1/trained_artifacts/for_colab/cam1_open_ground_v1_phase1_hardneg20_best_ema.pth"
+CONFIG_JSON="${PRODUCT_ROOT}/configs/ball_track_v2.hybrid_moderate.json"
+RUN_TAG="hybrid_moderate"
+MODEL_NAME="rfdetr-base"
+NO_ANNOTATED_VIDEO=0
+START_FRAME=""
+MAX_FRAMES=""
 DRY_RUN=0
 SKIP_EXISTING=1
 PREPARE_MISSING=1
@@ -35,7 +41,13 @@ Options:
   --video-root PATH       Override trimmed benchmark video root.
   --output-root PATH      Override output root.
   --weights PATH          Override detector weights.
+  --config-json PATH      Override BallTrackConfig JSON. Default: ${CONFIG_JSON}
+  --run-tag TAG           Output artifact suffix. Default: ${RUN_TAG}
+  --model-name NAME       RF-DETR model name. Default: ${MODEL_NAME}
+  --no-annotated-video    Skip annotated MP4 output and emit only JSON artifacts.
   --clip-id ID            Restrict to one clip id. Repeat to run multiple.
+  --start-frame N         Start processing at source frame N.
+  --max-frames N          Process at most N frames.
   --dry-run               Print commands without running them.
   --no-skip-existing      Re-run clips even if outputs already exist.
   --no-prepare-missing    Fail if a trimmed benchmark clip is missing.
@@ -60,8 +72,32 @@ while [[ $# -gt 0 ]]; do
       WEIGHTS="$2"
       shift 2
       ;;
+    --config-json)
+      CONFIG_JSON="$2"
+      shift 2
+      ;;
+    --run-tag)
+      RUN_TAG="$2"
+      shift 2
+      ;;
+    --model-name)
+      MODEL_NAME="$2"
+      shift 2
+      ;;
+    --no-annotated-video)
+      NO_ANNOTATED_VIDEO=1
+      shift
+      ;;
     --clip-id)
       FILTER_CLIP_IDS+=("$2")
+      shift 2
+      ;;
+    --start-frame)
+      START_FRAME="$2"
+      shift 2
+      ;;
+    --max-frames)
+      MAX_FRAMES="$2"
       shift 2
       ;;
     --dry-run)
@@ -119,7 +155,7 @@ prepare_missing_inputs() {
   for clip_id in "${FILTER_CLIP_IDS[@]}"; do
     args+=(--clip-id "${clip_id}")
   done
-  "${SCRIPT_DIR}/prepare_ball_track_v2_paired_benchmark_v2.sh" \
+  bash "${SCRIPT_DIR}/prepare_ball_track_v2_paired_benchmark_v2.sh" \
     --output-root "${VIDEO_ROOT}" \
     "${args[@]}"
 }
@@ -128,27 +164,45 @@ run_clip() {
   local clip_id="$1"
   local input_video="$2"
   local run_dir="${OUTPUT_ROOT}/${clip_id}"
-  local meta_json="${run_dir}/detections_meta_hybrid_moderate.json"
-  local coco_json="${run_dir}/detections_coco_hybrid_moderate.json"
+  local meta_json="${run_dir}/detections_meta_${RUN_TAG}.json"
+  local coco_json="${run_dir}/detections_coco_${RUN_TAG}.json"
 
   if [[ ${SKIP_EXISTING} -eq 1 && -f "${meta_json}" && -f "${coco_json}" ]]; then
-    echo "[skip] ${clip_id} already has hybrid_moderate outputs"
+    echo "[skip] ${clip_id} already has ${RUN_TAG} outputs"
     return 0
   fi
 
   echo "[run] ${clip_id}"
   echo "      input=${input_video}"
   echo "      output=${run_dir}"
+  echo "      config=${CONFIG_JSON}"
+  echo "      tag=${RUN_TAG}"
 
   if [[ ${DRY_RUN} -eq 1 ]]; then
     return 0
   fi
 
-  "${SCRIPT_DIR}/run_ball_track_v2_hybrid_moderate.sh" \
+  local video_args=()
+  if [[ ${NO_ANNOTATED_VIDEO} -eq 1 ]]; then
+    video_args+=(--no-annotated-video)
+  fi
+  if [[ -n "${START_FRAME}" ]]; then
+    video_args+=(--start-frame "${START_FRAME}")
+  fi
+  if [[ -n "${MAX_FRAMES}" ]]; then
+    video_args+=(--max-frames "${MAX_FRAMES}")
+  fi
+
+  bash "${SCRIPT_DIR}/run_ball_track_v2.sh" \
     --input-video "${input_video}" \
     --weights "${WEIGHTS}" \
+    --model-name "${MODEL_NAME}" \
     --output-dir "${run_dir}" \
-    --run-tag hybrid_moderate
+    --run-tag "${RUN_TAG}" \
+    --config-json "${CONFIG_JSON}" \
+    --no-draw-base-roi \
+    --no-draw-active-search \
+    ${video_args[@]+"${video_args[@]}"}
 
   "${PYTHON_EXEC}" -m product_pipeline.benchmark_ball_track_v2 \
     --meta-json "${meta_json}" \
@@ -221,7 +275,7 @@ for entry in "${CLIPS[@]}"; do
   if ! matches_filter "${clip_id}"; then
     continue
   fi
-  if [[ ${DRY_RUN} -ne 1 ]]; then
+  if [[ ${DRY_RUN} -ne 1 && "${RUN_TAG}" == "hybrid_moderate" ]]; then
     seed_existing_anchor_run "${clip_id}" "${OUTPUT_ROOT}/${clip_id}"
   fi
   if [[ ! -f "${input_video}" ]]; then

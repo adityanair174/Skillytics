@@ -1,0 +1,74 @@
+{
+  "profile_name": "skillytics_ground_game4_pose",
+  "created": "2026-06-14",
+  "description": "Field calibration for the home ground at the game4 camera pose. Two fisheye cameras (left=cam0, right=cam1).",
+  "POSE_WARNING": "Homographies are specific to the EXACT camera pose at game4. Reusable for any video on this ground ONLY while the cameras are not moved. If a camera is bumped/re-aimed, re-solve that cameras homography (re-click points on a frame of the new footage; field model + intrinsics stay the same).",
+  "field_spec": {
+    "length_m_L": 37.25,
+    "width_m_W": 27.75,
+    "midline_L": 18.625,
+    "right_goal": {
+      "on_line_L": 37.25,
+      "centered_W": 13.875,
+      "post_to_post_m": 3.5,
+      "posts_W": [
+        12.125,
+        15.625
+      ]
+    }
+  },
+  "intrinsics_reference_path": "product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json",
+  "coordinate_space": "fisheye_undistorted_balance_0.000",
+  "source_clicks": "product_pipeline/calibration/game4_frame236_clicks.json",
+  "solver": "scripts/solve_game4_calibration.py",
+  "cameras": {
+    "cam0_left": {
+      "homography_image_to_field": [
+        [
+          -0.025817465770735227,
+          -0.048189306605277135,
+          40.24879103591855
+        ],
+        [
+          -0.007159782929892365,
+          -0.08040379839057167,
+          40.21008640268678
+        ],
+        [
+          -0.0004174957754897186,
+          -0.0026381688816189994,
+          1.0
+        ]
+      ],
+      "full_point_mean_error_m": 0.21916977342197197,
+      "full_point_max_error_m": 0.4318375734932657,
+      "calibration_frame": "left_frame_0236_raw.png",
+      "validation": "far band populated on real tracks; W spans full depth"
+    },
+    "cam1_right": {
+      "homography_image_to_field": [
+        [
+          -0.03908090390872694,
+          -0.12250528420963339,
+          50.03770420454408
+        ],
+        [
+          -0.0017324608195867246,
+          -0.2135559889099928,
+          84.9009695798256
+        ],
+        [
+          0.00035136333776661106,
+          -0.006696575321900957,
+          1.0
+        ]
+      ],
+      "full_point_mean_error_m": 0.16501779438297892,
+      "full_point_max_error_m": 0.3015846197967042,
+      "calibration_frame": "right_frame_0236_raw.png",
+      "validation": "W mean 14.0m, spans [-0.5,25.3]m, near band populated; depth pinned by right-goal posts"
+    }
+  },
+  "cross_camera_validation": "Fused minimap: left+right projections of same players coincide (see game4_FUSED_minimap_NEWcalib_90s.mp4).",
+  "status": "VALIDATED standalone; NOT yet promoted into runtime pipeline config."
+}

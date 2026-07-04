@@ -1,0 +1,49 @@
+{
+  "camera": "cam1",
+  "camera_id": "cam1",
+  "homography_image_to_field": [
+    [
+      0.038605165959597544,
+      0.2964978048207365,
+      -40.52026353896365
+    ],
+    [
+      -0.03060049867250684,
+      0.4126015515181182,
+      -63.752393329109935
+    ],
+    [
+      -0.001812265490280958,
+      0.013166842343884603,
+      1.0
+    ]
+  ],
+  "coordinate_space": "fisheye_undistorted_balance_0.000",
+  "undistort_mode": "fisheye",
+  "fisheye_balance": 0.0,
+  "intrinsics_reference_path": "product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json",
+  "world_points_path": "product_pipeline/calibration/newpose_cam1_world_points.csv",
+  "clicked_points_path": "product_pipeline/calibration/newpose_cam1_clicked_points.csv",
+  "calibration_frame_path": "Markings-2 brightest frame (current pose 2026-06-04)",
+  "image_size": {
+    "width_px": 1920,
+    "height_px": 1080
+  },
+  "point_count": 8,
+  "inlier_count": 8,
+  "mean_error_m": 0.33447591234356416,
+  "rmse_m": 0.44975278302424776,
+  "median_error_m": 0.259484609746037,
+  "max_error_m": 0.8032469520704825,
+  "lower_band_mean_error_m": 0.4377510429500117,
+  "lower_band_max_error_m": 0.8032469520704825,
+  "lower_band_definition": "anchors with W>=20m (near touchline)",
+  "audit_metrics": {
+    "mean_error_m": 0.33447591234356416,
+    "lower_band_mean_error_m": 0.4377510429500117,
+    "lower_band_max_error_m": 0.8032469520704825,
+    "independent_stripe_L_residual_mean_m": 0.52
+  },
+  "created_from_manual_clicks": true,
+  "promotion_note": "CANDIDATE new-pose profile (current camera pose). NOT promoted; runtime profile B remains live until reviewed."
+}

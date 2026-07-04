@@ -109,7 +109,10 @@ class VideoDetectorTracker:
         x1, y1, x2, y2 = box_xyxy
         return [float((x1 + x2) / 2.0), float(y2)]
 
-    def _predict_tracks_model(self, frame_bgr: np.ndarray, tracker) -> List[Dict[str, Any]]:
+    def _class_name_for_id(self, class_id: int) -> str:
+        return str(self._coco_classes[int(class_id)])
+
+    def _predict_detections_model(self, frame_bgr: np.ndarray):
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         detections = self._model.predict(frame_rgb, threshold=self.detection_threshold)
 
@@ -121,6 +124,30 @@ class VideoDetectorTracker:
 
         mask = np.isin(detections.class_id, self._class_ids)
         detections = detections[mask]
+        if detections is None or len(detections) == 0:
+            return []
+
+        return detections
+
+    def _detections_to_candidate_rows(self, detections) -> List[Dict[str, Any]]:
+        rows: List[Dict[str, Any]] = []
+        if detections is None or len(detections) == 0:
+            return rows
+
+        for box, class_id, score in zip(detections.xyxy, detections.class_id, detections.confidence):
+            bbox = [float(v) for v in box]
+            rows.append(
+                {
+                    "class_name": self._class_name_for_id(int(class_id)),
+                    "score": float(score),
+                    "bbox_xyxy": bbox,
+                    "bottom_center_px": self._bottom_center(bbox),
+                }
+            )
+        return rows
+
+    def _predict_tracks_model(self, frame_bgr: np.ndarray, tracker) -> List[Dict[str, Any]]:
+        detections = self._predict_detections_model(frame_bgr)
         if detections is None or len(detections) == 0:
             return []
 
@@ -137,7 +164,7 @@ class VideoDetectorTracker:
             tracked.confidence,
             tracker_ids,
         ):
-            class_name = self._coco_classes[int(class_id)]
+            class_name = self._class_name_for_id(int(class_id))
             bbox = [float(v) for v in box]
             results.append(
                 {
@@ -200,6 +227,21 @@ class VideoDetectorTracker:
 
         return tracks
 
+    def _predict_detections_mock(
+        self,
+        frame_index: int,
+        width: int,
+        height: int,
+        camera_id: str,
+    ) -> List[Dict[str, Any]]:
+        rows: List[Dict[str, Any]] = []
+        for track in self._predict_tracks_mock(frame_index, width, height, camera_id):
+            row = dict(track)
+            row.pop("local_track_id", None)
+            row.pop("global_player_id", None)
+            rows.append(row)
+        return rows
+
     def process_video(self, video_path: Path, camera_id: str) -> Dict[str, Any]:
         cap = cv2.VideoCapture(str(video_path))
         if not cap.isOpened():
@@ -247,6 +289,62 @@ class VideoDetectorTracker:
                 "width": width,
                 "height": height,
                 "num_frames": frame_count if frame_count > 0 else frame_index,
+            },
+            "frames": frames,
+        }
+
+    def process_video_candidates(self, video_path: Path, camera_id: str) -> Dict[str, Any]:
+        cap = cv2.VideoCapture(str(video_path))
+        if not cap.isOpened():
+            raise RuntimeError(f"Failed to open video: {video_path}")
+
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+
+        frames: List[Dict[str, Any]] = []
+        frame_index = 0
+
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+
+            if self.detection_mode == "model":
+                detections = self._predict_detections_model(frame)
+                rows = self._detections_to_candidate_rows(detections)
+            elif self.detection_mode == "mock":
+                rows = self._predict_detections_mock(frame_index, width, height, camera_id)
+            else:
+                cap.release()
+                raise ValueError(f"Unsupported detection_mode: {self.detection_mode}")
+
+            frames.append(
+                {
+                    "frame_index": frame_index,
+                    "timestamp_s": (frame_index / fps) if fps > 0 else 0.0,
+                    "detections": rows,
+                }
+            )
+            frame_index += 1
+
+        cap.release()
+
+        return {
+            "camera_id": camera_id,
+            "video_meta": {
+                "source_path": str(video_path),
+                "fps": fps,
+                "width": width,
+                "height": height,
+                "num_frames": frame_count if frame_count > 0 else frame_index,
+            },
+            "detector_settings": {
+                "model_name": self.model_name,
+                "detection_threshold": float(self.detection_threshold),
+                "class_filter": list(self.class_filter),
+                "detection_mode": self.detection_mode,
             },
             "frames": frames,
         }

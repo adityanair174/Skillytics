@@ -60,10 +60,15 @@ def _fuse_frame_tracks(
     camera_rmse_m: Dict[str, float] | None = None,
     max_exact_fuse_distance_m: float = 2.0,
     camera_filter: str | None = None,
+    require_on_field_player: bool = False,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     grouped: Dict[int, List[Dict[str, Any]]] = {}
+    filtered_off_field = 0
     for track in tracks:
         if camera_filter and str(track.get("camera_id", "")) != camera_filter:
+            continue
+        if require_on_field_player and track.get("on_field_player_candidate") is False:
+            filtered_off_field += 1
             continue
         gid = track.get("global_player_id")
         xy = track.get("field_xy_m")
@@ -163,15 +168,29 @@ def _fuse_frame_tracks(
                 "fusion_decision": fusion_decision,
                 "agreement_distance_m": agreement_distance_m,
                 "trust_state": trust_state,
+                "on_field_player_candidate": all(
+                    row.get("on_field_player_candidate") is not False for row in chosen_obs
+                ),
+                "field_role": "on_field_player",
+                "field_role_reasons": sorted(
+                    {
+                        str(row.get("field_role_reason"))
+                        for row in chosen_obs
+                        if row.get("field_role_reason") is not None
+                    }
+                ),
             }
         )
 
-    return players, {
+    counts = {
         "exact": int(exact_count),
         "degraded": int(degraded_count),
         "unsupported": int(unsupported_count),
         "total_groups": int(len(grouped)),
     }
+    if filtered_off_field:
+        counts["filtered_off_field_observations"] = int(filtered_off_field)
+    return players, counts
 
 
 def build_field_map_timeline(
@@ -179,6 +198,7 @@ def build_field_map_timeline(
     camera_rmse_m: Dict[str, float] | None = None,
     max_exact_fuse_distance_m: float = 2.0,
     camera_filter: str | None = None,
+    require_on_field_player: bool = False,
 ) -> Dict[str, Any]:
     frames_out: List[Dict[str, Any]] = []
     for frame in global_timeline.get("frames", []):
@@ -187,6 +207,7 @@ def build_field_map_timeline(
             camera_rmse_m=camera_rmse_m,
             max_exact_fuse_distance_m=float(max_exact_fuse_distance_m),
             camera_filter=camera_filter,
+            require_on_field_player=bool(require_on_field_player),
         )
         frames_out.append(
             {
@@ -209,6 +230,7 @@ def build_field_map_timeline(
             "camera_filter": camera_filter,
             "camera_rmse_m": dict(camera_rmse_m or {}),
             "max_exact_fuse_distance_m": float(max_exact_fuse_distance_m),
+            "require_on_field_player": bool(require_on_field_player),
         },
     }
 
@@ -439,9 +461,46 @@ def _build_field_canvas(
     field_spec: FieldSpec,
     pixels_per_meter: float,
     margin_px: int,
+    pitch_style: str = "pipeline",
 ) -> np.ndarray:
     width_px = int(round(field_spec.length_m * pixels_per_meter)) + 2 * margin_px
     height_px = int(round(field_spec.width_m * pixels_per_meter)) + 2 * margin_px
+    style = str(pitch_style or "pipeline").strip().lower()
+
+    if style in {"claude", "claude_dark", "dark_pitch"}:
+        canvas = np.full((height_px, width_px, 3), (28, 31, 29), dtype=np.uint8)
+        line_color = (70, 190, 80)
+        soft_line = (60, 150, 70)
+        field_tl = (margin_px, margin_px)
+        field_br = (
+            margin_px + int(round(field_spec.length_m * pixels_per_meter)),
+            margin_px + int(round(field_spec.width_m * pixels_per_meter)),
+        )
+        cv2.rectangle(canvas, field_tl, field_br, line_color, 2)
+
+        center_x = margin_px + int(round((field_spec.length_m / 2.0) * pixels_per_meter))
+        center_y = margin_px + int(round((field_spec.width_m / 2.0) * pixels_per_meter))
+        cv2.line(canvas, (center_x, field_tl[1]), (center_x, field_br[1]), soft_line, 1)
+        cv2.circle(canvas, (center_x, center_y), max(2, int(round(3.0 * pixels_per_meter))), soft_line, 1)
+        cv2.circle(canvas, (center_x, center_y), 2, line_color, -1)
+
+        goal_depth_px = max(4, int(round(0.55 * pixels_per_meter)))
+        goal_width_px = max(16, int(round(3.7 * pixels_per_meter)))
+        cv2.rectangle(
+            canvas,
+            (field_tl[0] - goal_depth_px, center_y - goal_width_px // 2),
+            (field_tl[0], center_y + goal_width_px // 2),
+            soft_line,
+            1,
+        )
+        cv2.rectangle(
+            canvas,
+            (field_br[0], center_y - goal_width_px // 2),
+            (field_br[0] + goal_depth_px, center_y + goal_width_px // 2),
+            soft_line,
+            1,
+        )
+        return canvas
 
     canvas = np.full((height_px, width_px, 3), (20, 80, 35), dtype=np.uint8)
 
@@ -534,6 +593,7 @@ def export_field_map_overlay(
     display_fade_frames: int = 0,
     display_max_speed_mps: float | None = None,
     bridgeable_trust_states: Iterable[str] | None = None,
+    pitch_style: str = "pipeline",
 ) -> Dict[str, Any]:
     frames = field_map_timeline.get("frames", [])
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -553,6 +613,7 @@ def export_field_map_overlay(
         field_spec=field_spec,
         pixels_per_meter=float(pixels_per_meter),
         margin_px=int(margin_px),
+        pitch_style=pitch_style,
     )
     h, w = base.shape[:2]
 
@@ -575,6 +636,8 @@ def export_field_map_overlay(
     track_histories: Dict[int, Dict[str, Any]] = {}
     ball_trail: deque[Tuple[int, int]] = deque(maxlen=trail_frames)
     last_ball_pixel: Tuple[int, int] | None = None
+    last_ball_frame: int = -1
+    last_ball_xy: Tuple[float, float] | None = None
     last_ball_source: str = "detection"
     ball_gap_frames: int = 0  # frames since last real/interpolated ball position
     _BALL_GHOST_MAX_FRAMES = 12  # show ghost dot for up to this many frames after last known position
@@ -582,6 +645,7 @@ def export_field_map_overlay(
     ghost_player_frames = 0
     ghost_player_fade_frames = 0
     history_speed_resets = 0
+    ball_trail_resets = 0
 
     for frame_i, frame in enumerate(frames):
         canvas = base.copy()
@@ -746,9 +810,35 @@ def export_field_map_overlay(
         ball_frame = ball_by_frame.get(aligned_idx)
         if ball_frame:
             bx_m, by_m = ball_frame["ball_xy_m"]
+            current_ball_xy = (float(bx_m), float(by_m))
+            reset_ball_trail = False
+            if last_ball_frame >= 0:
+                gap_since_ball = int(aligned_idx - last_ball_frame)
+                if gap_since_ball > _BALL_GHOST_MAX_FRAMES:
+                    reset_ball_trail = True
+                elif (
+                    display_max_speed_mps is not None
+                    and display_max_speed_mps > 0.0
+                    and gap_since_ball > 1
+                    and last_ball_xy is not None
+                ):
+                    dt_s = float(gap_since_ball) / max(float(fps), 1e-6)
+                    dist_m = float(
+                        np.linalg.norm(
+                            np.asarray(current_ball_xy, dtype=np.float64)
+                            - np.asarray(last_ball_xy, dtype=np.float64)
+                        )
+                    )
+                    if dt_s > 0.0 and (dist_m / dt_s) > float(display_max_speed_mps):
+                        reset_ball_trail = True
+                if reset_ball_trail:
+                    ball_trail.clear()
+                    ball_trail_resets += 1
             bpx, bpy = _field_to_pixel(bx_m, by_m, field_spec, margin_px, pixels_per_meter)
             ball_trail.append((bpx, bpy))
             last_ball_pixel = (bpx, bpy)
+            last_ball_frame = aligned_idx
+            last_ball_xy = current_ball_xy
             last_ball_source = str(ball_frame.get("source", "detection"))
             ball_gap_frames = 0
         else:
@@ -806,6 +896,7 @@ def export_field_map_overlay(
         "fps": float(fps),
         "trail_frames": trail_frames,
         "pixels_per_meter": float(pixels_per_meter),
+        "pitch_style": str(pitch_style),
         "allowed_projection_qualities": sorted(allowed),
         "allowed_trust_states": sorted(allowed_trust) if allowed_trust is not None else None,
         "display_smoothing": {
@@ -817,5 +908,6 @@ def export_field_map_overlay(
             "ghost_player_frames": int(ghost_player_frames),
             "ghost_player_fade_frames": int(ghost_player_fade_frames),
             "history_speed_resets": int(history_speed_resets),
+            "ball_trail_resets": int(ball_trail_resets),
         },
     }

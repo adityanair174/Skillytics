@@ -1,0 +1,15 @@
+{
+  "note": "Human classifications of static detection clusters (user review 2026-07-02). 'ball' = real ball, must NEVER be a training negative; 'not_ball' = safe hard negative.",
+  "classifications": [
+    {"clip": "prokick_game1_cam1", "center_xy": [1591.1, 293.4], "verdict": "not_ball", "note": "object at feet of person sitting behind goal"},
+    {"clip": "prokick_game1_cam1", "center_xy": [1591.3, 294.2], "verdict": "not_ball", "note": "same object, adjacent cell"},
+    {"clip": "anchor_jan19_cam1", "center_xy": [523.8, 401.4], "verdict": "not_ball", "note": "speck at touchline in front of spectators"},
+    {"clip": "jan19_g2_cam0", "center_xy": [720.8, 394.4], "verdict": "not_ball", "note": "blob in crowd outside fence"},
+    {"clip": "jan19_g2_cam1", "center_xy": [813.0, 372.9], "verdict": "not_ball", "note": "person's head at fence line"},
+    {"clip": "night_cam1", "center_xy": [1301.9, 283.6], "verdict": "not_ball", "note": "light streak/reflection above pitch at night"},
+    {"clip": "qf1_cam0", "center_xy": [856.3, 247.4], "verdict": "ball", "note": "REAL match ball at rest, kickoff placement frames 0-331 (player bending over it)"},
+    {"clip": "qf1_cam1", "center_xy": [1561.3, 344.8], "verdict": "ball", "note": "REAL match ball at rest, same kickoff seen from cam1, frames 0-359"},
+    {"clip": "qf1_cam1", "center_xy": [407.6, 398.2], "verdict": "not_ball", "note": "small object in buffalo yard outside field"},
+    {"clip": "qf1_cam1", "center_xy": [1313.2, 295.2], "verdict": "not_ball", "note": "nothing clear beside player at fence"}
+  ]
+}

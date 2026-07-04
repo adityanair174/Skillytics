@@ -10,11 +10,13 @@ export PYTHONPATH="${PRODUCT_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
 WEIGHTS=""
 RUN_ID=""
 PRESET="hybrid_moderate"
+CONFIG_JSON="${PRODUCT_ROOT}/configs/ball_track_v2.hybrid_moderate.json"
 BASELINE_SUMMARY="${WORKSPACE_ROOT}/data_output/ball_track_v2_gt/paired_benchmark_v2/gt_pack_summary.json"
 BASELINE_MANIFEST="${WORKSPACE_ROOT}/data_output/ball_track_v2_gt/paired_benchmark_v2/manifest.json"
 RUN_ROOT=""
 GT_WORKSPACE=""
 SKIP_BENCHMARK=0
+NO_ANNOTATED_VIDEO=0
 
 usage() {
   cat <<EOF
@@ -28,6 +30,7 @@ Options:
   --weights PATH         Candidate detector checkpoint to evaluate.
   --run-id ID            Output suffix, e.g. anchor_phase2d_v1.
   --preset NAME          Output preset suffix. Default: ${PRESET}
+  --config-json PATH     BallTrackConfig JSON passed to the benchmark runner. Default: ${CONFIG_JSON}
   --baseline-summary PATH
                          Baseline gt_pack_summary.json. Default: ${BASELINE_SUMMARY}
   --baseline-manifest PATH
@@ -35,6 +38,7 @@ Options:
   --run-root PATH        Override candidate run root.
   --gt-workspace PATH    Override candidate GT workspace.
   --skip-benchmark       Reuse existing candidate run root instead of re-running the tracker benchmark.
+  --no-annotated-video   Skip annotated MP4 output during benchmark inference.
   --help                 Show this help.
 EOF
 }
@@ -51,6 +55,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --preset)
       PRESET="$2"
+      shift 2
+      ;;
+    --config-json)
+      CONFIG_JSON="$2"
       shift 2
       ;;
     --baseline-summary)
@@ -71,6 +79,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --skip-benchmark)
       SKIP_BENCHMARK=1
+      shift
+      ;;
+    --no-annotated-video)
+      NO_ANNOTATED_VIDEO=1
       shift
       ;;
     --help|-h)
@@ -113,10 +125,18 @@ else
 fi
 
 if [[ ${SKIP_BENCHMARK} -ne 1 ]]; then
-  "${SCRIPT_DIR}/run_ball_track_v2_paired_benchmark_v2.sh" \
+  benchmark_args=()
+  if [[ ${NO_ANNOTATED_VIDEO} -eq 1 ]]; then
+    benchmark_args+=(--no-annotated-video)
+  fi
+
+  bash "${SCRIPT_DIR}/run_ball_track_v2_paired_benchmark_v2.sh" \
     --weights "${WEIGHTS}" \
     --output-root "${RUN_ROOT}" \
-    --no-skip-existing
+    --config-json "${CONFIG_JSON}" \
+    --run-tag "${PRESET}" \
+    --no-skip-existing \
+    "${benchmark_args[@]}"
 fi
 
 "${PYTHON_EXEC}" -m product_pipeline.reuse_ball_track_v2_gt_pack_labels \

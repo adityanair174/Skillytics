@@ -7,7 +7,7 @@ tags:
 - brain
 - decisions
 - index
-decision_page_count: 8
+decision_page_count: 12
 ---
 
 # Skillytics Decision Memory
@@ -18,13 +18,14 @@ decision_page_count: 8
 
 ## Counts
 
-- `decision_pages`: `8`
-- `status:accepted`: `8`
+- `decision_pages`: `12`
+- `status:accepted`: `10`
+- `status:proposed`: `2`
 - `type:benchmark`: `1`
 - `type:infra`: `1`
-- `type:model`: `1`
-- `type:process`: `3`
-- `type:product`: `2`
+- `type:model`: `2`
+- `type:process`: `4`
+- `type:product`: `4`
 
 ## Decision Pages
 
@@ -38,6 +39,10 @@ decision_page_count: 8
 | `ADR-0006` | [Review-Gated Auto Audit Drafts](ADR-0006-review-gated-auto-audit-drafts.md) | `process` | `accepted` | `2026-04-20` | Automation can draft audit notes, but authoritative knowledge remains review-gated. |
 | `DEC-2026-04-17-TEAM-ID-V1` | [Seeded Team Identification V1](DEC-2026-04-17-seeded-team-identification-v1.md) | `product` | `accepted` | `2026-04-20` | Team identification moved from unsupervised jersey-color clustering to seeded Team A / Team B assignment with goalkeeper and non-player exclusions. |
 | `DEC-2026-04-20-BRAIN-FIRST` | [Brain-First Decision Memory Contract](DEC-2026-04-20-brain-first-decision-memory.md) | `process` | `accepted` | `2026-04-20` | Brain plus gBrain is now the main decision-memory system, while wiki remains backup and explainer documentation. |
+| `DEC-2026-06-13-CHECKERBOARD-INTRINSICS` | [Checkerboard Fisheye Intrinsics And Near-Touchline Capture Gap](DEC-2026-06-13-checkerboard-intrinsics-and-touchline-capture-gap.md) | `process` | `accepted` | `2026-06-13` | Adopt full-frame checkerboard-derived fisheye intrinsics as the lens foundation, and recognize the near-touchline minimap error as a cone-capture gap (no ground truth at the touchline), not a lens-model or re-click problem. |
+| `DEC-2026-06-14-MINIMAP-REVIEW-OUTPUT` | [Minimap Review Output And Promotion Gates](DEC-2026-06-14-minimap-review-output-and-promotion-gates.md) | `product` | `accepted` | `2026-06-14` | Every pipeline run must produce a review combo video with left raw detections, right raw detections, and the minimap below; calibration promotion remains gated by fresh projection, fresh global association, active-player filtering, edge-anchor checks, and raw ball pixel evidence. |
+| `DEC-2026-06-20-FIXED-MOUNT-ARCH` | [Fixed-Mount Deployment Architecture And Per-Game Drift Gate](DEC-2026-06-20-fixed-mount-architecture.md) | `product` | `proposed` | `2026-06-20` | Cameras are permanently mounted per ground, so calibration is a once-per-ground manual-click setup whose output is stored in a ground registry and reused every game, guarded by a per-game drift gate that reuses, auto-corrects, or flags-for-re-click. The drift gate, ground registry, cloud ingest, GPU throughput, and stats delivery are not yet built. |
+| `DEC-2026-06-26-BALL-RES-TILING` | [Ball Resolution And Finer-Tiling Audit](DEC-2026-06-26-ball-resolution-tiling-audit.md) | `model` | `proposed` | `2026-06-28` | Pipeline A/B on the June 27 high-res smoke windows corrected the crop-level "4K is the lever" claim. Finer tiling is the big lever; 1080p+4x8+phase2g is the next candidate, not a promoted default. Loose recall is insufficient because IoU-qualified localization remains weak; require IoU recall, out-of-frame FP, occluded-track rate, and full paired_benchmark_v2 validation before promotion. |
 
 ## Operating Rule
 
@@ -47,7 +52,7 @@ decision_page_count: 8
 
 ---
 
-## 2026-04-20 | decision-index-refresh
+## 2026-06-28 | decision-index-refresh
 
-- Indexed `8` canonical decision pages.
+- Indexed `12` canonical decision pages.
 - Decision types tracked: `5`.

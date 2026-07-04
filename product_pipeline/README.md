@@ -12,6 +12,8 @@ Scope:
 Experimental additive path:
 - single-camera tiled ball tracker with explicit occlusion/reacquire state machine
 - entrypoint: `python -m product_pipeline.run_ball_track_v2`
+- high-res ball tracker validation lane for the June 27 full-sensor capture:
+  [HIGHRES_BALL_TRACKER_VALIDATION.md](/Users/adityanair/Dev/skillytics/product_pipeline/HIGHRES_BALL_TRACKER_VALIDATION.md)
 
 Out of scope:
 - Stitching pipeline
@@ -23,8 +25,8 @@ Out of scope:
 1. Create environment and install dependencies (Python 3.11 recommended; Python 3.14 is not supported by pinned NumPy wheel set):
 
 ```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
+python3.11 -m venv .vision
+source .vision/bin/activate
 python -m pip install -U pip
 python -m pip install -r requirements.txt
 ```
@@ -241,6 +243,205 @@ PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pi
 Detailed workflow:
 - [calibration/README.md](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/README.md)
 - 16-point audit artifact: [calibration_points_16pt.audit.json](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.audit.json)
+
+## Player Tracking Benchmark V1
+
+Player detector/tracker changes should be evaluated before promotion.
+The lightweight V1 evaluator reads saved per-camera outputs from a product run and compares them against labeled player boxes/IDs:
+
+```bash
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.bootstrap_player_tracking_gt_pack \
+  --run-dir /abs/path/output/game_001 \
+  --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1 \
+  --candidate-id rfdetr_large_bytetrack_baseline
+```
+
+```bash
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.evaluate_player_tracking_gt \
+  --detections-json /abs/path/output/game_001/detections_left_tracks.json \
+  --gt-json /abs/path/player_tracking_gt_cam0.json \
+  --out-json /abs/path/output/game_001/player_tracking_gt_cam0_report.json
+```
+
+Evaluate a multi-clip pack before promoting detector/tracker changes:
+
+```bash
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.evaluate_player_tracking_gt_pack \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json
+```
+
+Export false-positive, miss, and ID-switch review artifacts:
+
+```bash
+PYTHONPATH=product_pipeline/src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.export_player_tracking_failure_review \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
+  --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/failure_review
+```
+
+Sweep ByteTrack settings over saved player candidate boxes:
+
+```bash
+PYTHONPATH=product_pipeline/src \
+  /Users/adityanair/Dev/skillytics/.vision/bin/python \
+  -m product_pipeline.sweep_player_tracker_candidates \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
+  --baseline-summary-json /abs/path/player_tracking_gt_pack_summary.json \
+  --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/tracker_candidate_sweep
+```
+
+For a true detector-cache sweep, first export raw detector candidates once:
+
+```bash
+PYTHONPATH=product_pipeline/src \
+  /Users/adityanair/Dev/skillytics/.vision/bin/python \
+  -m product_pipeline.cache_player_detection_candidates \
+  --video /abs/path/cam0.mp4 \
+  --camera-id left \
+  --out-json /abs/path/output/cam0_player_candidates.json
+```
+
+Sweep offline tracklet stitching over an evaluated pack:
+
+```bash
+PYTHONPATH=product_pipeline/src \
+  /Users/adityanair/Dev/skillytics/.vision/bin/python \
+  -m product_pipeline.sweep_player_tracklet_stitching \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
+  --baseline-summary-json /abs/path/player_tracking_gt_pack_summary.json \
+  --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/tracklet_stitching_sweep
+```
+
+Optional appearance-aware stitching can gate candidate merges with torso-color features sampled from the source
+videos:
+
+```bash
+PYTHONPATH=product_pipeline/src \
+  /Users/adityanair/Dev/skillytics/.vision/bin/python \
+  -m product_pipeline.sweep_player_tracklet_stitching \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
+  --baseline-summary-json /abs/path/player_tracking_gt_pack_summary.json \
+  --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/appearance_tracklet_stitching_sweep \
+  --max-appearance-distances 0.25,0.4,0.6,0.8 \
+  --appearance-weights 0.5,1.0 \
+  --appearance-samples-per-tracklet 6
+```
+
+Evaluate product global IDs and true cross-camera identity:
+
+```bash
+PYTHONPATH=product_pipeline/src \
+  /Users/adityanair/Dev/skillytics/.vision/bin/python \
+  -m product_pipeline.evaluate_player_tracking_gt_pack \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
+  --prediction-id-field global_player_id
+```
+
+```bash
+PYTHONPATH=product_pipeline/src \
+  /Users/adityanair/Dev/skillytics/.vision/bin/python \
+  -m product_pipeline.evaluate_player_tracking_global_identity_gt_pack \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json
+```
+
+Export cross-camera global-ID conflict review artifacts:
+
+```bash
+PYTHONPATH=product_pipeline/src \
+  /Users/adityanair/Dev/skillytics/.vision/bin/python \
+  -m product_pipeline.export_player_tracking_global_identity_review \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
+  --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/global_identity_review
+```
+
+Measure the cross-camera identity ceiling (decide whether ReID can clear the gate):
+
+```bash
+PYTHONPATH=product_pipeline/src \
+  /Users/adityanair/Dev/skillytics/.vision/bin/python \
+  -m product_pipeline.evaluate_player_tracking_global_identity_oracle \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
+  --out-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/player_tracking_global_identity_oracle_summary.json
+```
+
+Assigns each local track to its dominant GT id (perfect association of the current local tracks) and splits the
+identity gap into `association_headroom_idf1` (recoverable by a ReID/association layer) and `tracker_floor_idf1_gap`
+(blocked by impure local tracks; needs better tracking first). Run it on a stitched candidate too: if the oracle
+IDF1 drops, stitching is merging across players.
+
+De-cross impure local tracks (one id spanning several players) at appearance change-points, lifting the ceiling:
+
+```bash
+PYTHONPATH=product_pipeline/src \
+  /Users/adityanair/Dev/skillytics/.vision/bin/python \
+  -m product_pipeline.split_player_impure_tracklets \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
+  --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/appearance_split \
+  --change-threshold 0.35
+```
+
+Samples a torso-appearance feature along each track, cuts it at sustained appearance shifts, and writes a candidate
+manifest. On game4 this lifted the oracle ceiling from `0.818` to `0.907` (above the `0.90` gate). The torso-color
+feature is a placeholder for a learned ReID embedding (drop-in), which would catch same-team crossings it misses.
+
+Recompute product-style global IDs for a candidate manifest:
+
+```bash
+PYTHONPATH=product_pipeline/src \
+  /Users/adityanair/Dev/skillytics/.vision/bin/python \
+  -m product_pipeline.associate_player_tracking_gt_pack_global_ids \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/candidate/manifest.json \
+  --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/candidate_global_reassociated \
+  --distance-threshold-m 1.8 \
+  --min-matches 3
+```
+
+Reuse the same GT labels for a candidate run:
+
+```bash
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.reuse_player_tracking_gt_pack_labels \
+  --source-manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
+  --candidate-run-dir /abs/path/output/game_001_candidate_threshold_030 \
+  --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1_candidate_threshold_030 \
+  --candidate-id threshold_030_bytetrack_045
+```
+
+Export still frames for labeling:
+
+```bash
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.export_player_tracking_gt_frames \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json
+```
+
+Serve the local labeling helper:
+
+```bash
+PYTHONPATH=product_pipeline/src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.serve_player_tracking_gt_labeler \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json
+```
+
+Compare a candidate pack against a baseline:
+
+```bash
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.compare_player_tracking_gt_pack_summaries \
+  --baseline-summary-json /abs/path/baseline_summary.json \
+  --candidate-summary-json /abs/path/candidate_summary.json
+```
+
+Export MOTChallenge-style files for formal tracking metrics:
+
+```bash
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.export_player_tracking_mot_challenge \
+  --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
+  --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/mot_challenge \
+  --candidate-id rfdetr_large_bytetrack_baseline
+```
+
+GT template:
+- [samples/player_tracking_gt_template.json](/Users/adityanair/Dev/skillytics/product_pipeline/samples/player_tracking_gt_template.json)
+- [samples/player_tracking_gt_pack_manifest_template.json](/Users/adityanair/Dev/skillytics/product_pipeline/samples/player_tracking_gt_pack_manifest_template.json)
+
+Runbook:
+- [../docs/agent-playbooks/player-tracking-benchmark-v1.md](/Users/adityanair/Dev/skillytics/docs/agent-playbooks/player-tracking-benchmark-v1.md)
 
 ## Experimental Ball Tracker V2
 

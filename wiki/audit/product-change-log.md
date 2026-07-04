@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-06-07
+updated: 2026-06-25
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -21,6 +21,70 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-06-25] player-track-score-filter | Per-track mean-score non-player FP filter
+
+- change_type: `product`
+- summary: Added `product_pipeline.filter_player_tracks_by_score` (CLI `product-player-tracking-filter-tracks-by-score`), which drops whole person tracks whose mean detection score is below a threshold to remove non-player false positives (refs/staff/spectators are detected with consistently lower confidence than players). On game4 (threshold 0.50): precision cam0 0.776 -> 0.829, cam1 0.829 -> 0.848 with recall preserved (0.964/0.991). A real, no-recall-loss gain but modest — only ~36 of 140 cam0 FPs sit in low-mean tracks; the remaining higher-confidence non-player FPs need appearance/team filtering. Experimental tool; does NOT pass the 0.90 precision gate, so the runtime default is unchanged.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [filter_player_tracks_by_score.py](../../product_pipeline/src/product_pipeline/filter_player_tracks_by_score.py), [test_filter_player_tracks_by_score.py](../../product_pipeline/tests/test_filter_player_tracks_by_score.py)
+
+## [2026-06-25] ball-track-retrain-tools | Ball labeling helper + COCO training-set converter
+
+- change_type: `product`
+- summary: Completed the ball-detector retrain prep pipeline. `product_pipeline.serve_ball_hard_mining_labeler` (CLI `product-ball-track-v2-hard-mining-labeler`) is a local web tool to draw one ball box per core_miss frame (or mark no-ball), saving `ball_labels.json` incrementally with a `.bak` backup. `product_pipeline.export_ball_training_coco` (CLI `product-ball-track-v2-training-coco-export`) turns the labeled boxes into an RF-DETR/COCO train+valid dataset ready for a Colab fine-tune from the current checkpoint. Together with the hard-mining frame export, this gives the full label->train->re-benchmark path for the 196-frame ball hard-example pack. No runtime defaults changed; the frozen `hybrid_moderate` baseline (ADR-0003) stands until a candidate beats it on the benchmark of record.
+- affected_areas: [[wiki/current-state]], [[wiki/research/ball-tracker-program]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0003-frozen-hybrid-moderate-ball-baseline]]
+- evidence: [serve_ball_hard_mining_labeler.py](../../product_pipeline/src/product_pipeline/serve_ball_hard_mining_labeler.py), [export_ball_training_coco.py](../../product_pipeline/src/product_pipeline/export_ball_training_coco.py)
+
+## [2026-06-25] ball-track-hard-mining | Hard-example frame export for ball-detector retrain
+
+- change_type: `product`
+- summary: Added `product_pipeline.export_ball_hard_mining_frames` (CLI `product-ball-track-v2-hard-mining-export`), which extracts the frames where the ball is GT-visible but the frozen detector produced nothing (`core_miss`) plus false-positive frames (`hard_negative`) from the benchmark footage into a labeling-ready pack. Motivated by measured findings on the benchmark of record: ball-recall config tuning is exhausted (lowering detection thresholds gives 0 recall gain because the misses are true non-detections; higher-res tiling + wider ROI adds only ~0.05, anchor_jan19_cam0 0.272 -> 0.321 with FP 0.109 -> 0.065). Real recall gains require a detector retrain on hard examples; this pack yields 196 core-miss frames across the 10 benchmark clips for ball-bbox labeling. The frozen `hybrid_moderate` baseline (ADR-0003) is unchanged.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/benchmarks-and-gt]], [[wiki/research/ball-tracker-program]]
+- decision_refs: [[wiki/audit/decisions/ADR-0003-frozen-hybrid-moderate-ball-baseline]]
+- evidence: [export_ball_hard_mining_frames.py](../../product_pipeline/src/product_pipeline/export_ball_hard_mining_frames.py), [test_export_ball_hard_mining_frames.py](../../product_pipeline/tests/test_export_ball_hard_mining_frames.py)
+
+## [2026-06-25] player-tracking-osnet-reid | OSNet person-ReID embedding for track merge
+
+- change_type: `product`
+- summary: Added `--feature osnet` to the ReID track merge: OSNet-IBN trained on MSMT17-combineall, with the architecture vendored (`product_pipeline/vendor/osnet.py`, MIT) and weights fetched at runtime via `huggingface_hub` (no `.vision` install, no env mutation). On game4 the person-ReID embedding lifts actual global IDF1 to 0.795 (switches 72, conflicts 0.127), the best of the embedding ladder on de-crossed tracks (torso 0.668 -> generic CNN 0.746 -> OSNet 0.795; geometry-only 0.520, no-split baseline 0.561, oracle ceiling 0.907). Benchmark/diagnostic tooling only; no runtime defaults changed. Remaining 0.795 -> 0.907 is merge-algorithm headroom, and a validated 95% additionally needs more labeled games, detection precision (~0.80), and far-band calibration.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [merge_player_tracklets_reid.py](../../product_pipeline/src/product_pipeline/merge_player_tracklets_reid.py), [vendor/osnet.py](../../product_pipeline/src/product_pipeline/vendor/osnet.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md)
+
+## [2026-06-22] player-tracking-reid-merge | Appearance-aware track merge for global identity
+
+- change_type: `product`
+- summary: Added `product_pipeline.merge_player_tracklets_reid` (CLI `product-player-tracking-reid-merge`), which merges de-crossed local tracks into global identities by per-track ReID embedding (pluggable torso/cnn, OSNet-ready) plus field proximity, under a hard constraint that two tracks overlapping in time within the same camera never merge. On game4 it lifts actual global IDF1 from 0.520 (geometry-only on de-crossed tracks) to 0.668 (best config field 5m, appearance-weight 0.3); widening the field gate cuts switches/conflicts because tight gating fails in the far band where calibration is off, but IDF1 plateaus ~0.65-0.67 — the torso-color feature caps cross-camera linking ~0.24 below the 0.907 oracle ceiling, so a person-ReID embedding (OSNet) is the next lever. Benchmark/diagnostic tooling only; no runtime defaults changed.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [merge_player_tracklets_reid.py](../../product_pipeline/src/product_pipeline/merge_player_tracklets_reid.py), [test_merge_player_tracklets_reid.py](../../product_pipeline/tests/test_merge_player_tracklets_reid.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md)
+
+## [2026-06-22] player-tracking-decross-feature | Pluggable de-crossing feature and association-bottleneck finding
+
+- change_type: `product`
+- summary: Made the de-crossing splitter's appearance feature pluggable (`--feature torso|cnn`, `--cnn-backbone`) with disk-cacheable precomputed features, so a person-ReID embedding can drop in. Two game4 benchmark findings: a generic ImageNet CNN embedding (`mobilenet_v3_small`) does not beat the torso-color histogram for de-crossing at matched track counts (generic embeddings encode "person", not identity); and de-crossing lifts the oracle identity ceiling (0.818 -> 0.907) but the existing geometry-only associator re-merges the pure fragments to only 0.520 actual global IDF1 (below the 0.561 no-split baseline), so the cross-camera/temporal association/merge step is the real bottleneck and needs appearance/ReID-aware merging, not geometry. No runtime defaults changed.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [split_player_impure_tracklets.py](../../product_pipeline/src/product_pipeline/split_player_impure_tracklets.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md), [test_split_player_impure_tracklets.py](../../product_pipeline/tests/test_split_player_impure_tracklets.py)
+
+## [2026-06-22] player-tracking-identity | GT benchmark toolkit, global-identity ceiling, and appearance de-crossing
+
+- change_type: `product`
+- summary: Added the `player_tracking_v1` benchmark toolkit (GT bootstrap/labeling, per-camera and pack evaluation, failure and global-identity review exports, tracker and tracklet-stitching sweeps, MOTChallenge export, raw candidate caching) plus two cross-camera identity tools. `evaluate_player_tracking_global_identity_oracle` measures the identity ceiling by assigning each local track to its dominant GT id, decomposing the gap into association headroom vs tracker floor; it showed cross-camera ReID alone caps at 0.818 IDF1 on game4 (below the 0.90 gate) because 18/49 local tracks are impure. `split_player_impure_tracklets` de-crosses impure tracks at torso-appearance change-points (GT-free, with the feature as a drop-in slot for a learned ReID embedding) and lifts the game4 oracle ceiling to 0.907 at the default threshold (0.94-0.96 if split more aggressively). This is benchmark/diagnostic tooling only — the canonical runtime detector/tracker and global-ID defaults are unchanged. 35 player-tracking tests pass.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [evaluate_player_tracking_global_identity_oracle.py](../../product_pipeline/src/product_pipeline/evaluate_player_tracking_global_identity_oracle.py), [split_player_impure_tracklets.py](../../product_pipeline/src/product_pipeline/split_player_impure_tracklets.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md), [test_evaluate_player_tracking_global_identity_oracle.py](../../product_pipeline/tests/test_evaluate_player_tracking_global_identity_oracle.py), [test_split_player_impure_tracklets.py](../../product_pipeline/tests/test_split_player_impure_tracklets.py)
+
+## [2026-06-14] onboard-calibration | New-game manual-calibration onboarding CLI
+
+- change_type: `product`
+- summary: Added `product_pipeline.onboard_game` (prepare/build/run) to onboard a new game by clicking field landmarks. It solves a per-camera point+line DLT homography in fisheye-undistorted space using the checkerboard intrinsics, emits a run_game-native fisheye calibration YAML, and runs the canonical pipeline to the standard fused output (cam0 left, cam1 right, minimap below). Validated on Pro-Kick QF-1 (cam0 0.28 m / cam1 0.36 m reprojection); the minimap is spatially correct vs the old 8pt baseline. The live default launch calibration is unchanged (still 8pt) — onboarding produces per-game calibrations on demand; promoting one to the default remains a separate decision.
+- affected_areas: [[wiki/current-state]], [[wiki/catalogs/repo-map]]
+- decision_refs: none
+- evidence: [onboard_game.py](../../product_pipeline/src/product_pipeline/onboard_game.py), [calibration_from_clicks.py](../../product_pipeline/src/product_pipeline/calibration_from_clicks.py), [field click tool template](../../product_pipeline/src/product_pipeline/assets/field_click_tool.template.html), [test_onboard_calibration.py](../../product_pipeline/tests/test_onboard_calibration.py)
 
 ## [2026-04-12] canonical-launch | Added one-command local launcher and cleaned the runtime surface
 

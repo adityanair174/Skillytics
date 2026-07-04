@@ -6,15 +6,15 @@ tags:
 - skillytics
 - brain
 - index
-decision_page_count: 8
-run_count: 15
+decision_page_count: 12
+run_count: 18
 wiki_mirror_count: 9
 ---
 
 # Skillytics Brain Index
 
-- `decision_pages`: `8`
-- `pipeline_run_pages`: `15`
+- `decision_pages`: `12`
+- `pipeline_run_pages`: `18`
 - `rollup_pages`: `3`
 - `wiki_mirror_pages`: `9`
 
@@ -29,6 +29,10 @@ wiki_mirror_count: 9
 - [ADR-0006 Review-Gated Auto Audit Drafts](decisions/ADR-0006-review-gated-auto-audit-drafts.md)
 - [DEC-2026-04-17-TEAM-ID-V1 Seeded Team Identification V1](decisions/DEC-2026-04-17-seeded-team-identification-v1.md)
 - [DEC-2026-04-20-BRAIN-FIRST Brain-First Decision Memory Contract](decisions/DEC-2026-04-20-brain-first-decision-memory.md)
+- [DEC-2026-06-13-CHECKERBOARD-INTRINSICS Checkerboard Fisheye Intrinsics And Near-Touchline Capture Gap](decisions/DEC-2026-06-13-checkerboard-intrinsics-and-touchline-capture-gap.md)
+- [DEC-2026-06-14-MINIMAP-REVIEW-OUTPUT Minimap Review Output And Promotion Gates](decisions/DEC-2026-06-14-minimap-review-output-and-promotion-gates.md)
+- [DEC-2026-06-20-FIXED-MOUNT-ARCH Fixed-Mount Deployment Architecture And Per-Game Drift Gate](decisions/DEC-2026-06-20-fixed-mount-architecture.md)
+- [DEC-2026-06-26-BALL-RES-TILING Ball Resolution And Finer-Tiling Audit](decisions/DEC-2026-06-26-ball-resolution-tiling-audit.md)
 
 ## Rollups
 
@@ -38,6 +42,9 @@ wiki_mirror_count: 9
 
 ## Run Pages
 
+- [qf1_calibrated_test](sources/pipeline-runs/qf1_calibrated_test.md)
+- [game4_calibration_validation](sources/pipeline-runs/game4_calibration_validation.md)
+- [qf1_20s_test](sources/pipeline-runs/qf1_20s_test.md)
 - [game4_30s_ball_b_v2](sources/pipeline-runs/game4_30s_ball_b_v2.md)
 - [game4_b_validation](sources/pipeline-runs/game4_b_validation.md)
 - [candidate_fisheye_runtime_support_shared9_20260601_011730](sources/pipeline-runs/candidate_fisheye_runtime_support_shared9_20260601_011730.md)
@@ -68,6 +75,6 @@ wiki_mirror_count: 9
 
 ---
 
-## 2026-06-06T21:22:17.295642+00:00 | index-refresh
+## 2026-06-14T15:41:27.408901+00:00 | index-refresh
 
-- Indexed `8` decision pages, `15` run pages, and `9` wiki mirrors.
+- Indexed `12` decision pages, `18` run pages, and `9` wiki mirrors.

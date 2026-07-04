@@ -1,0 +1,152 @@
+{
+  "pose": "Markings-2 current/post-move (2026-06-04)",
+  "coordinate_space": "fisheye_undistorted_balance_0.000",
+  "intrinsics_reference": "product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json",
+  "field_m": {
+    "length_L": 37.25,
+    "width_W": 27.75
+  },
+  "source_frames": "Markings-2 brightest frame per camera",
+  "method": "3 clicked field corners + near-touchline points at stripe-patch edges (W=27.75, L from 2m stripe layout); cv2.findHomography on checkerboard-undistorted points",
+  "note": "CANDIDATE new-pose calibration. NOT promoted. Independent stripe L-residual ~0.5m mean; near band anchored (bottom->W~28m).",
+  "cameras": {
+    "cam0": {
+      "homography_imgundistorted_to_field": [
+        [
+          -0.04555348977322063,
+          -0.07090992522597452,
+          50.970826090358784
+        ],
+        [
+          -0.017204600248530634,
+          -0.14469183746849257,
+          51.61176491235953
+        ],
+        [
+          -0.000826674217397614,
+          -0.004579528468849203,
+          1.0
+        ]
+      ],
+      "anchor_points_LWuv": [
+        [
+          0,
+          0,
+          654,
+          272
+        ],
+        [
+          37.25,
+          0,
+          1695,
+          202
+        ],
+        [
+          0,
+          27.75,
+          3,
+          878
+        ],
+        [
+          2,
+          27.75,
+          38,
+          935
+        ],
+        [
+          4,
+          27.75,
+          88,
+          980
+        ],
+        [
+          6,
+          27.75,
+          147,
+          1034
+        ],
+        [
+          8,
+          27.75,
+          206,
+          1077
+        ]
+      ],
+      "n_anchors": 7,
+      "reproj_mean_m": 0.222,
+      "reproj_max_m": 0.43
+    },
+    "cam1": {
+      "homography_imgundistorted_to_field": [
+        [
+          0.038605165959597544,
+          0.2964978048207365,
+          -40.52026353896365
+        ],
+        [
+          -0.03060049867250684,
+          0.4126015515181182,
+          -63.752393329109935
+        ],
+        [
+          -0.001812265490280958,
+          0.013166842343884603,
+          1.0
+        ]
+      ],
+      "anchor_points_LWuv": [
+        [
+          37.25,
+          27.75,
+          1912,
+          768
+        ],
+        [
+          37.25,
+          0,
+          1209,
+          232
+        ],
+        [
+          0,
+          0,
+          150,
+          232
+        ],
+        [
+          36,
+          27.75,
+          1874,
+          825
+        ],
+        [
+          34,
+          27.75,
+          1837,
+          862
+        ],
+        [
+          32,
+          27.75,
+          1791,
+          910
+        ],
+        [
+          30,
+          27.75,
+          1722,
+          975
+        ],
+        [
+          28,
+          27.75,
+          1625,
+          1058
+        ]
+      ],
+      "n_anchors": 8,
+      "reproj_mean_m": 0.334,
+      "reproj_max_m": 0.803
+    }
+  }
+}

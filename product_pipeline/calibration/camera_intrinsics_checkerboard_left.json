@@ -1,0 +1,40 @@
+{
+  "camera": "left",
+  "model": "fisheye",
+  "image_size_px": {
+    "width_px": 1920,
+    "height_px": 1080
+  },
+  "fisheye_K": [
+    [
+      868.8216129376169,
+      0.0,
+      978.632339506306
+    ],
+    [
+      0.0,
+      873.2412786856406,
+      519.3984295960413
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "fisheye_D": [
+    0.13755862443864034,
+    -0.1894138961629236,
+    0.14926676342402617,
+    -0.05046820758606374
+  ],
+  "calibration_rms_px": 0.5584875391691911,
+  "frames_used": 61,
+  "checkerboard": {
+    "inner_corners": [
+      8,
+      6
+    ]
+  },
+  "note": "Checkerboard fisheye candidate, full-frame coverage incl bottom. Validate before promote."
+}

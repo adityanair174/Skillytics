@@ -51,7 +51,7 @@ Repository Conventions
 
 How to Run
 - Install:
-  - python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+  - python -m venv .vision && source .vision/bin/activate && pip install -r requirements.txt
 - Canonical run:
   - ./scripts/run_skillytics.sh
 - Dry-run launch resolution:
