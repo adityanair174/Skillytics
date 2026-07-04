@@ -56,6 +56,12 @@ team_detection:
   core_player_min_median_bbox_area_px2: 1200.0
   prototype_refinement_margin: 0.08
   low_confidence_margin: 0.02
+  # Inferred assignments below this margin publish no team label (render neutral).
+  unassigned_margin_floor: 0.15
+  # Position-based goalkeeper inference: dwell inside either goal band.
+  goal_zone_depth_m: 6.0
+  goal_zone_min_dwell_ratio: 0.45
+  goal_zone_min_frames: 90
   feature_block_weights:
     hist: 1.0
     lab_ab: 0.6

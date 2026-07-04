@@ -13,6 +13,11 @@ TEAM_A = "team_a"
 TEAM_B = "team_b"
 GOALKEEPER = "goalkeeper"
 NON_PLAYER = "non_player"
+# Render-only role: a player the team stage saw but could not label with enough
+# evidence. Never written to team_identification.json team_map (which stays
+# None for untrusted labels); applied to render surfaces by run_game so weak
+# labels show as neutral grey instead of a confident team color.
+UNASSIGNED = "unassigned"
 TEAM_ANALYTICS_IDS = {TEAM_A, TEAM_B}
 
 DEFAULT_TEAM_DETECTION_CONFIG: Dict[str, Any] = {
@@ -30,6 +35,10 @@ DEFAULT_TEAM_DETECTION_CONFIG: Dict[str, Any] = {
     "core_player_min_median_bbox_area_px2": 1200.0,
     "prototype_refinement_margin": 0.08,
     "low_confidence_margin": 0.02,
+    "unassigned_margin_floor": 0.15,
+    "goal_zone_depth_m": 6.0,
+    "goal_zone_min_dwell_ratio": 0.45,
+    "goal_zone_min_frames": 90,
     "feature_block_weights": {
         "hist": 1.0,
         "lab_ab": 0.6,
@@ -99,6 +108,8 @@ def color_for_player_assignment(global_id: int, team_id: str | None) -> Tuple[in
         return (0, 215, 255)
     if team_id == NON_PLAYER:
         return (165, 165, 165)
+    if team_id == UNASSIGNED:
+        return (110, 110, 110)
     return _fallback_color_for_global_id(global_id)
 
 
@@ -394,6 +405,41 @@ def _compute_presence_ratio_by_gid(field_map_timeline: Dict[str, Any] | None) ->
     return {gid: float(count / total_frames) for gid, count in counts.items()}
 
 
+def _compute_goal_zone_dwell(
+    field_map_timeline: Dict[str, Any] | None,
+    field_length_m: float | None,
+    goal_zone_depth_m: float,
+) -> Dict[int, Dict[str, Any]]:
+    """Per-player dwell inside either goal zone (x < depth or x > length - depth).
+
+    Goalkeepers park in these bands; outfielders only pass through. Uses the
+    full (unpolished) timeline when available because goal mouths sit at the
+    edges of camera coverage, where trust states drop and polished frames
+    under-sample exactly the players this is meant to find.
+    """
+    if not field_map_timeline or field_length_m is None or field_length_m <= 2 * goal_zone_depth_m:
+        return {}
+    positioned: Counter[int] = Counter()
+    in_zone: Counter[int] = Counter()
+    for frame in field_map_timeline.get("frames", []):
+        for player in frame.get("players", []):
+            gid = player.get("global_player_id")
+            x_m = player.get("x_m")
+            if gid is None or x_m is None:
+                continue
+            positioned[int(gid)] += 1
+            if float(x_m) < goal_zone_depth_m or float(x_m) > float(field_length_m) - goal_zone_depth_m:
+                in_zone[int(gid)] += 1
+    return {
+        gid: {
+            "positioned_frames": int(count),
+            "goal_zone_frames": int(in_zone.get(gid, 0)),
+            "dwell_ratio": float(in_zone.get(gid, 0) / count),
+        }
+        for gid, count in positioned.items()
+    }
+
+
 def _normalize_seed_list(values: Any) -> List[int]:
     if values in (None, ""):
         return []
@@ -593,6 +639,8 @@ def detect_teams(
     player_metrics: List[Dict[str, Any]] | None = None,
     polished_field_map_timeline: Dict[str, Any] | None = None,
     config: Dict[str, Any] | None = None,
+    field_length_m: float | None = None,
+    full_field_map_timeline: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     cfg = _merge_team_detection_config(config)
     if team_seeds_path is None:
@@ -671,11 +719,35 @@ def detect_teams(
     prototype_b = _prototype_from_ids(seeds[TEAM_B], profiles)
 
     holdout_ids = set(holdout_labels.get(TEAM_A, [])) | set(holdout_labels.get(TEAM_B, []))
+
+    goal_zone_stats = _compute_goal_zone_dwell(
+        full_field_map_timeline if full_field_map_timeline is not None else polished_field_map_timeline,
+        field_length_m,
+        float(cfg["goal_zone_depth_m"]),
+    )
+    team_seed_ids = set(seeds[TEAM_A]) | set(seeds[TEAM_B])
+    explicit_ids = team_seed_ids | set(seeds[GOALKEEPER]) | set(seeds[NON_PLAYER]) | holdout_ids
+    auto_goalkeeper_ids: set[int] = set()
+    for gid, zone in sorted(goal_zone_stats.items()):
+        if (
+            int(zone["positioned_frames"]) < int(cfg["goal_zone_min_frames"])
+            or float(zone["dwell_ratio"]) < float(cfg["goal_zone_min_dwell_ratio"])
+        ):
+            continue
+        if gid in explicit_ids:
+            # Operator labels always win, but a team seed parked in a goal zone
+            # is the classic wrong-seed mistake — surface it for audit.
+            if gid in team_seed_ids:
+                warning_flags.append(f"seeded_team_player_high_goal_zone_dwell_g{gid}")
+            continue
+        auto_goalkeeper_ids.add(int(gid))
+
     candidate_ids = [
         gid
         for gid, meta in core_flags.items()
         if meta["is_core_player"]
         and gid not in set(seeds[TEAM_A]) | set(seeds[TEAM_B]) | set(seeds[GOALKEEPER]) | set(seeds[NON_PLAYER])
+        and gid not in auto_goalkeeper_ids
     ]
 
     assignments = _assign_candidate_players(candidate_ids, profiles, prototype_a, prototype_b)
@@ -701,6 +773,7 @@ def detect_teams(
         | set(seeds[TEAM_B])
         | set(seeds[GOALKEEPER])
         | set(seeds[NON_PLAYER])
+        | auto_goalkeeper_ids
     )
 
     for gid in sorted(all_report_gids):
@@ -718,6 +791,9 @@ def detect_teams(
             "presence_ratio": float(base_meta.get("presence_ratio", 0.0)),
             "median_bbox_area_px2": base_meta.get("median_bbox_area_px2"),
             "observation_count": int(profiles.get(int(gid), {}).get("observation_count", 0)),
+            "goal_zone_dwell_ratio": (
+                float(goal_zone_stats[int(gid)]["dwell_ratio"]) if int(gid) in goal_zone_stats else None
+            ),
         }
         if gid in seeds[TEAM_A]:
             distances = _assign_candidate_players([gid], profiles, prototype_a, prototype_b)[gid]
@@ -745,16 +821,33 @@ def detect_teams(
             base_report.update({"team_id": GOALKEEPER, "assignment_source": "gk_seed"})
         elif gid in seeds[NON_PLAYER]:
             base_report.update({"team_id": NON_PLAYER, "assignment_source": "non_player_seed"})
+        elif gid in auto_goalkeeper_ids:
+            base_report.update({"team_id": GOALKEEPER, "assignment_source": "gk_zone_inferred"})
         elif gid in assignments:
-            base_report.update(
-                {
-                    "team_id": assignments[gid]["team_id"],
-                    "assignment_source": "inferred",
-                    "distance_a": assignments[gid]["distance_a"],
-                    "distance_b": assignments[gid]["distance_b"],
-                    "margin": assignments[gid]["margin"],
-                }
-            )
+            assignment = assignments[gid]
+            if float(assignment["margin"]) < float(cfg["unassigned_margin_floor"]):
+                # Too close to both prototypes to trust: keep the distances for
+                # audit but publish no team label, so the player renders neutral
+                # instead of wearing a confidently wrong color.
+                base_report.update(
+                    {
+                        "team_id": None,
+                        "assignment_source": "unassigned_low_margin",
+                        "distance_a": assignment["distance_a"],
+                        "distance_b": assignment["distance_b"],
+                        "margin": assignment["margin"],
+                    }
+                )
+            else:
+                base_report.update(
+                    {
+                        "team_id": assignment["team_id"],
+                        "assignment_source": "inferred",
+                        "distance_a": assignment["distance_a"],
+                        "distance_b": assignment["distance_b"],
+                        "margin": assignment["margin"],
+                    }
+                )
         player_reports[int(gid)] = base_report
 
     low_confidence_margin = float(cfg["low_confidence_margin"])
@@ -804,6 +897,12 @@ def detect_teams(
         "goalkeeper_count": int(sum(1 for report in player_reports.values() if report.get("team_id") == GOALKEEPER)),
         "non_player_count": int(sum(1 for report in player_reports.values() if report.get("team_id") == NON_PLAYER)),
         "low_confidence_assignment_count": int(low_confidence_assignment_count),
+        "unassigned_low_margin_count": int(
+            sum(1 for report in player_reports.values() if report.get("assignment_source") == "unassigned_low_margin")
+        ),
+        "auto_goalkeeper_count": int(
+            sum(1 for report in player_reports.values() if report.get("assignment_source") == "gk_zone_inferred")
+        ),
         "mean_margin": float(np.mean(np.asarray(inferred_margins, dtype=np.float64))) if inferred_margins else None,
         "median_margin": float(np.median(np.asarray(inferred_margins, dtype=np.float64))) if inferred_margins else None,
         "seed_counts": {

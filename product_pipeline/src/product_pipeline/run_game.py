@@ -51,7 +51,7 @@ from .pipeline_constants import (
     PROJECTION_QUALITY_EXACT,
 )
 from .report_export import export_output_bundle
-from .team_detection import detect_teams
+from .team_detection import UNASSIGNED, detect_teams
 
 
 def _load_yaml(path: Path) -> Dict[str, Any]:
@@ -317,6 +317,14 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
             "core_player_min_median_bbox_area_px2": float(team_cfg.get("core_player_min_median_bbox_area_px2", 1200.0)),
             "prototype_refinement_margin": float(team_cfg.get("prototype_refinement_margin", 0.08)),
             "low_confidence_margin": float(team_cfg.get("low_confidence_margin", 0.02)),
+            "unassigned_margin_floor": float(team_cfg.get("unassigned_margin_floor", 0.15)),
+            "goal_zone_depth_m": float(team_cfg.get("goal_zone_depth_m", 6.0)),
+            "goal_zone_min_dwell_ratio": float(team_cfg.get("goal_zone_min_dwell_ratio", 0.45)),
+            "goal_zone_min_frames": int(team_cfg.get("goal_zone_min_frames", 90)),
+            "unassigned_margin_floor": float(team_cfg.get("unassigned_margin_floor", 0.15)),
+            "goal_zone_depth_m": float(team_cfg.get("goal_zone_depth_m", 6.0)),
+            "goal_zone_min_dwell_ratio": float(team_cfg.get("goal_zone_min_dwell_ratio", 0.45)),
+            "goal_zone_min_frames": int(team_cfg.get("goal_zone_min_frames", 90)),
             "feature_block_weights": {
                 "hist": float((team_cfg.get("feature_block_weights") or {}).get("hist", 1.0)),
                 "lab_ab": float((team_cfg.get("feature_block_weights") or {}).get("lab_ab", 0.6)),
@@ -380,13 +388,17 @@ def _apply_team_labels_to_tracks(
         gid = track.get("global_player_id")
         if gid is None:
             continue
-        report = player_reports.get(int(gid))
-        if not report:
+        if str(track.get("class_name", "person")) != "person":
             continue
-        track["team_id"] = report.get("team_id")
+        report = player_reports.get(int(gid)) or {}
+        # When team identification ran, every rendered person gets an explicit
+        # role. Players without a trusted label (weak margin, fragment tracks,
+        # no appearance profile) render as neutral "unassigned" rather than a
+        # per-id random color that reads as a phantom team.
+        track["team_id"] = report.get("team_id") if report.get("team_id") is not None else UNASSIGNED
         track["team_assignment_source"] = report.get("assignment_source")
         track["team_assignment_margin"] = report.get("margin")
-        track["is_core_player"] = report.get("is_core_player")
+        track["is_core_player"] = report.get("is_core_player", False)
 
 
 def _apply_team_labels_to_detections(
@@ -735,6 +747,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             player_metrics=player_metrics,
             polished_field_map_timeline=polished_field_map_timeline,
             config=settings["team_detection"],
+            field_length_m=float(field_spec.length_m),
+            full_field_map_timeline=field_map_timeline,
         )
         team_map = {
             int(gid): str(team_id)
@@ -1024,6 +1038,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         "goalkeeper_count": int((team_identification_result.get("summary") or {}).get("goalkeeper_count", 0)),
         "non_player_count": int((team_identification_result.get("summary") or {}).get("non_player_count", 0)),
         "low_confidence_assignment_count": int((team_identification_result.get("summary") or {}).get("low_confidence_assignment_count", 0)),
+        "unassigned_low_margin_count": int((team_identification_result.get("summary") or {}).get("unassigned_low_margin_count", 0)),
+        "auto_goalkeeper_count": int((team_identification_result.get("summary") or {}).get("auto_goalkeeper_count", 0)),
         "mean_margin": (team_identification_result.get("summary") or {}).get("mean_margin"),
         "median_margin": (team_identification_result.get("summary") or {}).get("median_margin"),
         "holdout_accuracy": (team_identification_result.get("summary") or {}).get("holdout_accuracy"),
