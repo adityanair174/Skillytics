@@ -275,3 +275,291 @@ def test_detect_teams_skips_cleanly_without_team_seeds(tmp_path: Path) -> None:
     assert result["status"] == "skipped_no_team_seeds"
     assert result["team_map"] == {}
     assert result["analytics_team_map"] == {}
+
+
+def test_color_for_unassigned_role_is_neutral_grey() -> None:
+    from product_pipeline.team_detection import UNASSIGNED, color_for_player_assignment
+
+    assert color_for_player_assignment(5, UNASSIGNED) == (110, 110, 110)
+    # Without team identification, per-id fallback colors stay deterministic.
+    assert color_for_player_assignment(5, None) == color_for_player_assignment(5, None)
+
+
+def test_detect_teams_low_margin_unassigned_and_goal_zone_inference(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    feature_a = np.asarray([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    feature_a2 = np.asarray([0.92, 0.08, 0.0, 0.0], dtype=np.float32)
+    feature_b = np.asarray([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
+    feature_b2 = np.asarray([0.08, 0.92, 0.0, 0.0], dtype=np.float32)
+    feature_ambiguous = np.asarray([0.5, 0.5, 0.0, 0.0], dtype=np.float32)
+
+    def _fake_collect(*args, **kwargs):
+        del args, kwargs
+        obs = lambda feature: [
+            {"feature": feature, "weight": 1.0, "bbox_area_px2": 2400.0, "valid_mask_fraction": 0.9, "camera_id": "left"}
+        ]
+        return {
+            1: obs(feature_a),
+            2: obs(feature_a2),
+            3: obs(feature_b),
+            4: obs(feature_b2),
+            8: obs(feature_ambiguous),
+            9: obs(feature_a2),
+        }
+
+    monkeypatch.setattr(team_detection_module, "_collect_player_observations", _fake_collect)
+
+    team_seeds_path = tmp_path / "team_seeds.json"
+    team_seeds_path.write_text(
+        json.dumps(
+            {
+                "match_label": "synthetic_match",
+                "team_a_global_ids": [1, 2],
+                "team_b_global_ids": [3, 4],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    global_track_map = [
+        {"global_player_id": gid, "left_track_id": gid, "right_track_id": gid}
+        for gid in (1, 2, 3, 4, 8, 9)
+    ]
+    player_metrics = [{"global_player_id": gid, "frames_seen": 60} for gid in (1, 2, 3, 4, 8, 9)]
+    # gid 9 parks inside the left goal zone; everyone else lives at midfield.
+    full_timeline = {
+        "frames": [
+            {
+                "aligned_frame_index": idx,
+                "players": (
+                    [{"global_player_id": gid, "x_m": 18.0, "y_m": 10.0} for gid in (1, 2, 3, 4, 8)]
+                    + [{"global_player_id": 9, "x_m": 1.5, "y_m": 14.0}]
+                ),
+            }
+            for idx in range(20)
+        ]
+    }
+
+    result = detect_teams(
+        left_detections={"camera_id": "left", "frames": []},
+        right_detections={"camera_id": "right", "frames": []},
+        left_video=tmp_path / "left.mp4",
+        right_video=tmp_path / "right.mp4",
+        global_track_map=global_track_map,
+        team_seeds_path=team_seeds_path,
+        player_metrics=player_metrics,
+        polished_field_map_timeline=full_timeline,
+        config={"goal_zone_min_frames": 10},
+        field_length_m=37.25,
+        full_field_map_timeline=full_timeline,
+    )
+
+    assert result["status"] == "ok"
+    # Ambiguous kit: no trusted label, distances retained for audit.
+    report_8 = result["player_reports"][8]
+    assert report_8["team_id"] is None
+    assert report_8["assignment_source"] == "unassigned_low_margin"
+    assert report_8["margin"] is not None
+    assert 8 not in result["analytics_team_map"]
+    assert 8 not in result["team_map"]
+    # Goal-zone dweller: inferred goalkeeper from position, excluded from analytics.
+    report_9 = result["player_reports"][9]
+    assert report_9["team_id"] == GOALKEEPER
+    assert report_9["assignment_source"] == "gk_zone_inferred"
+    assert report_9["goal_zone_dwell_ratio"] == pytest.approx(1.0)
+    assert 9 not in result["analytics_team_map"]
+    assert result["summary"]["unassigned_low_margin_count"] == 1
+    assert result["summary"]["auto_goalkeeper_count"] == 1
+
+
+def test_detect_teams_warns_when_team_seed_parks_in_goal_zone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    feature_a = np.asarray([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    feature_b = np.asarray([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
+
+    def _fake_collect(*args, **kwargs):
+        del args, kwargs
+        return {
+            1: [{"feature": feature_a, "weight": 1.0, "bbox_area_px2": 2400.0, "valid_mask_fraction": 0.9, "camera_id": "left"}],
+            3: [{"feature": feature_b, "weight": 1.0, "bbox_area_px2": 2500.0, "valid_mask_fraction": 0.88, "camera_id": "left"}],
+        }
+
+    monkeypatch.setattr(team_detection_module, "_collect_player_observations", _fake_collect)
+
+    team_seeds_path = tmp_path / "team_seeds.json"
+    team_seeds_path.write_text(
+        json.dumps({"team_a_global_ids": [1], "team_b_global_ids": [3]}),
+        encoding="utf-8",
+    )
+
+    global_track_map = [
+        {"global_player_id": gid, "left_track_id": gid, "right_track_id": gid} for gid in (1, 3)
+    ]
+    player_metrics = [{"global_player_id": gid, "frames_seen": 60} for gid in (1, 3)]
+    # Seeded team player 1 spends the whole clip at the right goal mouth.
+    full_timeline = {
+        "frames": [
+            {
+                "aligned_frame_index": idx,
+                "players": [
+                    {"global_player_id": 1, "x_m": 36.0, "y_m": 14.0},
+                    {"global_player_id": 3, "x_m": 18.0, "y_m": 10.0},
+                ],
+            }
+            for idx in range(20)
+        ]
+    }
+
+    result = detect_teams(
+        left_detections={"camera_id": "left", "frames": []},
+        right_detections={"camera_id": "right", "frames": []},
+        left_video=tmp_path / "left.mp4",
+        right_video=tmp_path / "right.mp4",
+        global_track_map=global_track_map,
+        team_seeds_path=team_seeds_path,
+        player_metrics=player_metrics,
+        polished_field_map_timeline=full_timeline,
+        config={"goal_zone_min_frames": 10},
+        field_length_m=37.25,
+        full_field_map_timeline=full_timeline,
+    )
+
+    assert result["status"] == "ok"
+    # Operator label wins, but the audit flag fires.
+    assert result["team_map"][1] == TEAM_A
+    assert "seeded_team_player_high_goal_zone_dwell_g1" in result["warning_flags"]
+
+
+def test_detect_teams_warns_when_holdout_parks_in_goal_zone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    feature_a = np.asarray([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    feature_a2 = np.asarray([0.92, 0.08, 0.0, 0.0], dtype=np.float32)
+    feature_b = np.asarray([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
+
+    def _fake_collect(*args, **kwargs):
+        del args, kwargs
+        obs = lambda f: [{"feature": f, "weight": 1.0, "bbox_area_px2": 2400.0, "valid_mask_fraction": 0.9, "camera_id": "left"}]
+        return {1: obs(feature_a), 3: obs(feature_b), 5: obs(feature_a2)}
+
+    monkeypatch.setattr(team_detection_module, "_collect_player_observations", _fake_collect)
+
+    team_seeds_path = tmp_path / "team_seeds.json"
+    team_seeds_path.write_text(
+        json.dumps(
+            {
+                "team_a_global_ids": [1],
+                "team_b_global_ids": [3],
+                "holdout_labels": {"team_a": [5]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    global_track_map = [
+        {"global_player_id": gid, "left_track_id": gid, "right_track_id": gid} for gid in (1, 3, 5)
+    ]
+    player_metrics = [{"global_player_id": gid, "frames_seen": 60} for gid in (1, 3, 5)]
+    # Holdout 5 lives at the left goal mouth.
+    full_timeline = {
+        "frames": [
+            {
+                "aligned_frame_index": idx,
+                "players": [
+                    {"global_player_id": 1, "x_m": 18.0, "y_m": 10.0},
+                    {"global_player_id": 3, "x_m": 20.0, "y_m": 12.0},
+                    {"global_player_id": 5, "x_m": 1.2, "y_m": 14.0},
+                ],
+            }
+            for idx in range(20)
+        ]
+    }
+
+    result = detect_teams(
+        left_detections={"camera_id": "left", "frames": []},
+        right_detections={"camera_id": "right", "frames": []},
+        left_video=tmp_path / "left.mp4",
+        right_video=tmp_path / "right.mp4",
+        global_track_map=global_track_map,
+        team_seeds_path=team_seeds_path,
+        player_metrics=player_metrics,
+        polished_field_map_timeline=full_timeline,
+        config={"goal_zone_min_frames": 10},
+        field_length_m=37.25,
+        full_field_map_timeline=full_timeline,
+    )
+
+    assert result["status"] == "ok"
+    assert "holdout_player_high_goal_zone_dwell_g5" in result["warning_flags"]
+    # Holdout keeps its predicted team (labels don't change), only the audit flag fires.
+    assert result["player_reports"][5]["team_id"] == TEAM_A
+
+
+def test_schedule_based_gk_inference_ignores_unelected_loiterer(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    feature_a = np.asarray([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    feature_b = np.asarray([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
+    feature_c = np.asarray([0.9, 0.1, 0.0, 0.0], dtype=np.float32)
+
+    def _fake_collect(*args, **kwargs):
+        del args, kwargs
+        obs = lambda f: [{"feature": f, "weight": 1.0, "bbox_area_px2": 2400.0, "valid_mask_fraction": 0.9, "camera_id": "left"}]
+        return {1: obs(feature_a), 3: obs(feature_b), 7: obs(feature_c), 9: obs(feature_c)}
+
+    monkeypatch.setattr(team_detection_module, "_collect_player_observations", _fake_collect)
+
+    team_seeds_path = tmp_path / "team_seeds.json"
+    team_seeds_path.write_text(
+        json.dumps({"team_a_global_ids": [1], "team_b_global_ids": [3]}), encoding="utf-8"
+    )
+    global_track_map = [
+        {"global_player_id": gid, "left_track_id": gid, "right_track_id": gid} for gid in (1, 3, 7, 9)
+    ]
+    player_metrics = [{"global_player_id": gid, "frames_seen": 60} for gid in (1, 3, 7, 9)]
+    # Both 7 and 9 park in the left goal zone, but the schedule elected only 7.
+    full_timeline = {
+        "frames": [
+            {
+                "aligned_frame_index": idx,
+                "players": [
+                    {"global_player_id": 1, "x_m": 18.0, "y_m": 10.0},
+                    {"global_player_id": 3, "x_m": 20.0, "y_m": 12.0},
+                    {"global_player_id": 7, "x_m": 1.5, "y_m": 14.0},
+                    {"global_player_id": 9, "x_m": 1.0, "y_m": 20.0},
+                ],
+            }
+            for idx in range(20)
+        ]
+    }
+    schedule = {
+        "segments": {"left_goal": [{"gid": 7, "start": 0, "end": 20}], "right_goal": []},
+        "intervals_by_gid": {7: [(0, 20)]},
+        "elected_frames_by_gid": {7: 20},
+    }
+
+    result = detect_teams(
+        left_detections={"camera_id": "left", "frames": []},
+        right_detections={"camera_id": "right", "frames": []},
+        left_video=tmp_path / "left.mp4",
+        right_video=tmp_path / "right.mp4",
+        global_track_map=global_track_map,
+        team_seeds_path=team_seeds_path,
+        player_metrics=player_metrics,
+        polished_field_map_timeline=full_timeline,
+        config={"goal_zone_min_frames": 10},
+        field_length_m=37.25,
+        full_field_map_timeline=full_timeline,
+        goalkeeper_schedule=schedule,
+    )
+
+    assert result["status"] == "ok"
+    # Elected keeper -> goalkeeper; unelected loiterer -> plain candidate.
+    assert result["player_reports"][7]["team_id"] == GOALKEEPER
+    assert result["player_reports"][7]["assignment_source"] == "gk_zone_inferred"
+    assert result["player_reports"][9]["team_id"] in (TEAM_A, TEAM_B, None)
+    assert result["player_reports"][9]["assignment_source"] != "gk_zone_inferred"
+    assert result["summary"]["goalkeeper_identity_count"] == 1
+    assert result["summary"]["scheduled_goalkeeper_identity_count"] == 1
+    assert result["summary"]["active_goalkeeper_slot_count_max"] == 1

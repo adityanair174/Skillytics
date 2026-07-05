@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-06-25
+updated: 2026-07-05
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -21,6 +21,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-07-05] team-aware-product-render | Seeded team IDs, ReID association, and production minimap contract
+
+- change_type: `product`
+- summary: Added the team-aware production render path on top of the canonical two-camera run. Seeded team identification now builds team prototypes from reviewed global IDs, separates analytics labels from weak render labels, reports holdout accuracy, auto-flags likely goalkeepers/non-players, and warns when a seed or holdout player spends too much time in goal zones. Added opt-in `--identity-mode reid` global association using de-cross splitting plus OSNet appearance merge to reduce fragmented identities before team coloring and product rendering. The minimap export now has a polished product render style, gap bridging, debug overlay, render-coverage stats, and production-readiness gates. Geometry association remains the default unless ReID mode is requested.
+- affected_areas: [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/outputs-and-data-contract]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [team_detection.py](../../product_pipeline/src/product_pipeline/team_detection.py), [associate_global_reid.py](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [field_map_export.py](../../product_pipeline/src/product_pipeline/field_map_export.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [test_team_detection.py](../../product_pipeline/tests/test_team_detection.py), [test_associate_global_reid.py](../../product_pipeline/tests/test_associate_global_reid.py), [test_field_map_export.py](../../product_pipeline/tests/test_field_map_export.py), [game4_prokick_90s_production_v2](../../brain/sources/pipeline-runs/game4_prokick_90s_production_v2.md)
 
 ## [2026-06-25] player-track-score-filter | Per-track mean-score non-player FP filter
 
