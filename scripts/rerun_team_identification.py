@@ -32,6 +32,7 @@ from product_pipeline.field_map_export import (
     smooth_field_map_timeline,
 )
 from product_pipeline.game_analytics import compute_game_analytics
+from product_pipeline.goalkeeper_schedule import compute_goalkeeper_schedule
 from product_pipeline.io_models import AlignmentPlan
 from product_pipeline.overlay_export import export_review_combo_overlay
 from product_pipeline.pipeline_constants import (
@@ -105,6 +106,17 @@ def main(argv: List[str] | None = None) -> int:
     field_spec = load_field_spec(Path(inputs["field_spec"]))
     fps = float(manifest["overlay"]["fps"])
 
+    team_cfg = settings["team_detection"]
+    goalkeeper_schedule = compute_goalkeeper_schedule(
+        field_map_timeline,
+        float(field_spec.length_m),
+        goal_zone_depth_m=float(team_cfg["goal_zone_depth_m"]),
+        window_frames=int(team_cfg.get("goalkeeper_window_frames", 150)),
+        min_window_dwell_ratio=float(team_cfg.get("goalkeeper_min_window_dwell_ratio", 0.4)),
+        min_window_zone_frames=int(team_cfg.get("goalkeeper_min_window_zone_frames", 30)),
+    )
+    keeper_intervals = goalkeeper_schedule.get("intervals_by_gid") or {}
+
     result = detect_teams(
         left_detections=left_detections,
         right_detections=right_detections,
@@ -117,6 +129,7 @@ def main(argv: List[str] | None = None) -> int:
         config=settings["team_detection"],
         field_length_m=float(field_spec.length_m),
         full_field_map_timeline=field_map_timeline,
+        goalkeeper_schedule=goalkeeper_schedule,
     )
     if str(result.get("status")) != "ok":
         print(json.dumps({"status": result.get("status"), "warnings": result.get("warnings")}, indent=2))
@@ -129,11 +142,16 @@ def main(argv: List[str] | None = None) -> int:
     }
     player_reports = {int(gid): report for gid, report in (result.get("player_reports") or {}).items()}
 
-    _apply_team_labels_to_detections(left_detections, player_reports)
-    _apply_team_labels_to_detections(right_detections, player_reports)
-    _apply_team_labels_to_global_timeline(global_timeline, player_reports)
-    _apply_team_labels_to_field_map_timeline(field_map_timeline, player_reports)
-    _apply_team_labels_to_field_map_timeline(polished_field_map_timeline, player_reports)
+    alignment_info = manifest.get("alignment", {})
+    _apply_team_labels_to_detections(
+        left_detections, player_reports, keeper_intervals, int(alignment_info.get("left_start_frame", 0))
+    )
+    _apply_team_labels_to_detections(
+        right_detections, player_reports, keeper_intervals, int(alignment_info.get("right_start_frame", 0))
+    )
+    _apply_team_labels_to_global_timeline(global_timeline, player_reports, keeper_intervals)
+    _apply_team_labels_to_field_map_timeline(field_map_timeline, player_reports, keeper_intervals)
+    _apply_team_labels_to_field_map_timeline(polished_field_map_timeline, player_reports, keeper_intervals)
     for row in player_metrics:
         gid = int(row["global_player_id"])
         report = player_reports.get(gid, {})
@@ -248,6 +266,10 @@ def main(argv: List[str] | None = None) -> int:
         "assigned_team_a_count": int(summary.get("assigned_team_a_count", 0)),
         "assigned_team_b_count": int(summary.get("assigned_team_b_count", 0)),
         "goalkeeper_count": int(summary.get("goalkeeper_count", 0)),
+        "goalkeeper_identity_count": int(summary.get("goalkeeper_identity_count", 0)),
+        "scheduled_goalkeeper_identity_count": int(summary.get("scheduled_goalkeeper_identity_count", 0)),
+        "active_goalkeeper_slot_count_max": int(summary.get("active_goalkeeper_slot_count_max", 0)),
+        "active_goalkeeper_identity_count_max": int(summary.get("active_goalkeeper_identity_count_max", 0)),
         "non_player_count": int(summary.get("non_player_count", 0)),
         "low_confidence_assignment_count": int(summary.get("low_confidence_assignment_count", 0)),
         "unassigned_low_margin_count": int(summary.get("unassigned_low_margin_count", 0)),

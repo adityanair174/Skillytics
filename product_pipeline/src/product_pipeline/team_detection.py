@@ -8,6 +8,8 @@ from typing import Any, Dict, Iterable, List, Tuple
 import cv2
 import numpy as np
 
+from .goalkeeper_schedule import summarize_goalkeeper_schedule
+
 
 TEAM_A = "team_a"
 TEAM_B = "team_b"
@@ -641,6 +643,7 @@ def detect_teams(
     config: Dict[str, Any] | None = None,
     field_length_m: float | None = None,
     full_field_map_timeline: Dict[str, Any] | None = None,
+    goalkeeper_schedule: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     cfg = _merge_team_detection_config(config)
     if team_seeds_path is None:
@@ -656,6 +659,10 @@ def detect_teams(
                 "assigned_team_a_count": 0,
                 "assigned_team_b_count": 0,
                 "goalkeeper_count": 0,
+                "goalkeeper_identity_count": 0,
+                "scheduled_goalkeeper_identity_count": 0,
+                "active_goalkeeper_slot_count_max": 0,
+                "active_goalkeeper_identity_count_max": 0,
                 "non_player_count": 0,
                 "low_confidence_assignment_count": 0,
                 "mean_margin": None,
@@ -727,12 +734,28 @@ def detect_teams(
     )
     team_seed_ids = set(seeds[TEAM_A]) | set(seeds[TEAM_B])
     explicit_ids = team_seed_ids | set(seeds[GOALKEEPER]) | set(seeds[NON_PLAYER]) | holdout_ids
+
+    def _keeper_flavored(gid: int) -> bool:
+        # A keeper-slot schedule is the authoritative signal: an identity is a
+        # goalkeeper in proportion to the time it was ELECTED to a goal slot,
+        # not the share of its own (possibly 9-second) life spent near a goal.
+        if goalkeeper_schedule is not None:
+            elected = int((goalkeeper_schedule.get("elected_frames_by_gid") or {}).get(int(gid), 0))
+            return elected >= int(cfg["goal_zone_min_frames"])
+        zone = goal_zone_stats.get(int(gid))
+        if zone is None:
+            return False
+        return (
+            int(zone["positioned_frames"]) >= int(cfg["goal_zone_min_frames"])
+            and float(zone["dwell_ratio"]) >= float(cfg["goal_zone_min_dwell_ratio"])
+        )
+
     auto_goalkeeper_ids: set[int] = set()
-    for gid, zone in sorted(goal_zone_stats.items()):
-        if (
-            int(zone["positioned_frames"]) < int(cfg["goal_zone_min_frames"])
-            or float(zone["dwell_ratio"]) < float(cfg["goal_zone_min_dwell_ratio"])
-        ):
+    flagged_ids = set(goal_zone_stats.keys())
+    if goalkeeper_schedule is not None:
+        flagged_ids |= {int(g) for g in (goalkeeper_schedule.get("elected_frames_by_gid") or {})}
+    for gid in sorted(flagged_ids):
+        if not _keeper_flavored(int(gid)):
             continue
         if gid in explicit_ids:
             # Operator labels always win, but a team seed parked in a goal zone
@@ -893,12 +916,15 @@ def detect_teams(
     if not analytics_team_map:
         warning_flags.append("no_analytics_team_labels")
 
+    goalkeeper_identity_count = int(sum(1 for report in player_reports.values() if report.get("team_id") == GOALKEEPER))
+    schedule_summary = summarize_goalkeeper_schedule(goalkeeper_schedule)
     summary = {
         "core_player_count": int(sum(1 for report in player_reports.values() if report.get("is_core_player"))),
         "filtered_extra_count": int(filtered_extra_count),
         "assigned_team_a_count": int(sum(1 for report in player_reports.values() if report.get("team_id") == TEAM_A)),
         "assigned_team_b_count": int(sum(1 for report in player_reports.values() if report.get("team_id") == TEAM_B)),
-        "goalkeeper_count": int(sum(1 for report in player_reports.values() if report.get("team_id") == GOALKEEPER)),
+        "goalkeeper_count": goalkeeper_identity_count,
+        "goalkeeper_identity_count": goalkeeper_identity_count,
         "non_player_count": int(sum(1 for report in player_reports.values() if report.get("team_id") == NON_PLAYER)),
         "low_confidence_assignment_count": int(low_confidence_assignment_count),
         "unassigned_low_margin_count": int(
@@ -916,6 +942,7 @@ def detect_teams(
             NON_PLAYER: int(len(seeds[NON_PLAYER])),
         },
     }
+    summary.update(schedule_summary)
     if holdout is not None:
         summary["holdout_accuracy"] = holdout.get("accuracy")
 
@@ -929,6 +956,7 @@ def detect_teams(
         "warnings": list(dict.fromkeys(warning_flags)),
         "warning_flags": list(dict.fromkeys(warning_flags)),
         "team_seeds_path": str(team_seeds_path),
+        "goalkeeper_schedule": goalkeeper_schedule,
         "match_label": seed_payload.get("match_label"),
         "seeds": {
             TEAM_A: list(seeds[TEAM_A]),

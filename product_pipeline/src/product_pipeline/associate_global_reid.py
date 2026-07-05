@@ -38,6 +38,7 @@ from .merge_player_tracklets_reid import (
     TrackRecord,
     _candidate_pairs,
     _field_xy_by_track,
+    _median_field_distance,
     _merge_clusters,
     _merge_featurizer,
     _normalize,
@@ -74,6 +75,12 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     # becomes a new identity instead of a guess.
     "temporal_merge_max_gap_s": 12.0,
     "fps": 30.0,
+    # Goal-zone-aware cross-camera linking: goal mouths sit at the edges of
+    # both cameras' coverage where projected positions disagree the most, so
+    # the standard field gate refuses exactly the keeper links that matter.
+    "goal_zone_depth_m": 6.0,
+    "goal_zone_link_min_dwell_ratio": 0.5,
+    "goal_zone_link_field_distance_max_m": 9.0,
 }
 
 
@@ -174,6 +181,68 @@ def _filter_physically_feasible_pairs(
     return kept, rejected
 
 
+def _record_goal_zone(record: TrackRecord, field_length_m: float, depth_m: float, min_dwell: float) -> Optional[str]:
+    if not record.field_xy_by_frame:
+        return None
+    left = sum(1 for x, _y in record.field_xy_by_frame.values() if x < depth_m)
+    right = sum(1 for x, _y in record.field_xy_by_frame.values() if x > field_length_m - depth_m)
+    total = len(record.field_xy_by_frame)
+    if left / total >= min_dwell:
+        return "left_goal"
+    if right / total >= min_dwell:
+        return "right_goal"
+    return None
+
+
+def _goal_zone_link_pairs(
+    records: List[TrackRecord],
+    field_length_m: float | None,
+    *,
+    depth_m: float,
+    min_dwell: float,
+    appearance_distance_max: float,
+    relaxed_field_max_m: float,
+    min_cooccurrence_frames: int,
+) -> List[Tuple[float, int, int]]:
+    """Supplemental cross-camera pairs for keepers the standard gate refuses.
+
+    Two records from different cameras that both dwell in the SAME goal zone
+    are almost certainly the same keeper; the zone itself is the position
+    evidence, so the field gate is relaxed (not removed — a keeper and a
+    lurking defender can share a zone, so co-occurring records must still
+    roughly agree, and non-co-occurring ones need stronger appearance).
+    """
+    if field_length_m is None or field_length_m <= 2 * depth_m:
+        return []
+    from .stitch_player_tracklets import _feature_distance
+
+    zones = [_record_goal_zone(r, float(field_length_m), depth_m, min_dwell) for r in records]
+    pairs: List[Tuple[float, int, int]] = []
+    for i in range(len(records)):
+        if zones[i] is None:
+            continue
+        for j in range(i + 1, len(records)):
+            if zones[j] != zones[i]:
+                continue
+            a, b = records[i], records[j]
+            if a.camera == b.camera:
+                continue
+            if a.embedding is None or b.embedding is None:
+                continue
+            app = _feature_distance(a.embedding, b.embedding)
+            shared = set(a.field_xy_by_frame) & set(b.field_xy_by_frame)
+            if len(shared) >= int(min_cooccurrence_frames):
+                distance = _median_field_distance(a, b)
+                if distance is None or distance > relaxed_field_max_m:
+                    continue
+                if app > appearance_distance_max:
+                    continue
+            elif app > 0.8 * appearance_distance_max:
+                continue
+            pairs.append((float(app), i, j))
+    return pairs
+
+
 def _count_teleport_events(
     clusters: Dict[int, Dict[str, List[TrackRecord]]],
     *,
@@ -257,6 +326,7 @@ def associate_global_tracks_reid(
     left_video: Path,
     right_video: Path,
     config: Dict[str, Any] | None = None,
+    field_length_m: float | None = None,
 ) -> Dict[str, Any]:
     """Drop-in alternative to `associate_global_tracks` (adds `identity_summary`).
 
@@ -338,6 +408,16 @@ def associate_global_tracks_reid(
         fps=float(cfg["fps"]),
         max_gap_s=float(cfg["temporal_merge_max_gap_s"]),
     )
+    goal_zone_pairs = _goal_zone_link_pairs(
+        records,
+        field_length_m,
+        depth_m=float(cfg["goal_zone_depth_m"]),
+        min_dwell=float(cfg["goal_zone_link_min_dwell_ratio"]),
+        appearance_distance_max=float(cfg["appearance_distance_max"]),
+        relaxed_field_max_m=float(cfg["goal_zone_link_field_distance_max_m"]),
+        min_cooccurrence_frames=int(cfg["min_cooccurrence_frames"]),
+    )
+    pairs = sorted(pairs + goal_zone_pairs, key=lambda row: row[0])
     labels = _merge_clusters(records, pairs)
 
     clusters: Dict[int, Dict[str, List[TrackRecord]]] = defaultdict(lambda: defaultdict(list))
@@ -394,6 +474,7 @@ def associate_global_tracks_reid(
         "global_identity_count": int(len(clusters) + len(singleton_rows)),
         "candidate_pair_count": int(len(pairs)),
         "physics_rejected_pair_count": int(physics_rejected_pairs),
+        "goal_zone_link_pair_count": int(len(goal_zone_pairs)),
         "teleport_event_count": _count_teleport_events(clusters),
         "settings": {key: cfg[key] for key in sorted(DEFAULT_IDENTITY_CONFIG)},
     }

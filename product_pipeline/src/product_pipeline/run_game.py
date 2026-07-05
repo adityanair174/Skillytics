@@ -56,7 +56,8 @@ from .pipeline_constants import (
 from .report_export import export_output_bundle
 from .team_detection import TEAM_A as TEAM_A_ROLE
 from .team_detection import TEAM_B as TEAM_B_ROLE
-from .team_detection import UNASSIGNED, detect_teams
+from .goalkeeper_schedule import compute_goalkeeper_schedule, is_keeper_at
+from .team_detection import GOALKEEPER, UNASSIGNED, detect_teams
 
 
 def _load_yaml(path: Path) -> Dict[str, Any]:
@@ -342,10 +343,9 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
             "goal_zone_depth_m": float(team_cfg.get("goal_zone_depth_m", 6.0)),
             "goal_zone_min_dwell_ratio": float(team_cfg.get("goal_zone_min_dwell_ratio", 0.45)),
             "goal_zone_min_frames": int(team_cfg.get("goal_zone_min_frames", 90)),
-            "unassigned_margin_floor": float(team_cfg.get("unassigned_margin_floor", 0.15)),
-            "goal_zone_depth_m": float(team_cfg.get("goal_zone_depth_m", 6.0)),
-            "goal_zone_min_dwell_ratio": float(team_cfg.get("goal_zone_min_dwell_ratio", 0.45)),
-            "goal_zone_min_frames": int(team_cfg.get("goal_zone_min_frames", 90)),
+            "goalkeeper_window_frames": int(team_cfg.get("goalkeeper_window_frames", 150)),
+            "goalkeeper_min_window_dwell_ratio": float(team_cfg.get("goalkeeper_min_window_dwell_ratio", 0.4)),
+            "goalkeeper_min_window_zone_frames": int(team_cfg.get("goalkeeper_min_window_zone_frames", 30)),
             "feature_block_weights": {
                 "hist": float((team_cfg.get("feature_block_weights") or {}).get("hist", 1.0)),
                 "lab_ab": float((team_cfg.get("feature_block_weights") or {}).get("lab_ab", 0.6)),
@@ -429,9 +429,36 @@ def _load_reused_detections(path: Path) -> Dict[str, Any]:
     return detections
 
 
+def _render_team_id_for_frame(
+    gid: int,
+    report: Dict[str, Any],
+    *,
+    keeper_intervals: Dict[int, list] | None = None,
+    aligned_frame: int | None = None,
+) -> str:
+    # When team identification ran, every rendered person gets an explicit
+    # role. Players without a trusted label (weak margin, fragment tracks,
+    # no appearance profile) render as neutral "unassigned" rather than a
+    # per-id random color that reads as a phantom team.
+    team_id = report.get("team_id") if report.get("team_id") is not None else UNASSIGNED
+    if keeper_intervals is None or aligned_frame is None:
+        return str(team_id)
+
+    # The schedule is a time gate for identities already classified as
+    # goalkeeper. It must not override explicit Team A/Team B/non-player labels:
+    # operator labels won in detect_teams(), and rendering must preserve that.
+    if team_id == GOALKEEPER:
+        if is_keeper_at(keeper_intervals, int(gid), int(aligned_frame)):
+            return GOALKEEPER
+        return UNASSIGNED
+    return str(team_id)
+
+
 def _apply_team_labels_to_tracks(
     tracks: list[Dict[str, Any]],
     player_reports: Dict[int, Dict[str, Any]],
+    keeper_intervals: Dict[int, list] | None = None,
+    aligned_frame: int | None = None,
 ) -> None:
     for track in tracks:
         gid = track.get("global_player_id")
@@ -440,11 +467,12 @@ def _apply_team_labels_to_tracks(
         if str(track.get("class_name", "person")) != "person":
             continue
         report = player_reports.get(int(gid)) or {}
-        # When team identification ran, every rendered person gets an explicit
-        # role. Players without a trusted label (weak margin, fragment tracks,
-        # no appearance profile) render as neutral "unassigned" rather than a
-        # per-id random color that reads as a phantom team.
-        track["team_id"] = report.get("team_id") if report.get("team_id") is not None else UNASSIGNED
+        track["team_id"] = _render_team_id_for_frame(
+            int(gid),
+            report,
+            keeper_intervals=keeper_intervals,
+            aligned_frame=aligned_frame,
+        )
         track["team_assignment_source"] = report.get("assignment_source")
         track["team_assignment_margin"] = report.get("margin")
         track["is_core_player"] = report.get("is_core_player", False)
@@ -453,34 +481,50 @@ def _apply_team_labels_to_tracks(
 def _apply_team_labels_to_detections(
     detections: Dict[str, Any],
     player_reports: Dict[int, Dict[str, Any]],
+    keeper_intervals: Dict[int, list] | None = None,
+    start_frame: int = 0,
 ) -> None:
     for frame in detections.get("frames", []):
-        _apply_team_labels_to_tracks(frame.get("tracks", []), player_reports)
+        aligned = int(frame.get("frame_index", 0)) - int(start_frame)
+        _apply_team_labels_to_tracks(
+            frame.get("tracks", []), player_reports, keeper_intervals, aligned
+        )
 
 
 def _apply_team_labels_to_global_timeline(
     global_timeline: Dict[str, Any],
     player_reports: Dict[int, Dict[str, Any]],
+    keeper_intervals: Dict[int, list] | None = None,
 ) -> None:
     for frame in global_timeline.get("frames", []):
-        _apply_team_labels_to_tracks(frame.get("tracks", []), player_reports)
+        _apply_team_labels_to_tracks(
+            frame.get("tracks", []),
+            player_reports,
+            keeper_intervals,
+            int(frame.get("aligned_frame_index", 0)),
+        )
 
 
 def _apply_team_labels_to_field_map_timeline(
     field_map_timeline: Dict[str, Any] | None,
     player_reports: Dict[int, Dict[str, Any]],
+    keeper_intervals: Dict[int, list] | None = None,
 ) -> None:
     if field_map_timeline is None:
         return
     for frame in field_map_timeline.get("frames", []):
+        aligned = int(frame.get("aligned_frame_index", 0))
         for player in frame.get("players", []):
             gid = player.get("global_player_id")
             if gid is None:
                 continue
-            report = player_reports.get(int(gid))
-            if not report:
-                continue
-            player["team_id"] = report.get("team_id")
+            report = player_reports.get(int(gid)) or {}
+            player["team_id"] = _render_team_id_for_frame(
+                int(gid),
+                report,
+                keeper_intervals=keeper_intervals,
+                aligned_frame=aligned,
+            )
             player["team_assignment_source"] = report.get("assignment_source")
             player["team_assignment_margin"] = report.get("margin")
             player["is_core_player"] = report.get("is_core_player")
@@ -677,6 +721,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             left_video=args.left_video,
             right_video=args.right_video,
             config=settings["identity"],
+            field_length_m=float(field_spec.length_m),
         )
     else:
         association = associate_global_tracks(
@@ -831,6 +876,15 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     analytics_team_map: Dict[int, str] = {}
     if not getattr(args, "skip_team_detection", False):
         t0 = time.time()
+        goalkeeper_schedule = compute_goalkeeper_schedule(
+            field_map_timeline,
+            float(field_spec.length_m),
+            goal_zone_depth_m=float(settings["team_detection"]["goal_zone_depth_m"]),
+            window_frames=int(settings["team_detection"]["goalkeeper_window_frames"]),
+            min_window_dwell_ratio=float(settings["team_detection"]["goalkeeper_min_window_dwell_ratio"]),
+            min_window_zone_frames=int(settings["team_detection"]["goalkeeper_min_window_zone_frames"]),
+        )
+        keeper_intervals = goalkeeper_schedule.get("intervals_by_gid") or {}
         team_identification_result = detect_teams(
             left_detections=left_detections,
             right_detections=right_detections,
@@ -843,6 +897,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             config=settings["team_detection"],
             field_length_m=float(field_spec.length_m),
             full_field_map_timeline=field_map_timeline,
+            goalkeeper_schedule=goalkeeper_schedule,
         )
         team_map = {
             int(gid): str(team_id)
@@ -859,12 +914,16 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             for gid, report in (team_identification_result.get("player_reports") or {}).items()
         }
         if player_reports:
-            _apply_team_labels_to_detections(left_detections, player_reports)
-            _apply_team_labels_to_detections(right_detections, player_reports)
-            _apply_team_labels_to_global_timeline(association["timeline"], player_reports)
-            _apply_team_labels_to_field_map_timeline(field_map_timeline, player_reports)
-            _apply_team_labels_to_field_map_timeline(polished_field_map_timeline, player_reports)
-            _apply_team_labels_to_field_map_timeline(debug_field_map_timeline, player_reports)
+            _apply_team_labels_to_detections(
+                left_detections, player_reports, keeper_intervals, alignment.left_start_frame
+            )
+            _apply_team_labels_to_detections(
+                right_detections, player_reports, keeper_intervals, alignment.right_start_frame
+            )
+            _apply_team_labels_to_global_timeline(association["timeline"], player_reports, keeper_intervals)
+            _apply_team_labels_to_field_map_timeline(field_map_timeline, player_reports, keeper_intervals)
+            _apply_team_labels_to_field_map_timeline(polished_field_map_timeline, player_reports, keeper_intervals)
+            _apply_team_labels_to_field_map_timeline(debug_field_map_timeline, player_reports, keeper_intervals)
         for row in player_metrics:
             gid = int(row["global_player_id"])
             report = player_reports.get(gid, {})
@@ -1160,6 +1219,18 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         "assigned_team_a_count": int((team_identification_result.get("summary") or {}).get("assigned_team_a_count", 0)),
         "assigned_team_b_count": int((team_identification_result.get("summary") or {}).get("assigned_team_b_count", 0)),
         "goalkeeper_count": int((team_identification_result.get("summary") or {}).get("goalkeeper_count", 0)),
+        "goalkeeper_identity_count": int(
+            (team_identification_result.get("summary") or {}).get("goalkeeper_identity_count", 0)
+        ),
+        "scheduled_goalkeeper_identity_count": int(
+            (team_identification_result.get("summary") or {}).get("scheduled_goalkeeper_identity_count", 0)
+        ),
+        "active_goalkeeper_slot_count_max": int(
+            (team_identification_result.get("summary") or {}).get("active_goalkeeper_slot_count_max", 0)
+        ),
+        "active_goalkeeper_identity_count_max": int(
+            (team_identification_result.get("summary") or {}).get("active_goalkeeper_identity_count_max", 0)
+        ),
         "non_player_count": int((team_identification_result.get("summary") or {}).get("non_player_count", 0)),
         "low_confidence_assignment_count": int((team_identification_result.get("summary") or {}).get("low_confidence_assignment_count", 0)),
         "unassigned_low_margin_count": int((team_identification_result.get("summary") or {}).get("unassigned_low_margin_count", 0)),

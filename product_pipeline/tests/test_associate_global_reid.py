@@ -207,3 +207,39 @@ def test_physics_filter_rejects_long_gap_same_camera_merge(tmp_path: Path) -> No
     )
     assert kept == []
     assert rejected == 1
+
+
+def test_goal_zone_link_pairs_bridges_cross_camera_keeper(tmp_path: Path) -> None:
+    from product_pipeline.associate_global_reid import _goal_zone_link_pairs
+    from product_pipeline.merge_player_tracklets_reid import TrackRecord
+
+    def _record(camera, local_id, frames, xy, embedding):
+        return TrackRecord(
+            key=(camera, local_id), clip_id=camera, camera=camera,
+            frames=set(frames), start_frame=min(frames), end_frame=max(frames),
+            embedding=embedding, field_xy_by_frame={f: xy for f in frames},
+            detection_count=len(frames),
+        )
+
+    keeper_emb = np.asarray([1.0, 0.0], dtype=np.float32)
+    other_emb = np.asarray([0.0, 1.0], dtype=np.float32)
+    # Same keeper seen by both cameras at the left goal, positions 4 m apart
+    # (beyond the standard 2.5 m gate but within the relaxed 9 m zone gate).
+    left_keeper = _record("left", 0, range(0, 100), (1.5, 14.0), keeper_emb)
+    right_keeper = _record("right", 7, range(0, 100), (4.5, 17.0), keeper_emb)
+    # Different-looking person in the same zone must not link.
+    right_other = _record("right", 8, range(0, 100), (2.0, 20.0), other_emb)
+    # Midfielder never enters the zone.
+    mid = _record("left", 3, range(0, 100), (18.0, 10.0), keeper_emb)
+
+    records = [left_keeper, right_keeper, right_other, mid]
+    pairs = _goal_zone_link_pairs(
+        records, 37.25,
+        depth_m=6.0, min_dwell=0.5, appearance_distance_max=0.5,
+        relaxed_field_max_m=9.0, min_cooccurrence_frames=3,
+    )
+    linked = {(records[i].key, records[j].key) for _c, i, j in pairs}
+    assert (("left", 0), ("right", 7)) in linked
+    assert all(records[j].key != ("right", 8) or records[i].key != ("left", 0) for _c, i, j in pairs) or \
+        (("left", 0), ("right", 8)) not in linked
+    assert all(("left", 3) not in (records[i].key, records[j].key) for _c, i, j in pairs)

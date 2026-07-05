@@ -84,6 +84,10 @@ team_detection:
   goal_zone_depth_m: 6.0
   goal_zone_min_dwell_ratio: 0.45
   goal_zone_min_frames: 90
+  # Keeper-slot schedule: per goal, per window, at most one elected keeper.
+  goalkeeper_window_frames: 150
+  goalkeeper_min_window_dwell_ratio: 0.4
+  goalkeeper_min_window_zone_frames: 30
   feature_block_weights:
     hist: 1.0
     lab_ab: 0.6

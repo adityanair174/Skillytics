@@ -798,7 +798,6 @@ def export_field_map_overlay(
     last_ball_source: str = "detection"
     ball_gap_frames: int = 0  # frames since last real/interpolated ball position
     _BALL_GHOST_MAX_FRAMES = 12  # show ghost dot for up to this many frames after last known position
-    color_cache: Dict[int, Tuple[int, int, int]] = {}
     ghost_player_frames = 0
     ghost_player_fade_frames = 0
     history_speed_resets = 0
@@ -878,7 +877,9 @@ def export_field_map_overlay(
                 continue
             pts = list(hist["pts"])
             if len(pts) >= 2:
-                color = color_cache.setdefault(gid, _color_for_player(gid, hist.get("team_id")))
+                # Resolve per frame: roles are time-windowed (keeper slots), so a
+                # cached first-seen color would freeze a stale role.
+                color = _color_for_player(gid, hist.get("team_id"))
                 cv2.polylines(canvas, [np.asarray(pts, dtype=np.int32)], False, color, 2)
 
         for player in visible_players:
@@ -892,7 +893,7 @@ def export_field_map_overlay(
                 margin_px=margin_px,
                 pixels_per_meter=pixels_per_meter,
             )
-            color = color_cache.setdefault(gid, _color_for_player(gid, player.get("team_id")))
+            color = _color_for_player(gid, player.get("team_id"))
             if product_style:
                 radius = 5 if player.get("bridged") else 6
                 cv2.circle(canvas, (px, py), radius, color, -1)
