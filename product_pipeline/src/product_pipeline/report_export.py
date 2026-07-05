@@ -153,6 +153,8 @@ def export_output_bundle(
             "match_count",
             "median_distance_m",
             "camera_support",
+            "left_member_track_ids",
+            "right_member_track_ids",
         ],
     )
 

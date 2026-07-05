@@ -6,7 +6,7 @@ tags:
 - skillytics
 - brain
 - log
-run_count: 18
+run_count: 23
 ---
 
 # Brain Refresh Log
@@ -15,6 +15,31 @@ run_count: 18
 - The timeline below is deterministic and summarizes the currently known run set.
 
 ---
+
+## 2026-07-05T12:18:15.292775+00:00 | `game4_prokick_90s_production_v2`
+
+- Source: `output/game4_prokick_90s_production_v2/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-04T22:53:12.221615+00:00 | `game4_prokick_90s_production`
+
+- Source: `output/game4_prokick_90s_production/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-04T20:30:20.570424+00:00 | `game4_prokick_90s_reid`
+
+- Source: `output/game4_prokick_90s_reid/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-04T20:19:49.822927+00:00 | `game4_10s_reid_validation`
+
+- Source: `output/game4_10s_reid_validation/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-04T13:31:01.102035+00:00 | `game4_prokick_90s_bridged_phase2i`
+
+- Source: `output/game4_prokick_90s_bridged_phase2i/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
 
 ## 2026-06-14T15:41:27.408901+00:00 | `qf1_calibrated_test`
 

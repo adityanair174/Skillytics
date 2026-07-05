@@ -12,6 +12,7 @@ import numpy as np
 import yaml
 
 from .associate_global import associate_global_tracks, build_alignment_plan
+from .associate_global_reid import associate_global_tracks_reid, merge_identity_config
 from .ball_tracking import (
     fuse_ball_timelines,
     load_ball_track_config,
@@ -22,8 +23,10 @@ from .calibration_guidance import validate_candidate_calibration_points
 from .detect_track import VideoDetectorTracker
 from .distance_metrics import compute_player_metrics_with_quality
 from .field_map_export import (
+    bridge_field_map_timeline,
     build_field_map_timeline,
     compute_fusion_stats,
+    compute_production_readiness,
     compute_render_coverage_stats,
     export_field_map_overlay,
     field_map_timeline_to_track_timeline,
@@ -51,7 +54,9 @@ from .pipeline_constants import (
     PROJECTION_QUALITY_EXACT,
 )
 from .report_export import export_output_bundle
-from .team_detection import detect_teams
+from .team_detection import TEAM_A as TEAM_A_ROLE
+from .team_detection import TEAM_B as TEAM_B_ROLE
+from .team_detection import UNASSIGNED, detect_teams
 
 
 def _load_yaml(path: Path) -> Dict[str, Any]:
@@ -227,6 +232,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ball-model-name", type=str, default="rfdetr-base")
     parser.add_argument("--ball-config", type=Path, default=None, help="Ball tracker config JSON (default: hybrid_moderate).")
     parser.add_argument("--ball-proximity-m", type=float, default=2.0, help="Proximity threshold for possession assignment.")
+    parser.add_argument(
+        "--reuse-detections-from",
+        type=Path,
+        default=None,
+        help="Existing output bundle directory; reuse its person detections (and per-camera ball tracks when no --ball-weights is given) instead of re-running the detectors.",
+    )
+    parser.add_argument(
+        "--identity-mode",
+        choices=["geometry", "reid"],
+        default="geometry",
+        help="Global identity association: geometry (mutual-best field distance) or reid (de-cross split + OSNet appearance merge).",
+    )
     parser.add_argument("--team-seeds", type=Path, default=None, help="Seed JSON for Team A / Team B identification.")
     parser.add_argument("--skip-team-detection", action="store_true", help="Skip jersey color team detection.")
 
@@ -266,6 +283,8 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         "assoc_min_matches": args.assoc_min_matches
         if args.assoc_min_matches is not None
         else int(assoc_cfg.get("min_matches", 3)),
+        "identity_mode": str(getattr(args, "identity_mode", "geometry")),
+        "identity": merge_identity_config(cfg.get("identity", {})),
         "min_step_m": args.min_step_m if args.min_step_m is not None else float(dist_cfg.get("min_step_m", 0.03)),
         "max_speed_mps": max_speed_mps,
         "gap_fill_max_frames": args.gap_fill_max_frames
@@ -297,6 +316,8 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         "field_map_active_player_min_track_frames": int(
             field_map_cfg.get("active_player_min_track_frames", 15)
         ),
+        "field_map_render_style": str(field_map_cfg.get("render_style", "product")),
+        "field_map_bridge_max_gap_frames": int(field_map_cfg.get("bridge_max_gap_frames", 150)),
         "field_map_display_hold_frames": int(field_map_cfg.get("display_hold_frames", 3)),
         "field_map_display_fade_frames": int(field_map_cfg.get("display_fade_frames", 5)),
         "field_map_display_max_speed_mps": float(
@@ -317,6 +338,14 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
             "core_player_min_median_bbox_area_px2": float(team_cfg.get("core_player_min_median_bbox_area_px2", 1200.0)),
             "prototype_refinement_margin": float(team_cfg.get("prototype_refinement_margin", 0.08)),
             "low_confidence_margin": float(team_cfg.get("low_confidence_margin", 0.02)),
+            "unassigned_margin_floor": float(team_cfg.get("unassigned_margin_floor", 0.15)),
+            "goal_zone_depth_m": float(team_cfg.get("goal_zone_depth_m", 6.0)),
+            "goal_zone_min_dwell_ratio": float(team_cfg.get("goal_zone_min_dwell_ratio", 0.45)),
+            "goal_zone_min_frames": int(team_cfg.get("goal_zone_min_frames", 90)),
+            "unassigned_margin_floor": float(team_cfg.get("unassigned_margin_floor", 0.15)),
+            "goal_zone_depth_m": float(team_cfg.get("goal_zone_depth_m", 6.0)),
+            "goal_zone_min_dwell_ratio": float(team_cfg.get("goal_zone_min_dwell_ratio", 0.45)),
+            "goal_zone_min_frames": int(team_cfg.get("goal_zone_min_frames", 90)),
             "feature_block_weights": {
                 "hist": float((team_cfg.get("feature_block_weights") or {}).get("hist", 1.0)),
                 "lab_ab": float((team_cfg.get("feature_block_weights") or {}).get("lab_ab", 0.6)),
@@ -372,6 +401,34 @@ def _args_snapshot(args: argparse.Namespace) -> Dict[str, Any]:
     }
 
 
+# Per-track fields written by association/team stages of a previous run; they
+# must not leak into a run that recomputes them from reused detections.
+_STALE_TRACK_FIELDS = (
+    "global_player_id",
+    "team_id",
+    "team_assignment_source",
+    "team_assignment_margin",
+    "is_core_player",
+)
+
+
+def _load_reused_detections(path: Path) -> Dict[str, Any]:
+    if not path.exists():
+        raise FileNotFoundError(f"Missing reusable detections: {path}")
+    with path.open("r", encoding="utf-8") as f:
+        detections = json.load(f)
+    for frame in detections.get("frames", []):
+        for track in frame.get("tracks", []):
+            # Undo a previous de-cross split so the reid stage always starts
+            # from the tracker's original local ids (keeps reuse idempotent).
+            source_local = track.pop("source_local_track_id", None)
+            if source_local is not None:
+                track["local_track_id"] = int(source_local)
+            for field in _STALE_TRACK_FIELDS:
+                track.pop(field, None)
+    return detections
+
+
 def _apply_team_labels_to_tracks(
     tracks: list[Dict[str, Any]],
     player_reports: Dict[int, Dict[str, Any]],
@@ -380,13 +437,17 @@ def _apply_team_labels_to_tracks(
         gid = track.get("global_player_id")
         if gid is None:
             continue
-        report = player_reports.get(int(gid))
-        if not report:
+        if str(track.get("class_name", "person")) != "person":
             continue
-        track["team_id"] = report.get("team_id")
+        report = player_reports.get(int(gid)) or {}
+        # When team identification ran, every rendered person gets an explicit
+        # role. Players without a trusted label (weak margin, fragment tracks,
+        # no appearance profile) render as neutral "unassigned" rather than a
+        # per-id random color that reads as a phantom team.
+        track["team_id"] = report.get("team_id") if report.get("team_id") is not None else UNASSIGNED
         track["team_assignment_source"] = report.get("assignment_source")
         track["team_assignment_margin"] = report.get("margin")
-        track["is_core_player"] = report.get("is_core_player")
+        track["is_core_player"] = report.get("is_core_player", False)
 
 
 def _apply_team_labels_to_detections(
@@ -520,17 +581,21 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     calibration_guidance_summary = _maybe_load_calibration_guidance_summary(args.calibration_points)
 
     t0 = time.time()
-    detector = VideoDetectorTracker(
-        model_name=settings["model_name"],
-        detection_threshold=settings["detection_threshold"],
-        class_filter=settings["class_filter"],
-        tracker_activation_threshold=settings["tracker_activation_threshold"],
-        tracker_high_conf_threshold=settings["tracker_high_conf_threshold"],
-        tracker_lost_buffer=settings["tracker_lost_buffer"],
-        detection_mode=settings["detection_mode"],
-    )
-    left_detections = detector.process_video(args.left_video, "left")
-    right_detections = detector.process_video(args.right_video, "right")
+    if getattr(args, "reuse_detections_from", None):
+        left_detections = _load_reused_detections(args.reuse_detections_from / "detections_left_tracks.json")
+        right_detections = _load_reused_detections(args.reuse_detections_from / "detections_right_tracks.json")
+    else:
+        detector = VideoDetectorTracker(
+            model_name=settings["model_name"],
+            detection_threshold=settings["detection_threshold"],
+            class_filter=settings["class_filter"],
+            tracker_activation_threshold=settings["tracker_activation_threshold"],
+            tracker_high_conf_threshold=settings["tracker_high_conf_threshold"],
+            tracker_lost_buffer=settings["tracker_lost_buffer"],
+            detection_mode=settings["detection_mode"],
+        )
+        left_detections = detector.process_video(args.left_video, "left")
+        right_detections = detector.process_video(args.right_video, "right")
     timings["detect_track"] = time.time() - t0
 
     t0 = time.time()
@@ -604,13 +669,23 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         right_frame_count=len(right_detections.get("frames", [])),
         right_offset_frames=args.right_offset_frames,
     )
-    association = associate_global_tracks(
-        left_detections=left_detections,
-        right_detections=right_detections,
-        alignment=alignment,
-        distance_threshold_m=settings["assoc_distance_threshold_m"],
-        min_matches=settings["assoc_min_matches"],
-    )
+    if str(getattr(args, "identity_mode", "geometry")) == "reid":
+        association = associate_global_tracks_reid(
+            left_detections=left_detections,
+            right_detections=right_detections,
+            alignment=alignment,
+            left_video=args.left_video,
+            right_video=args.right_video,
+            config=settings["identity"],
+        )
+    else:
+        association = associate_global_tracks(
+            left_detections=left_detections,
+            right_detections=right_detections,
+            alignment=alignment,
+            distance_threshold_m=settings["assoc_distance_threshold_m"],
+            min_matches=settings["assoc_min_matches"],
+        )
     timings["associate_global"] = time.time() - t0
 
     t0 = time.time()
@@ -686,9 +761,40 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         )
         ball_camera_tracks = {"left": left_ball, "right": right_ball}
         ball_stats = {
+            "reused_from": None,
             "weights_path": str(args.ball_weights),
             "model_name": ball_model_name,
             "config_path": str(ball_config_path),
+            "left_ball_frames_detected": sum(1 for f in left_ball.get("frames", []) if f.get("ball_detected")),
+            "right_ball_frames_detected": sum(1 for f in right_ball.get("frames", []) if f.get("ball_detected")),
+            "fused_ball_frames_detected": sum(1 for f in ball_timeline if f.get("ball_detected")),
+        }
+        timings["ball_tracking"] = time.time() - t0
+    elif getattr(args, "reuse_detections_from", None) and (
+        (args.reuse_detections_from / "ball_tracks_left.json").exists()
+        and (args.reuse_detections_from / "ball_tracks_right.json").exists()
+    ):
+        # No fresh ball run requested: re-fuse the reused bundle's per-camera
+        # ball tracks (exact for the same videos + calibration).
+        t0 = time.time()
+        with (args.reuse_detections_from / "ball_tracks_left.json").open("r", encoding="utf-8") as f:
+            left_ball = json.load(f)
+        with (args.reuse_detections_from / "ball_tracks_right.json").open("r", encoding="utf-8") as f:
+            right_ball = json.load(f)
+        ball_timeline = fuse_ball_timelines(
+            left_ball=left_ball,
+            right_ball=right_ball,
+            alignment_left_start=alignment.left_start_frame,
+            alignment_right_start=alignment.right_start_frame,
+            aligned_frames=alignment.aligned_frames,
+            field_spec=field_spec,
+        )
+        ball_camera_tracks = {"left": left_ball, "right": right_ball}
+        ball_stats = {
+            "reused_from": str(args.reuse_detections_from),
+            "weights_path": None,
+            "model_name": None,
+            "config_path": None,
             "left_ball_frames_detected": sum(1 for f in left_ball.get("frames", []) if f.get("ball_detected")),
             "right_ball_frames_detected": sum(1 for f in right_ball.get("frames", []) if f.get("ball_detected")),
             "fused_ball_frames_detected": sum(1 for f in ball_timeline if f.get("ball_detected")),
@@ -735,6 +841,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             player_metrics=player_metrics,
             polished_field_map_timeline=polished_field_map_timeline,
             config=settings["team_detection"],
+            field_length_m=float(field_spec.length_m),
+            full_field_map_timeline=field_map_timeline,
         )
         team_map = {
             int(gid): str(team_id)
@@ -810,14 +918,35 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     # in/out, and apply velocity-limited EMA smoothing so fusion source-switches and
     # two-camera disagreement do not produce visible 2-3 m jumps. Metrics are computed
     # from the raw polished timeline above, so analytics are unaffected.
-    render_field_map_timeline = smooth_field_map_timeline(
+    # Product render contract: a confirmed player never blinks out. Bridge
+    # per-identity gaps (post-filter, pre-smoothing) so presence holds through
+    # short detection/trust dropouts, then judge the result against the
+    # production gates below.
+    bridged_render_timeline, bridge_stats = bridge_field_map_timeline(
         filter_field_map_timeline(
             field_map_timeline,
             {PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED},
             allowed_trust_states=debug_trust_states,
         ),
+        max_gap_frames=int(settings["field_map_bridge_max_gap_frames"]),
+        fps=fps,
+        max_bridge_speed_mps=float(settings["field_map_display_max_speed_mps"]),
+    )
+    render_field_map_timeline = smooth_field_map_timeline(
+        bridged_render_timeline,
         fps=fps,
         max_speed_mps=float(settings["max_speed_mps"]),
+    )
+    # Gates judge the product surface: outfield team players. Refs, spectators
+    # and rotating keepers legitimately leave the pitch; team analytics do not.
+    product_identity_ids = [
+        gid for gid, role in team_map.items() if role in (TEAM_A_ROLE, TEAM_B_ROLE)
+    ] or None
+    production_readiness = compute_production_readiness(
+        render_field_map_timeline, fps=fps, identity_filter=product_identity_ids
+    )
+    production_readiness["identity_filter"] = (
+        "team_players" if product_identity_ids else "all_sustained_identities"
     )
     field_map_info = export_field_map_overlay(
         field_map_timeline=render_field_map_timeline,
@@ -834,6 +963,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         display_max_speed_mps=float(settings["field_map_display_max_speed_mps"]),
         bridgeable_trust_states=debug_trust_states,
         pitch_style=str(settings["field_map_pitch_style"]),
+        render_style=str(settings["field_map_render_style"]),
     )
     field_map_debug_overlay_path = args.output_dir / "field_map_overlay_debug.mp4"
     field_map_debug_info = export_field_map_overlay(
@@ -889,6 +1019,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             "fisheye_balance": projection_config.get("fisheye_balance"),
             "team_seeds": str(args.team_seeds) if args.team_seeds is not None else None,
             "right_offset_frames": int(args.right_offset_frames),
+            "identity_mode": str(getattr(args, "identity_mode", "geometry")),
+            "reuse_detections_from": (
+                str(args.reuse_detections_from) if getattr(args, "reuse_detections_from", None) else None
+            ),
         },
         "settings": settings,
         "runtime": {
@@ -904,6 +1038,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             "global_player_ids": len(association["global_track_map"]),
             "player_metrics_rows": len(player_metrics),
         },
+        "identity": association.get("identity_summary", {"mode": "geometry"}),
         "overlay": overlay_info,
         "field_map": {
             **field_map_info,
@@ -928,7 +1063,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             },
             "debug_overlay": field_map_debug_info,
             "review_combo_overlay": review_combo_info,
+            "render_style": str(settings["field_map_render_style"]),
+            "bridge": bridge_stats,
         },
+        "production_readiness": production_readiness,
         "fusion_stats": fusion_stats,
         "distance_quality": {
             "calibration_gate_passed": True,
@@ -1024,6 +1162,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         "goalkeeper_count": int((team_identification_result.get("summary") or {}).get("goalkeeper_count", 0)),
         "non_player_count": int((team_identification_result.get("summary") or {}).get("non_player_count", 0)),
         "low_confidence_assignment_count": int((team_identification_result.get("summary") or {}).get("low_confidence_assignment_count", 0)),
+        "unassigned_low_margin_count": int((team_identification_result.get("summary") or {}).get("unassigned_low_margin_count", 0)),
+        "auto_goalkeeper_count": int((team_identification_result.get("summary") or {}).get("auto_goalkeeper_count", 0)),
         "mean_margin": (team_identification_result.get("summary") or {}).get("mean_margin"),
         "median_margin": (team_identification_result.get("summary") or {}).get("median_margin"),
         "holdout_accuracy": (team_identification_result.get("summary") or {}).get("holdout_accuracy"),

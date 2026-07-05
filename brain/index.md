@@ -7,14 +7,14 @@ tags:
 - brain
 - index
 decision_page_count: 12
-run_count: 18
+run_count: 23
 wiki_mirror_count: 9
 ---
 
 # Skillytics Brain Index
 
 - `decision_pages`: `12`
-- `pipeline_run_pages`: `18`
+- `pipeline_run_pages`: `23`
 - `rollup_pages`: `3`
 - `wiki_mirror_pages`: `9`
 
@@ -42,6 +42,11 @@ wiki_mirror_count: 9
 
 ## Run Pages
 
+- [game4_prokick_90s_production_v2](sources/pipeline-runs/game4_prokick_90s_production_v2.md)
+- [game4_prokick_90s_production](sources/pipeline-runs/game4_prokick_90s_production.md)
+- [game4_prokick_90s_reid](sources/pipeline-runs/game4_prokick_90s_reid.md)
+- [game4_10s_reid_validation](sources/pipeline-runs/game4_10s_reid_validation.md)
+- [game4_prokick_90s_bridged_phase2i](sources/pipeline-runs/game4_prokick_90s_bridged_phase2i.md)
 - [qf1_calibrated_test](sources/pipeline-runs/qf1_calibrated_test.md)
 - [game4_calibration_validation](sources/pipeline-runs/game4_calibration_validation.md)
 - [qf1_20s_test](sources/pipeline-runs/qf1_20s_test.md)
@@ -75,6 +80,6 @@ wiki_mirror_count: 9
 
 ---
 
-## 2026-06-14T15:41:27.408901+00:00 | index-refresh
+## 2026-07-05T12:18:15.292775+00:00 | index-refresh
 
-- Indexed `12` decision pages, `18` run pages, and `9` wiki mirrors.
+- Indexed `12` decision pages, `23` run pages, and `9` wiki mirrors.

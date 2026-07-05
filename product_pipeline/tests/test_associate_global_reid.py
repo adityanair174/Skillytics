@@ -1,0 +1,209 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from product_pipeline.associate_global_reid import (
+    DEFAULT_IDENTITY_CONFIG,
+    associate_global_tracks_reid,
+    merge_identity_config,
+)
+from product_pipeline.io_models import AlignmentPlan
+
+RED_BBOX = [10.0, 50.0, 60.0, 170.0]
+BLUE_BBOX = [200.0, 50.0, 250.0, 170.0]
+RIGHT_RED_BBOX = [100.0, 60.0, 150.0, 180.0]
+RED_FIELD = (10.0, 10.0)
+BLUE_FIELD = (25.0, 14.0)
+RIGHT_RED_FIELD = (10.4, 10.2)
+
+
+def _track(local_id: int, bbox: list, field_xy: tuple) -> dict:
+    return {
+        "class_name": "person",
+        "local_track_id": int(local_id),
+        "bbox_xyxy": list(bbox),
+        "field_xy_m": [float(field_xy[0]), float(field_xy[1])],
+    }
+
+
+def _write_video(path: Path, frames: list) -> None:
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 30.0, (320, 240))
+    assert writer.isOpened()
+    for frame in frames:
+        writer.write(frame)
+    writer.release()
+
+
+def _frame_with_boxes(boxes: list) -> np.ndarray:
+    frame = np.full((240, 320, 3), 30, dtype=np.uint8)
+    for bbox, bgr in boxes:
+        x1, y1, x2, y2 = [int(v) for v in bbox]
+        frame[y1:y2, x1:x2] = bgr
+    return frame
+
+
+def _build_left(tmp_path: Path) -> tuple:
+    """Red player as two disjoint fragments (0-9, 20-29) + blue player (0-29)."""
+    frames_payload = []
+    video_frames = []
+    for i in range(30):
+        tracks = [_track(1, BLUE_BBOX, BLUE_FIELD)]
+        boxes = [(BLUE_BBOX, (200, 60, 20))]
+        if i < 10:
+            tracks.append(_track(0, RED_BBOX, RED_FIELD))
+            boxes.append((RED_BBOX, (20, 20, 220)))
+        elif i >= 20:
+            tracks.append(_track(5, RED_BBOX, RED_FIELD))
+            boxes.append((RED_BBOX, (20, 20, 220)))
+        frames_payload.append({"frame_index": i, "tracks": tracks})
+        video_frames.append(_frame_with_boxes(boxes))
+    video = tmp_path / "left.mp4"
+    _write_video(video, video_frames)
+    return {"camera_id": "left", "frames": frames_payload}, video
+
+
+def _build_right(tmp_path: Path) -> tuple:
+    """Red player seen continuously by the right camera at the same field spot."""
+    frames_payload = []
+    video_frames = []
+    for i in range(30):
+        tracks = [_track(7, RIGHT_RED_BBOX, RIGHT_RED_FIELD)]
+        frames_payload.append({"frame_index": i, "tracks": tracks})
+        video_frames.append(_frame_with_boxes([(RIGHT_RED_BBOX, (20, 20, 220))]))
+    video = tmp_path / "right.mp4"
+    _write_video(video, video_frames)
+    return {"camera_id": "right", "frames": frames_payload}, video
+
+
+def _gids_by_source(detections: dict) -> dict:
+    """source_local_track_id -> set of assigned global ids."""
+    out: dict = {}
+    for frame in detections["frames"]:
+        for track in frame["tracks"]:
+            source = track.get("source_local_track_id", track.get("local_track_id"))
+            out.setdefault(int(source), set()).add(track.get("global_player_id"))
+    return out
+
+
+def test_merge_identity_config_defaults_and_overrides() -> None:
+    cfg = merge_identity_config({"field_distance_max_m": 9.0, "stride": None})
+    assert cfg["field_distance_max_m"] == 9.0
+    assert cfg["stride"] == DEFAULT_IDENTITY_CONFIG["stride"]
+    assert cfg["merge_feature"] == "osnet"
+
+
+def test_reid_association_merges_fragments_and_cross_camera(tmp_path: Path) -> None:
+    left_detections, left_video = _build_left(tmp_path)
+    right_detections, right_video = _build_right(tmp_path)
+    alignment = AlignmentPlan(left_start_frame=0, right_start_frame=0, aligned_frames=30, right_offset_frames=0)
+
+    result = associate_global_tracks_reid(
+        left_detections,
+        right_detections,
+        alignment,
+        left_video=left_video,
+        right_video=right_video,
+        config={"merge_feature": "torso", "stride": 1, "min_track_frames": 5},
+    )
+
+    left_gids = _gids_by_source(left_detections)
+    right_gids = _gids_by_source(right_detections)
+
+    # Each source track carries exactly one global id.
+    for gids in list(left_gids.values()) + list(right_gids.values()):
+        assert len(gids) == 1 and None not in gids
+
+    red_fragment_a = left_gids[0].pop()
+    red_fragment_b = left_gids[5].pop()
+    blue = left_gids[1].pop()
+    right_red = right_gids[7].pop()
+
+    # Same-camera temporal re-id: the two red fragments become one identity,
+    # and the right camera's red track joins it across cameras.
+    assert red_fragment_a == red_fragment_b == right_red
+    assert blue != red_fragment_a
+
+    # Association contract parity with the geometry stage.
+    rows = {row["global_player_id"]: row for row in result["global_track_map"]}
+    red_row = rows[red_fragment_a]
+    assert red_row["camera_support"] == "both"
+    assert red_row["left_frames"] == 20
+    assert red_row["right_frames"] == 30
+    assert red_row["match_count"] >= 10
+    assert red_row["median_distance_m"] < 1.0
+    assert "|" in str(red_row["left_member_track_ids"])
+    blue_row = rows[blue]
+    assert blue_row["camera_support"] == "left"
+
+    assert result["timeline"]["frames"], "timeline must be built"
+    summary = result["identity_summary"]
+    assert summary["mode"] == "reid"
+    assert summary["global_identity_count"] == len(rows)
+    assert summary["merge_cluster_count"] == 2
+
+
+def test_load_reused_detections_strips_stale_fields(tmp_path: Path) -> None:
+    import json
+
+    from product_pipeline.run_game import _load_reused_detections
+
+    payload = {
+        "camera_id": "left",
+        "frames": [
+            {
+                "frame_index": 0,
+                "tracks": [
+                    {
+                        "class_name": "person",
+                        "local_track_id": 12,
+                        "source_local_track_id": 3,
+                        "bbox_xyxy": [0.0, 0.0, 10.0, 10.0],
+                        "global_player_id": 9,
+                        "team_id": "team_a",
+                        "team_assignment_source": "seed",
+                        "team_assignment_margin": 0.4,
+                        "is_core_player": True,
+                        "score": 0.9,
+                    }
+                ],
+            }
+        ],
+    }
+    path = tmp_path / "detections_left_tracks.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    detections = _load_reused_detections(path)
+    track = detections["frames"][0]["tracks"][0]
+    # Original tracker id restored, stale association/team fields dropped.
+    assert track["local_track_id"] == 3
+    assert "source_local_track_id" not in track
+    for field in ("global_player_id", "team_id", "team_assignment_source", "team_assignment_margin", "is_core_player"):
+        assert field not in track
+    assert track["score"] == 0.9
+
+
+def test_physics_filter_rejects_long_gap_same_camera_merge(tmp_path: Path) -> None:
+    from product_pipeline.associate_global_reid import _filter_physically_feasible_pairs
+    from product_pipeline.merge_player_tracklets_reid import TrackRecord
+
+    def _record(local_id, frames, xy):
+        return TrackRecord(
+            key=("left", local_id), clip_id="left", camera="left",
+            frames=set(frames), start_frame=min(frames), end_frame=max(frames),
+            embedding=None, field_xy_by_frame={f: xy for f in frames},
+            detection_count=len(frames),
+        )
+
+    a = _record(0, range(0, 10), (10.0, 5.0))
+    b = _record(1, range(700, 720), (10.0, 5.0))  # same spot but 23 s later
+    kept, rejected = _filter_physically_feasible_pairs(
+        [(0.1, 0, 1)], [a, b], max_speed_mps=9.0, slack_m=2.0, fps=30.0, max_gap_s=12.0
+    )
+    assert kept == []
+    assert rejected == 1

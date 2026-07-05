@@ -15,6 +15,24 @@ association:
   distance_threshold_m: 1.8
   min_matches: 3
 
+# Used when run_game is invoked with --identity-mode reid (de-cross split +
+# OSNet appearance merge; geometry association stays the default mode).
+identity:
+  split_enabled: true
+  split_feature: torso
+  split_change_threshold: 0.35
+  split_persistence: 2
+  split_window: 8
+  merge_feature: osnet
+  num_threads: 4
+  stride: 3
+  min_valid_fraction: 0.10
+  min_track_frames: 5
+  appearance_distance_max: 0.5
+  field_distance_max_m: 2.5
+  appearance_weight: 0.6
+  min_cooccurrence_frames: 3
+
 distance_metrics:
   fusion_mode: confidence_weighted
   gap_fill_max_frames: 45
@@ -31,6 +49,10 @@ overlay:
 
 field_map:
   pitch_style: claude_dark
+  # product: solid confident dots, no trust suffixes; debug retains "?"/"!" marks.
+  render_style: product
+  # Fill per-identity render gaps up to this many frames by interpolation.
+  bridge_max_gap_frames: 150
   trail_frames: 30
   pixels_per_meter: 28.0
   active_player_filter_enabled: true
@@ -56,6 +78,12 @@ team_detection:
   core_player_min_median_bbox_area_px2: 1200.0
   prototype_refinement_margin: 0.08
   low_confidence_margin: 0.02
+  # Inferred assignments below this margin publish no team label (render neutral).
+  unassigned_margin_floor: 0.15
+  # Position-based goalkeeper inference: dwell inside either goal band.
+  goal_zone_depth_m: 6.0
+  goal_zone_min_dwell_ratio: 0.45
+  goal_zone_min_frames: 90
   feature_block_weights:
     hist: 1.0
     lab_ab: 0.6
