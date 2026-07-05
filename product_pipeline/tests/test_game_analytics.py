@@ -174,6 +174,10 @@ def test_pass_detection_keeps_plausible_same_team_pass():
     assert passes[0]["success"] is True
     assert passes[0]["same_team"] is True
     assert passes[0]["pass_type"] == "standard"
+    assert passes[0]["from_ball_xy_m"] == [10.0, 10.0]
+    assert passes[0]["to_ball_xy_m"] == [13.0, 11.5]
+    assert passes[0]["from_player_xy_m"] == [10.0, 10.0]
+    assert passes[0]["to_player_xy_m"] == [13.0, 11.5]
 
 
 def test_full_game_analytics_suppresses_collapsed_team_stats():

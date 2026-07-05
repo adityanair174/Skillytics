@@ -640,11 +640,19 @@ Each run writes:
 Additional 2D map artifacts:
 - `field_map_timeline.json`
 - `field_map_overlay.mp4`
+- `analytics_visuals/analytics_visuals_manifest.json`
+- `analytics_visuals/all_players_heatmap.png`
+- `analytics_visuals/distance_leaderboard.png`
+- `analytics_visuals/max_speed_leaderboard.png`
+- `analytics_visuals/speed_zone_split.png`
 
 Optional additive outputs when the right inputs are provided:
 - `ball_timeline.json`
 - `game_analytics.json`
 - `team_identification.json`
+- `analytics_visuals/possession_summary.png`
+- `analytics_visuals/pass_map.png`
+- `analytics_visuals/passing_network.png`
 
 When seeded team identification succeeds, these extra fields now appear in `player_metrics.csv/json`:
 - `team_id`

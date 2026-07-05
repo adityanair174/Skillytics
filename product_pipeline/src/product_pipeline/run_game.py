@@ -13,6 +13,7 @@ import yaml
 
 from .associate_global import associate_global_tracks, build_alignment_plan
 from .associate_global_reid import associate_global_tracks_reid, merge_identity_config
+from .analytics_visuals import export_analytics_visuals
 from .ball_tracking import (
     fuse_ball_timelines,
     load_ball_track_config,
@@ -959,6 +960,17 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         timings["game_analytics"] = time.time() - t0
 
     t0 = time.time()
+    analytics_visuals_info = export_analytics_visuals(
+        output_dir=args.output_dir,
+        field_spec=field_spec,
+        field_map_timeline=polished_field_map_timeline,
+        player_metrics=player_metrics,
+        game_analytics=game_analytics_result,
+        ball_timeline=ball_timeline,
+    )
+    timings["analytics_visuals_export"] = time.time() - t0
+
+    t0 = time.time()
     overlay_path = args.output_dir / "global_overlay.mp4"
     overlay_info = export_global_overlay(
         left_video=args.left_video,
@@ -1248,6 +1260,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         manifest["game_analytics_summary"] = game_analytics_result.get("summary", {})
         manifest["team_stats"] = game_analytics_result.get("team_stats", {})
         manifest["analytics_quality"] = game_analytics_result.get("quality", {})
+    manifest["analytics_visuals"] = analytics_visuals_info
     if team_map:
         manifest["counts"]["teams_detected"] = int(
             sum(1 for key in ("assigned_team_a_count", "assigned_team_b_count") if int(manifest["team_identification"].get(key, 0)) > 0)
@@ -1275,6 +1288,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         ball_timeline=ball_timeline,
         ball_camera_tracks=ball_camera_tracks,
         game_analytics=game_analytics_result,
+        analytics_visuals=analytics_visuals_info,
         team_identification=team_identification_result if str(team_identification_result.get("status")) == "ok" else None,
         field_positions_camera_filter=None,
         field_positions_allowed_projection_qualities={"exact", "degraded"},

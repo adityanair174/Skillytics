@@ -23,6 +23,7 @@ from typing import Any, Dict, List
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "product_pipeline" / "src"))
 
+from product_pipeline.analytics_visuals import export_analytics_visuals
 from product_pipeline.calibrate_field import load_field_spec
 from product_pipeline.field_map_export import (
     bridge_field_map_timeline,
@@ -179,6 +180,17 @@ def main(argv: List[str] | None = None) -> int:
         row["passes_completed"] = analytics.get("passes_completed", 0)
         row["pass_accuracy_pct"] = analytics.get("pass_accuracy_pct", 0.0)
 
+    # Team labels and analytics changed above — the visuals package must be
+    # rebuilt or its heatmaps silently keep the previous seeds' assignments.
+    analytics_visuals_info = export_analytics_visuals(
+        output_dir=run_dir,
+        field_spec=field_spec,
+        field_map_timeline=polished_field_map_timeline,
+        player_metrics=player_metrics,
+        game_analytics=game_analytics_result,
+        ball_timeline=ball_timeline,
+    )
+
     field_map_overlay_path = run_dir / "field_map_overlay.mp4"
     bridged_render_timeline, bridge_stats = bridge_field_map_timeline(
         filter_field_map_timeline(
@@ -295,6 +307,7 @@ def main(argv: List[str] | None = None) -> int:
     manifest["game_analytics_summary"] = game_analytics_result.get("summary", {})
     manifest["team_stats"] = game_analytics_result.get("team_stats", {})
     manifest["analytics_quality"] = game_analytics_result.get("quality", {})
+    manifest["analytics_visuals"] = analytics_visuals_info
 
     export_output_bundle(
         output_dir=run_dir,
@@ -312,6 +325,7 @@ def main(argv: List[str] | None = None) -> int:
         ball_timeline=ball_timeline,
         ball_camera_tracks=ball_camera_tracks,
         game_analytics=game_analytics_result,
+        analytics_visuals=analytics_visuals_info,
         team_identification=result,
         field_positions_camera_filter=None,
         field_positions_allowed_projection_qualities={"exact", "degraded"},
