@@ -430,3 +430,67 @@ def test_detect_teams_warns_when_team_seed_parks_in_goal_zone(
     # Operator label wins, but the audit flag fires.
     assert result["team_map"][1] == TEAM_A
     assert "seeded_team_player_high_goal_zone_dwell_g1" in result["warning_flags"]
+
+
+def test_detect_teams_warns_when_holdout_parks_in_goal_zone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    feature_a = np.asarray([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    feature_a2 = np.asarray([0.92, 0.08, 0.0, 0.0], dtype=np.float32)
+    feature_b = np.asarray([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
+
+    def _fake_collect(*args, **kwargs):
+        del args, kwargs
+        obs = lambda f: [{"feature": f, "weight": 1.0, "bbox_area_px2": 2400.0, "valid_mask_fraction": 0.9, "camera_id": "left"}]
+        return {1: obs(feature_a), 3: obs(feature_b), 5: obs(feature_a2)}
+
+    monkeypatch.setattr(team_detection_module, "_collect_player_observations", _fake_collect)
+
+    team_seeds_path = tmp_path / "team_seeds.json"
+    team_seeds_path.write_text(
+        json.dumps(
+            {
+                "team_a_global_ids": [1],
+                "team_b_global_ids": [3],
+                "holdout_labels": {"team_a": [5]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    global_track_map = [
+        {"global_player_id": gid, "left_track_id": gid, "right_track_id": gid} for gid in (1, 3, 5)
+    ]
+    player_metrics = [{"global_player_id": gid, "frames_seen": 60} for gid in (1, 3, 5)]
+    # Holdout 5 lives at the left goal mouth.
+    full_timeline = {
+        "frames": [
+            {
+                "aligned_frame_index": idx,
+                "players": [
+                    {"global_player_id": 1, "x_m": 18.0, "y_m": 10.0},
+                    {"global_player_id": 3, "x_m": 20.0, "y_m": 12.0},
+                    {"global_player_id": 5, "x_m": 1.2, "y_m": 14.0},
+                ],
+            }
+            for idx in range(20)
+        ]
+    }
+
+    result = detect_teams(
+        left_detections={"camera_id": "left", "frames": []},
+        right_detections={"camera_id": "right", "frames": []},
+        left_video=tmp_path / "left.mp4",
+        right_video=tmp_path / "right.mp4",
+        global_track_map=global_track_map,
+        team_seeds_path=team_seeds_path,
+        player_metrics=player_metrics,
+        polished_field_map_timeline=full_timeline,
+        config={"goal_zone_min_frames": 10},
+        field_length_m=37.25,
+        full_field_map_timeline=full_timeline,
+    )
+
+    assert result["status"] == "ok"
+    assert "holdout_player_high_goal_zone_dwell_g5" in result["warning_flags"]
+    # Holdout keeps its predicted team (labels don't change), only the audit flag fires.
+    assert result["player_reports"][5]["team_id"] == TEAM_A

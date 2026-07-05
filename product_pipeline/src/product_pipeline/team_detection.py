@@ -739,6 +739,10 @@ def detect_teams(
             # is the classic wrong-seed mistake — surface it for audit.
             if gid in team_seed_ids:
                 warning_flags.append(f"seeded_team_player_high_goal_zone_dwell_g{gid}")
+            elif gid in holdout_ids:
+                # A keeper used as a holdout corrupts the holdout-accuracy
+                # audit itself — surface it just like a suspect seed.
+                warning_flags.append(f"holdout_player_high_goal_zone_dwell_g{gid}")
             continue
         auto_goalkeeper_ids.add(int(gid))
 
