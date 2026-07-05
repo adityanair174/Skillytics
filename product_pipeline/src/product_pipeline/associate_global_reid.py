@@ -1,0 +1,407 @@
+"""ReID-based global identity association for the two-camera product run.
+
+The geometry associator (`associate_global.associate_global_tracks`) pairs at
+most one left and one right local track per identity and cannot rejoin
+fragmented tracks, so every fragment becomes a new global id and identity
+handoffs surface as mid-game color switches. This stage wires the measured
+de-cross + OSNet merge recipe (game4 GT pack: global IDF1 0.561 -> 0.795)
+into the product path:
+
+1. split each camera's person tracks at appearance change-points (torso
+   feature) so one local id never spans two players;
+2. compute a per-track OSNet embedding and greedily merge tracks that agree in
+   appearance (and field position for cross-camera links), with the hard
+   constraint that same-camera time-overlapping tracks never merge;
+3. emit the same association contract as the geometry stage: detections
+   annotated with global ids, `global_track_map` rows, aligned timeline.
+
+Cross-camera co-occurrence is judged in *aligned* frame indices (the pack
+tools assumed pre-aligned clips; product videos are aligned via
+`AlignmentPlan` offsets).
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+
+from .associate_global import (
+    _annotate_detections_with_global_ids,
+    _build_timeline,
+    _collect_person_track_counts,
+)
+from .io_models import AlignmentPlan
+from .merge_player_tracklets_reid import (
+    TrackRecord,
+    _candidate_pairs,
+    _field_xy_by_track,
+    _merge_clusters,
+    _merge_featurizer,
+    _normalize,
+)
+from .split_player_impure_tracklets import (
+    _collect_features,
+    _make_featurizer,
+    _track_boxes,
+    split_tracklets,
+)
+
+DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
+    "split_enabled": True,
+    "split_feature": "torso",
+    "split_change_threshold": 0.35,
+    "split_persistence": 2,
+    "split_window": 8,
+    "merge_feature": "osnet",
+    "cnn_backbone": "mobilenet_v3_small",
+    "num_threads": 4,
+    "stride": 3,
+    "min_valid_fraction": 0.10,
+    "min_track_frames": 5,
+    "appearance_distance_max": 0.5,
+    "field_distance_max_m": 2.5,
+    "appearance_weight": 0.6,
+    "min_cooccurrence_frames": 3,
+    "temporal_merge_max_speed_mps": 9.0,
+    "temporal_merge_slack_m": 2.0,
+    # Same-camera merges across gaps longer than this are refused: with same-kit
+    # players OSNet cannot tell them apart, and a long absence gives the physics
+    # gate no leverage, so long-gap merges stitch different players into one
+    # identity (spurious presence holes). A player returning after a long gap
+    # becomes a new identity instead of a guess.
+    "temporal_merge_max_gap_s": 12.0,
+    "fps": 30.0,
+}
+
+
+def merge_identity_config(config: Dict[str, Any] | None) -> Dict[str, Any]:
+    merged = dict(DEFAULT_IDENTITY_CONFIG)
+    for key, value in (config or {}).items():
+        if value is not None:
+            merged[key] = value
+    return merged
+
+
+def _records_from_payload(
+    payload: Dict[str, Any],
+    *,
+    camera: str,
+    start_frame: int,
+    features: Dict[int, List[Tuple[int, np.ndarray]]],
+    min_track_frames: int,
+) -> Tuple[List[TrackRecord], List[int]]:
+    """Build merge records with frame indices shifted into aligned space.
+
+    Returns (records, leftover_local_ids) where leftovers are person tracks too
+    short to carry a reliable embedding; they still need singleton global ids.
+    """
+    track_boxes = _track_boxes(payload)
+    field_xy = _field_xy_by_track(payload)
+    records: List[TrackRecord] = []
+    leftovers: List[int] = []
+    for local_id, rows in sorted(track_boxes.items()):
+        if len(rows) < int(min_track_frames):
+            leftovers.append(int(local_id))
+            continue
+        aligned_frames = {int(fi) - int(start_frame) for fi, _bbox in rows}
+        samples = features.get(local_id, [])
+        embedding: Optional[np.ndarray] = None
+        if samples:
+            embedding = _normalize(np.mean(np.stack([vec for _fi, vec in samples], axis=0), axis=0))
+        records.append(
+            TrackRecord(
+                key=(camera, int(local_id)),
+                clip_id=camera,
+                camera=camera,
+                frames=aligned_frames,
+                start_frame=min(aligned_frames),
+                end_frame=max(aligned_frames),
+                embedding=embedding,
+                field_xy_by_frame={
+                    int(fi) - int(start_frame): xy for fi, xy in field_xy.get(local_id, {}).items()
+                },
+                detection_count=len(rows),
+            )
+        )
+    return records, leftovers
+
+
+def _boundary_position(record: TrackRecord, *, first: bool) -> Optional[Tuple[int, float, float]]:
+    if not record.field_xy_by_frame:
+        return None
+    frame = min(record.field_xy_by_frame) if first else max(record.field_xy_by_frame)
+    x, y = record.field_xy_by_frame[frame]
+    return int(frame), float(x), float(y)
+
+
+def _filter_physically_feasible_pairs(
+    pairs: List[Tuple[float, int, int]],
+    records: List[TrackRecord],
+    *,
+    max_speed_mps: float,
+    slack_m: float,
+    fps: float,
+    max_gap_s: float | None = None,
+) -> Tuple[List[Tuple[float, int, int]], int]:
+    """Drop same-camera temporal merges a real player could not have made.
+
+    Two same-kit players who never co-appear on one camera look identical to
+    OSNet; the only counter-evidence is motion. If track B starts far from
+    where track A ended relative to the elapsed time, merging them would make
+    the identity teleport — reject the pair.
+    """
+    kept: List[Tuple[float, int, int]] = []
+    rejected = 0
+    for cost, i, j in pairs:
+        a, b = records[i], records[j]
+        if a.camera == b.camera:
+            earlier, later = (a, b) if a.end_frame <= b.start_frame else (b, a)
+            end = _boundary_position(earlier, first=False)
+            start = _boundary_position(later, first=True)
+            if end is not None and start is not None and start[0] > end[0]:
+                dt_s = (start[0] - end[0]) / max(float(fps), 1e-6)
+                if max_gap_s is not None and dt_s > float(max_gap_s):
+                    rejected += 1
+                    continue
+                distance = float(np.hypot(start[1] - end[1], start[2] - end[2]))
+                if distance > float(max_speed_mps) * dt_s + float(slack_m):
+                    rejected += 1
+                    continue
+        kept.append((cost, i, j))
+    return kept, rejected
+
+
+def _count_teleport_events(
+    clusters: Dict[int, Dict[str, List[TrackRecord]]],
+    *,
+    distance_m: float = 8.0,
+    window_frames: int = 30,
+) -> int:
+    events = 0
+    for by_camera in clusters.values():
+        positions: Dict[int, Tuple[float, float]] = {}
+        for members in by_camera.values():
+            for record in members:
+                positions.update(record.field_xy_by_frame)
+        ordered = sorted(positions.items())
+        for (fa, (ax, ay)), (fb, (bx, by)) in zip(ordered, ordered[1:]):
+            if 0 < fb - fa <= window_frames and float(np.hypot(bx - ax, by - ay)) > distance_m:
+                events += 1
+    return events
+
+
+def _cluster_field_positions(
+    records: List[TrackRecord],
+) -> Dict[int, Tuple[float, float]]:
+    """aligned_frame -> field xy for one camera's member records of a cluster."""
+    positions: Dict[int, Tuple[float, float]] = {}
+    for record in records:
+        positions.update(record.field_xy_by_frame)
+    return positions
+
+
+def _build_reid_track_map(
+    clusters: Dict[int, Dict[str, List[TrackRecord]]],
+) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+    for gid in sorted(clusters):
+        by_camera = clusters[gid]
+        left_members = sorted(by_camera.get("left", []), key=lambda r: -r.detection_count)
+        right_members = sorted(by_camera.get("right", []), key=lambda r: -r.detection_count)
+        left_frames = sum(r.detection_count for r in left_members)
+        right_frames = sum(r.detection_count for r in right_members)
+        if left_members and right_members:
+            support = "both"
+            left_positions = _cluster_field_positions(left_members)
+            right_positions = _cluster_field_positions(right_members)
+            shared = sorted(set(left_positions) & set(right_positions))
+            distances = [
+                float(np.hypot(
+                    left_positions[fi][0] - right_positions[fi][0],
+                    left_positions[fi][1] - right_positions[fi][1],
+                ))
+                for fi in shared
+            ]
+            match_count = len(shared)
+            median_distance = float(np.median(distances)) if distances else None
+        elif left_members:
+            support = "left"
+            match_count, median_distance = 0, None
+        else:
+            support = "right"
+            match_count, median_distance = 0, None
+        rows.append(
+            {
+                "global_player_id": int(gid),
+                "left_track_id": int(left_members[0].key[1]) if left_members else None,
+                "left_frames": int(left_frames),
+                "right_track_id": int(right_members[0].key[1]) if right_members else None,
+                "right_frames": int(right_frames),
+                "match_count": int(match_count),
+                "median_distance_m": median_distance,
+                "camera_support": support,
+                "left_member_track_ids": "|".join(str(r.key[1]) for r in left_members) or None,
+                "right_member_track_ids": "|".join(str(r.key[1]) for r in right_members) or None,
+            }
+        )
+    return rows
+
+
+def associate_global_tracks_reid(
+    left_detections: Dict[str, Any],
+    right_detections: Dict[str, Any],
+    alignment: AlignmentPlan,
+    left_video: Path,
+    right_video: Path,
+    config: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    """Drop-in alternative to `associate_global_tracks` (adds `identity_summary`).
+
+    Mutates the detections payloads: local track ids are rewritten by the
+    de-cross split (originals preserved per-track as `source_local_track_id`)
+    and `global_player_id` is annotated on every person track.
+    """
+    cfg = merge_identity_config(config)
+
+    split_reports: Dict[str, Any] = {}
+    if bool(cfg["split_enabled"]):
+        split_featurizer = _make_featurizer(
+            str(cfg["split_feature"]),
+            cnn_backbone=str(cfg["cnn_backbone"]),
+            num_threads=int(cfg["num_threads"]),
+        )
+        for camera, payload, video in (
+            ("left", left_detections, left_video),
+            ("right", right_detections, right_video),
+        ):
+            new_payload, report = split_tracklets(
+                payload,
+                Path(video),
+                featurizer=split_featurizer,
+                feature_name=str(cfg["split_feature"]),
+                stride=int(cfg["stride"]),
+                change_threshold=float(cfg["split_change_threshold"]),
+                persistence=int(cfg["split_persistence"]),
+                window=int(cfg["split_window"]),
+                min_valid_fraction=float(cfg["min_valid_fraction"]),
+            )
+            payload["frames"] = new_payload["frames"]
+            split_reports[camera] = {
+                key: report[key]
+                for key in ("input_local_track_count", "output_local_track_count", "tracks_split_count")
+            }
+
+    merge_featurizer = _merge_featurizer(
+        str(cfg["merge_feature"]),
+        cnn_backbone=str(cfg["cnn_backbone"]),
+        num_threads=int(cfg["num_threads"]),
+    )
+
+    records: List[TrackRecord] = []
+    leftovers_by_camera: Dict[str, List[int]] = {}
+    for camera, payload, video, start_frame in (
+        ("left", left_detections, left_video, alignment.left_start_frame),
+        ("right", right_detections, right_video, alignment.right_start_frame),
+    ):
+        features = _collect_features(
+            _track_boxes(payload),
+            Path(video),
+            stride=int(cfg["stride"]),
+            min_valid_fraction=float(cfg["min_valid_fraction"]),
+            featurizer=merge_featurizer,
+        )
+        camera_records, leftovers = _records_from_payload(
+            payload,
+            camera=camera,
+            start_frame=int(start_frame),
+            features=features,
+            min_track_frames=int(cfg["min_track_frames"]),
+        )
+        records.extend(camera_records)
+        leftovers_by_camera[camera] = leftovers
+
+    pairs = _candidate_pairs(
+        records,
+        appearance_distance_max=float(cfg["appearance_distance_max"]),
+        field_distance_max_m=float(cfg["field_distance_max_m"]),
+        appearance_weight=float(cfg["appearance_weight"]),
+        min_cooccurrence_frames=int(cfg["min_cooccurrence_frames"]),
+    )
+    pairs, physics_rejected_pairs = _filter_physically_feasible_pairs(
+        pairs,
+        records,
+        max_speed_mps=float(cfg["temporal_merge_max_speed_mps"]),
+        slack_m=float(cfg["temporal_merge_slack_m"]),
+        fps=float(cfg["fps"]),
+        max_gap_s=float(cfg["temporal_merge_max_gap_s"]),
+    )
+    labels = _merge_clusters(records, pairs)
+
+    clusters: Dict[int, Dict[str, List[TrackRecord]]] = defaultdict(lambda: defaultdict(list))
+    left_to_global: Dict[int, int] = {}
+    right_to_global: Dict[int, int] = {}
+    for record, gid in zip(records, labels):
+        clusters[int(gid)][record.camera].append(record)
+        if record.camera == "left":
+            left_to_global[int(record.key[1])] = int(gid)
+        else:
+            right_to_global[int(record.key[1])] = int(gid)
+
+    # Short fragments carry no reliable embedding; keep them on the identity
+    # surface as singletons (parity with the geometry associator, which gives
+    # every local track a global id).
+    next_gid = (max(clusters) if clusters else 0) + 1
+    left_counts = _collect_person_track_counts(left_detections)
+    right_counts = _collect_person_track_counts(right_detections)
+    singleton_rows: List[Dict[str, Any]] = []
+    for camera, leftovers in leftovers_by_camera.items():
+        mapping = left_to_global if camera == "left" else right_to_global
+        counts = left_counts if camera == "left" else right_counts
+        for local_id in leftovers:
+            mapping[int(local_id)] = next_gid
+            singleton_rows.append(
+                {
+                    "global_player_id": int(next_gid),
+                    "left_track_id": int(local_id) if camera == "left" else None,
+                    "left_frames": int(counts.get(local_id, 0)) if camera == "left" else 0,
+                    "right_track_id": int(local_id) if camera == "right" else None,
+                    "right_frames": int(counts.get(local_id, 0)) if camera == "right" else 0,
+                    "match_count": 0,
+                    "median_distance_m": None,
+                    "camera_support": "left" if camera == "left" else "right",
+                    "left_member_track_ids": str(local_id) if camera == "left" else None,
+                    "right_member_track_ids": str(local_id) if camera == "right" else None,
+                }
+            )
+            next_gid += 1
+
+    _annotate_detections_with_global_ids(left_detections, left_to_global)
+    _annotate_detections_with_global_ids(right_detections, right_to_global)
+
+    global_map = _build_reid_track_map(clusters) + singleton_rows
+    timeline = _build_timeline(left_detections, right_detections, alignment)
+
+    merged_track_count = len(records)
+    identity_summary = {
+        "mode": "reid",
+        "split": split_reports,
+        "merge_input_track_count": int(merged_track_count),
+        "merge_cluster_count": int(len(clusters)),
+        "singleton_fragment_count": int(len(singleton_rows)),
+        "global_identity_count": int(len(clusters) + len(singleton_rows)),
+        "candidate_pair_count": int(len(pairs)),
+        "physics_rejected_pair_count": int(physics_rejected_pairs),
+        "teleport_event_count": _count_teleport_events(clusters),
+        "settings": {key: cfg[key] for key in sorted(DEFAULT_IDENTITY_CONFIG)},
+    }
+
+    return {
+        "left_to_global": left_to_global,
+        "right_to_global": right_to_global,
+        "global_track_map": global_map,
+        "timeline": timeline,
+        "identity_summary": identity_summary,
+    }

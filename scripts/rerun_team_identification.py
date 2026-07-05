@@ -25,6 +25,8 @@ sys.path.insert(0, str(REPO_ROOT / "product_pipeline" / "src"))
 
 from product_pipeline.calibrate_field import load_field_spec
 from product_pipeline.field_map_export import (
+    bridge_field_map_timeline,
+    compute_production_readiness,
     export_field_map_overlay,
     filter_field_map_timeline,
     smooth_field_map_timeline,
@@ -160,14 +162,29 @@ def main(argv: List[str] | None = None) -> int:
         row["pass_accuracy_pct"] = analytics.get("pass_accuracy_pct", 0.0)
 
     field_map_overlay_path = run_dir / "field_map_overlay.mp4"
-    render_field_map_timeline = smooth_field_map_timeline(
+    bridged_render_timeline, bridge_stats = bridge_field_map_timeline(
         filter_field_map_timeline(
             field_map_timeline,
             {PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED},
             allowed_trust_states=FIELD_MAP_DEBUG_TRUST_STATES,
         ),
+        max_gap_frames=int(settings.get("field_map_bridge_max_gap_frames", 150)),
+        fps=fps,
+        max_bridge_speed_mps=float(settings["field_map_display_max_speed_mps"]),
+    )
+    render_field_map_timeline = smooth_field_map_timeline(
+        bridged_render_timeline,
         fps=fps,
         max_speed_mps=float(settings["max_speed_mps"]),
+    )
+    product_identity_ids = [
+        int(gid) for gid, role in (result.get("team_map") or {}).items() if role in ("team_a", "team_b")
+    ] or None
+    production_readiness = compute_production_readiness(
+        render_field_map_timeline, fps=fps, identity_filter=product_identity_ids
+    )
+    production_readiness["identity_filter"] = (
+        "team_players" if product_identity_ids else "all_sustained_identities"
     )
     field_map_info = export_field_map_overlay(
         field_map_timeline=render_field_map_timeline,
@@ -184,6 +201,7 @@ def main(argv: List[str] | None = None) -> int:
         display_max_speed_mps=float(settings["field_map_display_max_speed_mps"]),
         bridgeable_trust_states=FIELD_MAP_DEBUG_TRUST_STATES,
         pitch_style=str(settings["field_map_pitch_style"]),
+        render_style=str(settings.get("field_map_render_style", "product")),
     )
     field_map_debug_overlay_path = run_dir / "field_map_overlay_debug.mp4"
     field_map_debug_info = export_field_map_overlay(
@@ -249,6 +267,9 @@ def main(argv: List[str] | None = None) -> int:
     manifest["field_map"].update(field_map_info)
     manifest["field_map"]["debug_overlay"] = field_map_debug_info
     manifest["field_map"]["review_combo_overlay"] = review_combo_info
+    manifest["field_map"]["render_style"] = str(settings.get("field_map_render_style", "product"))
+    manifest["field_map"]["bridge"] = bridge_stats
+    manifest["production_readiness"] = production_readiness
     manifest["game_analytics_summary"] = game_analytics_result.get("summary", {})
     manifest["team_stats"] = game_analytics_result.get("team_stats", {})
     manifest["analytics_quality"] = game_analytics_result.get("quality", {})
