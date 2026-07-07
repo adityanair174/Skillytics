@@ -18,7 +18,7 @@ created_at_utc: '2026-07-07T18:48:16.665531+00:00'
 
 # Executive Summary
 
-`game4_prokick_90s_production_v4` used `calibration_game4_bridged.yaml` with `rfdetr-large`. Calibration gate passed at left RMSE `0.000m` and right RMSE `0.000m`. It produced `27` global player IDs and `20` player metric rows. Game analytics recorded `16` passes, `27` touches, and `0` turnovers.
+`game4_prokick_90s_production_v4` used `calibration_game4_bridged.yaml` with `rfdetr-large`. Calibration gate passed at left RMSE `0.000m` and right RMSE `0.000m`. It produced `27` global player IDs and `20` player metric rows. Game analytics recorded `16` passes, `27` touches, and `3` turnovers.
 
 ## Inputs
 
@@ -63,7 +63,7 @@ created_at_utc: '2026-07-07T18:48:16.665531+00:00'
 - total_passes: `16`
 - successful_passes: `2`
 - total_touches: `27`
-- turnovers: `0`
+- turnovers: `3`
 
 ## Key Outputs
 
