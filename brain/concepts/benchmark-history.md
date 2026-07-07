@@ -6,13 +6,14 @@ tags:
 - skillytics
 - brain
 - benchmark-history
-run_count: 24
+run_count: 25
 ---
 
 # Benchmark Run Table
 
 | Run | Created | Calibration | Left RMSE | Right RMSE | Global Players | Metrics Rows | Passes | Touches |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `game4_prokick_90s_production_v4` | `2026-07-07T18:48:16.665531+00:00` | `calibration_game4_bridged.yaml` | 0.000m | 0.000m | 27 | 20 | 16 | 27 |
 | `game4_prokick_90s_production_v3` | `2026-07-05T13:57:21.764787+00:00` | `calibration_game4_bridged.yaml` | 0.000m | 0.000m | 26 | 20 | 17 | 29 |
 | `game4_prokick_90s_production_v2` | `2026-07-05T12:18:15.292775+00:00` | `calibration_game4_bridged.yaml` | 0.000m | 0.000m | 27 | 19 | 17 | 29 |
 | `game4_prokick_90s_production` | `2026-07-04T22:53:12.221615+00:00` | `calibration_game4_bridged.yaml` | 0.000m | 0.000m | 23 | 18 | 16 | 27 |
@@ -40,14 +41,14 @@ run_count: 24
 
 ## Quality Warning Totals
 
-- `limited_length_coverage`: `8` runs
+- `limited_length_coverage`: `9` runs
 - `limited_width_coverage`: `5` runs
 - `rmse_near_gate_threshold`: `2` runs
 - `warning-free`: `9` runs
 
 ---
 
-## 2026-07-05T13:57:21.764787+00:00 | benchmark-rollup
+## 2026-07-07T18:48:16.665531+00:00 | benchmark-rollup
 
-- Aggregated `24` run manifests into the benchmark history page.
+- Aggregated `25` run manifests into the benchmark history page.
 - Warning categories tracked: `4`.

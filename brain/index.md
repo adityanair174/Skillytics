@@ -7,14 +7,14 @@ tags:
 - brain
 - index
 decision_page_count: 12
-run_count: 24
+run_count: 25
 wiki_mirror_count: 9
 ---
 
 # Skillytics Brain Index
 
 - `decision_pages`: `12`
-- `pipeline_run_pages`: `24`
+- `pipeline_run_pages`: `25`
 - `rollup_pages`: `3`
 - `wiki_mirror_pages`: `9`
 
@@ -42,6 +42,7 @@ wiki_mirror_count: 9
 
 ## Run Pages
 
+- [game4_prokick_90s_production_v4](sources/pipeline-runs/game4_prokick_90s_production_v4.md)
 - [game4_prokick_90s_production_v3](sources/pipeline-runs/game4_prokick_90s_production_v3.md)
 - [game4_prokick_90s_production_v2](sources/pipeline-runs/game4_prokick_90s_production_v2.md)
 - [game4_prokick_90s_production](sources/pipeline-runs/game4_prokick_90s_production.md)
@@ -81,6 +82,6 @@ wiki_mirror_count: 9
 
 ---
 
-## 2026-07-05T13:57:21.764787+00:00 | index-refresh
+## 2026-07-07T18:48:16.665531+00:00 | index-refresh
 
-- Indexed `12` decision pages, `24` run pages, and `9` wiki mirrors.
+- Indexed `12` decision pages, `25` run pages, and `9` wiki mirrors.
