@@ -38,6 +38,13 @@ def _draw_tracks(frame: np.ndarray, tracks: list[dict], camera_name: str) -> Non
             label = f"{class_name} L:{local_id}"
 
         cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+        if class_name == "person":
+            # Projection anchor: the bottom-center pixel is what gets mapped
+            # onto the minimap. Marking it grounds each box on the turf and
+            # makes the camera->map correspondence visible.
+            anchor = (int((x1 + x2) / 2), y2)
+            cv2.circle(frame, anchor, 5, (255, 255, 255), 1)
+            cv2.circle(frame, anchor, 4, color, -1)
         cv2.putText(
             frame,
             label,
