@@ -28,17 +28,28 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 
-def _old_gid_to_locals(map_csv: Path) -> Dict[int, Dict[str, int]]:
-    out: Dict[int, Dict[str, int]] = {}
-    with map_csv.open("r", encoding="utf-8", newline="") as f:
-        for row in csv.DictReader(f):
-            gid = int(float(row["global_player_id"]))
-            locals_by_camera: Dict[str, int] = {}
-            for camera, key in (("left", "left_track_id"), ("right", "right_track_id")):
-                value = (row.get(key) or "").strip()
-                if value not in ("", "None"):
-                    locals_by_camera[camera] = int(float(value))
-            out[gid] = locals_by_camera
+def _old_gid_to_source_locals(run_dir: Path) -> Dict[int, Dict[str, set]]:
+    """old gid -> {camera: set of ORIGINAL tracker local ids}.
+
+    Read from the detections (which carry both source_local_track_id and
+    global_player_id per track), NOT from global_track_map.csv: the CSV's
+    member ids live in post-split id space, which only matches the new run's
+    source ids by coincidence when both runs split identically.
+    """
+    out: Dict[int, Dict[str, set]] = defaultdict(lambda: defaultdict(set))
+    for camera in ("left", "right"):
+        path = run_dir / f"detections_{camera}_tracks.json"
+        with path.open("r", encoding="utf-8") as f:
+            detections = json.load(f)
+        for frame in detections.get("frames", []):
+            for track in frame.get("tracks", []):
+                if str(track.get("class_name", "")).lower() != "person":
+                    continue
+                gid = track.get("global_player_id")
+                source = track.get("source_local_track_id", track.get("local_track_id"))
+                if gid is None or source is None:
+                    continue
+                out[int(gid)][camera].add(int(source))
     return out
 
 
@@ -61,7 +72,7 @@ def _source_local_to_new_gids(detections_json: Path) -> Dict[int, Counter]:
 
 
 def migrate(old_run: Path, new_run: Path, seeds_path: Path, out_path: Path) -> Dict[str, Any]:
-    old_map = _old_gid_to_locals(old_run / "global_track_map.csv")
+    old_map = _old_gid_to_source_locals(old_run)
     new_by_camera = {
         "left": _source_local_to_new_gids(new_run / "detections_left_tracks.json"),
         "right": _source_local_to_new_gids(new_run / "detections_right_tracks.json"),
@@ -72,8 +83,9 @@ def migrate(old_run: Path, new_run: Path, seeds_path: Path, out_path: Path) -> D
 
     def _translate(old_gid: int) -> int | None:
         votes: Counter = Counter()
-        for camera, local_id in old_map.get(int(old_gid), {}).items():
-            votes.update(new_by_camera[camera].get(int(local_id), Counter()))
+        for camera, local_ids in old_map.get(int(old_gid), {}).items():
+            for local_id in local_ids:
+                votes.update(new_by_camera[camera].get(int(local_id), Counter()))
         if not votes:
             report.append({"old_gid": int(old_gid), "new_gid": None, "dominance": None})
             return None

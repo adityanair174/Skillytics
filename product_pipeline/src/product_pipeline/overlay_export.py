@@ -27,6 +27,16 @@ def _draw_tracks(frame: np.ndarray, tracks: list[dict], camera_name: str) -> Non
         gid = track.get("global_player_id")
         team_id = track.get("team_id")
 
+        if class_name == "person" and str(track.get("field_role") or "") == "off_field_person":
+            # Spectators/staff outside the field: boxing them is pure noise on
+            # the camera views (the minimap already excludes them).
+            continue
+        if class_name == "person" and gid is None:
+            # Unconfirmed tracker detection: show the raw evidence thinly,
+            # without a label competing with real players.
+            x1, y1, x2, y2 = [int(v) for v in bbox]
+            cv2.rectangle(frame, (x1, y1), (x2, y2), (120, 120, 120), 1)
+            continue
         if class_name == "person" and gid is not None:
             color = _color_for_global_id(int(gid), str(team_id) if team_id is not None else None)
             label = f"G:{int(gid)} L:{local_id}"

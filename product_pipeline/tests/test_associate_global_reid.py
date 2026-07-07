@@ -243,3 +243,70 @@ def test_goal_zone_link_pairs_bridges_cross_camera_keeper(tmp_path: Path) -> Non
     assert all(records[j].key != ("right", 8) or records[i].key != ("left", 0) for _c, i, j in pairs) or \
         (("left", 0), ("right", 8)) not in linked
     assert all(("left", 3) not in (records[i].key, records[j].key) for _c, i, j in pairs)
+
+
+def test_geometry_strong_pairs_link_cross_view_twins() -> None:
+    from product_pipeline.associate_global_reid import _geometry_strong_pairs
+    from product_pipeline.merge_player_tracklets_reid import TrackRecord
+
+    def _record(camera, local_id, xy, embedding):
+        frames = range(0, 100)
+        return TrackRecord(
+            key=(camera, local_id), clip_id=camera, camera=camera,
+            frames=set(frames), start_frame=0, end_frame=99,
+            embedding=embedding, field_xy_by_frame={f: xy for f in frames},
+            detection_count=100,
+        )
+
+    view_a = np.asarray([1.0, 0.0, 0.0], dtype=np.float32)
+    view_b = np.asarray([0.75, 0.66, 0.0], dtype=np.float32)  # ambivalent, not contradictory
+    contradictory = np.asarray([0.0, 0.0, 1.0], dtype=np.float32)
+
+    left_player = _record("left", 0, (12.0, 10.0), view_a)
+    right_same = _record("right", 7, (12.5, 10.3), view_b)      # 0.58 m away, mutual best
+    right_opponent = _record("right", 8, (14.5, 10.0), contradictory)  # 2.5 m away
+    records = [left_player, right_same, right_opponent]
+
+    pairs = _geometry_strong_pairs(
+        records, min_cooccurrence_frames=50, field_distance_max_m=1.0,
+        appearance_veto_distance=0.75,
+    )
+    linked = {(records[i].key, records[j].key) for _c, i, j in pairs}
+    assert (("left", 0), ("right", 7)) in linked
+    assert len(pairs) == 1
+
+    # Strong appearance contradiction vetoes even perfect geometry.
+    right_contradicts = _record("right", 9, (12.4, 10.2), contradictory)
+    pairs = _geometry_strong_pairs(
+        [left_player, right_contradicts], min_cooccurrence_frames=50,
+        field_distance_max_m=1.0, appearance_veto_distance=0.75,
+    )
+    assert pairs == []
+
+
+def test_count_unlinked_twins_flags_sustained_colocated_pairs() -> None:
+    from product_pipeline.associate_global_reid import _count_unlinked_twins
+    from product_pipeline.io_models import AlignmentPlan
+
+    def _detections(camera, gid, xy, n=200):
+        return {
+            "camera_id": camera,
+            "frames": [
+                {
+                    "frame_index": i,
+                    "tracks": [
+                        {"class_name": "person", "local_track_id": 1, "global_player_id": gid,
+                         "bbox_xyxy": [0, 0, 10, 10], "field_xy_m": list(xy)}
+                    ],
+                }
+                for i in range(n)
+            ],
+        }
+
+    alignment = AlignmentPlan(left_start_frame=0, right_start_frame=0, aligned_frames=200, right_offset_frames=0)
+    # Different gids, same spot, 200 frames -> one twin.
+    twins = _count_unlinked_twins(_detections("left", 4, (10.0, 8.0)), _detections("right", 9, (10.4, 8.2)), alignment)
+    assert twins == 1
+    # Shared gid -> linked, no twin.
+    twins = _count_unlinked_twins(_detections("left", 4, (10.0, 8.0)), _detections("right", 4, (10.4, 8.2)), alignment)
+    assert twins == 0

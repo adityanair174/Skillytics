@@ -81,6 +81,9 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     "goal_zone_depth_m": 6.0,
     "goal_zone_link_min_dwell_ratio": 0.5,
     "goal_zone_link_field_distance_max_m": 9.0,
+    "geometry_link_min_cooccurrence_frames": 50,
+    "geometry_link_field_distance_max_m": 1.0,
+    "geometry_link_appearance_veto_distance": 0.75,
 }
 
 
@@ -241,6 +244,93 @@ def _goal_zone_link_pairs(
                 continue
             pairs.append((float(app), i, j))
     return pairs
+
+
+def _geometry_strong_pairs(
+    records: List[TrackRecord],
+    *,
+    min_cooccurrence_frames: int,
+    field_distance_max_m: float,
+    appearance_veto_distance: float,
+) -> List[Tuple[float, int, int]]:
+    """Cross-camera links on overwhelming field evidence alone.
+
+    The old geometry associator linked left/right purely by mutual-best field
+    proximity; the OSNet merge additionally demands appearance agreement, but
+    the same player seen from two opposite viewpoints often embeds
+    differently, leaving one human as two identities ("unlinked twins").
+    Recover those links: mutual-best cross-camera pairs co-located at
+    sub-meter median distance for many frames link even when appearance is
+    ambivalent. Appearance keeps only a VETO on strong contradiction, and the
+    same-camera time-overlap constraint in clustering still applies.
+    """
+    from .stitch_player_tracklets import _feature_distance
+
+    cross: Dict[int, List[Tuple[float, int]]] = {}
+    for i in range(len(records)):
+        for j in range(len(records)):
+            if i == j or records[i].camera == records[j].camera:
+                continue
+            a, b = records[i], records[j]
+            shared = set(a.field_xy_by_frame) & set(b.field_xy_by_frame)
+            if len(shared) < int(min_cooccurrence_frames):
+                continue
+            distance = _median_field_distance(a, b)
+            if distance is None or distance > float(field_distance_max_m):
+                continue
+            cross.setdefault(i, []).append((float(distance), j))
+
+    best = {i: min(candidates)[1] for i, candidates in cross.items()}
+    pairs: List[Tuple[float, int, int]] = []
+    for i, j in best.items():
+        if i >= j:
+            continue
+        if best.get(j) != i:
+            continue  # must be mutual best
+        a, b = records[i], records[j]
+        if a.embedding is not None and b.embedding is not None:
+            if _feature_distance(a.embedding, b.embedding) > float(appearance_veto_distance):
+                continue
+        distance = _median_field_distance(a, b) or 0.0
+        pairs.append((0.05 * distance / max(float(field_distance_max_m), 1e-6), i, j))
+    return pairs
+
+
+def _count_unlinked_twins(
+    left_detections: Dict[str, Any],
+    right_detections: Dict[str, Any],
+    alignment: AlignmentPlan,
+    *,
+    distance_m: float = 1.2,
+    min_frames: int = 150,
+) -> int:
+    """Cross-camera association health: pairs of DIFFERENT global ids from the
+    two cameras that sit at the same field spot for a sustained stretch are
+    almost certainly one physical player carrying two identities."""
+    def _positions(detections: Dict[str, Any], start_frame: int) -> Dict[int, List[Tuple[int, float, float]]]:
+        out: Dict[int, List[Tuple[int, float, float]]] = {}
+        for frame in detections.get("frames", []):
+            aligned = int(frame.get("frame_index", -1)) - int(start_frame)
+            entries = []
+            for track in frame.get("tracks", []):
+                gid = track.get("global_player_id")
+                xy = track.get("field_xy_m")
+                if track.get("class_name") == "person" and gid is not None and xy:
+                    entries.append((int(gid), float(xy[0]), float(xy[1])))
+            out[aligned] = entries
+        return out
+
+    left_by_frame = _positions(left_detections, alignment.left_start_frame)
+    right_by_frame = _positions(right_detections, alignment.right_start_frame)
+    pair_frames: Dict[Tuple[int, int], int] = defaultdict(int)
+    for aligned in set(left_by_frame) & set(right_by_frame):
+        for lg, lx, ly in left_by_frame[aligned]:
+            for rg, rx, ry in right_by_frame[aligned]:
+                if lg == rg:
+                    continue
+                if float(np.hypot(lx - rx, ly - ry)) < float(distance_m):
+                    pair_frames[(lg, rg)] += 1
+    return sum(1 for count in pair_frames.values() if count >= int(min_frames))
 
 
 def _count_teleport_events(
@@ -417,7 +507,13 @@ def associate_global_tracks_reid(
         relaxed_field_max_m=float(cfg["goal_zone_link_field_distance_max_m"]),
         min_cooccurrence_frames=int(cfg["min_cooccurrence_frames"]),
     )
-    pairs = sorted(pairs + goal_zone_pairs, key=lambda row: row[0])
+    geometry_pairs = _geometry_strong_pairs(
+        records,
+        min_cooccurrence_frames=int(cfg["geometry_link_min_cooccurrence_frames"]),
+        field_distance_max_m=float(cfg["geometry_link_field_distance_max_m"]),
+        appearance_veto_distance=float(cfg["geometry_link_appearance_veto_distance"]),
+    )
+    pairs = sorted(pairs + goal_zone_pairs + geometry_pairs, key=lambda row: row[0])
     labels = _merge_clusters(records, pairs)
 
     clusters: Dict[int, Dict[str, List[TrackRecord]]] = defaultdict(lambda: defaultdict(list))
@@ -475,6 +571,8 @@ def associate_global_tracks_reid(
         "candidate_pair_count": int(len(pairs)),
         "physics_rejected_pair_count": int(physics_rejected_pairs),
         "goal_zone_link_pair_count": int(len(goal_zone_pairs)),
+        "geometry_link_pair_count": int(len(geometry_pairs)),
+        "unlinked_twin_count": _count_unlinked_twins(left_detections, right_detections, alignment),
         "teleport_event_count": _count_teleport_events(clusters),
         "settings": {key: cfg[key] for key in sorted(DEFAULT_IDENTITY_CONFIG)},
     }
