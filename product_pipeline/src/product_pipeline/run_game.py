@@ -451,7 +451,10 @@ def _render_team_id_for_frame(
     if team_id == GOALKEEPER:
         if is_keeper_at(keeper_intervals, int(gid), int(aligned_frame)):
             return GOALKEEPER
-        return UNASSIGNED
+        # A rotating keeper is a team member between stints: fall back to the
+        # appearance-scored base team instead of erasing them to grey.
+        base_team = report.get("base_team_id")
+        return str(base_team) if base_team is not None else UNASSIGNED
     return str(team_id)
 
 

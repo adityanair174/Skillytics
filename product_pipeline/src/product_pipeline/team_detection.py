@@ -777,12 +777,21 @@ def detect_teams(
         and gid not in auto_goalkeeper_ids
     ]
 
-    assignments = _assign_candidate_players(candidate_ids, profiles, prototype_a, prototype_b)
+    # Keepers get a team too: a rotating keeper is a team member whose role is
+    # a time window, so keeper-flavored identities (auto or seeded) are scored
+    # against the team prototypes for a base team — but never join refinement,
+    # where an odd keeper kit could drag a prototype.
+    keeper_flavored_ids = sorted(
+        gid for gid in (auto_goalkeeper_ids | set(seeds[GOALKEEPER])) if int(gid) in profiles
+    )
+    assignment_ids = list(candidate_ids) + keeper_flavored_ids
+    assignments = _assign_candidate_players(assignment_ids, profiles, prototype_a, prototype_b)
     refinement_margin = float(cfg["prototype_refinement_margin"])
     refinement_support_a = list(seeds[TEAM_A])
     refinement_support_b = list(seeds[TEAM_B])
+    keeper_flavored_set = set(keeper_flavored_ids)
     for gid, assignment in assignments.items():
-        if gid in holdout_ids:
+        if gid in holdout_ids or gid in keeper_flavored_set:
             continue
         if float(assignment["margin"]) >= refinement_margin:
             if assignment["team_id"] == TEAM_A:
@@ -791,7 +800,19 @@ def detect_teams(
                 refinement_support_b.append(int(gid))
     prototype_a = _prototype_from_ids(refinement_support_a, profiles)
     prototype_b = _prototype_from_ids(refinement_support_b, profiles)
-    assignments = _assign_candidate_players(candidate_ids, profiles, prototype_a, prototype_b)
+    assignments = _assign_candidate_players(assignment_ids, profiles, prototype_a, prototype_b)
+
+    def _base_team(gid: int) -> Dict[str, Any]:
+        assignment = assignments.get(int(gid))
+        if assignment is None:
+            return {"base_team_id": None}
+        trusted = float(assignment["margin"]) >= float(cfg["unassigned_margin_floor"])
+        return {
+            "base_team_id": assignment["team_id"] if trusted else None,
+            "distance_a": assignment["distance_a"],
+            "distance_b": assignment["distance_b"],
+            "margin": assignment["margin"],
+        }
 
     player_reports: Dict[int, Dict[str, Any]] = {}
     all_report_gids = (
@@ -845,11 +866,11 @@ def detect_teams(
                 }
             )
         elif gid in seeds[GOALKEEPER]:
-            base_report.update({"team_id": GOALKEEPER, "assignment_source": "gk_seed"})
+            base_report.update({"team_id": GOALKEEPER, "assignment_source": "gk_seed", **_base_team(gid)})
         elif gid in seeds[NON_PLAYER]:
             base_report.update({"team_id": NON_PLAYER, "assignment_source": "non_player_seed"})
         elif gid in auto_goalkeeper_ids:
-            base_report.update({"team_id": GOALKEEPER, "assignment_source": "gk_zone_inferred"})
+            base_report.update({"team_id": GOALKEEPER, "assignment_source": "gk_zone_inferred", **_base_team(gid)})
         elif gid in assignments:
             assignment = assignments[gid]
             if float(assignment["margin"]) < float(cfg["unassigned_margin_floor"]):
