@@ -59,6 +59,9 @@ field_map:
   active_player_max_clamp_distance_m: 0.75
   active_player_max_track_off_field_pct: 25.0
   active_player_min_track_frames: 15
+  # Zero-lag render smoothing: forward+backward EMA averaged (no trailing).
+  display_smoothing_alpha: 0.2
+  display_smoothing_zero_lag: true
   display_hold_frames: 3
   display_fade_frames: 5
   display_max_speed_mps: 12.5

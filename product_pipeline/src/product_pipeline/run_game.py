@@ -320,6 +320,8 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         ),
         "field_map_render_style": str(field_map_cfg.get("render_style", "product")),
         "field_map_bridge_max_gap_frames": int(field_map_cfg.get("bridge_max_gap_frames", 150)),
+        "field_map_display_smoothing_alpha": float(field_map_cfg.get("display_smoothing_alpha", 0.2)),
+        "field_map_display_smoothing_zero_lag": bool(field_map_cfg.get("display_smoothing_zero_lag", True)),
         "field_map_display_hold_frames": int(field_map_cfg.get("display_hold_frames", 3)),
         "field_map_display_fade_frames": int(field_map_cfg.get("display_fade_frames", 5)),
         "field_map_display_max_speed_mps": float(
@@ -1010,6 +1012,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         bridged_render_timeline,
         fps=fps,
         max_speed_mps=float(settings["max_speed_mps"]),
+        alpha=float(settings["field_map_display_smoothing_alpha"]),
+        zero_lag=bool(settings["field_map_display_smoothing_zero_lag"]),
     )
     # Gates judge the product surface: outfield team players. Refs, spectators
     # and rotating keepers legitimately leave the pitch; team analytics do not.

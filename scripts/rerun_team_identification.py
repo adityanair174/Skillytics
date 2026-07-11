@@ -206,6 +206,8 @@ def main(argv: List[str] | None = None) -> int:
         bridged_render_timeline,
         fps=fps,
         max_speed_mps=float(settings["max_speed_mps"]),
+        alpha=float(settings.get("field_map_display_smoothing_alpha", 0.2)),
+        zero_lag=bool(settings.get("field_map_display_smoothing_zero_lag", True)),
     )
     product_identity_ids = [
         int(gid) for gid, role in (result.get("team_map") or {}).items() if role in ("team_a", "team_b")
