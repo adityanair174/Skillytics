@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Player Metrics Portrait</title>
+<style>
+  :root {
+    --bg: #07090f;
+    --panel: rgba(255, 255, 255, 0.045);
+    --panel-border: rgba(255, 255, 255, 0.09);
+    --text: #e8ecf4;
+    --text-dim: #8b93a7;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(1200px 700px at 50% -10%, #101624 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: -apple-system, "SF Pro Display", "Segoe UI", Inter, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 28px 16px 40px;
+  }
+  .glass {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 18px;
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+  header {
+    width: min(1120px, 96vw);
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 18px 24px;
+    margin-bottom: 16px;
+  }
+  h1 { font-size: 21px; font-weight: 650; letter-spacing: 0.2px; }
+  h1 span { color: var(--text-dim); font-weight: 450; }
+  .tagline { font-size: 12.5px; color: var(--text-dim); }
+  .legend { display: flex; gap: 16px; align-items: center; font-size: 12.5px; color: var(--text-dim); }
+  .legend b { color: var(--text); font-weight: 550; }
+  #grid {
+    width: min(1120px, 96vw);
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+    gap: 16px;
+  }
+  .team-head {
+    grid-column: 1 / -1;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 1.6px;
+    text-transform: uppercase;
+    margin: 10px 4px 0;
+    display: flex; align-items: center; gap: 9px;
+  }
+  .team-head i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; box-shadow: 0 0 10px currentColor; }
+  .card { padding: 14px; }
+  .card canvas { display: block; width: 100%; border-radius: 10px; }
+  .card-top {
+    display: flex; align-items: baseline; justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .pname { font-size: 14.5px; font-weight: 620; }
+  .pname span { color: var(--text-dim); font-weight: 450; font-size: 12px; }
+  .headline { font-size: 12.5px; color: var(--text-dim); }
+  .headline b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .zonebar {
+    display: flex; height: 7px; border-radius: 4px; overflow: hidden;
+    margin: 11px 0 7px; background: rgba(255,255,255,0.05);
+  }
+  .zonebar div { height: 100%; }
+  .zonekey { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-dim); }
+  .stats {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    gap: 6px; margin-top: 11px;
+  }
+  .stat { text-align: center; padding: 7px 2px; border-radius: 9px; background: rgba(255,255,255,0.035); }
+  .stat b { display: block; font-size: 14px; font-weight: 620; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 9.5px; letter-spacing: 0.6px; text-transform: uppercase; color: var(--text-dim); }
+  footer { margin-top: 16px; font-size: 11.5px; color: var(--text-dim); }
+</style>
+</head>
+<body>
+<header class="glass">
+  <div>
+    <h1>Player Metrics Portrait <span id="runName"></span></h1>
+    <div class="tagline" id="tagline"></div>
+  </div>
+  <div class="legend">
+    <span><b>heat</b> where they lived</span>
+    <span><b>strokes</b> run &ge;4 m/s</span>
+    <span><b>white strokes</b> sprint &ge;6 m/s</span>
+  </div>
+</header>
+
+<div id="grid"></div>
+<footer>Occupancy and work-rate computed from fused dual-camera player tracking &mdash; positions, not event proxies. Identity subject to ReID quality.</footer>
+
+<script>
+const DATA = /*__PORTRAIT_DATA__*/;
+
+const meta = DATA.meta;
+const NX = meta.grid.nx, NY = meta.grid.ny, CELL = meta.grid.cell_m;
+const L = meta.field.length_m, W = meta.field.width_m;
+const DPR = Math.min(2, window.devicePixelRatio || 1);
+
+function hexToRgb(hex) { return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); }
+
+document.getElementById('runName').textContent = '· ' + meta.run;
+document.getElementById('tagline').textContent =
+  DATA.players.length + ' core players · ' + meta.source;
+
+const grid = document.getElementById('grid');
+
+function drawCardCanvas(canvas, player) {
+  const teamRgb = hexToRgb(meta.teams[player.team].color);
+  const cssW = canvas.clientWidth || 330;
+  const PAD = 8;
+  const pxPerM = (cssW - 2 * PAD) / L;
+  const cssH = W * pxPerM + 2 * PAD;
+  canvas.width = cssW * DPR; canvas.height = cssH * DPR;
+  canvas.style.height = cssH + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const fx = xm => PAD + xm * pxPerM, fy = ym => PAD + ym * pxPerM;
+
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(0, 0, cssW, cssH);
+
+  // occupancy heat in team colour
+  const heat = Uint8Array.from(atob(player.heat_b64), c => c.charCodeAt(0));
+  const hc = document.createElement('canvas');
+  hc.width = NX; hc.height = NY;
+  const hctx = hc.getContext('2d');
+  const img = hctx.createImageData(NX, NY);
+  for (let i = 0; i < NX * NY; i++) {
+    const v = Math.pow(heat[i] / 255, 0.8);
+    const o = i * 4;
+    img.data[o] = teamRgb[0]; img.data[o + 1] = teamRgb[1]; img.data[o + 2] = teamRgb[2];
+    img.data[o + 3] = Math.round(235 * v);
+  }
+  hctx.putImageData(img, 0, 0);
+  const x0 = fx(0), y0 = fy(0), w = L * pxPerM, h = W * pxPerM;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.filter = 'blur(7px)';
+  ctx.globalAlpha = 0.9;
+  ctx.drawImage(hc, x0, y0, w, h);
+  ctx.filter = 'blur(2px)';
+  ctx.globalAlpha = 0.65;
+  ctx.drawImage(hc, x0, y0, w, h);
+  ctx.filter = 'none';
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  // pitch lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x0, y0, w, h);
+  ctx.beginPath(); ctx.moveTo(fx(L / 2), y0); ctx.lineTo(fx(L / 2), y0 + h); ctx.stroke();
+  ctx.beginPath(); ctx.arc(fx(L / 2), fy(W / 2), 4 * pxPerM, 0, Math.PI * 2); ctx.stroke();
+
+  // work-rate bursts: runs in team colour, sprints white-hot
+  for (const burst of player.bursts) {
+    const sprint = burst.zone === 'sprint';
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = 'rgba(' + teamRgb.join(',') + ',0.9)';
+    ctx.shadowBlur = sprint ? 9 : 5;
+    ctx.strokeStyle = sprint ? 'rgba(255,255,255,0.95)' : 'rgba(' + teamRgb.join(',') + ',0.85)';
+    ctx.lineWidth = sprint ? 2.2 : 1.5;
+    ctx.beginPath();
+    burst.path.forEach(([xm, ym], i) =>
+      i === 0 ? ctx.moveTo(fx(xm), fy(ym)) : ctx.lineTo(fx(xm), fy(ym)));
+    ctx.stroke();
+    const end = burst.path[burst.path.length - 1];
+    ctx.fillStyle = sprint ? '#fff' : 'rgba(' + teamRgb.join(',') + ',0.95)';
+    ctx.beginPath();
+    ctx.arc(fx(end[0]), fy(end[1]), sprint ? 2.6 : 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function zoneBar(m) {
+  const total = m.walk_m + m.jog_m + m.run_m + m.sprint_m || 1;
+  const seg = (dist, color) =>
+    '<div style="width:' + (100 * dist / total).toFixed(1) + '%;background:' + color + '"></div>';
+  return seg(m.walk_m, 'rgba(255,255,255,0.16)')
+    + seg(m.jog_m, 'rgba(139,147,167,0.65)')
+    + seg(m.run_m, 'CURRENT_TEAM')
+    + seg(m.sprint_m, '#ffffff');
+}
+
+let lastTeam = null;
+for (const player of DATA.players) {
+  if (player.team !== lastTeam) {
+    lastTeam = player.team;
+    const head = document.createElement('div');
+    head.className = 'team-head';
+    head.style.color = meta.teams[player.team].color;
+    head.innerHTML = '<i></i><span style="color:var(--text)">' + meta.teams[player.team].label + '</span>';
+    grid.appendChild(head);
+  }
+  const m = player.metrics;
+  const teamColor = meta.teams[player.team].color;
+  const sprints = player.bursts.filter(b => b.zone === 'sprint').length;
+  const runs = player.bursts.length - sprints;
+  const card = document.createElement('div');
+  card.className = 'card glass';
+  card.innerHTML =
+    '<div class="card-top">'
+    + '<span class="pname" style="color:' + teamColor + '">P' + player.gid
+    + ' <span>· tracked ' + Math.round(m.duration_s) + 's</span></span>'
+    + '<span class="headline"><b>' + m.distance_m + '</b> m · top <b>'
+    + (m.top_speed_smoothed_mps * 3.6).toFixed(1) + '</b> km/h</span>'
+    + '</div>'
+    + '<canvas></canvas>'
+    + '<div class="zonebar">' + zoneBar(m).replaceAll('CURRENT_TEAM', teamColor) + '</div>'
+    + '<div class="zonekey"><span>walk ' + m.walk_m + 'm</span><span>jog ' + m.jog_m
+    + 'm</span><span>run ' + m.run_m + 'm</span><span>sprint ' + m.sprint_m + 'm</span></div>'
+    + '<div class="stats">'
+    + '<div class="stat"><b>' + runs + '</b><span>runs</span></div>'
+    + '<div class="stat"><b>' + sprints + '</b><span>sprints</span></div>'
+    + '<div class="stat"><b>' + m.touches + '</b><span>touches</span></div>'
+    + '<div class="stat"><b>' + m.passes_completed + '/' + m.passes_attempted + '</b><span>passes</span></div>'
+    + '</div>';
+  grid.appendChild(card);
+  requestAnimationFrame(() => drawCardCanvas(card.querySelector('canvas'), player));
+}
+
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    document.querySelectorAll('.card').forEach((card, i) =>
+      drawCardCanvas(card.querySelector('canvas'), DATA.players[i]));
+  }, 150);
+});
+</script>
+</body>
+</html>
