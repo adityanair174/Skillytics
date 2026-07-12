@@ -196,6 +196,46 @@ def build_portrait(run_dir: Path) -> dict:
     ).reshape(-1)
     momentum = np.clip(momentum / (np.abs(momentum).max() + 1e-9), -1.0, 1.0)
 
+    # Territory share: fraction of influenced cells each team controls.
+    territory_a = np.full(n_kf, 0.5)
+    for i in range(n_kf):
+        occupied = density[i] > 0.05
+        a_cells = int(np.sum(occupied & (control[i] > 0.08)))
+        b_cells = int(np.sum(occupied & (control[i] < -0.08)))
+        if a_cells + b_cells:
+            territory_a[i] = a_cells / (a_cells + b_cells)
+    territory_a = _gaussian_smooth_time(territory_a.reshape(-1, 1), sigma_kf).reshape(-1)
+
+    def _shape_series(team_id: str) -> np.ndarray:
+        """Per keyframe [depth, width, cx, cy, spread]; gaps carry last value."""
+        rows_out = np.full((n_kf, 5), np.nan)
+        for i, rows in enumerate(kf_players):
+            pts = np.array([(x, y) for _, t, x, y in rows if t == team_id])
+            if len(pts) < 3:
+                continue
+            diffs = pts[:, None, :] - pts[None, :, :]
+            spread = float(
+                np.sqrt((diffs**2).sum(-1)).sum() / (len(pts) * (len(pts) - 1))
+            )
+            rows_out[i] = [
+                pts[:, 0].max() - pts[:, 0].min(),
+                pts[:, 1].max() - pts[:, 1].min(),
+                pts[:, 0].mean(),
+                pts[:, 1].mean(),
+                spread,
+            ]
+        valid = [i for i in range(n_kf) if not np.isnan(rows_out[i, 0])]
+        if not valid:
+            return np.zeros((n_kf, 5))
+        rows_out[: valid[0]] = rows_out[valid[0]]
+        for i in range(valid[0] + 1, n_kf):
+            if np.isnan(rows_out[i, 0]):
+                rows_out[i] = rows_out[i - 1]
+        return _gaussian_smooth_time(rows_out, sigma_kf)
+
+    shape_a = _shape_series(TEAM_A)
+    shape_b = _shape_series(TEAM_B)
+
     def _encode_grid(arr01: np.ndarray) -> str:
         return base64.b64encode(
             np.clip(np.round(arr01 * 255.0), 0, 255).astype(np.uint8).tobytes()
@@ -229,6 +269,11 @@ def build_portrait(run_dir: Path) -> dict:
         "control_b64": [_encode_grid((control[i] + 1.0) / 2.0) for i in range(n_kf)],
         "density_b64": [_encode_grid(density[i]) for i in range(n_kf)],
         "momentum": [round(float(v), 3) for v in momentum],
+        "territory_a": [round(float(v), 3) for v in territory_a],
+        "shape": {
+            "team_a": [[round(float(v), 2) for v in row] for row in shape_a],
+            "team_b": [[round(float(v), 2) for v in row] for row in shape_b],
+        },
         "players": players_out,
         "ball": ball_out,
     }

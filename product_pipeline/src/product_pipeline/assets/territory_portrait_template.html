@@ -69,6 +69,14 @@
   button:hover { background: rgba(255,255,255,0.13); }
   .spacer { flex: 1; }
   #clock { font-variant-numeric: tabular-nums; }
+  #liveRow {
+    margin-top: 12px; font-size: 12.5px; color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  #liveRow b { color: var(--text); font-weight: 620; }
+  #terr { display: block; text-align: center; font-size: 15px; letter-spacing: 0.3px; }
+  #terr b { font-size: 19px; }
+  #shapeRow { display: flex; justify-content: space-between; gap: 12px; margin-top: 7px; }
   footer { margin-top: 12px; font-size: 11.5px; color: var(--text-dim); }
 </style>
 </head>
@@ -83,6 +91,13 @@
 
 <div id="stage" class="glass">
   <canvas id="pitch"></canvas>
+  <div id="liveRow">
+    <span id="terr"></span>
+    <div id="shapeRow">
+      <span id="shapeA"></span>
+      <span id="shapeB"></span>
+    </div>
+  </div>
   <div id="pulseWrap"><canvas id="pulse"></canvas></div>
   <div class="controls">
     <button id="playBtn">Pause</button>
@@ -134,7 +149,8 @@ const ctx = pitchCanvas.getContext('2d');
 const pctx = pulseCanvas.getContext('2d');
 const DPR = Math.min(2, window.devicePixelRatio || 1);
 const PAD = 26;
-let cssW, cssH, pxPerM, pulseH = 84;
+let cssW, cssH, pxPerM, pulseH = 110;
+const BAND_H = 14, BAND_GAP = 8;
 
 function layout() {
   cssW = pitchCanvas.parentElement.clientWidth - 40;
@@ -332,9 +348,11 @@ function renderBall(t) {
   ctx.restore();
 }
 
-// ---- momentum pulse ----------------------------------------------------------
+// ---- momentum pulse + territory band -----------------------------------------
 function renderPulse(t) {
-  const w = cssW, h = pulseH, mid = h / 2;
+  const w = cssW, h = pulseH;
+  const seisH = h - BAND_H - BAND_GAP;
+  const mid = seisH / 2;
   pctx.clearRect(0, 0, w, h);
   pctx.strokeStyle = 'rgba(255,255,255,0.14)';
   pctx.beginPath(); pctx.moveTo(PAD, mid); pctx.lineTo(w - PAD, mid); pctx.stroke();
@@ -348,15 +366,51 @@ function renderPulse(t) {
     const bh = Math.abs(m) * (mid - 6);
     pctx.fillRect(x, m >= 0 ? mid - bh : mid, barW, Math.max(1, bh));
   }
+  // territory share band: blue from the top, orange fills the rest
+  const bandY = seisH + BAND_GAP;
+  for (let i = 0; i < NKF; i++) {
+    const share = DATA.territory_a[i];
+    const x = PAD + (i / (NKF - 1)) * span;
+    pctx.fillStyle = 'rgba(' + COL_A.join(',') + ',0.6)';
+    pctx.fillRect(x, bandY, barW, BAND_H * share);
+    pctx.fillStyle = 'rgba(' + COL_B.join(',') + ',0.6)';
+    pctx.fillRect(x, bandY + BAND_H * share, barW, BAND_H * (1 - share));
+  }
   const xph = PAD + (t / DUR) * span;
   pctx.strokeStyle = 'rgba(255,255,255,0.85)';
   pctx.lineWidth = 1.5;
-  pctx.beginPath(); pctx.moveTo(xph, 4); pctx.lineTo(xph, h - 4); pctx.stroke();
+  pctx.beginPath(); pctx.moveTo(xph, 4); pctx.lineTo(xph, h - 2); pctx.stroke();
   pctx.font = '10px -apple-system, sans-serif';
   pctx.fillStyle = 'rgba(' + COL_A.join(',') + ',0.9)';
   pctx.fillText(meta.teams.team_a.label, PAD + 2, 11);
   pctx.fillStyle = 'rgba(' + COL_B.join(',') + ',0.9)';
-  pctx.fillText(meta.teams.team_b.label, PAD + 2, h - 4);
+  pctx.fillText(meta.teams.team_b.label, PAD + 2, seisH - 4);
+  pctx.fillStyle = 'rgba(232,236,244,0.55)';
+  pctx.fillText('territory', PAD + 2, bandY + BAND_H - 3.5);
+}
+
+// ---- live territory / shape readouts -------------------------------------------
+const terrEl = document.getElementById('terr');
+const shapeAEl = document.getElementById('shapeA');
+const shapeBEl = document.getElementById('shapeB');
+let lastLiveKf = -1;
+function renderLiveRow(t) {
+  const kf = Math.min(Math.round(t * KFHZ), NKF - 1);
+  if (kf === lastLiveKf) return;
+  lastLiveKf = kf;
+  const share = DATA.territory_a[kf];
+  const sa = DATA.shape.team_a[kf], sb = DATA.shape.team_b[kf];
+  const gap = Math.hypot(sa[2] - sb[2], sa[3] - sb[3]);
+  terrEl.innerHTML =
+    '<b style="color:' + meta.teams.team_a.color + '">' + Math.round(share * 100) + '%</b>'
+    + ' territory <b style="color:' + meta.teams.team_b.color + '">' + Math.round((1 - share) * 100) + '%</b>'
+    + ' &nbsp;·&nbsp; team gap <b>' + gap.toFixed(1) + 'm</b>';
+  shapeAEl.innerHTML = '<b style="color:' + meta.teams.team_a.color + '">'
+    + meta.teams.team_a.label + '</b> shape <b>' + sa[0].toFixed(0) + '&times;' + sa[1].toFixed(0)
+    + 'm</b> · spread <b>' + sa[4].toFixed(1) + 'm</b>';
+  shapeBEl.innerHTML = 'shape <b>' + sb[0].toFixed(0) + '&times;' + sb[1].toFixed(0)
+    + 'm</b> · spread <b>' + sb[4].toFixed(1) + 'm</b> <b style="color:' + meta.teams.team_b.color + '">'
+    + meta.teams.team_b.label + '</b>';
 }
 
 // ---- main loop -----------------------------------------------------------------
@@ -378,6 +432,7 @@ function frame(ts) {
   renderPlayers(tPortrait);
   renderBall(tPortrait);
   renderPulse(tPortrait);
+  renderLiveRow(tPortrait);
   document.getElementById('clock').textContent = fmtTime(tPortrait) + ' / ' + fmtTime(DUR);
   requestAnimationFrame(frame);
 }

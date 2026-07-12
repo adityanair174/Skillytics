@@ -36,6 +36,15 @@ RUN_SPEED_MPS = 4.0
 SPRINT_SPEED_MPS = 6.0
 # Small-sided pitch: sustained speeds above this are ID-swap/jitter artifacts.
 MAX_PLAUSIBLE_SPEED_MPS = 9.5
+# An effort = acceleration sustained over a window (sports-science convention),
+# not a single inter-frame step, which is jitter-dominated. Speeds get an extra
+# smoothing pass first: tracking jitter at 30 fps swamps per-step acceleration.
+ACCEL_EFFORT_MPS2 = 2.5
+ACCEL_WINDOW_S = 0.5
+ACCEL_SPEED_SMOOTH_S = 0.5
+# A grid cell counts as visited once its accumulated occupancy kernel ~= one
+# pass within a sigma of the cell.
+COVERAGE_HEAT_THRESHOLD = 1.0
 
 
 def _load_json(path: Path):
@@ -87,11 +96,26 @@ def _segments(samples):
     return [s for s in segs if len(s) >= 3]
 
 
+def _count_efforts(mask: np.ndarray) -> int:
+    """Number of maximal True runs (overlapping windows merge into one effort)."""
+    count, i = 0, 0
+    while i < len(mask):
+        if not mask[i]:
+            i += 1
+            continue
+        while i < len(mask) and mask[i]:
+            i += 1
+        count += 1
+    return count
+
+
 def _analyze_player(samples, fps: float, grid_shape, grid_x, grid_y):
-    """Heat grid (0..1), run/sprint burst polylines, and smoothed top speed."""
+    """Heat grid (0..1), bursts, smoothed top speed, effort counts, coverage."""
     heat = np.zeros(grid_shape, dtype=np.float64)
     bursts = []
     top_speed = 0.0
+    accel_efforts = 0
+    decel_efforts = 0
     inv_two_sigma_sq = 1.0 / (2.0 * HEAT_SIGMA_M**2)
 
     for seg in _segments(samples):
@@ -107,6 +131,14 @@ def _analyze_player(samples, fps: float, grid_shape, grid_x, grid_y):
         speeds = _mean_window(speeds)
         if len(speeds):
             top_speed = max(top_speed, float(speeds.max()))
+        k = max(3, int(round(ACCEL_WINDOW_S * fps)))
+        if len(speeds) > k:
+            speeds_acc = _mean_window(speeds, max(3, int(round(ACCEL_SPEED_SMOOTH_S * fps))))
+            t = np.cumsum(np.concatenate([[0.0], dts]))[: len(speeds_acc)]
+            span = np.maximum(t[k:] - t[:-k], 1e-6)
+            accel_w = (speeds_acc[k:] - speeds_acc[:-k]) / span
+            accel_efforts += _count_efforts(accel_w >= ACCEL_EFFORT_MPS2)
+            decel_efforts += _count_efforts(accel_w <= -ACCEL_EFFORT_MPS2)
 
         fast = speeds >= RUN_SPEED_MPS
         i = 0
@@ -130,10 +162,27 @@ def _analyze_player(samples, fps: float, grid_shape, grid_x, grid_y):
                     )
             i = j
 
+    coverage = float(np.sum(heat >= COVERAGE_HEAT_THRESHOLD)) / heat.size
     peak_heat = heat.max()
     if peak_heat > 0:
         heat = heat / peak_heat
-    return heat, bursts, top_speed
+    return heat, bursts, top_speed, accel_efforts, decel_efforts, coverage
+
+
+def _avg_position(samples) -> dict:
+    """Mean position with 1-sigma covariance ellipse (radii + rotation)."""
+    pts = np.array([[s[1], s[2]] for s in samples])
+    mean = pts.mean(axis=0)
+    if len(pts) < 3:
+        return {"x": round(float(mean[0]), 2), "y": round(float(mean[1]), 2), "rx": 1.0, "ry": 1.0, "deg": 0.0}
+    evals, evecs = np.linalg.eigh(np.cov(pts.T))
+    return {
+        "x": round(float(mean[0]), 2),
+        "y": round(float(mean[1]), 2),
+        "rx": round(float(np.sqrt(max(evals[1], 1e-6))), 2),
+        "ry": round(float(np.sqrt(max(evals[0], 1e-6))), 2),
+        "deg": round(float(np.degrees(np.arctan2(evecs[1, 1], evecs[0, 1]))), 1),
+    }
 
 
 def build_portrait(run_dir: Path) -> dict:
@@ -166,11 +215,14 @@ def build_portrait(run_dir: Path) -> dict:
         samples = _player_samples(frames, gid)
         if len(samples) < 10:
             continue
-        heat, bursts, top_speed = _analyze_player(samples, fps, (ny, nx), grid_x, grid_y)
+        heat, bursts, top_speed, accel_efforts, decel_efforts, coverage = _analyze_player(
+            samples, fps, (ny, nx), grid_x, grid_y
+        )
         players_out.append(
             {
                 "gid": gid,
                 "team": str(row["team_id"]),
+                "avg_pos": _avg_position(samples),
                 "heat_b64": base64.b64encode(
                     np.clip(np.round(heat * 255.0), 0, 255).astype(np.uint8).tobytes()
                 ).decode("ascii"),
@@ -181,6 +233,9 @@ def build_portrait(run_dir: Path) -> dict:
                     # Raw pipeline max is jitter-prone; display the smoothed one.
                     "max_speed_mps": round(float(row.get("max_speed_mps", 0.0)), 2),
                     "top_speed_smoothed_mps": round(top_speed, 2),
+                    "accel_efforts": accel_efforts,
+                    "decel_efforts": decel_efforts,
+                    "coverage_pct": round(coverage * 100.0, 1),
                     "walk_m": round(float(row.get("walk_distance_m", 0.0)), 1),
                     "jog_m": round(float(row.get("jog_distance_m", 0.0)), 1),
                     "run_m": round(float(row.get("run_distance_m", 0.0)), 1),

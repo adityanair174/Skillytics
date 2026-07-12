@@ -78,9 +78,11 @@
   .zonebar div { height: 100%; }
   .zonekey { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-dim); }
   .stats {
-    display: grid; grid-template-columns: repeat(4, 1fr);
+    display: grid; grid-template-columns: repeat(3, 1fr);
     gap: 6px; margin-top: 11px;
   }
+  #lineupCard { width: min(1120px, 96vw); padding: 14px 14px 8px; margin-bottom: 16px; }
+  #lineupCard canvas { display: block; width: 100%; border-radius: 10px; }
   .stat { text-align: center; padding: 7px 2px; border-radius: 9px; background: rgba(255,255,255,0.035); }
   .stat b { display: block; font-size: 14px; font-weight: 620; font-variant-numeric: tabular-nums; }
   .stat span { font-size: 9.5px; letter-spacing: 0.6px; text-transform: uppercase; color: var(--text-dim); }
@@ -99,6 +101,14 @@
     <span><b>white strokes</b> sprint &ge;6 m/s</span>
   </div>
 </header>
+
+<div id="lineupCard" class="glass">
+  <div class="card-top">
+    <span class="pname">Average positions</span>
+    <span class="headline">mean position · 1&sigma; spread ellipse</span>
+  </div>
+  <canvas id="lineup"></canvas>
+</div>
 
 <div id="grid"></div>
 <footer>Occupancy and work-rate computed from fused dual-camera player tracking &mdash; positions, not event proxies. Identity subject to ReID quality.</footer>
@@ -202,6 +212,61 @@ function zoneBar(m) {
     + seg(m.sprint_m, '#ffffff');
 }
 
+function drawLineup() {
+  const canvas = document.getElementById('lineup');
+  const cssW = canvas.parentElement.clientWidth - 28;
+  const PAD = 16;
+  const pxPerM = (cssW - 2 * PAD) / L;
+  const cssH = W * pxPerM + 2 * PAD;
+  canvas.width = cssW * DPR; canvas.height = cssH * DPR;
+  canvas.style.height = cssH + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const fx = xm => PAD + xm * pxPerM, fy = ym => PAD + ym * pxPerM;
+
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(0, 0, cssW, cssH);
+  const x0 = fx(0), y0 = fy(0), w = L * pxPerM, h = W * pxPerM;
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x0, y0, w, h);
+  ctx.beginPath(); ctx.moveTo(fx(L / 2), y0); ctx.lineTo(fx(L / 2), y0 + h); ctx.stroke();
+  ctx.beginPath(); ctx.arc(fx(L / 2), fy(W / 2), 4 * pxPerM, 0, Math.PI * 2); ctx.stroke();
+
+  for (const player of DATA.players) {
+    const rgb = hexToRgb(meta.teams[player.team].color);
+    const p = player.avg_pos;
+    ctx.save();
+    ctx.translate(fx(p.x), fy(p.y));
+    ctx.rotate(p.deg * Math.PI / 180);
+    ctx.fillStyle = 'rgba(' + rgb.join(',') + ',0.13)';
+    ctx.strokeStyle = 'rgba(' + rgb.join(',') + ',0.5)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, p.rx * pxPerM, p.ry * pxPerM, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  for (const player of DATA.players) {
+    const rgb = hexToRgb(meta.teams[player.team].color);
+    const p = player.avg_pos;
+    ctx.save();
+    ctx.shadowColor = 'rgba(' + rgb.join(',') + ',0.9)';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = 'rgb(' + rgb.join(',') + ')';
+    ctx.beginPath();
+    ctx.arc(fx(p.x), fy(p.y), 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#e8ecf4';
+    ctx.font = '600 10.5px -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('P' + player.gid, fx(p.x), fy(p.y) - 9);
+    ctx.restore();
+  }
+}
+
 let lastTeam = null;
 for (const player of DATA.players) {
   if (player.team !== lastTeam) {
@@ -221,7 +286,7 @@ for (const player of DATA.players) {
   card.innerHTML =
     '<div class="card-top">'
     + '<span class="pname" style="color:' + teamColor + '">P' + player.gid
-    + ' <span>· tracked ' + Math.round(m.duration_s) + 's</span></span>'
+    + ' <span>· tracked ' + Math.round(m.duration_s) + 's · ' + m.coverage_pct + '% pitch</span></span>'
     + '<span class="headline"><b>' + m.distance_m + '</b> m · top <b>'
     + (m.top_speed_smoothed_mps * 3.6).toFixed(1) + '</b> km/h</span>'
     + '</div>'
@@ -232,6 +297,8 @@ for (const player of DATA.players) {
     + '<div class="stats">'
     + '<div class="stat"><b>' + runs + '</b><span>runs</span></div>'
     + '<div class="stat"><b>' + sprints + '</b><span>sprints</span></div>'
+    + '<div class="stat"><b>' + m.accel_efforts + '</b><span>accels</span></div>'
+    + '<div class="stat"><b>' + m.decel_efforts + '</b><span>decels</span></div>'
     + '<div class="stat"><b>' + m.touches + '</b><span>touches</span></div>'
     + '<div class="stat"><b>' + m.passes_completed + '/' + m.passes_attempted + '</b><span>passes</span></div>'
     + '</div>';
@@ -239,10 +306,13 @@ for (const player of DATA.players) {
   requestAnimationFrame(() => drawCardCanvas(card.querySelector('canvas'), player));
 }
 
+requestAnimationFrame(drawLineup);
+
 let resizeTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
+    drawLineup();
     document.querySelectorAll('.card').forEach((card, i) =>
       drawCardCanvas(card.querySelector('canvas'), DATA.players[i]));
   }, 150);
