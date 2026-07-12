@@ -774,6 +774,8 @@ def export_field_map_overlay(
     out_path: Path,
     fps: float = 30.0,
     trail_frames: int = 30,
+    ball_trail_frames: int | None = None,
+    ball_trail_max_speed_mps: float | None = None,
     pixels_per_meter: float = 28.0,
     margin_px: int = 42,
     ball_timeline: List[Dict[str, Any]] | None = None,
@@ -801,6 +803,9 @@ def export_field_map_overlay(
         else None
     )
     trail_frames = max(1, int(trail_frames))
+    ball_trail_frames = (
+        trail_frames if ball_trail_frames is None else max(1, int(ball_trail_frames))
+    )
     display_hold_frames = max(0, int(display_hold_frames))
     display_fade_frames = max(0, int(display_fade_frames))
     max_persist_gap_frames = display_hold_frames + display_fade_frames
@@ -830,7 +835,7 @@ def export_field_map_overlay(
                 ball_by_frame[int(bf.get("aligned_frame_index", -1))] = bf
 
     track_histories: Dict[int, Dict[str, Any]] = {}
-    ball_trail: deque[Tuple[int, int]] = deque(maxlen=trail_frames)
+    ball_trail: deque[Tuple[int, int]] = deque(maxlen=ball_trail_frames)
     last_ball_pixel: Tuple[int, int] | None = None
     last_ball_frame: int = -1
     last_ball_xy: Tuple[float, float] | None = None
@@ -1020,9 +1025,9 @@ def export_field_map_overlay(
                 if gap_since_ball > _BALL_GHOST_MAX_FRAMES:
                     reset_ball_trail = True
                 elif (
-                    display_max_speed_mps is not None
-                    and display_max_speed_mps > 0.0
-                    and gap_since_ball > 1
+                    ball_trail_max_speed_mps is not None
+                    and ball_trail_max_speed_mps > 0.0
+                    and gap_since_ball >= 1
                     and last_ball_xy is not None
                 ):
                     dt_s = float(gap_since_ball) / max(float(fps), 1e-6)
@@ -1032,7 +1037,7 @@ def export_field_map_overlay(
                             - np.asarray(last_ball_xy, dtype=np.float64)
                         )
                     )
-                    if dt_s > 0.0 and (dist_m / dt_s) > float(display_max_speed_mps):
+                    if dt_s > 0.0 and (dist_m / dt_s) > float(ball_trail_max_speed_mps):
                         reset_ball_trail = True
                 if reset_ball_trail:
                     ball_trail.clear()
@@ -1047,9 +1052,21 @@ def export_field_map_overlay(
         else:
             ball_gap_frames += 1
 
-        # Always draw the trail if we have points
+        # Fade older ball segments so a valid kick reads as recent motion rather
+        # than a fully authoritative white slash across the pitch.
         if len(ball_trail) >= 2:
-            cv2.polylines(canvas, [np.asarray(list(ball_trail), dtype=np.int32)], False, (255, 255, 255), 2)
+            ball_points = list(ball_trail)
+            segment_count = len(ball_points) - 1
+            for segment_i in range(1, len(ball_points)):
+                recency = segment_i / max(1, segment_count)
+                value = int(round(80 + 175 * recency))
+                cv2.line(
+                    canvas,
+                    ball_points[segment_i - 1],
+                    ball_points[segment_i],
+                    (value, value, value),
+                    2,
+                )
 
         if ball_frame and last_ball_pixel:
             bpx, bpy = last_ball_pixel
@@ -1112,5 +1129,10 @@ def export_field_map_overlay(
             "ghost_player_fade_frames": int(ghost_player_fade_frames),
             "history_speed_resets": int(history_speed_resets),
             "ball_trail_resets": int(ball_trail_resets),
+            "ball_trail_frames": int(ball_trail_frames),
+            "ball_trail_max_speed_mps": (
+                float(ball_trail_max_speed_mps) if ball_trail_max_speed_mps is not None else None
+            ),
+            "ball_trail_fade_enabled": True,
         },
     }

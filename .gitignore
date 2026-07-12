@@ -88,6 +88,14 @@ pipelines/
 src/
 third_party/
 
+# Keep the production website entry and stylesheet visible to git.
+!website/src/
+website/src/*
+!website/src/main.js
+!website/src/styles/
+website/src/styles/*
+!website/src/styles/main.css
+
 # Keep the canonical pipeline source visible to git.
 !product_pipeline/src/
 !product_pipeline/src/**

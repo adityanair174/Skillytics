@@ -15,6 +15,7 @@ from .associate_global import associate_global_tracks, build_alignment_plan
 from .associate_global_reid import associate_global_tracks_reid, merge_identity_config
 from .analytics_visuals import export_analytics_visuals
 from .ball_tracking import (
+    annotate_ball_projection_metadata,
     fuse_ball_timelines,
     load_ball_track_config,
     run_ball_tracking_single_camera,
@@ -257,6 +258,7 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
     assoc_cfg = cfg.get("association", {})
     dist_cfg = cfg.get("distance_metrics", {})
     overlay_cfg = cfg.get("overlay", {})
+    ball_fusion_cfg = cfg.get("ball_fusion", {})
     field_map_cfg = cfg.get("field_map", {})
     team_cfg = cfg.get("team_detection", {})
 
@@ -301,9 +303,25 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         "review_combo_width": int(overlay_cfg.get("review_combo_width", 1280)),
         "review_combo_top_row_height": int(overlay_cfg.get("review_combo_top_row_height", 360)),
         "review_combo_minimap_height": int(overlay_cfg.get("review_combo_minimap_height", 540)),
+        "ball_interpolate_max_gap_frames": int(
+            ball_fusion_cfg.get("interpolate_max_gap_frames", 3)
+        ),
+        "ball_interpolate_max_speed_mps": float(
+            ball_fusion_cfg.get("interpolate_max_speed_mps", 25.0)
+        ),
+        "ball_interpolate_same_camera_track_only": bool(
+            ball_fusion_cfg.get("interpolate_same_camera_track_only", True)
+        ),
+        "ball_interpolate_detection_endpoints_only": bool(
+            ball_fusion_cfg.get("interpolate_detection_endpoints_only", True)
+        ),
         "field_map_trail_frames": args.field_map_trail_frames
         if args.field_map_trail_frames is not None
         else int(field_map_cfg.get("trail_frames", 30)),
+        "field_map_ball_trail_frames": int(field_map_cfg.get("ball_trail_frames", 10)),
+        "field_map_ball_trail_max_speed_mps": float(
+            field_map_cfg.get("ball_trail_max_speed_mps", 25.0)
+        ),
         "field_map_pixels_per_meter": args.field_map_pixels_per_meter
         if args.field_map_pixels_per_meter is not None
         else float(field_map_cfg.get("pixels_per_meter", 28.0)),
@@ -791,6 +809,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             field_spec=field_spec,
             config=ball_config,
             image_point_transform=image_point_transforms.get("left_camera"),
+            support_reference=projection_support_reference.get("left_camera"),
         )
         right_ball = run_ball_tracking_single_camera(
             video_path=args.right_video,
@@ -801,6 +820,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             field_spec=field_spec,
             config=ball_config,
             image_point_transform=image_point_transforms.get("right_camera"),
+            support_reference=projection_support_reference.get("right_camera"),
         )
         ball_timeline = fuse_ball_timelines(
             left_ball=left_ball,
@@ -808,6 +828,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             alignment_left_start=alignment.left_start_frame,
             alignment_right_start=alignment.right_start_frame,
             aligned_frames=alignment.aligned_frames,
+            interpolate_max_gap=int(settings["ball_interpolate_max_gap_frames"]),
+            interpolate_max_speed_mps=float(settings["ball_interpolate_max_speed_mps"]),
+            interpolate_same_camera_track_only=bool(settings["ball_interpolate_same_camera_track_only"]),
+            interpolate_detection_endpoints_only=bool(settings["ball_interpolate_detection_endpoints_only"]),
             field_spec=field_spec,
         )
         ball_camera_tracks = {"left": left_ball, "right": right_ball}
@@ -832,12 +856,28 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             left_ball = json.load(f)
         with (args.reuse_detections_from / "ball_tracks_right.json").open("r", encoding="utf-8") as f:
             right_ball = json.load(f)
+        annotate_ball_projection_metadata(
+            left_ball,
+            left_h,
+            field_spec,
+            projection_support_reference.get("left_camera"),
+        )
+        annotate_ball_projection_metadata(
+            right_ball,
+            right_h,
+            field_spec,
+            projection_support_reference.get("right_camera"),
+        )
         ball_timeline = fuse_ball_timelines(
             left_ball=left_ball,
             right_ball=right_ball,
             alignment_left_start=alignment.left_start_frame,
             alignment_right_start=alignment.right_start_frame,
             aligned_frames=alignment.aligned_frames,
+            interpolate_max_gap=int(settings["ball_interpolate_max_gap_frames"]),
+            interpolate_max_speed_mps=float(settings["ball_interpolate_max_speed_mps"]),
+            interpolate_same_camera_track_only=bool(settings["ball_interpolate_same_camera_track_only"]),
+            interpolate_detection_endpoints_only=bool(settings["ball_interpolate_detection_endpoints_only"]),
             field_spec=field_spec,
         )
         ball_camera_tracks = {"left": left_ball, "right": right_ball}
@@ -1032,6 +1072,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         out_path=field_map_overlay_path,
         fps=fps,
         trail_frames=int(settings["field_map_trail_frames"]),
+        ball_trail_frames=int(settings["field_map_ball_trail_frames"]),
+        ball_trail_max_speed_mps=float(settings["field_map_ball_trail_max_speed_mps"]),
         pixels_per_meter=float(settings["field_map_pixels_per_meter"]),
         ball_timeline=ball_timeline,
         allowed_projection_qualities={PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED},
@@ -1050,6 +1092,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         out_path=field_map_debug_overlay_path,
         fps=fps,
         trail_frames=int(settings["field_map_trail_frames"]),
+        ball_trail_frames=int(settings["field_map_ball_trail_frames"]),
+        ball_trail_max_speed_mps=float(settings["field_map_ball_trail_max_speed_mps"]),
         pixels_per_meter=float(settings["field_map_pixels_per_meter"]),
         ball_timeline=ball_timeline,
         allowed_projection_qualities={PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED},
@@ -1070,6 +1114,9 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             right_detections=right_detections,
             alignment=alignment,
             out_path=review_combo_overlay_path,
+            left_ball_tracks=(ball_camera_tracks or {}).get("left"),
+            right_ball_tracks=(ball_camera_tracks or {}).get("right"),
+            ball_timeline=ball_timeline,
             output_width=int(settings["review_combo_width"]),
             top_row_height=int(settings["review_combo_top_row_height"]),
             minimap_height=int(settings["review_combo_minimap_height"]),

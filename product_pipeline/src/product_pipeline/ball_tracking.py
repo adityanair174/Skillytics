@@ -17,6 +17,7 @@ from .io_models import FieldSpec
 from .metric_projection import (
     ImagePointTransform,
     clamp_to_field,
+    classify_projection_support,
     project_point_to_field,
     transform_point,
 )
@@ -45,6 +46,7 @@ def run_ball_tracking_single_camera(
     field_spec: FieldSpec,
     config: Optional[BallTrackConfig] = None,
     image_point_transform: ImagePointTransform | None = None,
+    support_reference: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     """Run ball tracker on a single camera and return per-frame ball positions in metric coords.
 
@@ -92,6 +94,7 @@ def run_ball_tracking_single_camera(
             homography=homography_img_to_field,
             field_spec=field_spec,
             image_point_transform=image_point_transform,
+            support_reference=support_reference,
         )
         frames.append(entry)
         frame_index += 1
@@ -115,6 +118,7 @@ def _observation_to_frame_entry(
     homography: np.ndarray,
     field_spec: FieldSpec,
     image_point_transform: ImagePointTransform | None = None,
+    support_reference: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
     if observation is None or not observation.confirmed:
         return {
@@ -128,8 +132,12 @@ def _observation_to_frame_entry(
     px, py = raw_px, raw_py
     if image_point_transform is not None and image_point_transform.mode != "none":
         px, py = transform_point((px, py), image_point_transform)
-    field_xy = project_point_to_field((px, py), homography)
-    field_xy = clamp_to_field(field_xy, field_spec)
+    projection_metadata = _ball_projection_metadata(
+        point_xy=(px, py),
+        homography=homography,
+        field_spec=field_spec,
+        support_reference=support_reference,
+    )
     bbox = getattr(observation, "bbox_xyxy", None)
     size_wh = getattr(observation, "size_wh", None)
 
@@ -137,7 +145,7 @@ def _observation_to_frame_entry(
         "frame_index": frame_index,
         "camera_id": camera_id,
         "ball_detected": True,
-        "ball_xy_m": [field_xy[0], field_xy[1]],
+        **projection_metadata,
         "score": float(observation.score),
         "source": str(observation.source),
         "mode": str(observation.mode.value),
@@ -161,6 +169,91 @@ def _observation_to_frame_entry(
             else None
         ),
     }
+
+
+def _ball_projection_metadata(
+    point_xy: Tuple[float, float],
+    homography: np.ndarray,
+    field_spec: FieldSpec,
+    support_reference: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    """Return auditable raw/clamped field projection and calibration support."""
+    raw_xy = project_point_to_field(point_xy, homography)
+    clamped_xy = clamp_to_field(raw_xy, field_spec)
+    clamp_distance_m = float(np.linalg.norm(np.asarray(raw_xy) - np.asarray(clamped_xy)))
+    support = (
+        classify_projection_support(point_xy, support_reference)
+        if support_reference is not None
+        else {}
+    )
+    return {
+        "ball_xy_m_unclamped": [float(raw_xy[0]), float(raw_xy[1])],
+        "ball_xy_m": [float(clamped_xy[0]), float(clamped_xy[1])],
+        "projection_clamped": bool(clamp_distance_m > 1e-6),
+        "projection_clamp_distance_m": clamp_distance_m,
+        **support,
+    }
+
+
+def annotate_ball_projection_metadata(
+    ball_tracks: Dict[str, Any],
+    homography_img_to_field: np.ndarray,
+    field_spec: FieldSpec,
+    support_reference: Dict[str, Any] | None = None,
+) -> Dict[str, Any]:
+    """Enrich saved tracks using their calibration-space projection pixels."""
+    for frame in ball_tracks.get("frames", []):
+        point = frame.get("projection_input_px")
+        if not frame.get("ball_detected") or not point:
+            continue
+        frame.update(
+            _ball_projection_metadata(
+                point_xy=(float(point[0]), float(point[1])),
+                homography=homography_img_to_field,
+                field_spec=field_spec,
+                support_reference=support_reference,
+            )
+        )
+    return ball_tracks
+
+
+def classify_ball_ground_projection(
+    frame: Dict[str, Any],
+    *,
+    boundary_tolerance_m: float = 0.5,
+) -> str:
+    """Classify whether a monocular ground-plane ball position is renderable."""
+    if frame.get("projection_quality") == "unsupported":
+        return "unsupported"
+    clamp_distance_m = float(frame.get("projection_clamp_distance_m", 0.0) or 0.0)
+    if clamp_distance_m <= 1e-6:
+        return "trusted_ground_candidate"
+    if clamp_distance_m <= float(boundary_tolerance_m):
+        return "boundary_uncertain"
+    return "outside_rejected"
+
+
+def gate_ball_ground_projections(
+    ball_tracks: Dict[str, Any],
+    *,
+    boundary_tolerance_m: float = 0.5,
+) -> Dict[str, Any]:
+    """Suppress untrustworthy exact positions while preserving audit metadata."""
+    output = {**ball_tracks, "frames": [dict(frame) for frame in ball_tracks.get("frames", [])]}
+    for frame in output["frames"]:
+        if not frame.get("ball_detected"):
+            continue
+        state = classify_ball_ground_projection(
+            frame,
+            boundary_tolerance_m=boundary_tolerance_m,
+        )
+        frame["ground_projection_state"] = state
+        frame["ground_position_trusted"] = state == "trusted_ground_candidate"
+        if not frame["ground_position_trusted"]:
+            frame["ball_detected"] = False
+            frame["source_before_ground_gate"] = frame.get("source")
+            frame["source"] = f"rejected_{state}"
+    return output
 
 
 def _fuse_pick_consistent(
@@ -208,7 +301,10 @@ def fuse_ball_timelines(
     alignment_left_start: int,
     alignment_right_start: int,
     aligned_frames: int,
-    interpolate_max_gap: int = 15,
+    interpolate_max_gap: int = 3,
+    interpolate_max_speed_mps: float = 25.0,
+    interpolate_same_camera_track_only: bool = True,
+    interpolate_detection_endpoints_only: bool = True,
     cross_camera_consistency: bool = False,
     agree_tol_m: float = 1.5,
     trajectory_tol_m: float = 2.0,
@@ -287,6 +383,16 @@ def fuse_ball_timelines(
                 "size_wh",
                 "track_id",
                 "mode",
+                "ball_xy_m_unclamped",
+                "projection_clamped",
+                "projection_clamp_distance_m",
+                "inside_anchor_hull",
+                "distance_to_anchor_hull_px",
+                "below_anchor_band_px",
+                "projection_quality",
+                "projection_support_score",
+                "ground_projection_state",
+                "ground_position_trusted",
             ):
                 if key in winner:
                     entry[key] = winner.get(key)
@@ -309,7 +415,13 @@ def fuse_ball_timelines(
     )
 
     if interpolate_max_gap > 0:
-        timeline = interpolate_ball_timeline(timeline, max_gap=interpolate_max_gap)
+        timeline = interpolate_ball_timeline(
+            timeline,
+            max_gap=interpolate_max_gap,
+            max_speed_mps=interpolate_max_speed_mps,
+            same_camera_track_only=interpolate_same_camera_track_only,
+            detection_endpoints_only=interpolate_detection_endpoints_only,
+        )
 
     return timeline
 
@@ -466,16 +578,21 @@ def sanitise_ball_timeline(
 
 def interpolate_ball_timeline(
     timeline: List[Dict[str, Any]],
-    max_gap: int = 15,
+    max_gap: int = 3,
     fps: float = 30.0,
-    max_speed_mps: float = 35.0,
+    max_speed_mps: float = 25.0,
+    same_camera_track_only: bool = True,
+    detection_endpoints_only: bool = True,
 ) -> List[Dict[str, Any]]:
     """Linearly interpolate ball positions across short gaps between real detections.
 
     Only fills gaps where:
       - The gap length ≤ ``max_gap`` frames, AND
       - The straight-line endpoint distance is physically achievable at
-        ``max_speed_mps`` within the gap time (plausibility gate).
+        ``max_speed_mps`` within the gap time (plausibility gate), AND
+      - By default, both endpoints are real detections from the same camera
+        and tracker id. Cross-camera, reacquire/prediction, and track-switch
+        gaps are left blank because they are not constrained trajectories.
 
     Gaps that fail the plausibility gate are left dark — the trail will ghost
     and then reappear at the next real detection rather than drawing an
@@ -509,6 +626,27 @@ def interpolate_ball_timeline(
         if gap <= 0 or gap > max_gap:
             continue
 
+        start = timeline[i_start]
+        end = timeline[i_end]
+        if detection_endpoints_only and (
+            str(start.get("source")) != "detection" or str(end.get("source")) != "detection"
+        ):
+            continue
+        if same_camera_track_only:
+            start_camera = start.get("camera_id")
+            end_camera = end.get("camera_id")
+            start_track = start.get("track_id")
+            end_track = end.get("track_id")
+            if (
+                start_camera is None
+                or end_camera is None
+                or start_camera != end_camera
+                or start_track is None
+                or end_track is None
+                or start_track != end_track
+            ):
+                continue
+
         xy_start = np.asarray(timeline[i_start]["ball_xy_m"], dtype=np.float64)
         xy_end = np.asarray(timeline[i_end]["ball_xy_m"], dtype=np.float64)
         dist = float(np.linalg.norm(xy_end - xy_start))
@@ -531,7 +669,9 @@ def interpolate_ball_timeline(
                 "ball_xy_m": [float(interp_xy[0]), float(interp_xy[1])],
                 "score": float(score_start + t * (score_end - score_start)),
                 "source": "interpolated",
-                "camera_id": "interpolated",
+                "camera_id": start.get("camera_id", "interpolated"),
+                "track_id": start.get("track_id"),
+                "interpolation_span_frames": int(gap),
             }
 
     return result

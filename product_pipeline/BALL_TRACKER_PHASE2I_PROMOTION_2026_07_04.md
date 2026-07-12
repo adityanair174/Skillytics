@@ -74,6 +74,28 @@ holdout numbers, sparse-label these clips with
   never emit a real ball as a zero-annotation negative — see
   `export_ball_track_v2_reviewed_hard_negatives.py` safety rules).
 
+## Minimap continuity follow-up (2026-07-11)
+
+The game4 90-second production review confirmed that the old fused-timeline
+defaults contradicted the negative interpolation result above: gaps of up to
+15 frames were still linearly bridged and rendered with the same 30-frame
+trail used for players. This created authoritative-looking white ramps across
+camera switches, tracker reacquisitions, and airborne-ball projection errors.
+
+Promoted pilot display contract after a saved-track A/B (`gap=0/3/5`):
+
+- interpolate at most 3 frames
+- require real-detection endpoints from the same camera and same track id
+- cap interpolated motion at 25 m/s
+- use a separate 10-frame ball trail
+- break the ball trail on any consecutive or multi-frame transition above 25 m/s
+- show the dedicated phase2i ball boxes in the review combo camera panels
+
+Evidence bundle:
+`output/game4_prokick_90s_production_v3/ball_minimap_ab/selection_report.md`.
+The selected variant preserved 2,004 detected/interpolated frames versus 2,232
+in the old output, while cutting synthetic interpolation frames from 258 to 30.
+
 ## Reproduce
 
 ```bash

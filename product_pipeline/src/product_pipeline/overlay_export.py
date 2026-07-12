@@ -66,6 +66,38 @@ def _draw_tracks(frame: np.ndarray, tracks: list[dict], camera_name: str) -> Non
         )
 
 
+def _draw_dedicated_ball_track(
+    frame: np.ndarray,
+    ball_frame: dict | None,
+    *,
+    selected: bool,
+) -> None:
+    """Draw the dedicated ball tracker that actually feeds the minimap."""
+    if not ball_frame or not ball_frame.get("ball_detected"):
+        return
+    bbox = ball_frame.get("bbox_xyxy")
+    if not bbox:
+        return
+    x1, y1, x2, y2 = [int(round(float(v))) for v in bbox]
+    color = (80, 255, 80) if selected else (30, 180, 255)
+    cv2.rectangle(frame, (x1, y1), (x2, y2), color, 3)
+    center = (int(round((x1 + x2) / 2.0)), int(round((y1 + y2) / 2.0)))
+    cv2.circle(frame, center, 9, color, 2)
+    label = (
+        f"TRACKED BALL T:{ball_frame.get('track_id', '?')} "
+        f"{ball_frame.get('source', '?')} {float(ball_frame.get('score', 0.0)):.2f}"
+    )
+    cv2.putText(
+        frame,
+        label,
+        (x1, max(18, y1 - 8)),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.55,
+        color,
+        2,
+    )
+
+
 def export_global_overlay(
     left_video: Path,
     right_video: Path,
@@ -166,6 +198,9 @@ def export_review_combo_overlay(
     alignment: AlignmentPlan,
     out_path: Path,
     *,
+    left_ball_tracks: Dict[str, Any] | None = None,
+    right_ball_tracks: Dict[str, Any] | None = None,
+    ball_timeline: list[dict] | None = None,
     output_width: int = 1280,
     top_row_height: int = 360,
     minimap_height: int = 540,
@@ -211,6 +246,15 @@ def export_review_combo_overlay(
         raise RuntimeError(f"Failed to open review combo writer: {out_path}")
 
     frames_written = 0
+    left_ball_by_frame = {
+        int(row.get("frame_index", -1)): row for row in (left_ball_tracks or {}).get("frames", [])
+    }
+    right_ball_by_frame = {
+        int(row.get("frame_index", -1)): row for row in (right_ball_tracks or {}).get("frames", [])
+    }
+    fused_ball_by_frame = {
+        int(row.get("aligned_frame_index", -1)): row for row in (ball_timeline or [])
+    }
     for i in range(alignment.aligned_frames):
         ok_left, frame_left = cap_left.read()
         ok_right, frame_right = cap_right.read()
@@ -225,6 +269,18 @@ def export_review_combo_overlay(
 
         _draw_tracks(frame_left, left_tracks, f"LEFT detections frame={left_idx}")
         _draw_tracks(frame_right, right_tracks, f"RIGHT detections frame={right_idx}")
+        fused_ball = fused_ball_by_frame.get(i)
+        selected_camera = str((fused_ball or {}).get("camera_id") or "")
+        _draw_dedicated_ball_track(
+            frame_left,
+            left_ball_by_frame.get(left_idx),
+            selected=selected_camera == "left",
+        )
+        _draw_dedicated_ball_track(
+            frame_right,
+            right_ball_by_frame.get(right_idx),
+            selected=selected_camera == "right",
+        )
 
         left_panel = _fit_into_canvas(frame_left, camera_w, top_h)
         right_panel = _fit_into_canvas(frame_right, out_w - camera_w, top_h)

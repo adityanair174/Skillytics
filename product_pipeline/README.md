@@ -624,6 +624,32 @@ Current recommended tracker baseline:
 Frozen config for the current best `hybrid_moderate` setup:
 - [configs/ball_track_v2.hybrid_moderate.json](/Users/adityanair/Dev/skillytics/product_pipeline/configs/ball_track_v2.hybrid_moderate.json)
 
+## Ball Accuracy Audit
+
+Use the additive accuracy audit when an integrated run has saved
+`ball_tracks_left.json` / `ball_tracks_right.json` and minimap smoothness is
+not enough—the actual pixel and metric position must be evaluated.
+
+```bash
+PYTHONPATH=product_pipeline/src .vision/bin/python \
+  -m product_pipeline.ball_accuracy_audit \
+  --run-dir output/<run> \
+  --left-video /abs/path/left.mp4 \
+  --right-video /abs/path/right.mp4 \
+  --calibration-points product_pipeline/calibration/<points>.yaml \
+  --field-spec product_pipeline/calibration/field_37_25x27_75.yaml \
+  --intrinsics product_pipeline/calibration/<intrinsics>.json \
+  --global-timeline output/<run>/global_tracks_timeline.json \
+  --out-dir output/<run>/accuracy_audit_v1
+```
+
+The audit writes a paired, stratified label pack; camera-offset and
+center-vs-bottom-contact diagnostics; and confidence-winner versus
+uncertainty/abstention fusion timelines. All inferred offsets and fusion
+candidates remain experiment-only until the GT pack is labeled. Absolute
+metric accuracy additionally requires the surveyed-ball capture in
+[BALL_ACCURACY_CAPTURE_PROTOCOL.md](calibration/BALL_ACCURACY_CAPTURE_PROTOCOL.md).
+
 ## Required Outputs
 
 Each run writes:
@@ -645,6 +671,14 @@ Additional 2D map artifacts:
 - `analytics_visuals/distance_leaderboard.png`
 - `analytics_visuals/max_speed_leaderboard.png`
 - `analytics_visuals/speed_zone_split.png`
+
+Ball rendering uses a continuity policy separate from player rendering. The
+canonical pilot defaults only bridge short same-camera/same-track detection
+gaps (maximum 3 frames), render a 10-frame ball trail, and break that trail on
+motion above 25 m/s. Older ball-trail segments fade toward the current point.
+This prevents reacquisition and airborne-projection errors
+from becoming long connected minimap spikes while leaving player trails and
+analytics smoothing unchanged.
 
 Optional additive outputs when the right inputs are provided:
 - `ball_timeline.json`

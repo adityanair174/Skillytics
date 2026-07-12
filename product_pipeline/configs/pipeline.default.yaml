@@ -47,6 +47,14 @@ overlay:
   review_combo_top_row_height: 360
   review_combo_minimap_height: 540
 
+ball_fusion:
+  # Conservative display/analytics continuity: wide linear bridges fabricate
+  # ball paths during kicks, reacquisition, and camera switches.
+  interpolate_max_gap_frames: 3
+  interpolate_max_speed_mps: 25.0
+  interpolate_same_camera_track_only: true
+  interpolate_detection_endpoints_only: true
+
 field_map:
   pitch_style: claude_dark
   # product: solid confident dots, no trust suffixes; debug retains "?"/"!" marks.
@@ -54,6 +62,10 @@ field_map:
   # Fill per-identity render gaps up to this many frames by interpolation.
   bridge_max_gap_frames: 150
   trail_frames: 30
+  # Ball motion is much faster than player motion, but a one-second solid trail
+  # turns valid kicks and bad reacquisitions into dominant white spikes.
+  ball_trail_frames: 10
+  ball_trail_max_speed_mps: 25.0
   pixels_per_meter: 28.0
   active_player_filter_enabled: true
   active_player_max_clamp_distance_m: 0.75
