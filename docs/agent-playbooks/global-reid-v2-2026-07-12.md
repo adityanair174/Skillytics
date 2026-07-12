@@ -105,4 +105,3 @@ Before promotion, label at least one independent two-camera game and repeat the 
 torso-vs-OSNet A/B. Production-readiness presence figures from this run are not comparable to
 v4 because the candidate intentionally used `--skip-team-detection`, while v4 evaluated only
 seeded team-player identities.
-

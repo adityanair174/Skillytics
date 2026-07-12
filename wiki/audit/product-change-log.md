@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-07-05
+updated: 2026-07-12
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -21,6 +21,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-07-12] player-tracking-osnet-decross | Opt-in OSNet de-crossing for global ReID
+
+- change_type: `product`
+- summary: Added OSNet as an opt-in appearance feature for player track de-crossing and exposed it through `run_game --identity-split-feature osnet`; the frozen torso splitter remains the default. On the same game4 detections and GT, the full product ReID path improved global IDF1 from 0.771 to 0.854, reduced global ID switches from 72 to 48, reduced cross-camera conflicts from 20/165 to 10/165, raised the oracle ceiling from 0.907 to 0.951, and reduced runtime global identities from 27 to 24. Detection precision/recall were unchanged. Association CPU time increased from 292 s to 550 s because split and merge currently embed the videos separately. The candidate is not promoted: it remains below identity and detection-precision gates and needs an independent labeled-game holdout.
+- affected_areas: [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [global ReID v2 A/B](../../docs/agent-playbooks/global-reid-v2-2026-07-12.md), [split_player_impure_tracklets.py](../../product_pipeline/src/product_pipeline/split_player_impure_tracklets.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [test_split_player_impure_tracklets.py](../../product_pipeline/tests/test_split_player_impure_tracklets.py), [test_associate_global_reid.py](../../product_pipeline/tests/test_associate_global_reid.py)
 
 ## [2026-07-05] team-aware-product-render | Seeded team IDs, ReID association, and production minimap contract
 
