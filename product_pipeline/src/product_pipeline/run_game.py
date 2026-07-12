@@ -256,6 +256,15 @@ def build_parser() -> argparse.ArgumentParser:
             "same-team crossing improvement."
         ),
     )
+    parser.add_argument(
+        "--identity-split-change-threshold",
+        type=float,
+        default=None,
+        help=(
+            "Optional ReID de-crossing change threshold override. Lower values split "
+            "more aggressively; the configured default remains 0.35."
+        ),
+    )
     parser.add_argument("--team-seeds", type=Path, default=None, help="Seed JSON for Team A / Team B identification.")
     parser.add_argument("--skip-team-detection", action="store_true", help="Skip jersey color team detection.")
 
@@ -282,6 +291,9 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
     identity_split_feature = getattr(args, "identity_split_feature", None)
     if identity_split_feature is not None:
         identity_cfg["split_feature"] = str(identity_split_feature)
+    identity_split_threshold = getattr(args, "identity_split_change_threshold", None)
+    if identity_split_threshold is not None:
+        identity_cfg["split_change_threshold"] = float(identity_split_threshold)
 
     return {
         "model_name": args.model_name or cfg.get("model_name", "rfdetr-large"),

@@ -46,6 +46,24 @@ def test_same_camera_disjoint_fragments_merge_but_overlapping_do_not():
     assert labels[2] != labels[0]  # C kept separate despite identical appearance
 
 
+def test_cluster_overlap_tolerance_admits_one_frame_handoff_only():
+    left = _rec(("left", 1), "left", range(0, 21), [1.0, 0.0])
+    right_old = _rec(("right", 2), "right", range(0, 11), [1.0, 0.0])
+    right_new = _rec(("right", 3), "right", range(10, 21), [1.0, 0.0])
+    pairs = [(0.01, 0, 1), (0.02, 0, 2)]
+
+    strict = _merge_clusters([left, right_old, right_new], pairs)
+    tolerant = _merge_clusters(
+        [left, right_old, right_new],
+        pairs,
+        same_camera_overlap_tolerance_frames=1,
+    )
+
+    assert strict[0] == strict[1]
+    assert strict[2] != strict[0]
+    assert tolerant[0] == tolerant[1] == tolerant[2]
+
+
 def test_cross_camera_same_field_merges_far_field_does_not():
     # A (cam0) and D (cam1): co-located in field at shared frames -> merge.
     # E (cam1): far in field and different appearance -> stays separate from A.

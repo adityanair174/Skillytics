@@ -84,6 +84,11 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     "geometry_link_min_cooccurrence_frames": 50,
     "geometry_link_field_distance_max_m": 1.0,
     "geometry_link_appearance_veto_distance": 0.75,
+    # Permit multiple almost-equivalent cross-camera fragment links. The cluster
+    # overlap constraint still prevents simultaneous same-camera players merging.
+    "geometry_link_near_best_margin_m": 0.15,
+    # ByteTrack handoffs can duplicate the outgoing/incoming id for one frame.
+    "same_camera_overlap_tolerance_frames": 1,
 }
 
 
@@ -137,6 +142,32 @@ def _records_from_payload(
             )
         )
     return records, leftovers
+
+
+def _remap_features_after_split(
+    payload: Dict[str, Any],
+    source_features: Dict[int, List[Tuple[int, np.ndarray]]],
+) -> Dict[int, List[Tuple[int, np.ndarray]]]:
+    """Move pre-split samples onto the new local ids without rereading the video."""
+    split_id_by_source_frame: Dict[Tuple[int, int], int] = {}
+    for frame in payload.get("frames", []):
+        frame_index = int(frame.get("frame_index", -1))
+        for track in frame.get("tracks", []):
+            if str(track.get("class_name", "")).lower() != "person":
+                continue
+            source_id = track.get("source_local_track_id")
+            split_id = track.get("local_track_id")
+            if source_id is None or split_id is None:
+                continue
+            split_id_by_source_frame[(int(source_id), frame_index)] = int(split_id)
+
+    remapped: Dict[int, List[Tuple[int, np.ndarray]]] = defaultdict(list)
+    for source_id, samples in source_features.items():
+        for frame_index, feature in samples:
+            split_id = split_id_by_source_frame.get((int(source_id), int(frame_index)))
+            if split_id is not None:
+                remapped[split_id].append((int(frame_index), feature))
+    return dict(remapped)
 
 
 def _boundary_position(record: TrackRecord, *, first: bool) -> Optional[Tuple[int, float, float]]:
@@ -252,6 +283,7 @@ def _geometry_strong_pairs(
     min_cooccurrence_frames: int,
     field_distance_max_m: float,
     appearance_veto_distance: float,
+    near_best_margin_m: float = 0.0,
 ) -> List[Tuple[float, int, int]]:
     """Cross-camera links on overwhelming field evidence alone.
 
@@ -259,10 +291,12 @@ def _geometry_strong_pairs(
     proximity; the OSNet merge additionally demands appearance agreement, but
     the same player seen from two opposite viewpoints often embeds
     differently, leaving one human as two identities ("unlinked twins").
-    Recover those links: mutual-best cross-camera pairs co-located at
+    Recover those links: reciprocal-near-best cross-camera pairs co-located at
     sub-meter median distance for many frames link even when appearance is
-    ambivalent. Appearance keeps only a VETO on strong contradiction, and the
-    same-camera time-overlap constraint in clustering still applies.
+    ambivalent. Allowing a small absolute near-best margin lets one long track
+    recover sequential fragments in the other camera. Appearance keeps only a
+    VETO on strong contradiction, and the same-camera time-overlap constraint
+    in clustering still rejects incompatible fragments.
     """
     from .stitch_player_tracklets import _feature_distance
 
@@ -280,19 +314,21 @@ def _geometry_strong_pairs(
                 continue
             cross.setdefault(i, []).append((float(distance), j))
 
-    best = {i: min(candidates)[1] for i, candidates in cross.items()}
+    best_distance = {i: min(candidates)[0] for i, candidates in cross.items()}
     pairs: List[Tuple[float, int, int]] = []
-    for i, j in best.items():
-        if i >= j:
-            continue
-        if best.get(j) != i:
-            continue  # must be mutual best
-        a, b = records[i], records[j]
-        if a.embedding is not None and b.embedding is not None:
-            if _feature_distance(a.embedding, b.embedding) > float(appearance_veto_distance):
+    for i, candidates in cross.items():
+        for distance, j in candidates:
+            if i >= j:
                 continue
-        distance = _median_field_distance(a, b) or 0.0
-        pairs.append((0.05 * distance / max(float(field_distance_max_m), 1e-6), i, j))
+            if distance > best_distance[i] + float(near_best_margin_m):
+                continue
+            if distance > best_distance.get(j, float("inf")) + float(near_best_margin_m):
+                continue
+            a, b = records[i], records[j]
+            if a.embedding is not None and b.embedding is not None:
+                if _feature_distance(a.embedding, b.embedding) > float(appearance_veto_distance):
+                    continue
+            pairs.append((0.05 * distance / max(float(field_distance_max_m), 1e-6), i, j))
     return pairs
 
 
@@ -427,6 +463,8 @@ def associate_global_tracks_reid(
     cfg = merge_identity_config(config)
 
     split_reports: Dict[str, Any] = {}
+    reusable_features: Dict[str, Dict[int, List[Tuple[int, np.ndarray]]]] = {}
+    feature_extraction_passes = 0
     if bool(cfg["split_enabled"]):
         split_featurizer = _make_featurizer(
             str(cfg["split_feature"]),
@@ -437,6 +475,14 @@ def associate_global_tracks_reid(
             ("left", left_detections, left_video),
             ("right", right_detections, right_video),
         ):
+            split_features = _collect_features(
+                _track_boxes(payload),
+                Path(video),
+                stride=int(cfg["stride"]),
+                min_valid_fraction=float(cfg["min_valid_fraction"]),
+                featurizer=split_featurizer,
+            )
+            feature_extraction_passes += 1
             new_payload, report = split_tracklets(
                 payload,
                 Path(video),
@@ -447,8 +493,11 @@ def associate_global_tracks_reid(
                 persistence=int(cfg["split_persistence"]),
                 window=int(cfg["split_window"]),
                 min_valid_fraction=float(cfg["min_valid_fraction"]),
+                features=split_features,
             )
             payload["frames"] = new_payload["frames"]
+            if str(cfg["split_feature"]) == str(cfg["merge_feature"]):
+                reusable_features[camera] = _remap_features_after_split(payload, split_features)
             split_reports[camera] = {
                 key: report[key]
                 for key in ("input_local_track_count", "output_local_track_count", "tracks_split_count")
@@ -466,13 +515,16 @@ def associate_global_tracks_reid(
         ("left", left_detections, left_video, alignment.left_start_frame),
         ("right", right_detections, right_video, alignment.right_start_frame),
     ):
-        features = _collect_features(
-            _track_boxes(payload),
-            Path(video),
-            stride=int(cfg["stride"]),
-            min_valid_fraction=float(cfg["min_valid_fraction"]),
-            featurizer=merge_featurizer,
-        )
+        features = reusable_features.get(camera)
+        if features is None:
+            features = _collect_features(
+                _track_boxes(payload),
+                Path(video),
+                stride=int(cfg["stride"]),
+                min_valid_fraction=float(cfg["min_valid_fraction"]),
+                featurizer=merge_featurizer,
+            )
+            feature_extraction_passes += 1
         camera_records, leftovers = _records_from_payload(
             payload,
             camera=camera,
@@ -512,9 +564,14 @@ def associate_global_tracks_reid(
         min_cooccurrence_frames=int(cfg["geometry_link_min_cooccurrence_frames"]),
         field_distance_max_m=float(cfg["geometry_link_field_distance_max_m"]),
         appearance_veto_distance=float(cfg["geometry_link_appearance_veto_distance"]),
+        near_best_margin_m=float(cfg["geometry_link_near_best_margin_m"]),
     )
     pairs = sorted(pairs + goal_zone_pairs + geometry_pairs, key=lambda row: row[0])
-    labels = _merge_clusters(records, pairs)
+    labels = _merge_clusters(
+        records,
+        pairs,
+        same_camera_overlap_tolerance_frames=int(cfg["same_camera_overlap_tolerance_frames"]),
+    )
 
     clusters: Dict[int, Dict[str, List[TrackRecord]]] = defaultdict(lambda: defaultdict(list))
     left_to_global: Dict[int, int] = {}
@@ -572,6 +629,7 @@ def associate_global_tracks_reid(
         "physics_rejected_pair_count": int(physics_rejected_pairs),
         "goal_zone_link_pair_count": int(len(goal_zone_pairs)),
         "geometry_link_pair_count": int(len(geometry_pairs)),
+        "feature_extraction_passes": int(feature_extraction_passes),
         "unlinked_twin_count": _count_unlinked_twins(left_detections, right_detections, alignment),
         "teleport_event_count": _count_teleport_events(clusters),
         "settings": {key: cfg[key] for key in sorted(DEFAULT_IDENTITY_CONFIG)},

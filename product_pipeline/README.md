@@ -149,6 +149,7 @@ Optional additive flags:
 - `--skip-team-detection`
 - `--identity-mode reid`
 - `--identity-split-feature osnet` (experimental; keeps `torso` as the default)
+- `--identity-split-change-threshold 0.30` (experimental; configured default is `0.35`)
 
 If `--team-seeds` is not provided, the canonical run skips team identification entirely. It does not silently fall back to the older unsupervised jersey-color clustering path.
 

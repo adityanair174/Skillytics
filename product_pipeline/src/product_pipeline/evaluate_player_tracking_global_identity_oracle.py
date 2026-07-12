@@ -327,6 +327,9 @@ def evaluate_global_identity_oracle(
         "baseline": baseline,
         "oracle": oracle,
         "gt_rows": gt_rows,
+        # Full mapping is intentionally retained for failure decomposition. The previous
+        # impure-only head hid pure fragments that were merged into the wrong cluster.
+        "local_track_assignments": purity_rows,
         "impure_local_tracks_head": impure_rows[: int(top_impure_tracks)],
         "clips": clip_rows,
     }

@@ -28,12 +28,14 @@ def test_run_game_cli_can_opt_into_osnet_splitter() -> None:
             "--output-dir", "output",
             "--identity-mode", "reid",
             "--identity-split-feature", "osnet",
+            "--identity-split-change-threshold", "0.30",
         ]
     )
     settings = _resolve_settings(args, {"identity": {"split_feature": "torso"}})
 
     assert settings["identity_mode"] == "reid"
     assert settings["identity"]["split_feature"] == "osnet"
+    assert settings["identity"]["split_change_threshold"] == 0.30
 
 RED_BBOX = [10.0, 50.0, 60.0, 170.0]
 BLUE_BBOX = [200.0, 50.0, 250.0, 170.0]
@@ -166,6 +168,8 @@ def test_reid_association_merges_fragments_and_cross_camera(tmp_path: Path) -> N
     assert summary["mode"] == "reid"
     assert summary["global_identity_count"] == len(rows)
     assert summary["merge_cluster_count"] == 2
+    # Same split/merge feature: one extraction per camera, not two passes per camera.
+    assert summary["feature_extraction_passes"] == 2
 
 
 def test_load_reused_detections_strips_stale_fields(tmp_path: Path) -> None:
@@ -302,6 +306,68 @@ def test_geometry_strong_pairs_link_cross_view_twins() -> None:
         field_distance_max_m=1.0, appearance_veto_distance=0.75,
     )
     assert pairs == []
+
+
+def test_geometry_strong_pairs_recovers_near_best_sequential_fragments() -> None:
+    from product_pipeline.associate_global_reid import _geometry_strong_pairs
+    from product_pipeline.merge_player_tracklets_reid import TrackRecord
+
+    embedding = np.asarray([1.0, 0.0], dtype=np.float32)
+
+    def _record(camera, local_id, frames, xy):
+        frames = set(frames)
+        return TrackRecord(
+            key=(camera, local_id), clip_id=camera, camera=camera,
+            frames=frames, start_frame=min(frames), end_frame=max(frames),
+            embedding=embedding, field_xy_by_frame={f: xy for f in frames},
+            detection_count=len(frames),
+        )
+
+    left = _record("left", 1, range(0, 200), (10.0, 8.0))
+    right_early = _record("right", 2, range(0, 100), (10.50, 8.0))
+    right_late = _record("right", 3, range(100, 200), (10.58, 8.0))
+    records = [left, right_early, right_late]
+
+    strict = _geometry_strong_pairs(
+        records,
+        min_cooccurrence_frames=50,
+        field_distance_max_m=1.0,
+        appearance_veto_distance=0.75,
+    )
+    recovered = _geometry_strong_pairs(
+        records,
+        min_cooccurrence_frames=50,
+        field_distance_max_m=1.0,
+        appearance_veto_distance=0.75,
+        near_best_margin_m=0.15,
+    )
+
+    assert len(strict) == 1
+    assert {(i, j) for _cost, i, j in recovered} == {(0, 1), (0, 2)}
+
+
+def test_remap_features_after_split_reuses_samples_on_segment_ids() -> None:
+    from product_pipeline.associate_global_reid import _remap_features_after_split
+
+    feature_a = np.asarray([1.0, 0.0], dtype=np.float32)
+    feature_b = np.asarray([0.0, 1.0], dtype=np.float32)
+    payload = {
+        "frames": [
+            {
+                "frame_index": 3,
+                "tracks": [{"class_name": "person", "source_local_track_id": 7, "local_track_id": 20}],
+            },
+            {
+                "frame_index": 9,
+                "tracks": [{"class_name": "person", "source_local_track_id": 7, "local_track_id": 21}],
+            },
+        ]
+    }
+
+    remapped = _remap_features_after_split(payload, {7: [(3, feature_a), (9, feature_b)]})
+
+    assert remapped[20] == [(3, feature_a)]
+    assert remapped[21] == [(9, feature_b)]
 
 
 def test_count_unlinked_twins_flags_sustained_colocated_pairs() -> None:

@@ -293,6 +293,8 @@ def _candidate_pairs(
 def _merge_clusters(
     records: Sequence[TrackRecord],
     pairs: Sequence[Tuple[float, int, int]],
+    *,
+    same_camera_overlap_tolerance_frames: int = 0,
 ) -> List[int]:
     parent = list(range(len(records)))
     clusters: Dict[int, _Cluster] = {}
@@ -310,10 +312,13 @@ def _merge_clusters(
         if ri == rj:
             continue
         ci, cj = clusters[ri], clusters[rj]
-        # reject merge if it would put two same-camera tracks at the same time in one cluster.
+        # Reject a merge if it would put two same-camera tracks at the same time in one
+        # cluster. A tiny tolerance can admit tracker handoffs whose old/new ids coexist
+        # for one boundary frame, while sustained overlaps remain a hard contradiction.
         conflict = False
         for camera, frames in cj.frames_by_camera.items():
-            if camera in ci.frames_by_camera and (ci.frames_by_camera[camera] & frames):
+            overlap = ci.frames_by_camera.get(camera, set()) & frames
+            if len(overlap) > int(same_camera_overlap_tolerance_frames):
                 conflict = True
                 break
         if conflict:
