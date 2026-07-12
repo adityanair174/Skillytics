@@ -246,6 +246,16 @@ def build_parser() -> argparse.ArgumentParser:
         default="geometry",
         help="Global identity association: geometry (mutual-best field distance) or reid (de-cross split + OSNet appearance merge).",
     )
+    parser.add_argument(
+        "--identity-split-feature",
+        choices=["torso", "cnn", "osnet"],
+        default=None,
+        help=(
+            "Optional de-crossing feature override for --identity-mode reid. "
+            "The measured production default remains torso; osnet is an experimental "
+            "same-team crossing improvement."
+        ),
+    )
     parser.add_argument("--team-seeds", type=Path, default=None, help="Seed JSON for Team A / Team B identification.")
     parser.add_argument("--skip-team-detection", action="store_true", help="Skip jersey color team detection.")
 
@@ -268,6 +278,10 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         if args.max_speed_mps is not None
         else float(dist_cfg.get("max_speed_mps", 11.0))
     )
+    identity_cfg = merge_identity_config(cfg.get("identity", {}))
+    identity_split_feature = getattr(args, "identity_split_feature", None)
+    if identity_split_feature is not None:
+        identity_cfg["split_feature"] = str(identity_split_feature)
 
     return {
         "model_name": args.model_name or cfg.get("model_name", "rfdetr-large"),
@@ -286,7 +300,7 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         if args.assoc_min_matches is not None
         else int(assoc_cfg.get("min_matches", 3)),
         "identity_mode": str(getattr(args, "identity_mode", "geometry")),
-        "identity": merge_identity_config(cfg.get("identity", {})),
+        "identity": identity_cfg,
         "min_step_m": args.min_step_m if args.min_step_m is not None else float(dist_cfg.get("min_step_m", 0.03)),
         "max_speed_mps": max_speed_mps,
         "gap_fill_max_frames": args.gap_fill_max_frames

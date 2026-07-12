@@ -64,12 +64,19 @@ class _OsnetFeaturizer:
     ) -> None:
         import torch
         from huggingface_hub import hf_hub_download
+        from huggingface_hub.errors import LocalEntryNotFoundError
 
         from product_pipeline.vendor.osnet import osnet_ibn_x1_0
 
         self._torch = torch
         torch.set_num_threads(int(num_threads))
-        weight_path = hf_hub_download(repo, weight_file)
+        # Product runs are offline-first. Avoid a network HEAD request when the
+        # validated checkpoint is already cached; fall back to the normal
+        # downloader only for a first-time setup.
+        try:
+            weight_path = hf_hub_download(repo, weight_file, local_files_only=True)
+        except LocalEntryNotFoundError:
+            weight_path = hf_hub_download(repo, weight_file)
         model = osnet_ibn_x1_0(num_classes=_OSNET_NUM_CLASSES, pretrained=False, loss="softmax")
         state = torch.load(weight_path, map_location="cpu")
         if isinstance(state, dict) and "state_dict" in state:

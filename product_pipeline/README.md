@@ -147,6 +147,8 @@ Optional additive flags:
 - `--ball-proximity-m`
 - `--team-seeds`
 - `--skip-team-detection`
+- `--identity-mode reid`
+- `--identity-split-feature osnet` (experimental; keeps `torso` as the default)
 
 If `--team-seeds` is not provided, the canonical run skips team identification entirely. It does not silently fall back to the older unsupervised jersey-color clustering path.
 

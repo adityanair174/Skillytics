@@ -15,6 +15,26 @@ from product_pipeline.associate_global_reid import (
 )
 from product_pipeline.io_models import AlignmentPlan
 
+
+def test_run_game_cli_can_opt_into_osnet_splitter() -> None:
+    from product_pipeline.run_game import _resolve_settings, build_parser
+
+    args = build_parser().parse_args(
+        [
+            "--left-video", "left.mp4",
+            "--right-video", "right.mp4",
+            "--calibration-points", "calibration.yaml",
+            "--field-spec", "field.yaml",
+            "--output-dir", "output",
+            "--identity-mode", "reid",
+            "--identity-split-feature", "osnet",
+        ]
+    )
+    settings = _resolve_settings(args, {"identity": {"split_feature": "torso"}})
+
+    assert settings["identity_mode"] == "reid"
+    assert settings["identity"]["split_feature"] == "osnet"
+
 RED_BBOX = [10.0, 50.0, 60.0, 170.0]
 BLUE_BBOX = [200.0, 50.0, 250.0, 170.0]
 RIGHT_RED_BBOX = [100.0, 60.0, 150.0, 180.0]
