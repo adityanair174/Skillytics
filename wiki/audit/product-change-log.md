@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-07-12
+updated: 2026-07-13
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -21,6 +21,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-07-13] player-tracking-duplicate-fragments | Conservative duplicate-track suppression
+
+- change_type: `product`
+- summary: Added conservative duplicate person-track suppression inside the opt-in ReID path. It removes only short tracks that coexist with a much longer track for most of their lifetime and repeatedly describe a contained box at the same field position; sustained crossing tracks are preserved. On independent QF1, it removed one duplicate track per camera (37 detections), reduced runtime identities from 16 to 15, and changed the rendered continuity gate from fail to pass with 1.0 mean/worst presence, zero gaps, and zero teleports. The reviewed surface contains 12 players and three explicit non-players. On labeled game4, the change is non-regressive: global IDF1 0.896, 26 switches, 2/165 conflicts, and oracle IDF1 0.964 remain unchanged. ReID remains opt-in pending independent QF1 identity labels.
+- affected_areas: [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [global ReID v2 A/B](../../docs/agent-playbooks/global-reid-v2-2026-07-12.md), [associate_global_reid.py](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [test_associate_global_reid.py](../../product_pipeline/tests/test_associate_global_reid.py)
 
 ## [2026-07-12] player-tracking-osnet-decross | Opt-in OSNet de-crossing for global ReID
 

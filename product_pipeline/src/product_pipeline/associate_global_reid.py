@@ -51,6 +51,18 @@ from .split_player_impure_tracklets import (
 )
 
 DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
+    # RF-DETR occasionally emits a short, contained second box on one player.
+    # ByteTrack then gives that duplicate its own short-lived id. Remove only
+    # fragments that overlap a much longer track for most of their lifetime;
+    # ordinary player crossings have two sustained tracks and are preserved.
+    "duplicate_suppression_enabled": True,
+    "duplicate_suppression_max_track_frames": 30,
+    "duplicate_suppression_min_long_short_ratio": 4.0,
+    "duplicate_suppression_min_cooccurrence_frames": 3,
+    "duplicate_suppression_min_overlap_ratio": 0.5,
+    "duplicate_suppression_bbox_ioa_min": 0.45,
+    "duplicate_suppression_field_distance_max_m": 0.75,
+    "duplicate_suppression_min_close_ratio": 0.4,
     "split_enabled": True,
     "split_feature": "torso",
     "split_change_threshold": 0.35,
@@ -98,6 +110,130 @@ def merge_identity_config(config: Dict[str, Any] | None) -> Dict[str, Any]:
         if value is not None:
             merged[key] = value
     return merged
+
+
+def _bbox_intersection_over_smaller(box_a: List[float], box_b: List[float]) -> float:
+    ax1, ay1, ax2, ay2 = (float(value) for value in box_a)
+    bx1, by1, bx2, by2 = (float(value) for value in box_b)
+    intersection_w = max(0.0, min(ax2, bx2) - max(ax1, bx1))
+    intersection_h = max(0.0, min(ay2, by2) - max(ay1, by1))
+    intersection = intersection_w * intersection_h
+    area_a = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
+    area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
+    smaller = min(area_a, area_b)
+    return float(intersection / smaller) if smaller > 0.0 else 0.0
+
+
+def _suppress_duplicate_person_track_fragments(
+    payload: Dict[str, Any],
+    *,
+    max_track_frames: int,
+    min_long_short_ratio: float,
+    min_cooccurrence_frames: int,
+    min_overlap_ratio: float,
+    bbox_ioa_min: float,
+    field_distance_max_m: float,
+    min_close_ratio: float,
+) -> Dict[str, Any]:
+    """Remove short duplicate-box tracks while preserving real crossings.
+
+    A fragment is suppressible only when it is much shorter than a second
+    track, coexists with that track for most of its lifetime, and repeatedly
+    describes a contained box at the same projected field position. This is a
+    detector/tracker duplicate signature, unlike an identity handoff (little
+    temporal overlap) or a crossing (two sustained tracks).
+    """
+    track_counts: Dict[int, int] = defaultdict(int)
+    pair_samples: Dict[Tuple[int, int], List[Tuple[float, float]]] = defaultdict(list)
+
+    for frame in payload.get("frames", []):
+        people: List[Dict[str, Any]] = []
+        for track in frame.get("tracks", []):
+            if str(track.get("class_name", "")).lower() != "person":
+                continue
+            local_id = int(track.get("local_track_id", -1))
+            if local_id < 0:
+                continue
+            track_counts[local_id] += 1
+            if track.get("bbox_xyxy") and track.get("field_xy_m"):
+                people.append(track)
+
+        for i, first in enumerate(people):
+            for second in people[i + 1 :]:
+                first_id = int(first["local_track_id"])
+                second_id = int(second["local_track_id"])
+                if first_id == second_id:
+                    continue
+                pair = tuple(sorted((first_id, second_id)))
+                ioa = _bbox_intersection_over_smaller(first["bbox_xyxy"], second["bbox_xyxy"])
+                field_distance = float(
+                    np.linalg.norm(
+                        np.asarray(first["field_xy_m"], dtype=np.float32)
+                        - np.asarray(second["field_xy_m"], dtype=np.float32)
+                    )
+                )
+                pair_samples[pair].append((ioa, field_distance))
+
+    suppressed: set[int] = set()
+    evidence: List[Dict[str, Any]] = []
+    for (first_id, second_id), samples in sorted(pair_samples.items()):
+        first_count = int(track_counts[first_id])
+        second_count = int(track_counts[second_id])
+        short_id, short_count, long_id, long_count = (
+            (first_id, first_count, second_id, second_count)
+            if first_count <= second_count
+            else (second_id, second_count, first_id, first_count)
+        )
+        cooccurrence = len(samples)
+        if short_id in suppressed or long_id in suppressed:
+            continue
+        if short_count > int(max_track_frames):
+            continue
+        if long_count < float(min_long_short_ratio) * max(short_count, 1):
+            continue
+        if cooccurrence < int(min_cooccurrence_frames):
+            continue
+        if cooccurrence / max(short_count, 1) < float(min_overlap_ratio):
+            continue
+        close_frames = sum(
+            1
+            for ioa, field_distance in samples
+            if ioa >= float(bbox_ioa_min) and field_distance <= float(field_distance_max_m)
+        )
+        if close_frames / cooccurrence < float(min_close_ratio):
+            continue
+        suppressed.add(int(short_id))
+        evidence.append(
+            {
+                "suppressed_local_track_id": int(short_id),
+                "kept_local_track_id": int(long_id),
+                "suppressed_frames": int(short_count),
+                "kept_frames": int(long_count),
+                "cooccurrence_frames": int(cooccurrence),
+                "close_overlap_frames": int(close_frames),
+            }
+        )
+
+    removed_detections = 0
+    if suppressed:
+        for frame in payload.get("frames", []):
+            retained = []
+            for track in frame.get("tracks", []):
+                is_suppressed = (
+                    str(track.get("class_name", "")).lower() == "person"
+                    and int(track.get("local_track_id", -1)) in suppressed
+                )
+                if is_suppressed:
+                    removed_detections += 1
+                else:
+                    retained.append(track)
+            frame["tracks"] = retained
+
+    return {
+        "suppressed_track_count": int(len(suppressed)),
+        "suppressed_detection_count": int(removed_detections),
+        "pairs": evidence,
+    }
 
 
 def _records_from_payload(
@@ -377,14 +513,18 @@ def _count_teleport_events(
 ) -> int:
     events = 0
     for by_camera in clusters.values():
-        positions: Dict[int, Tuple[float, float]] = {}
         for members in by_camera.values():
+            # Never splice raw positions from different cameras here. Their
+            # calibration residuals and overlapping frame keys can manufacture
+            # jumps depending on dictionary insertion order. Cross-camera
+            # continuity is evaluated on the fused product timeline instead.
+            positions: Dict[int, Tuple[float, float]] = {}
             for record in members:
                 positions.update(record.field_xy_by_frame)
-        ordered = sorted(positions.items())
-        for (fa, (ax, ay)), (fb, (bx, by)) in zip(ordered, ordered[1:]):
-            if 0 < fb - fa <= window_frames and float(np.hypot(bx - ax, by - ay)) > distance_m:
-                events += 1
+            ordered = sorted(positions.items())
+            for (fa, (ax, ay)), (fb, (bx, by)) in zip(ordered, ordered[1:]):
+                if 0 < fb - fa <= window_frames and float(np.hypot(bx - ax, by - ay)) > distance_m:
+                    events += 1
     return events
 
 
@@ -461,6 +601,26 @@ def associate_global_tracks_reid(
     and `global_player_id` is annotated on every person track.
     """
     cfg = merge_identity_config(config)
+
+    duplicate_suppression: Dict[str, Any] = {}
+    for camera, payload in (("left", left_detections), ("right", right_detections)):
+        if bool(cfg["duplicate_suppression_enabled"]):
+            duplicate_suppression[camera] = _suppress_duplicate_person_track_fragments(
+                payload,
+                max_track_frames=int(cfg["duplicate_suppression_max_track_frames"]),
+                min_long_short_ratio=float(cfg["duplicate_suppression_min_long_short_ratio"]),
+                min_cooccurrence_frames=int(cfg["duplicate_suppression_min_cooccurrence_frames"]),
+                min_overlap_ratio=float(cfg["duplicate_suppression_min_overlap_ratio"]),
+                bbox_ioa_min=float(cfg["duplicate_suppression_bbox_ioa_min"]),
+                field_distance_max_m=float(cfg["duplicate_suppression_field_distance_max_m"]),
+                min_close_ratio=float(cfg["duplicate_suppression_min_close_ratio"]),
+            )
+        else:
+            duplicate_suppression[camera] = {
+                "suppressed_track_count": 0,
+                "suppressed_detection_count": 0,
+                "pairs": [],
+            }
 
     split_reports: Dict[str, Any] = {}
     reusable_features: Dict[str, Dict[int, List[Tuple[int, np.ndarray]]]] = {}
@@ -620,6 +780,7 @@ def associate_global_tracks_reid(
     merged_track_count = len(records)
     identity_summary = {
         "mode": "reid",
+        "duplicate_suppression": duplicate_suppression,
         "split": split_reports,
         "merge_input_track_count": int(merged_track_count),
         "merge_cluster_count": int(len(clusters)),

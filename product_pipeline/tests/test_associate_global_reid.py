@@ -120,6 +120,69 @@ def test_merge_identity_config_defaults_and_overrides() -> None:
     assert cfg["merge_feature"] == "osnet"
 
 
+def test_duplicate_fragment_suppression_removes_contained_short_track() -> None:
+    from product_pipeline.associate_global_reid import _suppress_duplicate_person_track_fragments
+
+    frames = []
+    for frame_index in range(40):
+        tracks = [_track(1, [10.0, 20.0, 60.0, 160.0], (8.0, 6.0))]
+        if frame_index < 8:
+            tracks.append(_track(9, [25.0, 45.0, 59.0, 160.0], (8.2, 6.1)))
+        frames.append({"frame_index": frame_index, "tracks": tracks})
+    payload = {"frames": frames}
+
+    report = _suppress_duplicate_person_track_fragments(
+        payload,
+        max_track_frames=30,
+        min_long_short_ratio=4.0,
+        min_cooccurrence_frames=3,
+        min_overlap_ratio=0.5,
+        bbox_ioa_min=0.45,
+        field_distance_max_m=0.75,
+        min_close_ratio=0.4,
+    )
+
+    assert report["suppressed_track_count"] == 1
+    assert report["suppressed_detection_count"] == 8
+    assert report["pairs"][0]["suppressed_local_track_id"] == 9
+    assert all(
+        track["local_track_id"] != 9
+        for frame in payload["frames"]
+        for track in frame["tracks"]
+    )
+
+
+def test_duplicate_fragment_suppression_preserves_two_sustained_crossing_tracks() -> None:
+    from product_pipeline.associate_global_reid import _suppress_duplicate_person_track_fragments
+
+    payload = {
+        "frames": [
+            {
+                "frame_index": frame_index,
+                "tracks": [
+                    _track(1, [10.0, 20.0, 60.0, 160.0], (8.0, 6.0)),
+                    _track(2, [25.0, 30.0, 70.0, 160.0], (8.3, 6.2)),
+                ],
+            }
+            for frame_index in range(40)
+        ]
+    }
+
+    report = _suppress_duplicate_person_track_fragments(
+        payload,
+        max_track_frames=30,
+        min_long_short_ratio=4.0,
+        min_cooccurrence_frames=3,
+        min_overlap_ratio=0.5,
+        bbox_ioa_min=0.45,
+        field_distance_max_m=0.75,
+        min_close_ratio=0.4,
+    )
+
+    assert report["suppressed_track_count"] == 0
+    assert all(len(frame["tracks"]) == 2 for frame in payload["frames"])
+
+
 def test_reid_association_merges_fragments_and_cross_camera(tmp_path: Path) -> None:
     left_detections, left_video = _build_left(tmp_path)
     right_detections, right_video = _build_right(tmp_path)
@@ -396,3 +459,41 @@ def test_count_unlinked_twins_flags_sustained_colocated_pairs() -> None:
     # Shared gid -> linked, no twin.
     twins = _count_unlinked_twins(_detections("left", 4, (10.0, 8.0)), _detections("right", 4, (10.4, 8.2)), alignment)
     assert twins == 0
+
+
+def test_teleport_diagnostic_does_not_splice_raw_camera_positions() -> None:
+    from product_pipeline.associate_global_reid import _count_teleport_events
+    from product_pipeline.merge_player_tracklets_reid import TrackRecord
+
+    def _record(camera: str, local_id: int, frame: int, xy: tuple[float, float]) -> TrackRecord:
+        return TrackRecord(
+            key=(camera, local_id),
+            clip_id=camera,
+            camera=camera,
+            frames={frame},
+            start_frame=frame,
+            end_frame=frame,
+            embedding=None,
+            field_xy_by_frame={frame: xy},
+            detection_count=1,
+        )
+
+    # A large left/right calibration disagreement is not a temporal teleport.
+    cross_camera = {
+        1: {
+            "left": [_record("left", 1, 10, (2.0, 2.0))],
+            "right": [_record("right", 2, 11, (20.0, 20.0))],
+        }
+    }
+    assert _count_teleport_events(cross_camera) == 0
+
+    # A same-camera fragment boundary with the same jump remains diagnostic.
+    same_camera = {
+        1: {
+            "left": [
+                _record("left", 1, 10, (2.0, 2.0)),
+                _record("left", 2, 11, (20.0, 20.0)),
+            ]
+        }
+    }
+    assert _count_teleport_events(same_camera) == 1

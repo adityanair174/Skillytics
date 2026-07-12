@@ -151,6 +151,11 @@ Optional additive flags:
 - `--identity-split-feature osnet` (experimental; keeps `torso` as the default)
 - `--identity-split-change-threshold 0.30` (experimental; configured default is `0.35`)
 
+The opt-in ReID path also suppresses short duplicate-box fragments when they coexist with a
+much longer track at the same image/field position. The thresholds deliberately preserve
+sustained overlapping tracks during real player crossings. Suppressed track IDs, frame
+counts, and evidence are recorded under `run_manifest.json -> identity.duplicate_suppression`.
+
 If `--team-seeds` is not provided, the canonical run skips team identification entirely. It does not silently fall back to the older unsupervised jersey-color clustering path.
 
 ## Skillytics Brain V1
