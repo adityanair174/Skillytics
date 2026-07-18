@@ -6,6 +6,8 @@ import { mountTerritoryHero } from './modules/territory.js';
 import { initGlass } from './modules/glass.js';
 import { initReveals } from './modules/reveals.js';
 import { initNav } from './modules/nav.js';
+import { initScroll } from './modules/scroll.js';
+import { mountWorkrate } from './modules/workrate.js';
 
 function formatFrame(frame) {
   return `FRAME ${String(frame).padStart(4, '0')}`;
@@ -110,10 +112,20 @@ function initProofTabs() {
   });
 }
 
+async function initWorkrateCard() {
+  const canvas = document.querySelector('[data-workrate]');
+  if (!canvas) return;
+  const ok = await mountWorkrate(canvas, '/data/player_portrait.json');
+  const badge = document.querySelector('[data-workrate-badge]');
+  if (ok && badge) badge.textContent = 'REAL DATA · 90S CLIP';
+}
+
 initNav();
 initGlass();
 initReveals();
+initScroll();
 initHeroScene();
 initDemoScene();
+initWorkrateCard();
 initLeaders();
 initProofTabs();

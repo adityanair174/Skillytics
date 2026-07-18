@@ -1623,3 +1623,35 @@ summary:focus-visible {
     animation: none;
   }
 }
+
+/* ------------------------- Scroll choreography -------------------------- */
+
+.atmosphere__layer {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+
+.scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.scroll-progress i {
+  display: block;
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, var(--lime), var(--teal) 60%, var(--cyan));
+  box-shadow: 0 0 12px rgba(200, 255, 77, 0.55);
+}
+
+canvas.bento__heat {
+  width: 100%;
+  aspect-ratio: 300 / 190;
+}

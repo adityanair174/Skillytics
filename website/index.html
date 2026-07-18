@@ -49,11 +49,13 @@
       </defs>
     </svg>
 
+    <div class="scroll-progress" aria-hidden="true"><i></i></div>
+
     <div class="atmosphere" aria-hidden="true">
       <div class="atmosphere__base"></div>
-      <div class="atmosphere__orb atmosphere__orb--lime"></div>
-      <div class="atmosphere__orb atmosphere__orb--cyan"></div>
-      <div class="atmosphere__orb atmosphere__orb--violet"></div>
+      <div class="atmosphere__layer" data-depth="-260"><div class="atmosphere__orb atmosphere__orb--lime"></div></div>
+      <div class="atmosphere__layer" data-depth="210"><div class="atmosphere__orb atmosphere__orb--cyan"></div></div>
+      <div class="atmosphere__layer" data-depth="-150"><div class="atmosphere__orb atmosphere__orb--violet"></div></div>
       <svg class="atmosphere__pitch" viewBox="0 0 1050 680" preserveAspectRatio="xMidYMid slice">
         <g fill="none" stroke="currentColor" stroke-width="2">
           <rect x="25" y="25" width="1000" height="630" rx="6" />
@@ -377,31 +379,13 @@
                   <span class="bento__kicker">Heatmap</span>
                   <h3>Where you really played.</h3>
                 </div>
-                <span class="bento__badge mono">FIELD SPACE</span>
+                <span class="bento__badge mono" data-workrate-badge>FIELD SPACE</span>
               </div>
               <p>
                 Your positional footprint across the whole match — built from every tracked frame,
                 not a guess.
               </p>
-              <svg class="bento__heat" viewBox="0 0 300 190" aria-hidden="true">
-                <defs>
-                  <radialGradient id="heat-a" cx="50%" cy="50%" r="50%">
-                    <stop offset="0%" stop-color="#e9ff70" stop-opacity="0.95" />
-                    <stop offset="45%" stop-color="#c8ff4d" stop-opacity="0.5" />
-                    <stop offset="100%" stop-color="#0e8f6f" stop-opacity="0" />
-                  </radialGradient>
-                  <radialGradient id="heat-b" cx="50%" cy="50%" r="50%">
-                    <stop offset="0%" stop-color="#4de8ff" stop-opacity="0.8" />
-                    <stop offset="100%" stop-color="#0b5e78" stop-opacity="0" />
-                  </radialGradient>
-                </defs>
-                <rect x="6" y="6" width="288" height="178" rx="8" fill="none" stroke="rgba(233,255,244,0.18)" stroke-width="1.5" />
-                <line x1="150" y1="6" x2="150" y2="184" stroke="rgba(233,255,244,0.18)" stroke-width="1.5" />
-                <circle cx="150" cy="95" r="26" fill="none" stroke="rgba(233,255,244,0.18)" stroke-width="1.5" />
-                <ellipse cx="105" cy="80" rx="72" ry="52" fill="url(#heat-a)" />
-                <ellipse cx="170" cy="125" rx="60" ry="44" fill="url(#heat-a)" opacity="0.75" />
-                <ellipse cx="215" cy="70" rx="48" ry="38" fill="url(#heat-b)" />
-              </svg>
+              <canvas class="bento__heat" data-workrate aria-label="Real player heatmap and sprint map from a tracked match clip"></canvas>
             </article>
 
             <article class="bento__card glass glass--lens" data-glass data-reveal>
