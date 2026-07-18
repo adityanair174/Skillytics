@@ -2,6 +2,7 @@ import './styles/main.css';
 
 import { siteData } from './modules/site-data.js';
 import { PitchScene } from './modules/pitch.js';
+import { mountTerritoryHero } from './modules/territory.js';
 import { initGlass } from './modules/glass.js';
 import { initReveals } from './modules/reveals.js';
 import { initNav } from './modules/nav.js';
@@ -10,10 +11,24 @@ function formatFrame(frame) {
   return `FRAME ${String(frame).padStart(4, '0')}`;
 }
 
-function initHeroScene() {
+function formatTerritory({ time, territoryA }) {
+  const a = Math.round(territoryA * 100);
+  const mm = Math.floor(time / 60);
+  const ss = String(Math.floor(time % 60)).padStart(2, '0');
+  return `TERRITORY ${a}–${100 - a} · ${mm}:${ss}`;
+}
+
+async function initHeroScene() {
   const canvas = document.querySelector('[data-hero-pitch]');
   if (!canvas) return;
   const readout = document.querySelector('[data-frame-readout]');
+  const scene = await mountTerritoryHero(canvas, '/data/territory_hero.json', {
+    onFrame: (frame) => {
+      if (readout) readout.textContent = formatTerritory(frame);
+    },
+  });
+  if (scene) return;
+  // Fallback: synthetic replay if the exported portrait data is unavailable.
   new PitchScene(canvas, siteData.timeline, {
     mode: 'live',
     onFrame: (frame) => {

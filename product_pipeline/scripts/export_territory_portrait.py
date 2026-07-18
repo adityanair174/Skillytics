@@ -125,7 +125,12 @@ def _interpolate_ball(ball_rows, frame_indices, fps: float):
     return out
 
 
-def build_portrait(run_dir: Path) -> dict:
+def build_portrait(
+    run_dir: Path,
+    *,
+    kf_hz: float = KEYFRAME_HZ,
+    grid_cell_m: float = GRID_CELL_M,
+) -> dict:
     manifest = _load_json(run_dir / "run_manifest.json")
     field = manifest.get("field") or {}
     length_m = float(field.get("length_m", 37.25))
@@ -142,15 +147,15 @@ def build_portrait(run_dir: Path) -> dict:
 
     n_frames = max(int(f.get("aligned_frame_index", 0)) for f in frames) + 1
     duration_s = n_frames / fps
-    n_kf = max(2, int(math.floor(duration_s * KEYFRAME_HZ)))
+    n_kf = max(2, int(math.floor(duration_s * kf_hz)))
     frame_indices = [
-        min(n_frames - 1, int(round(i / KEYFRAME_HZ * fps))) for i in range(n_kf)
+        min(n_frames - 1, int(round(i / kf_hz * fps))) for i in range(n_kf)
     ]
 
-    nx = int(math.ceil(length_m / GRID_CELL_M))
-    ny = int(math.ceil(width_m / GRID_CELL_M))
-    cell_xs = (np.arange(nx) + 0.5) * GRID_CELL_M
-    cell_ys = (np.arange(ny) + 0.5) * GRID_CELL_M
+    nx = int(math.ceil(length_m / grid_cell_m))
+    ny = int(math.ceil(width_m / grid_cell_m))
+    cell_xs = (np.arange(nx) + 0.5) * grid_cell_m
+    cell_ys = (np.arange(ny) + 0.5) * grid_cell_m
     grid_x, grid_y = np.meshgrid(cell_xs, cell_ys)  # shape (ny, nx)
 
     kf_players = _collect_keyframe_players(frames, frame_indices)
@@ -166,7 +171,7 @@ def build_portrait(run_dir: Path) -> dict:
         control[i] = (infl_a - infl_b) / (total + 1e-6)
         density[i] = np.clip(total / DENSITY_FULL_ALPHA, 0.0, 1.0)
 
-    sigma_kf = TEMPORAL_SIGMA_S * KEYFRAME_HZ
+    sigma_kf = TEMPORAL_SIGMA_S * kf_hz
     control = _gaussian_smooth_time(control, sigma_kf)
     density = _gaussian_smooth_time(density, sigma_kf)
 
@@ -192,7 +197,7 @@ def build_portrait(run_dir: Path) -> dict:
         ball_term[i] = last
     momentum = 0.65 * territory_term / (np.abs(territory_term).max() + 1e-9) + 0.35 * ball_term
     momentum = _gaussian_smooth_time(
-        momentum.reshape(-1, 1), MOMENTUM_SIGMA_S * KEYFRAME_HZ
+        momentum.reshape(-1, 1), MOMENTUM_SIGMA_S * kf_hz
     ).reshape(-1)
     momentum = np.clip(momentum / (np.abs(momentum).max() + 1e-9), -1.0, 1.0)
 
@@ -254,10 +259,10 @@ def build_portrait(run_dir: Path) -> dict:
         "meta": {
             "run": run_dir.name,
             "field": {"length_m": length_m, "width_m": width_m},
-            "kf_hz": KEYFRAME_HZ,
+            "kf_hz": kf_hz,
             "n_kf": n_kf,
             "duration_s": round(duration_s, 2),
-            "grid": {"nx": nx, "ny": ny, "cell_m": GRID_CELL_M},
+            "grid": {"nx": nx, "ny": ny, "cell_m": grid_cell_m},
             "teams": {
                 "team_a": {"label": "Team A", "color": TEAM_COLORS[TEAM_A]},
                 "team_b": {"label": "Team B", "color": TEAM_COLORS[TEAM_B]},
@@ -283,9 +288,28 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
+    parser.add_argument(
+        "--json-out",
+        type=Path,
+        default=None,
+        help="Write raw portrait JSON here (no HTML) — e.g. for the website hero",
+    )
+    parser.add_argument("--kf-hz", type=float, default=KEYFRAME_HZ)
+    parser.add_argument("--grid-cell-m", type=float, default=GRID_CELL_M)
     args = parser.parse_args()
 
-    portrait = build_portrait(args.run_dir)
+    portrait = build_portrait(
+        args.run_dir, kf_hz=args.kf_hz, grid_cell_m=args.grid_cell_m
+    )
+
+    if args.json_out is not None:
+        args.json_out.parent.mkdir(parents=True, exist_ok=True)
+        args.json_out.write_text(json.dumps(portrait, separators=(",", ":")))
+        print(
+            f"Territory portrait JSON: {args.json_out} "
+            f"({portrait['meta']['n_kf']} keyframes, {args.json_out.stat().st_size / 1e3:.0f} KB)"
+        )
+        return
 
     template_path = (
         Path(__file__).resolve().parents[1]
