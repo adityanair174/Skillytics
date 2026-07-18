@@ -78,7 +78,7 @@ data/Phone Videos (Tricks)/
 data/Turf Videos (Tricks)/
 data/datasets/
 datasets/
-models/
+/models
 product_pipeline/Markings/
 
 # Local research / legacy workspaces kept outside the canonical pipeline
