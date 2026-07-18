@@ -93,6 +93,12 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     "goal_zone_depth_m": 6.0,
     "goal_zone_link_min_dwell_ratio": 0.5,
     "goal_zone_link_field_distance_max_m": 9.0,
+    # Greedy pair unions are transitive. Recheck every co-observed cross-camera
+    # member pair before accepting a cluster union so a valid A-B edge cannot
+    # pull a simultaneous, physically distant C track into the same identity.
+    # Goal-zone records may use the separately configured relaxed keeper gate.
+    "cluster_cross_camera_distance_max_m": 2.5,
+    "cluster_cross_camera_min_cooccurrence_frames": 3,
     "geometry_link_min_cooccurrence_frames": 50,
     "geometry_link_field_distance_max_m": 1.0,
     "geometry_link_appearance_veto_distance": 0.75,
@@ -726,11 +732,35 @@ def associate_global_tracks_reid(
         appearance_veto_distance=float(cfg["geometry_link_appearance_veto_distance"]),
         near_best_margin_m=float(cfg["geometry_link_near_best_margin_m"]),
     )
-    pairs = sorted(pairs + goal_zone_pairs + geometry_pairs, key=lambda row: row[0])
+    # A record pair can be emitted by appearance, goal-zone, and geometry
+    # candidate generators. Keep its best cost so a rejected edge is counted
+    # once and cannot be retried under an identical member pair.
+    pair_cost_by_members: Dict[Tuple[int, int], float] = {}
+    for cost, i, j in pairs + goal_zone_pairs + geometry_pairs:
+        member_pair = (min(int(i), int(j)), max(int(i), int(j)))
+        pair_cost_by_members[member_pair] = min(
+            float(cost),
+            pair_cost_by_members.get(member_pair, float("inf")),
+        )
+    pairs = sorted(
+        (cost, member_pair[0], member_pair[1])
+        for member_pair, cost in pair_cost_by_members.items()
+    )
+    # Only pairs that passed the goal-zone linker's dwell, appearance, and
+    # co-occurrence rules are eligible for its relaxed 9 m keeper ceiling.
+    relaxed_goal_zone_member_pairs = {
+        (min(int(i), int(j)), max(int(i), int(j))) for _cost, i, j in goal_zone_pairs
+    }
+    merge_diagnostics: Dict[str, Any] = {}
     labels = _merge_clusters(
         records,
         pairs,
         same_camera_overlap_tolerance_frames=int(cfg["same_camera_overlap_tolerance_frames"]),
+        cross_camera_distance_max_m=float(cfg["cluster_cross_camera_distance_max_m"]),
+        cross_camera_min_cooccurrence_frames=int(cfg["cluster_cross_camera_min_cooccurrence_frames"]),
+        relaxed_cross_camera_distance_max_m=float(cfg["goal_zone_link_field_distance_max_m"]),
+        relaxed_cross_camera_member_pairs=relaxed_goal_zone_member_pairs,
+        diagnostics=merge_diagnostics,
     )
 
     clusters: Dict[int, Dict[str, List[TrackRecord]]] = defaultdict(lambda: defaultdict(list))
@@ -790,6 +820,14 @@ def associate_global_tracks_reid(
         "physics_rejected_pair_count": int(physics_rejected_pairs),
         "goal_zone_link_pair_count": int(len(goal_zone_pairs)),
         "geometry_link_pair_count": int(len(geometry_pairs)),
+        "cluster_consistency_rejected_pair_count": int(
+            merge_diagnostics.get("cross_camera_distance_rejections", 0)
+        ),
+        "max_rejected_cross_camera_median_distance_m": (
+            float(merge_diagnostics["max_rejected_cross_camera_median_distance_m"])
+            if "max_rejected_cross_camera_median_distance_m" in merge_diagnostics
+            else None
+        ),
         "feature_extraction_passes": int(feature_extraction_passes),
         "unlinked_twin_count": _count_unlinked_twins(left_detections, right_detections, alignment),
         "teleport_event_count": _count_teleport_events(clusters),

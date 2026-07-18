@@ -156,6 +156,15 @@ much longer track at the same image/field position. The thresholds deliberately 
 sustained overlapping tracks during real player crossings. Suppressed track IDs, frame
 counts, and evidence are recorded under `run_manifest.json -> identity.duplicate_suppression`.
 
+Before accepting each greedy ReID union, the pipeline also rechecks every simultaneously
+observed cross-camera member pair in the proposed cluster. A union is rejected when the
+median field-space separation exceeds 2.5 m over at least three frames; only link candidates
+that pass the goal-zone dwell, appearance, and geometry checks may use the relaxed 9 m keeper
+ceiling. This prevents a valid cross-camera edge from transitively pulling a different
+same-kit fragment into the identity.
+Rejection count and maximum rejected distance are recorded under
+`run_manifest.json -> identity`.
+
 If `--team-seeds` is not provided, the canonical run skips team identification entirely. It does not silently fall back to the older unsupervised jersey-color clustering path.
 
 ## Skillytics Brain V1

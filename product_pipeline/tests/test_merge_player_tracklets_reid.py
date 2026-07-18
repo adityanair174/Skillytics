@@ -1,5 +1,6 @@
 import numpy as np
 
+import product_pipeline.merge_player_tracklets_reid as merge_module
 from product_pipeline.merge_player_tracklets_reid import (
     TrackRecord,
     _candidate_pairs,
@@ -62,6 +63,139 @@ def test_cluster_overlap_tolerance_admits_one_frame_handoff_only():
     assert strict[0] == strict[1]
     assert strict[2] != strict[0]
     assert tolerant[0] == tolerant[1] == tolerant[2]
+
+
+def test_cluster_distance_gate_blocks_transitive_cross_camera_false_merge():
+    # Two same-camera fragments have matching appearance and do not overlap, so
+    # they can merge. Only the first is physically compatible with the long
+    # opposite-camera track; the second overlaps it while 24 m away. Without a
+    # full proposed-cluster check, the valid near edge transitively merges two
+    # simultaneous players.
+    left_near = _rec(
+        ("left", 1), "left", range(0, 40), [1.0, 0.0], field=(1.0, 1.0)
+    )
+    left_far = _rec(
+        ("left", 2), "left", range(138, 413), [1.0, 0.0], field=(25.0, 1.0)
+    )
+    right_long = _rec(
+        ("right", 3), "right", range(0, 413), [1.0, 0.0], field=(1.0, 1.0)
+    )
+    records = [left_near, left_far, right_long]
+    pairs = [(0.01, 0, 1), (0.02, 0, 2)]
+
+    # The same-camera jump is plausible under the product physics gate; cluster
+    # consistency, not an earlier speed rejection, must stop the false union.
+    from product_pipeline.associate_global_reid import _filter_physically_feasible_pairs
+
+    pairs, physics_rejections = _filter_physically_feasible_pairs(
+        pairs,
+        records,
+        max_speed_mps=9.0,
+        slack_m=2.0,
+        fps=30.0,
+        max_gap_s=12.0,
+    )
+    assert physics_rejections == 0
+
+    assert len(set(_merge_clusters(records, pairs))) == 1
+
+    diagnostics = {}
+    guarded = _merge_clusters(
+        records,
+        pairs,
+        cross_camera_distance_max_m=9.0,
+        cross_camera_min_cooccurrence_frames=3,
+        diagnostics=diagnostics,
+    )
+
+    assert guarded[0] == guarded[1]
+    assert guarded[2] != guarded[0]
+    assert diagnostics["cross_camera_distance_rejections"] == 1
+    assert diagnostics["max_rejected_cross_camera_median_distance_m"] == 24.0
+
+
+def test_cluster_distance_gate_preserves_relaxed_keeper_link():
+    left_keeper = _rec(
+        ("left", 1), "left", range(0, 100), [1.0, 0.0], field=(1.5, 14.0)
+    )
+    right_keeper = _rec(
+        ("right", 2), "right", range(0, 100), [1.0, 0.0], field=(4.5, 17.0)
+    )
+    diagnostics = {}
+
+    labels = _merge_clusters(
+        [left_keeper, right_keeper],
+        [(0.1, 0, 1)],
+        cross_camera_distance_max_m=2.5,
+        cross_camera_min_cooccurrence_frames=3,
+        relaxed_cross_camera_distance_max_m=9.0,
+        relaxed_cross_camera_member_pairs=[(0, 1)],
+        diagnostics=diagnostics,
+    )
+
+    assert labels[0] == labels[1]
+    assert diagnostics == {}
+
+
+def test_cluster_distance_gate_does_not_relax_midfield_pair():
+    left_near = _rec(
+        ("left", 1), "left", range(0, 10), [1.0, 0.0], field=(18.0, 10.0)
+    )
+    left_far = _rec(
+        ("left", 2), "left", range(20, 50), [1.0, 0.0], field=(26.0, 10.0)
+    )
+    right_long = _rec(
+        ("right", 3), "right", range(0, 50), [1.0, 0.0], field=(18.0, 10.0)
+    )
+
+    labels = _merge_clusters(
+        [left_near, left_far, right_long],
+        [(0.01, 0, 1), (0.02, 0, 2)],
+        cross_camera_distance_max_m=2.5,
+        cross_camera_min_cooccurrence_frames=3,
+        relaxed_cross_camera_distance_max_m=9.0,
+        relaxed_cross_camera_member_pairs=[],
+    )
+
+    assert labels[0] == labels[1]
+    assert labels[2] != labels[0]
+
+
+def test_merge_pack_enables_cluster_consistency_by_default(tmp_path, monkeypatch):
+    left_near = _rec(
+        ("left", 1), "left", range(0, 10), [1.0, 0.0], field=(1.0, 1.0)
+    )
+    left_far = _rec(
+        ("left", 2), "left", range(20, 50), [1.0, 0.0], field=(25.0, 1.0)
+    )
+    right_long = _rec(
+        ("right", 3), "right", range(0, 50), [1.0, 0.0], field=(1.0, 1.0)
+    )
+    records = [left_near, left_far, right_long]
+
+    monkeypatch.setattr(merge_module, "_load_manifest", lambda _path: {"clips": []})
+    monkeypatch.setattr(merge_module, "_merge_featurizer", lambda *args, **kwargs: object())
+    monkeypatch.setattr(merge_module, "_build_track_records", lambda *args, **kwargs: records)
+    monkeypatch.setattr(
+        merge_module,
+        "_candidate_pairs",
+        lambda *args, **kwargs: [(0.01, 0, 1), (0.02, 0, 2)],
+    )
+    monkeypatch.setattr(
+        merge_module,
+        "_write_reassociated",
+        lambda *args, **kwargs: {"out_manifest_json": str(tmp_path / "manifest.json")},
+    )
+
+    summary = merge_module.merge_pack(
+        tmp_path / "source.json",
+        out_dir=tmp_path / "merged",
+        repo_root=tmp_path,
+    )
+
+    assert summary["global_identity_count"] == 2
+    assert summary["cluster_consistency_rejected_pair_count"] == 1
+    assert summary["settings"]["cluster_cross_camera_distance_max_m"] == 2.5
 
 
 def test_cross_camera_same_field_merges_far_field_does_not():

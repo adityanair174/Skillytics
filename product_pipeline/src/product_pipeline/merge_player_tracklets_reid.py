@@ -11,9 +11,10 @@ rises. This tool closes that ceiling-vs-actual gap by merging tracks with:
   sits at the same field position at co-observed frames).
 
 Merging is greedy agglomerative over candidate pairs ordered by cost, with union-find that
-rejects any merge violating the same-camera temporal-overlap constraint. Each resulting
-cluster is one ``global_player_id``; reassociated detections + a candidate manifest are
-written for the standard global-identity evaluator.
+rejects any merge violating the same-camera temporal-overlap constraint or the configured
+cross-camera cluster-consistency gate. Each resulting cluster is one ``global_player_id``;
+reassociated detections + a candidate manifest are written for the standard global-identity
+evaluator.
 """
 
 from __future__ import annotations
@@ -295,6 +296,11 @@ def _merge_clusters(
     pairs: Sequence[Tuple[float, int, int]],
     *,
     same_camera_overlap_tolerance_frames: int = 0,
+    cross_camera_distance_max_m: Optional[float] = None,
+    cross_camera_min_cooccurrence_frames: int = 3,
+    relaxed_cross_camera_distance_max_m: Optional[float] = None,
+    relaxed_cross_camera_member_pairs: Optional[Sequence[Tuple[int, int]]] = None,
+    diagnostics: Optional[Dict[str, Any]] = None,
 ) -> List[int]:
     parent = list(range(len(records)))
     clusters: Dict[int, _Cluster] = {}
@@ -306,6 +312,66 @@ def _merge_clusters(
             parent[x] = parent[parent[x]]
             x = parent[x]
         return x
+
+    relaxed_member_pairs = {
+        (min(int(a), int(b)), max(int(a), int(b)))
+        for a, b in (relaxed_cross_camera_member_pairs or [])
+    }
+
+    cross_camera_distance_cache: Dict[Tuple[int, int], Optional[float]] = {}
+
+    def cross_camera_member_distance(a_index: int, b_index: int) -> Optional[float]:
+        member_pair = (min(a_index, b_index), max(a_index, b_index))
+        if member_pair in cross_camera_distance_cache:
+            return cross_camera_distance_cache[member_pair]
+        a = records[a_index]
+        b = records[b_index]
+        if a.camera == b.camera:
+            cross_camera_distance_cache[member_pair] = None
+            return None
+        shared = set(a.field_xy_by_frame) & set(b.field_xy_by_frame)
+        if len(shared) < int(cross_camera_min_cooccurrence_frames):
+            cross_camera_distance_cache[member_pair] = None
+            return None
+        distances = [
+            float(
+                np.hypot(
+                    a.field_xy_by_frame[frame][0] - b.field_xy_by_frame[frame][0],
+                    a.field_xy_by_frame[frame][1] - b.field_xy_by_frame[frame][1],
+                )
+            )
+            for frame in shared
+        ]
+        median_distance = float(np.median(distances))
+        cross_camera_distance_cache[member_pair] = median_distance
+        return median_distance
+
+    def cross_camera_distance_violation(
+        left_member_indices: Sequence[int],
+        right_member_indices: Sequence[int],
+    ) -> Optional[float]:
+        if cross_camera_distance_max_m is None:
+            return None
+        worst_median: Optional[float] = None
+        # Each existing cluster already passed this invariant. Check only new
+        # member pairs crossing the proposed union, and cache immutable record
+        # distances so rejected candidate edges remain cheap.
+        for a_index in left_member_indices:
+            for b_index in right_member_indices:
+                median_distance = cross_camera_member_distance(a_index, b_index)
+                if median_distance is None:
+                    continue
+                distance_max_m = float(cross_camera_distance_max_m)
+                member_pair = (min(a_index, b_index), max(a_index, b_index))
+                if (
+                    relaxed_cross_camera_distance_max_m is not None
+                    and member_pair in relaxed_member_pairs
+                ):
+                    distance_max_m = float(relaxed_cross_camera_distance_max_m)
+                if median_distance > distance_max_m:
+                    if worst_median is None or median_distance > worst_median:
+                        worst_median = median_distance
+        return worst_median
 
     for _cost, i, j in pairs:
         ri, rj = find(i), find(j)
@@ -322,6 +388,21 @@ def _merge_clusters(
                 conflict = True
                 break
         if conflict:
+            continue
+        # Pairwise gates alone are insufficient under transitive clustering:
+        # A can be appearance-linked to B, while only A is physically compatible
+        # with C. Validate every co-observed cross-camera member pair in the
+        # proposed union so one permissive edge cannot merge simultaneous players.
+        violation_distance = cross_camera_distance_violation(ci.members, cj.members)
+        if violation_distance is not None:
+            if diagnostics is not None:
+                diagnostics["cross_camera_distance_rejections"] = int(
+                    diagnostics.get("cross_camera_distance_rejections", 0)
+                ) + 1
+                diagnostics["max_rejected_cross_camera_median_distance_m"] = max(
+                    float(diagnostics.get("max_rejected_cross_camera_median_distance_m", 0.0)),
+                    float(violation_distance),
+                )
             continue
         parent[rj] = ri
         ci.members.extend(cj.members)
@@ -401,6 +482,8 @@ def merge_pack(
     field_distance_max_m: float = 2.5,
     appearance_weight: float = 0.6,
     min_cooccurrence_frames: int = 3,
+    cluster_cross_camera_distance_max_m: Optional[float] = None,
+    cluster_cross_camera_min_cooccurrence_frames: int = 3,
     features_cache: Optional[Dict[str, Dict[int, List[Tuple[int, np.ndarray]]]]] = None,
 ) -> Dict[str, Any]:
     manifest = _load_manifest(manifest_json)
@@ -427,7 +510,19 @@ def merge_pack(
         appearance_weight=appearance_weight,
         min_cooccurrence_frames=min_cooccurrence_frames,
     )
-    labels = _merge_clusters(records, pairs)
+    cluster_distance_max_m = (
+        float(field_distance_max_m)
+        if cluster_cross_camera_distance_max_m is None
+        else float(cluster_cross_camera_distance_max_m)
+    )
+    merge_diagnostics: Dict[str, Any] = {}
+    labels = _merge_clusters(
+        records,
+        pairs,
+        cross_camera_distance_max_m=cluster_distance_max_m,
+        cross_camera_min_cooccurrence_frames=int(cluster_cross_camera_min_cooccurrence_frames),
+        diagnostics=merge_diagnostics,
+    )
     out_dir.mkdir(parents=True, exist_ok=True)
     written = _write_reassociated(manifest, records, labels, out_dir=out_dir, repo_root=repo_root)
     summary = {
@@ -436,6 +531,14 @@ def merge_pack(
         "input_track_count": int(len(records)),
         "global_identity_count": int(len(set(labels))),
         "candidate_pair_count": int(len(pairs)),
+        "cluster_consistency_rejected_pair_count": int(
+            merge_diagnostics.get("cross_camera_distance_rejections", 0)
+        ),
+        "max_rejected_cross_camera_median_distance_m": (
+            float(merge_diagnostics["max_rejected_cross_camera_median_distance_m"])
+            if "max_rejected_cross_camera_median_distance_m" in merge_diagnostics
+            else None
+        ),
         "settings": {
             "stride": int(stride),
             "min_track_frames": int(min_track_frames),
@@ -443,6 +546,10 @@ def merge_pack(
             "field_distance_max_m": float(field_distance_max_m),
             "appearance_weight": float(appearance_weight),
             "min_cooccurrence_frames": int(min_cooccurrence_frames),
+            "cluster_cross_camera_distance_max_m": cluster_distance_max_m,
+            "cluster_cross_camera_min_cooccurrence_frames": int(
+                cluster_cross_camera_min_cooccurrence_frames
+            ),
         },
         **written,
     }
@@ -468,6 +575,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--field-distance-max-m", type=float, default=2.5)
     parser.add_argument("--appearance-weight", type=float, default=0.6)
     parser.add_argument("--min-cooccurrence-frames", type=int, default=3)
+    parser.add_argument(
+        "--cluster-cross-camera-distance-max-m",
+        type=float,
+        default=None,
+        help="Proposed-cluster consistency ceiling (defaults to --field-distance-max-m).",
+    )
+    parser.add_argument("--cluster-cross-camera-min-cooccurrence-frames", type=int, default=3)
     return parser
 
 
@@ -488,6 +602,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         field_distance_max_m=float(args.field_distance_max_m),
         appearance_weight=float(args.appearance_weight),
         min_cooccurrence_frames=int(args.min_cooccurrence_frames),
+        cluster_cross_camera_distance_max_m=args.cluster_cross_camera_distance_max_m,
+        cluster_cross_camera_min_cooccurrence_frames=int(
+            args.cluster_cross_camera_min_cooccurrence_frames
+        ),
     )
     print("== Player Tracklet ReID Merge ==")
     print(

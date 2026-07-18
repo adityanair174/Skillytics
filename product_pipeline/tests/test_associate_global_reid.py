@@ -118,6 +118,8 @@ def test_merge_identity_config_defaults_and_overrides() -> None:
     assert cfg["field_distance_max_m"] == 9.0
     assert cfg["stride"] == DEFAULT_IDENTITY_CONFIG["stride"]
     assert cfg["merge_feature"] == "osnet"
+    assert cfg["cluster_cross_camera_distance_max_m"] == 2.5
+    assert cfg["cluster_cross_camera_min_cooccurrence_frames"] == 3
 
 
 def test_duplicate_fragment_suppression_removes_contained_short_track() -> None:
@@ -231,6 +233,8 @@ def test_reid_association_merges_fragments_and_cross_camera(tmp_path: Path) -> N
     assert summary["mode"] == "reid"
     assert summary["global_identity_count"] == len(rows)
     assert summary["merge_cluster_count"] == 2
+    assert summary["cluster_consistency_rejected_pair_count"] == 0
+    assert summary["max_rejected_cross_camera_median_distance_m"] is None
     # Same split/merge feature: one extraction per camera, not two passes per camera.
     assert summary["feature_extraction_passes"] == 2
 

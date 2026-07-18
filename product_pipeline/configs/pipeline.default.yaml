@@ -54,6 +54,10 @@ identity:
   field_distance_max_m: 2.5
   appearance_weight: 0.6
   min_cooccurrence_frames: 3
+  # Prevent transitive unions from assigning simultaneous players to one ID.
+  # Verified goal-zone link candidates alone may use the relaxed keeper gate.
+  cluster_cross_camera_distance_max_m: 2.5
+  cluster_cross_camera_min_cooccurrence_frames: 3
 
 distance_metrics:
   fusion_mode: confidence_weighted
