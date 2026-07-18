@@ -150,20 +150,30 @@ Optional additive flags:
 - `--identity-mode reid`
 - `--identity-split-feature osnet` (experimental; keeps `torso` as the default)
 - `--identity-split-change-threshold 0.30` (experimental; configured default is `0.35`)
+- `--identity-handoff-overlap-trim` (experimental; disabled until identity-GT promotion)
 
 The opt-in ReID path also suppresses short duplicate-box fragments when they coexist with a
 much longer track at the same image/field position. The thresholds deliberately preserve
 sustained overlapping tracks during real player crossings. Suppressed track IDs, frame
 counts, and evidence are recorded under `run_manifest.json -> identity.duplicate_suppression`.
 
+After de-crossing, an experimental handoff refinement can remove duplicate overlap samples
+from a dying outgoing ID when an incoming ID starts with repeated image/field agreement and
+then continues. A divergent outgoing tail is preserved under a fresh local ID rather than
+dropped. Mutual-unique matching and continuation checks limit ambiguity, but the setting
+remains disabled by default pending candidate-blind identity GT. When enabled, per-camera
+evidence is recorded under `run_manifest.json -> identity.handoff_overlap_trim`.
+
 Before accepting each greedy ReID union, the pipeline also rechecks every simultaneously
-observed cross-camera member pair in the proposed cluster. A union is rejected when the
-median field-space separation exceeds 2.5 m over at least three frames; only link candidates
-that pass the goal-zone dwell, appearance, and geometry checks may use the relaxed 9 m keeper
-ceiling. This prevents a valid cross-camera edge from transitively pulling a different
-same-kit fragment into the identity.
-Rejection count and maximum rejected distance are recorded under
-`run_manifest.json -> identity`.
+observed cross-camera member pair in the proposed cluster. A union is rejected when either
+the median field-space separation exceeds 2.5 m over at least three frames, or at least 5%
+of shared samples exceed that ceiling in a run of 15 consecutive aligned frames. The latter
+catches sustained track-tail identity swaps whose overall median still looks safe. Only link
+candidates that pass the goal-zone dwell, appearance, and geometry checks may use the relaxed
+9 m keeper ceiling. This prevents a valid cross-camera edge from transitively pulling a
+different same-kit fragment into the identity.
+Candidate-union rejection count, tail-only rejection count, distinct tail-member-pair count,
+and rejected-distance/run diagnostics are recorded under `run_manifest.json -> identity`.
 
 If `--team-seeds` is not provided, the canonical run skips team identification entirely. It does not silently fall back to the older unsupervised jersey-color clustering path.
 
@@ -681,6 +691,10 @@ the canonical launcher and direct `run_game` use it without an experiment flag.
 The raw sanitized timeline remains the analytics input and debug artifact. See
 [`docs/agent-playbooks/ball-minimap-stability-2026-07-18.md`](../docs/agent-playbooks/ball-minimap-stability-2026-07-18.md)
 for the validation contract and QF1/Game4 A/B evidence.
+
+Player trails likewise expire by aligned video-frame age rather than by the number of
+intermittent observations. A 30-frame trail therefore cannot draw a solid line across a long
+identity gap even when the implied average speed is plausible.
 
 When seeded team identification succeeds, these extra fields now appear in `player_metrics.csv/json`:
 - `team_id`

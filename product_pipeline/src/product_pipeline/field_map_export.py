@@ -843,9 +843,9 @@ def export_field_map_overlay(
             if bf.get("ball_detected"):
                 ball_by_frame[int(bf.get("aligned_frame_index", -1))] = bf
 
-    track_histories: Dict[int, Dict[str, Any]] = {}
     # Store frame index with each point so "trail_frames" is an age in video
     # frames, not merely a count of intermittent detections.
+    track_histories: Dict[int, Dict[str, Any]] = {}
     ball_trail: deque[Tuple[int, int, int]] = deque(maxlen=resolved_ball_trail_frames)
     last_ball_pixel: Tuple[int, int] | None = None
     last_ball_trail_frame: int = -1
@@ -858,12 +858,15 @@ def export_field_map_overlay(
     ball_trail_resets = 0
     ball_explicit_trail_reset_frames = 0
     ball_uncertain_frames = 0
+    player_trail_points_appended = 0
+    player_trail_points_expired = 0
     ball_trail_points_appended = 0
     ball_trail_points_expired = 0
     ball_trail_reset_reasons: Counter[str] = Counter()
     ball_uncertainty_reasons: Counter[str] = Counter()
 
     for frame_i, frame in enumerate(frames):
+        aligned_idx = int(frame.get("aligned_frame_index", frame_i))
         canvas = base.copy()
         players = frame.get("players", [])
         visible_players: List[Dict[str, Any]] = []
@@ -892,7 +895,7 @@ def export_field_map_overlay(
             state = track_histories.setdefault(
                 gid,
                 {
-                    "pts": deque(maxlen=trail_frames),
+                    "pts": deque(),
                     "last_seen": -1,
                     "last_real_frame": -1,
                     "last_real_xy": None,
@@ -908,9 +911,9 @@ def export_field_map_overlay(
                 and display_max_speed_mps > 0.0
                 and previous_real_frame >= 0
                 and previous_real_xy is not None
-                and frame_i - previous_real_frame > 1
+                and aligned_idx - previous_real_frame > 1
             ):
-                dt_s = float(frame_i - previous_real_frame) / max(float(fps), 1e-6)
+                dt_s = float(aligned_idx - previous_real_frame) / max(float(fps), 1e-6)
                 dist_m = float(
                     np.linalg.norm(
                         np.asarray([float(player["x_m"]), float(player["y_m"])], dtype=np.float64)
@@ -920,9 +923,10 @@ def export_field_map_overlay(
                 if dt_s > 0.0 and (dist_m / dt_s) > float(display_max_speed_mps):
                     state["pts"].clear()
                     history_speed_resets += 1
-            state["pts"].append((px, py))
-            state["last_seen"] = frame_i
-            state["last_real_frame"] = frame_i
+            state["pts"].append((aligned_idx, px, py))
+            player_trail_points_appended += 1
+            state["last_seen"] = aligned_idx
+            state["last_real_frame"] = aligned_idx
             state["last_real_xy"] = (float(player["x_m"]), float(player["y_m"]))
             state["last_real_px"] = (px, py)
             state["last_bridgeable"] = _is_display_bridgeable(
@@ -933,9 +937,15 @@ def export_field_map_overlay(
             state["team_id"] = player.get("team_id")
 
         for gid, hist in track_histories.items():
-            if int(frame_i - int(hist["last_seen"])) > trail_frames:
+            while (
+                hist["pts"]
+                and aligned_idx - int(hist["pts"][0][0]) >= trail_frames
+            ):
+                hist["pts"].popleft()
+                player_trail_points_expired += 1
+            if int(aligned_idx - int(hist["last_seen"])) > trail_frames:
                 continue
-            pts = list(hist["pts"])
+            pts = [(px, py) for _frame_idx, px, py in hist["pts"]]
             if len(pts) >= 2:
                 # Resolve per frame: roles are time-windowed (keeper slots), so a
                 # cached first-seen color would freeze a stale role.
@@ -1002,7 +1012,7 @@ def export_field_map_overlay(
                 last_real_px = hist.get("last_real_px")
                 if last_real_frame < 0 or last_real_px is None:
                     continue
-                gap_frames = int(frame_i - last_real_frame)
+                gap_frames = int(aligned_idx - last_real_frame)
                 if gap_frames <= 0 or gap_frames > max_persist_gap_frames:
                     continue
                 alpha = _display_persist_alpha(
@@ -1030,7 +1040,6 @@ def export_field_map_overlay(
                 cv2.circle(canvas, last_real_px, radius + 2, ring, 1)
 
         # Draw ball trail — always visible; ghost dot shown for up to _BALL_GHOST_MAX_FRAMES after last hit
-        aligned_idx = int(frame.get("aligned_frame_index", -1))
         while (
             ball_trail
             and aligned_idx - int(ball_trail[0][0]) >= resolved_ball_trail_frames
@@ -1190,6 +1199,11 @@ def export_field_map_overlay(
             "ghost_player_frames": int(ghost_player_frames),
             "ghost_player_fade_frames": int(ghost_player_fade_frames),
             "history_speed_resets": int(history_speed_resets),
+            "player_trail_points_appended": int(player_trail_points_appended),
+            "player_trail_points_expired": int(player_trail_points_expired),
+            "player_trail_points_remaining": int(
+                sum(len(history["pts"]) for history in track_histories.values())
+            ),
             "ball_trail_resets": int(ball_trail_resets),
             "ball_explicit_trail_reset_frames": int(ball_explicit_trail_reset_frames),
             "ball_uncertain_frames": int(ball_uncertain_frames),

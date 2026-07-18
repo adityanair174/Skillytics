@@ -268,6 +268,15 @@ def build_parser() -> argparse.ArgumentParser:
             "more aggressively; the configured default remains 0.35."
         ),
     )
+    parser.add_argument(
+        "--identity-handoff-overlap-trim",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "Experimental ReID handoff refinement. Disabled by default pending "
+            "candidate-blind identity GT."
+        ),
+    )
     parser.add_argument("--team-seeds", type=Path, default=None, help="Seed JSON for Team A / Team B identification.")
     parser.add_argument("--skip-team-detection", action="store_true", help="Skip jersey color team detection.")
 
@@ -299,6 +308,9 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
     identity_split_threshold = getattr(args, "identity_split_change_threshold", None)
     if identity_split_threshold is not None:
         identity_cfg["split_change_threshold"] = float(identity_split_threshold)
+    identity_handoff_trim = getattr(args, "identity_handoff_overlap_trim", None)
+    if identity_handoff_trim is not None:
+        identity_cfg["handoff_overlap_trim_enabled"] = bool(identity_handoff_trim)
 
     return {
         "model_name": args.model_name or cfg.get("model_name", "rfdetr-large"),

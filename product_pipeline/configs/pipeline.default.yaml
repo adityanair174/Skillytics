@@ -40,6 +40,16 @@ ball_display:
 # Used when run_game is invoked with --identity-mode reid (de-cross split +
 # OSNet appearance merge; geometry association stays the default mode).
 identity:
+  # Experimental: refine a dying outgoing ID whose replacement begins with
+  # repeated bbox/field agreement and then continues. Keep disabled until the
+  # candidate-blind multi-camera identity benchmark validates promotion.
+  handoff_overlap_trim_enabled: false
+  handoff_overlap_trim_max_old_tail_frames: 15
+  handoff_overlap_trim_min_old_history_frames: 15
+  handoff_overlap_trim_min_new_continuation_frames: 15
+  handoff_overlap_trim_min_start_close_frames: 2
+  handoff_overlap_trim_bbox_ioa_min: 0.50
+  handoff_overlap_trim_field_distance_max_m: 1.50
   split_enabled: true
   split_feature: torso
   split_change_threshold: 0.35
@@ -54,10 +64,13 @@ identity:
   field_distance_max_m: 2.5
   appearance_weight: 0.6
   min_cooccurrence_frames: 3
-  # Prevent transitive unions from assigning simultaneous players to one ID.
-  # Verified goal-zone link candidates alone may use the relaxed keeper gate.
+  # Prevent transitive unions and sustained track-tail identity swaps from
+  # assigning simultaneous players to one ID. Verified goal-zone candidates
+  # alone may use the relaxed keeper distance gate.
   cluster_cross_camera_distance_max_m: 2.5
   cluster_cross_camera_min_cooccurrence_frames: 3
+  cluster_cross_camera_tail_bad_fraction_min: 0.05
+  cluster_cross_camera_tail_min_consecutive_bad_frames: 15
 
 distance_metrics:
   fusion_mode: confidence_weighted

@@ -567,6 +567,149 @@ def test_export_field_map_overlay_resets_history_for_implausible_gap_jump(tmp_pa
     assert info["display_smoothing"]["history_speed_resets"] == 1
 
 
+def test_export_field_map_overlay_expires_player_trail_by_frame_age(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 20},
+        "frames": [
+            {
+                "aligned_frame_index": idx,
+                "left_frame_index": idx,
+                "right_frame_index": idx,
+                "players": (
+                    [
+                        {
+                            "global_player_id": 9,
+                            "x_m": 1.0 if idx == 0 else 8.0,
+                            "y_m": 1.0,
+                            "projection_quality": "exact",
+                            "trust_state": "fused_agree",
+                        }
+                    ]
+                    if idx in {0, 15}
+                    else []
+                ),
+            }
+            for idx in range(20)
+        ],
+    }
+
+    polylines_calls: list[int] = []
+    original_polylines = field_map_export_module.cv2.polylines
+
+    def _count_polylines(*args, **kwargs):
+        polylines_calls.append(1)
+        return original_polylines(*args, **kwargs)
+
+    monkeypatch.setattr(field_map_export_module.cv2, "polylines", _count_polylines)
+
+    info = export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=10.0, width_m=5.0),
+        out_path=tmp_path / "field_map_player_trail_age.mp4",
+        fps=10.0,
+        trail_frames=10,
+        pixels_per_meter=20.0,
+        display_max_speed_mps=None,
+    )
+
+    assert info["display_smoothing"]["player_trail_points_appended"] == 2
+    assert info["display_smoothing"]["player_trail_points_expired"] == 1
+    assert info["display_smoothing"]["player_trail_points_remaining"] == 1
+    assert polylines_calls == []
+
+
+def test_export_field_map_overlay_counts_dense_player_trail_expiry(
+    tmp_path: Path,
+) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 20},
+        "frames": [
+            {
+                "aligned_frame_index": idx,
+                "left_frame_index": idx,
+                "right_frame_index": idx,
+                "players": [
+                    {
+                        "global_player_id": 9,
+                        "x_m": 1.0 + 0.1 * idx,
+                        "y_m": 1.0,
+                        "projection_quality": "exact",
+                        "trust_state": "fused_agree",
+                    }
+                ],
+            }
+            for idx in range(20)
+        ],
+    }
+
+    info = export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=10.0, width_m=5.0),
+        out_path=tmp_path / "field_map_player_trail_dense.mp4",
+        fps=10.0,
+        trail_frames=10,
+        pixels_per_meter=20.0,
+    )
+
+    stats = info["display_smoothing"]
+    assert stats["player_trail_points_appended"] == 20
+    assert stats["player_trail_points_expired"] == 10
+    assert stats["player_trail_points_remaining"] == 10
+
+
+def test_export_field_map_overlay_uses_aligned_frame_gap_for_player_state(
+    tmp_path: Path,
+) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 11},
+        "frames": [
+            {
+                "aligned_frame_index": 0,
+                "left_frame_index": 0,
+                "right_frame_index": 0,
+                "players": [
+                    {
+                        "global_player_id": 9,
+                        "x_m": 1.0,
+                        "y_m": 1.0,
+                        "projection_quality": "exact",
+                        "trust_state": "fused_agree",
+                    }
+                ],
+            },
+            {
+                "aligned_frame_index": 10,
+                "left_frame_index": 10,
+                "right_frame_index": 10,
+                "players": [
+                    {
+                        "global_player_id": 9,
+                        "x_m": 8.0,
+                        "y_m": 1.0,
+                        "projection_quality": "exact",
+                        "trust_state": "fused_agree",
+                    }
+                ],
+            },
+        ],
+    }
+
+    info = export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=10.0, width_m=5.0),
+        out_path=tmp_path / "field_map_aligned_gap.mp4",
+        fps=10.0,
+        trail_frames=20,
+        pixels_per_meter=20.0,
+        display_max_speed_mps=5.0,
+    )
+
+    assert info["display_smoothing"]["history_speed_resets"] == 1
+
+
 def test_export_field_map_overlay_expires_ball_trail_by_frame_age(tmp_path: Path) -> None:
     timeline = {
         "alignment": {"aligned_frames": 20},

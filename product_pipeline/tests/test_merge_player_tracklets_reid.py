@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 import product_pipeline.merge_player_tracklets_reid as merge_module
 from product_pipeline.merge_player_tracklets_reid import (
@@ -10,7 +11,13 @@ from product_pipeline.merge_player_tracklets_reid import (
 
 def _rec(key, camera, frames, emb, field=None):
     frames = set(frames)
-    field_xy = {f: field for f in frames} if field is not None else {}
+    field_xy = (
+        {f: field[f] for f in frames}
+        if isinstance(field, dict)
+        else {f: field for f in frames}
+        if field is not None
+        else {}
+    )
     return TrackRecord(
         key=key,
         clip_id=camera,
@@ -137,6 +144,129 @@ def test_cluster_distance_gate_preserves_relaxed_keeper_link():
     assert diagnostics == {}
 
 
+def test_cluster_distance_gate_rejects_sustained_bad_tail_below_median_ceiling():
+    frames = range(80)
+    left = _rec(("left", 1), "left", frames, [1.0, 0.0], field=(0.0, 0.0))
+    right_field = {
+        frame: (0.2, 0.0) if frame < 60 else (4.0, 0.0) for frame in frames
+    }
+    right = _rec(("right", 2), "right", frames, [1.0, 0.0], field=right_field)
+    diagnostics = {}
+
+    labels = _merge_clusters(
+        [left, right],
+        [(0.1, 0, 1)],
+        cross_camera_distance_max_m=2.5,
+        cross_camera_min_cooccurrence_frames=3,
+        cross_camera_tail_bad_fraction_min=0.05,
+        cross_camera_tail_min_consecutive_bad_frames=15,
+        diagnostics=diagnostics,
+    )
+
+    assert labels[0] != labels[1]
+    assert diagnostics["cross_camera_distance_rejections"] == 1
+    assert diagnostics["cross_camera_tail_rejections"] == 1
+    assert diagnostics["cross_camera_tail_only_rejections"] == 1
+    assert diagnostics["_cross_camera_tail_violating_member_pairs"] == [(0, 1)]
+    assert diagnostics["max_rejected_cross_camera_median_distance_m"] == 0.2
+    assert diagnostics["max_rejected_cross_camera_distance_m"] == 4.0
+    assert diagnostics["max_rejected_cross_camera_bad_fraction"] == 0.25
+    assert diagnostics["max_rejected_cross_camera_bad_run_frames"] == 20
+
+
+def test_cluster_distance_gate_preserves_scattered_bad_frames_without_long_run():
+    frames = range(100)
+    left = _rec(("left", 1), "left", frames, [1.0, 0.0], field=(0.0, 0.0))
+    right_field = {
+        frame: (4.0, 0.0) if frame % 10 == 0 else (0.2, 0.0) for frame in frames
+    }
+    right = _rec(("right", 2), "right", frames, [1.0, 0.0], field=right_field)
+    diagnostics = {}
+
+    labels = _merge_clusters(
+        [left, right],
+        [(0.1, 0, 1)],
+        cross_camera_distance_max_m=2.5,
+        cross_camera_tail_bad_fraction_min=0.05,
+        cross_camera_tail_min_consecutive_bad_frames=15,
+        diagnostics=diagnostics,
+    )
+
+    assert labels[0] == labels[1]
+    assert diagnostics == {}
+
+
+def test_cluster_distance_tail_gate_blocks_transitive_false_merge():
+    right_frames = range(120)
+    left_prefix = _rec(
+        ("left", 1), "left", range(0, 40), [1.0, 0.0], field=(0.2, 0.0)
+    )
+    left_tail_field = {
+        frame: (0.2, 0.0) if frame < 100 else (4.0, 0.0)
+        for frame in range(40, 120)
+    }
+    left_tail = _rec(
+        ("left", 2),
+        "left",
+        range(40, 120),
+        [1.0, 0.0],
+        field=left_tail_field,
+    )
+    right = _rec(
+        ("right", 3), "right", right_frames, [1.0, 0.0], field=(0.0, 0.0)
+    )
+    diagnostics = {}
+
+    labels = _merge_clusters(
+        [left_prefix, left_tail, right],
+        [(0.01, 0, 1), (0.02, 0, 2)],
+        cross_camera_distance_max_m=2.5,
+        diagnostics=diagnostics,
+    )
+
+    assert labels[0] == labels[1]
+    assert labels[2] != labels[0]
+    assert diagnostics["cross_camera_tail_only_rejections"] == 1
+
+
+def test_cluster_distance_tail_gate_requires_minimum_bad_fraction():
+    frames = range(400)
+    left = _rec(("left", 1), "left", frames, [1.0, 0.0], field=(0.0, 0.0))
+    right_field = {
+        frame: (4.0, 0.0) if 300 <= frame < 315 else (0.2, 0.0)
+        for frame in frames
+    }
+    right = _rec(("right", 2), "right", frames, [1.0, 0.0], field=right_field)
+    diagnostics = {}
+
+    labels = _merge_clusters(
+        [left, right],
+        [(0.1, 0, 1)],
+        cross_camera_distance_max_m=2.5,
+        cross_camera_tail_bad_fraction_min=0.05,
+        cross_camera_tail_min_consecutive_bad_frames=15,
+        diagnostics=diagnostics,
+    )
+
+    assert labels[0] == labels[1]
+    assert diagnostics == {}
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"cross_camera_min_cooccurrence_frames": 0}, "min_cooccurrence"),
+        ({"cross_camera_tail_bad_fraction_min": 0.0}, "bad_fraction"),
+        ({"cross_camera_tail_bad_fraction_min": float("nan")}, "bad_fraction"),
+        ({"cross_camera_tail_min_consecutive_bad_frames": 0}, "consecutive"),
+        ({"cross_camera_distance_max_m": -1.0}, "distance_max"),
+    ],
+)
+def test_cluster_distance_gate_rejects_invalid_settings(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        _merge_clusters([], [], **kwargs)
+
+
 def test_cluster_distance_gate_does_not_relax_midfield_pair():
     left_near = _rec(
         ("left", 1), "left", range(0, 10), [1.0, 0.0], field=(18.0, 10.0)
@@ -195,7 +325,18 @@ def test_merge_pack_enables_cluster_consistency_by_default(tmp_path, monkeypatch
 
     assert summary["global_identity_count"] == 2
     assert summary["cluster_consistency_rejected_pair_count"] == 1
+    assert summary["cluster_consistency_tail_rejected_pair_count"] == 1
+    assert summary["cluster_consistency_tail_only_rejected_candidate_count"] == 0
+    assert (
+        summary["cluster_consistency_distinct_tail_violating_member_pair_count"]
+        == 1
+    )
     assert summary["settings"]["cluster_cross_camera_distance_max_m"] == 2.5
+    assert summary["settings"]["cluster_cross_camera_tail_bad_fraction_min"] == 0.05
+    assert (
+        summary["settings"]["cluster_cross_camera_tail_min_consecutive_bad_frames"]
+        == 15
+    )
 
 
 def test_cross_camera_same_field_merges_far_field_does_not():

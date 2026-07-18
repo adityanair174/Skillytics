@@ -149,6 +149,25 @@ class _Cluster:
     frames_by_camera: Dict[str, set] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class _CrossCameraDistanceStats:
+    median_distance_m: float
+    max_distance_m: float
+    bad_fraction: float
+    longest_bad_run_frames: int
+
+
+@dataclass(frozen=True)
+class _CrossCameraViolation:
+    max_median_distance_m: float
+    max_distance_m: float
+    max_bad_fraction: float
+    max_bad_run_frames: int
+    has_median_violation: bool
+    has_sustained_tail: bool
+    sustained_tail_member_pairs: Tuple[Tuple[int, int], ...]
+
+
 def _field_xy_by_track(payload: Dict[str, Any]) -> Dict[int, Dict[int, Tuple[float, float]]]:
     out: Dict[int, Dict[int, Tuple[float, float]]] = {}
     for frame in payload.get("frames", []):
@@ -298,10 +317,31 @@ def _merge_clusters(
     same_camera_overlap_tolerance_frames: int = 0,
     cross_camera_distance_max_m: Optional[float] = None,
     cross_camera_min_cooccurrence_frames: int = 3,
+    cross_camera_tail_bad_fraction_min: float = 0.05,
+    cross_camera_tail_min_consecutive_bad_frames: int = 15,
     relaxed_cross_camera_distance_max_m: Optional[float] = None,
     relaxed_cross_camera_member_pairs: Optional[Sequence[Tuple[int, int]]] = None,
     diagnostics: Optional[Dict[str, Any]] = None,
 ) -> List[int]:
+    if int(cross_camera_min_cooccurrence_frames) < 1:
+        raise ValueError("cross_camera_min_cooccurrence_frames must be at least 1")
+    if not np.isfinite(float(cross_camera_tail_bad_fraction_min)) or not (
+        0.0 < float(cross_camera_tail_bad_fraction_min) <= 1.0
+    ):
+        raise ValueError("cross_camera_tail_bad_fraction_min must be in (0, 1]")
+    if int(cross_camera_tail_min_consecutive_bad_frames) < 1:
+        raise ValueError(
+            "cross_camera_tail_min_consecutive_bad_frames must be at least 1"
+        )
+    for setting_name, distance_m in (
+        ("cross_camera_distance_max_m", cross_camera_distance_max_m),
+        ("relaxed_cross_camera_distance_max_m", relaxed_cross_camera_distance_max_m),
+    ):
+        if distance_m is not None and (
+            not np.isfinite(float(distance_m)) or float(distance_m) <= 0.0
+        ):
+            raise ValueError(f"{setting_name} must be finite and greater than 0")
+
     parent = list(range(len(records)))
     clusters: Dict[int, _Cluster] = {}
     for idx, rec in enumerate(records):
@@ -318,20 +358,28 @@ def _merge_clusters(
         for a, b in (relaxed_cross_camera_member_pairs or [])
     }
 
-    cross_camera_distance_cache: Dict[Tuple[int, int], Optional[float]] = {}
+    cross_camera_distance_cache: Dict[
+        Tuple[int, int, float], Optional[_CrossCameraDistanceStats]
+    ] = {}
 
-    def cross_camera_member_distance(a_index: int, b_index: int) -> Optional[float]:
+    def cross_camera_member_distance_stats(
+        a_index: int,
+        b_index: int,
+        *,
+        distance_max_m: float,
+    ) -> Optional[_CrossCameraDistanceStats]:
         member_pair = (min(a_index, b_index), max(a_index, b_index))
-        if member_pair in cross_camera_distance_cache:
-            return cross_camera_distance_cache[member_pair]
+        cache_key = (member_pair[0], member_pair[1], float(distance_max_m))
+        if cache_key in cross_camera_distance_cache:
+            return cross_camera_distance_cache[cache_key]
         a = records[a_index]
         b = records[b_index]
         if a.camera == b.camera:
-            cross_camera_distance_cache[member_pair] = None
+            cross_camera_distance_cache[cache_key] = None
             return None
-        shared = set(a.field_xy_by_frame) & set(b.field_xy_by_frame)
+        shared = sorted(set(a.field_xy_by_frame) & set(b.field_xy_by_frame))
         if len(shared) < int(cross_camera_min_cooccurrence_frames):
-            cross_camera_distance_cache[member_pair] = None
+            cross_camera_distance_cache[cache_key] = None
             return None
         distances = [
             float(
@@ -343,24 +391,44 @@ def _merge_clusters(
             for frame in shared
         ]
         median_distance = float(np.median(distances))
-        cross_camera_distance_cache[member_pair] = median_distance
-        return median_distance
+        bad_flags = [distance > float(distance_max_m) for distance in distances]
+        longest_bad_run = 0
+        current_bad_run = 0
+        previous_bad_frame: Optional[int] = None
+        for frame, is_bad in zip(shared, bad_flags):
+            if not is_bad:
+                current_bad_run = 0
+                previous_bad_frame = None
+                continue
+            if previous_bad_frame is not None and frame == previous_bad_frame + 1:
+                current_bad_run += 1
+            else:
+                current_bad_run = 1
+            longest_bad_run = max(longest_bad_run, current_bad_run)
+            previous_bad_frame = frame
+        stats = _CrossCameraDistanceStats(
+            median_distance_m=median_distance,
+            max_distance_m=float(max(distances)),
+            bad_fraction=float(sum(bad_flags) / len(bad_flags)),
+            longest_bad_run_frames=int(longest_bad_run),
+        )
+        cross_camera_distance_cache[cache_key] = stats
+        return stats
 
     def cross_camera_distance_violation(
         left_member_indices: Sequence[int],
         right_member_indices: Sequence[int],
-    ) -> Optional[float]:
+    ) -> Optional[_CrossCameraViolation]:
         if cross_camera_distance_max_m is None:
             return None
-        worst_median: Optional[float] = None
+        violating_stats: List[
+            Tuple[Tuple[int, int], _CrossCameraDistanceStats, bool, bool]
+        ] = []
         # Each existing cluster already passed this invariant. Check only new
         # member pairs crossing the proposed union, and cache immutable record
         # distances so rejected candidate edges remain cheap.
         for a_index in left_member_indices:
             for b_index in right_member_indices:
-                median_distance = cross_camera_member_distance(a_index, b_index)
-                if median_distance is None:
-                    continue
                 distance_max_m = float(cross_camera_distance_max_m)
                 member_pair = (min(a_index, b_index), max(a_index, b_index))
                 if (
@@ -368,10 +436,58 @@ def _merge_clusters(
                     and member_pair in relaxed_member_pairs
                 ):
                     distance_max_m = float(relaxed_cross_camera_distance_max_m)
-                if median_distance > distance_max_m:
-                    if worst_median is None or median_distance > worst_median:
-                        worst_median = median_distance
-        return worst_median
+                stats = cross_camera_member_distance_stats(
+                    a_index,
+                    b_index,
+                    distance_max_m=distance_max_m,
+                )
+                if stats is None:
+                    continue
+                has_sustained_tail = (
+                    stats.bad_fraction >= float(cross_camera_tail_bad_fraction_min)
+                    and stats.longest_bad_run_frames
+                    >= int(cross_camera_tail_min_consecutive_bad_frames)
+                )
+                has_median_violation = stats.median_distance_m > distance_max_m
+                if has_median_violation or has_sustained_tail:
+                    violating_stats.append(
+                        (member_pair, stats, has_median_violation, has_sustained_tail)
+                    )
+        if not violating_stats:
+            return None
+        return _CrossCameraViolation(
+            max_median_distance_m=max(
+                stats.median_distance_m
+                for _pair, stats, _is_median, _is_tail in violating_stats
+            ),
+            max_distance_m=max(
+                stats.max_distance_m
+                for _pair, stats, _is_median, _is_tail in violating_stats
+            ),
+            max_bad_fraction=max(
+                stats.bad_fraction
+                for _pair, stats, _is_median, _is_tail in violating_stats
+            ),
+            max_bad_run_frames=max(
+                stats.longest_bad_run_frames
+                for _pair, stats, _is_median, _is_tail in violating_stats
+            ),
+            has_median_violation=any(
+                is_median for _pair, _stats, is_median, _is_tail in violating_stats
+            ),
+            has_sustained_tail=any(
+                is_tail for _pair, _stats, _is_median, is_tail in violating_stats
+            ),
+            sustained_tail_member_pairs=tuple(
+                sorted(
+                    {
+                        pair
+                        for pair, _stats, _is_median, is_tail in violating_stats
+                        if is_tail
+                    }
+                )
+            ),
+        )
 
     for _cost, i, j in pairs:
         ri, rj = find(i), find(j)
@@ -393,16 +509,42 @@ def _merge_clusters(
         # A can be appearance-linked to B, while only A is physically compatible
         # with C. Validate every co-observed cross-camera member pair in the
         # proposed union so one permissive edge cannot merge simultaneous players.
-        violation_distance = cross_camera_distance_violation(ci.members, cj.members)
-        if violation_distance is not None:
+        violation = cross_camera_distance_violation(ci.members, cj.members)
+        if violation is not None:
             if diagnostics is not None:
                 diagnostics["cross_camera_distance_rejections"] = int(
                     diagnostics.get("cross_camera_distance_rejections", 0)
                 ) + 1
                 diagnostics["max_rejected_cross_camera_median_distance_m"] = max(
                     float(diagnostics.get("max_rejected_cross_camera_median_distance_m", 0.0)),
-                    float(violation_distance),
+                    float(violation.max_median_distance_m),
                 )
+                diagnostics["max_rejected_cross_camera_distance_m"] = max(
+                    float(diagnostics.get("max_rejected_cross_camera_distance_m", 0.0)),
+                    float(violation.max_distance_m),
+                )
+                diagnostics["max_rejected_cross_camera_bad_fraction"] = max(
+                    float(diagnostics.get("max_rejected_cross_camera_bad_fraction", 0.0)),
+                    float(violation.max_bad_fraction),
+                )
+                diagnostics["max_rejected_cross_camera_bad_run_frames"] = max(
+                    int(diagnostics.get("max_rejected_cross_camera_bad_run_frames", 0)),
+                    int(violation.max_bad_run_frames),
+                )
+                if violation.has_sustained_tail:
+                    diagnostics["cross_camera_tail_rejections"] = int(
+                        diagnostics.get("cross_camera_tail_rejections", 0)
+                    ) + 1
+                    tail_member_pairs = diagnostics.setdefault(
+                        "_cross_camera_tail_violating_member_pairs", []
+                    )
+                    for member_pair in violation.sustained_tail_member_pairs:
+                        if member_pair not in tail_member_pairs:
+                            tail_member_pairs.append(member_pair)
+                    if not violation.has_median_violation:
+                        diagnostics["cross_camera_tail_only_rejections"] = int(
+                            diagnostics.get("cross_camera_tail_only_rejections", 0)
+                        ) + 1
             continue
         parent[rj] = ri
         ci.members.extend(cj.members)
@@ -484,6 +626,8 @@ def merge_pack(
     min_cooccurrence_frames: int = 3,
     cluster_cross_camera_distance_max_m: Optional[float] = None,
     cluster_cross_camera_min_cooccurrence_frames: int = 3,
+    cluster_cross_camera_tail_bad_fraction_min: float = 0.05,
+    cluster_cross_camera_tail_min_consecutive_bad_frames: int = 15,
     features_cache: Optional[Dict[str, Dict[int, List[Tuple[int, np.ndarray]]]]] = None,
 ) -> Dict[str, Any]:
     manifest = _load_manifest(manifest_json)
@@ -521,6 +665,12 @@ def merge_pack(
         pairs,
         cross_camera_distance_max_m=cluster_distance_max_m,
         cross_camera_min_cooccurrence_frames=int(cluster_cross_camera_min_cooccurrence_frames),
+        cross_camera_tail_bad_fraction_min=float(
+            cluster_cross_camera_tail_bad_fraction_min
+        ),
+        cross_camera_tail_min_consecutive_bad_frames=int(
+            cluster_cross_camera_tail_min_consecutive_bad_frames
+        ),
         diagnostics=merge_diagnostics,
     )
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -534,9 +684,33 @@ def merge_pack(
         "cluster_consistency_rejected_pair_count": int(
             merge_diagnostics.get("cross_camera_distance_rejections", 0)
         ),
+        "cluster_consistency_tail_rejected_pair_count": int(
+            merge_diagnostics.get("cross_camera_tail_rejections", 0)
+        ),
+        "cluster_consistency_tail_only_rejected_candidate_count": int(
+            merge_diagnostics.get("cross_camera_tail_only_rejections", 0)
+        ),
+        "cluster_consistency_distinct_tail_violating_member_pair_count": int(
+            len(merge_diagnostics.get("_cross_camera_tail_violating_member_pairs", []))
+        ),
         "max_rejected_cross_camera_median_distance_m": (
             float(merge_diagnostics["max_rejected_cross_camera_median_distance_m"])
             if "max_rejected_cross_camera_median_distance_m" in merge_diagnostics
+            else None
+        ),
+        "max_rejected_cross_camera_distance_m": (
+            float(merge_diagnostics["max_rejected_cross_camera_distance_m"])
+            if "max_rejected_cross_camera_distance_m" in merge_diagnostics
+            else None
+        ),
+        "max_rejected_cross_camera_bad_fraction": (
+            float(merge_diagnostics["max_rejected_cross_camera_bad_fraction"])
+            if "max_rejected_cross_camera_bad_fraction" in merge_diagnostics
+            else None
+        ),
+        "max_rejected_cross_camera_bad_run_frames": (
+            int(merge_diagnostics["max_rejected_cross_camera_bad_run_frames"])
+            if "max_rejected_cross_camera_bad_run_frames" in merge_diagnostics
             else None
         ),
         "settings": {
@@ -549,6 +723,12 @@ def merge_pack(
             "cluster_cross_camera_distance_max_m": cluster_distance_max_m,
             "cluster_cross_camera_min_cooccurrence_frames": int(
                 cluster_cross_camera_min_cooccurrence_frames
+            ),
+            "cluster_cross_camera_tail_bad_fraction_min": float(
+                cluster_cross_camera_tail_bad_fraction_min
+            ),
+            "cluster_cross_camera_tail_min_consecutive_bad_frames": int(
+                cluster_cross_camera_tail_min_consecutive_bad_frames
             ),
         },
         **written,
@@ -582,6 +762,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Proposed-cluster consistency ceiling (defaults to --field-distance-max-m).",
     )
     parser.add_argument("--cluster-cross-camera-min-cooccurrence-frames", type=int, default=3)
+    parser.add_argument(
+        "--cluster-cross-camera-tail-bad-fraction-min", type=float, default=0.05
+    )
+    parser.add_argument(
+        "--cluster-cross-camera-tail-min-consecutive-bad-frames", type=int, default=15
+    )
     return parser
 
 
@@ -605,6 +791,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         cluster_cross_camera_distance_max_m=args.cluster_cross_camera_distance_max_m,
         cluster_cross_camera_min_cooccurrence_frames=int(
             args.cluster_cross_camera_min_cooccurrence_frames
+        ),
+        cluster_cross_camera_tail_bad_fraction_min=float(
+            args.cluster_cross_camera_tail_bad_fraction_min
+        ),
+        cluster_cross_camera_tail_min_consecutive_bad_frames=int(
+            args.cluster_cross_camera_tail_min_consecutive_bad_frames
         ),
     )
     print("== Player Tracklet ReID Merge ==")
