@@ -5,6 +5,11 @@ clip and the Game4 90-second evaluation clip. Implemented on
 `codex/ball-minimap-stability`, based on
 `feature/global-reid-v2` at `2676b21`.
 
+The final QF1 and Game4 artifacts were rendered from implementation commit
+`47fcd9956b75997edd972dc8cc8d2684fad9ed65`. Both manifests record
+`git_dirty=false` and zero status entries; the rendered videos contain exactly
+299 and 2,700 frames respectively.
+
 ## Outcome
 
 The long white ball arcs, touchline streaks, and one-frame minimap jumps were
@@ -129,6 +134,11 @@ but avoids claiming an exact ball position where the 2D ground-plane model has
 no support. A missing or hollow dot is preferable to a fabricated full-field
 trail.
 
+The frame-aged renderer expired 63 QF1 and 705 Game4 trail points. Game4 ends
+with a 52-frame no-ball interval and correctly reports zero trail points
+remaining, which directly verifies that a stale trail cannot survive a terminal
+gap.
+
 ## Reproduction
 
 Run from the isolated worktree:
@@ -158,7 +168,7 @@ QF1 candidate:
   --calibration-points product_pipeline/calibration/calibration_qf1_fisheye.yaml \
   --field-spec product_pipeline/calibration/field_37_25x27_75.yaml \
   --camera-intrinsics product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json \
-  --undistort-mode fisheye --fisheye-balance 0.0 --right-offset-frames 0 \
+  --undistort-mode fisheye --fisheye-balance 0.0 --right-offset 0 \
   --config product_pipeline/configs/pipeline.default.yaml \
   --reuse-detections-from /Users/adityanair/Dev/skillytics/output/qf1_calibrated_test \
   --identity-mode reid --identity-split-feature osnet \
@@ -176,7 +186,7 @@ Game4 candidate:
   --calibration-points product_pipeline/calibration/calibration_game4_bridged.yaml \
   --field-spec product_pipeline/calibration/field_37_25x27_75.yaml \
   --camera-intrinsics product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json \
-  --undistort-mode fisheye --fisheye-balance 0.0 --right-offset-frames 0 \
+  --undistort-mode fisheye --fisheye-balance 0.0 --right-offset 0 \
   --config product_pipeline/configs/pipeline.default.yaml \
   --reuse-detections-from /Users/adityanair/Dev/skillytics/output/game4_prokick_90s_bridged_phase2i \
   --identity-mode reid --identity-split-feature osnet \
@@ -209,6 +219,7 @@ QF1:
 - `/Users/adityanair/Dev/skillytics/output/qf1_10s_ball_minimap_stability_v1/review_combo_overlay.mp4`
 - `/Users/adityanair/Dev/skillytics/output/qf1_10s_ball_minimap_stability_v1/review_combo_ball_stability_ab.mp4`
 - `/Users/adityanair/Dev/skillytics/output/qf1_10s_ball_minimap_stability_v1/field_map_ball_stability_ab.mp4`
+- `/Users/adityanair/Dev/skillytics/output/qf1_10s_ball_minimap_stability_v1/ball_stability_ab_contact_sheet.png`
 - `/Users/adityanair/Dev/skillytics/output/qf1_10s_ball_minimap_stability_v1/field_map_ball_stability_ab_contact_sheet.png`
 - `/Users/adityanair/Dev/skillytics/output/qf1_10s_ball_minimap_stability_v1/ball_minimap_stability_metrics.json`
 
@@ -217,6 +228,7 @@ Game4:
 - `/Users/adityanair/Dev/skillytics/output/game4_90s_ball_minimap_stability_v1/review_combo_overlay.mp4`
 - `/Users/adityanair/Dev/skillytics/output/game4_90s_ball_minimap_stability_v1/review_combo_ball_stability_ab.mp4`
 - `/Users/adityanair/Dev/skillytics/output/game4_90s_ball_minimap_stability_v1/field_map_ball_stability_ab.mp4`
+- `/Users/adityanair/Dev/skillytics/output/game4_90s_ball_minimap_stability_v1/ball_stability_ab_contact_sheet.png`
 - `/Users/adityanair/Dev/skillytics/output/game4_90s_ball_minimap_stability_v1/field_map_ball_stability_ab_contact_sheet.png`
 - `/Users/adityanair/Dev/skillytics/output/game4_90s_ball_minimap_stability_v1/ball_minimap_stability_metrics.json`
 
