@@ -786,10 +786,12 @@ def export_field_map_overlay(
     bridgeable_trust_states: Iterable[str] | None = None,
     pitch_style: str = "pipeline",
     render_style: str = "debug",
+    ball_trail_frames: int | None = None,
+    ball_display_max_speed_mps: float | None = None,
 ) -> Dict[str, Any]:
-    # "product": every drawn dot is solid and confidently styled — no "?" or
-    # "!" trust suffixes, no faded ghosts. Uncertainty handling belongs to the
-    # timeline filters/bridging that decide WHAT to draw, not to the dot style.
+    # "product": player dots are solid and confidently styled — no "?" or "!"
+    # suffixes and no faded player ghosts. The separate ball display timeline
+    # may deliberately request a hollow marker for an auditable uncertain hit.
     product_style = str(render_style) == "product"
     frames = field_map_timeline.get("frames", [])
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -801,6 +803,14 @@ def export_field_map_overlay(
         else None
     )
     trail_frames = max(1, int(trail_frames))
+    resolved_ball_trail_frames = (
+        trail_frames if ball_trail_frames is None else max(1, int(ball_trail_frames))
+    )
+    effective_ball_display_max_speed_mps = (
+        display_max_speed_mps
+        if ball_display_max_speed_mps is None
+        else float(ball_display_max_speed_mps)
+    )
     display_hold_frames = max(0, int(display_hold_frames))
     display_fade_frames = max(0, int(display_fade_frames))
     max_persist_gap_frames = display_hold_frames + display_fade_frames
@@ -830,17 +840,24 @@ def export_field_map_overlay(
                 ball_by_frame[int(bf.get("aligned_frame_index", -1))] = bf
 
     track_histories: Dict[int, Dict[str, Any]] = {}
-    ball_trail: deque[Tuple[int, int]] = deque(maxlen=trail_frames)
+    # Store frame index with each point so "trail_frames" is an age in video
+    # frames, not merely a count of intermittent detections.
+    ball_trail: deque[Tuple[int, int, int]] = deque(maxlen=resolved_ball_trail_frames)
     last_ball_pixel: Tuple[int, int] | None = None
-    last_ball_frame: int = -1
-    last_ball_xy: Tuple[float, float] | None = None
-    last_ball_source: str = "detection"
+    last_ball_trail_frame: int = -1
+    last_ball_trail_xy: Tuple[float, float] | None = None
     ball_gap_frames: int = 0  # frames since last real/interpolated ball position
     _BALL_GHOST_MAX_FRAMES = 12  # show ghost dot for up to this many frames after last known position
     ghost_player_frames = 0
     ghost_player_fade_frames = 0
     history_speed_resets = 0
     ball_trail_resets = 0
+    ball_explicit_trail_reset_frames = 0
+    ball_uncertain_frames = 0
+    ball_trail_points_appended = 0
+    ball_trail_points_expired = 0
+    ball_trail_reset_reasons: Counter[str] = Counter()
+    ball_uncertainty_reasons: Counter[str] = Counter()
 
     for frame_i, frame in enumerate(frames):
         canvas = base.copy()
@@ -1010,51 +1027,102 @@ def export_field_map_overlay(
 
         # Draw ball trail — always visible; ghost dot shown for up to _BALL_GHOST_MAX_FRAMES after last hit
         aligned_idx = int(frame.get("aligned_frame_index", -1))
+        while (
+            ball_trail
+            and aligned_idx - int(ball_trail[0][0]) >= resolved_ball_trail_frames
+        ):
+            ball_trail.popleft()
+            ball_trail_points_expired += 1
+        if not ball_trail and last_ball_trail_frame >= 0:
+            last_ball_trail_frame = -1
+            last_ball_trail_xy = None
         ball_frame = ball_by_frame.get(aligned_idx)
+        ball_frame_pixel: Tuple[int, int] | None = None
         if ball_frame:
             bx_m, by_m = ball_frame["ball_xy_m"]
             current_ball_xy = (float(bx_m), float(by_m))
-            reset_ball_trail = False
-            if last_ball_frame >= 0:
-                gap_since_ball = int(aligned_idx - last_ball_frame)
-                if gap_since_ball > _BALL_GHOST_MAX_FRAMES:
-                    reset_ball_trail = True
+            trail_eligible = ball_frame.get("display_trail_eligible") is not False
+            explicit_trail_reset = bool(ball_frame.get("display_trail_reset"))
+            reset_reason: str | None = None
+            if explicit_trail_reset:
+                ball_explicit_trail_reset_frames += 1
+                reset_reason = str(
+                    ball_frame.get("display_trail_reset_reason")
+                    or ("trail_ineligible" if not trail_eligible else "display_request")
+                )
+            elif not trail_eligible:
+                reset_reason = "trail_ineligible"
+            elif last_ball_trail_frame >= 0:
+                gap_since_ball = int(aligned_idx - last_ball_trail_frame)
+                if gap_since_ball > 1:
+                    reset_reason = "missing_frame_gap"
                 elif (
-                    display_max_speed_mps is not None
-                    and display_max_speed_mps > 0.0
-                    and gap_since_ball > 1
-                    and last_ball_xy is not None
+                    effective_ball_display_max_speed_mps is not None
+                    and effective_ball_display_max_speed_mps > 0.0
+                    and gap_since_ball >= 1
+                    and last_ball_trail_xy is not None
                 ):
                     dt_s = float(gap_since_ball) / max(float(fps), 1e-6)
                     dist_m = float(
                         np.linalg.norm(
                             np.asarray(current_ball_xy, dtype=np.float64)
-                            - np.asarray(last_ball_xy, dtype=np.float64)
+                            - np.asarray(last_ball_trail_xy, dtype=np.float64)
                         )
                     )
-                    if dt_s > 0.0 and (dist_m / dt_s) > float(display_max_speed_mps):
-                        reset_ball_trail = True
-                if reset_ball_trail:
-                    ball_trail.clear()
+                    if dt_s > 0.0 and (dist_m / dt_s) > float(
+                        effective_ball_display_max_speed_mps
+                    ):
+                        reset_reason = "speed"
+
+            if reset_reason is not None:
+                if ball_trail:
                     ball_trail_resets += 1
+                    ball_trail_reset_reasons[reset_reason] += 1
+                ball_trail.clear()
+                last_ball_trail_frame = -1
+                last_ball_trail_xy = None
+
             bpx, bpy = _field_to_pixel(bx_m, by_m, field_spec, margin_px, pixels_per_meter)
-            ball_trail.append((bpx, bpy))
-            last_ball_pixel = (bpx, bpy)
-            last_ball_frame = aligned_idx
-            last_ball_xy = current_ball_xy
-            last_ball_source = str(ball_frame.get("source", "detection"))
-            ball_gap_frames = 0
+            ball_frame_pixel = (bpx, bpy)
+            if trail_eligible:
+                ball_trail.append((aligned_idx, bpx, bpy))
+                ball_trail_points_appended += 1
+                last_ball_trail_frame = aligned_idx
+                last_ball_trail_xy = current_ball_xy
+                last_ball_pixel = (bpx, bpy)
+                ball_gap_frames = 0
+            else:
+                ball_uncertain_frames += 1
+                ball_uncertainty_reasons[
+                    str(ball_frame.get("display_trust") or "trail_ineligible")
+                ] += 1
+                # Show the uncertain point on this frame only. Persisting it as
+                # a ghost would make an explicitly untrusted jump look stable.
+                ball_gap_frames += 1
         else:
             ball_gap_frames += 1
 
         # Always draw the trail if we have points
         if len(ball_trail) >= 2:
-            cv2.polylines(canvas, [np.asarray(list(ball_trail), dtype=np.int32)], False, (255, 255, 255), 2)
+            trail_pixels = [(px, py) for _frame_idx, px, py in ball_trail]
+            cv2.polylines(
+                canvas,
+                [np.asarray(trail_pixels, dtype=np.int32)],
+                False,
+                (255, 255, 255),
+                2,
+            )
 
-        if ball_frame and last_ball_pixel:
-            bpx, bpy = last_ball_pixel
-            is_interp = last_ball_source == "interpolated"
-            if is_interp:
+        if ball_frame and ball_frame_pixel:
+            bpx, bpy = ball_frame_pixel
+            is_interp = str(ball_frame.get("source", "detection")) == "interpolated"
+            is_uncertain = ball_frame.get("display_trail_eligible") is False
+            if is_uncertain:
+                # An uncertain projection remains visible for operator context,
+                # but a hollow marker makes clear that it is excluded from the
+                # trusted trail.
+                cv2.circle(canvas, (bpx, bpy), 7, (0, 165, 255), 2)
+            elif is_interp:
                 # Interpolated: filled dot + dashed ring to indicate estimated position
                 cv2.circle(canvas, (bpx, bpy), 4, (200, 200, 200), -1)
                 cv2.circle(canvas, (bpx, bpy), 6, (30, 180, 255), 1)
@@ -1098,6 +1166,7 @@ def export_field_map_overlay(
         "frames": len(frames),
         "fps": float(fps),
         "trail_frames": trail_frames,
+        "ball_trail_frames": resolved_ball_trail_frames,
         "pixels_per_meter": float(pixels_per_meter),
         "pitch_style": str(pitch_style),
         "allowed_projection_qualities": sorted(allowed),
@@ -1107,10 +1176,23 @@ def export_field_map_overlay(
             "hold_frames": int(display_hold_frames),
             "fade_frames": int(display_fade_frames),
             "max_speed_mps": float(display_max_speed_mps) if display_max_speed_mps is not None else None,
+            "ball_max_speed_mps": (
+                float(effective_ball_display_max_speed_mps)
+                if effective_ball_display_max_speed_mps is not None
+                else None
+            ),
+            "ball_trail_frames": int(resolved_ball_trail_frames),
             "bridgeable_trust_states": sorted(bridgeable_trust) if bridgeable_trust is not None else None,
             "ghost_player_frames": int(ghost_player_frames),
             "ghost_player_fade_frames": int(ghost_player_fade_frames),
             "history_speed_resets": int(history_speed_resets),
             "ball_trail_resets": int(ball_trail_resets),
+            "ball_explicit_trail_reset_frames": int(ball_explicit_trail_reset_frames),
+            "ball_uncertain_frames": int(ball_uncertain_frames),
+            "ball_trail_points_appended": int(ball_trail_points_appended),
+            "ball_trail_points_expired": int(ball_trail_points_expired),
+            "ball_trail_points_remaining": int(len(ball_trail)),
+            "ball_trail_reset_reasons": dict(sorted(ball_trail_reset_reasons.items())),
+            "ball_uncertainty_reasons": dict(sorted(ball_uncertainty_reasons.items())),
         },
     }

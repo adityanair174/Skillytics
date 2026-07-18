@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import platform
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -15,8 +16,10 @@ from .associate_global import associate_global_tracks, build_alignment_plan
 from .associate_global_reid import associate_global_tracks_reid, merge_identity_config
 from .analytics_visuals import export_analytics_visuals
 from .ball_tracking import (
+    annotate_ball_projection_metadata,
     fuse_ball_timelines,
     load_ball_track_config,
+    prepare_ball_timeline_for_display,
     run_ball_tracking_single_camera,
 )
 from .calibrate_field import load_calibration_points_payload, load_field_spec, solve_field_calibration
@@ -277,6 +280,8 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
     dist_cfg = cfg.get("distance_metrics", {})
     overlay_cfg = cfg.get("overlay", {})
     field_map_cfg = cfg.get("field_map", {})
+    ball_fusion_cfg = cfg.get("ball_fusion", {})
+    ball_display_cfg = cfg.get("ball_display", {})
     team_cfg = cfg.get("team_detection", {})
 
     class_filter = cfg.get("class_filter", ["person", "sports ball"])
@@ -353,6 +358,36 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         "field_map_display_max_speed_mps": float(
             field_map_cfg.get("display_max_speed_mps", max_speed_mps * 1.15)
         ),
+        "ball_fusion": {
+            "interpolate_max_gap_frames": int(
+                ball_fusion_cfg.get("interpolate_max_gap_frames", 0)
+            ),
+            "fuse_agreeing_detections": bool(
+                ball_fusion_cfg.get("fuse_agreeing_detections", True)
+            ),
+            "agreement_tolerance_m": float(
+                ball_fusion_cfg.get("agreement_tolerance_m", 1.5)
+            ),
+            "max_speed_mps": float(ball_fusion_cfg.get("max_speed_mps", 35.0)),
+            "max_projection_clamp_distance_m": float(
+                ball_fusion_cfg.get("max_projection_clamp_distance_m", 0.75)
+            ),
+        },
+        "ball_display": {
+            "trail_frames": int(ball_display_cfg.get("trail_frames", 15)),
+            "smoothing_passes": int(ball_display_cfg.get("smoothing_passes", 2)),
+            "max_speed_mps": float(ball_display_cfg.get("max_speed_mps", 35.0)),
+            "camera_switch_reset_speed_mps": float(
+                ball_display_cfg.get("camera_switch_reset_speed_mps", 20.0)
+            ),
+            "camera_disagreement_max_m": float(
+                ball_display_cfg.get("camera_disagreement_max_m", 1.5)
+            ),
+            "max_projection_clamp_distance_m": float(
+                ball_display_cfg.get("max_projection_clamp_distance_m", 0.75)
+            ),
+            "edge_score_min": float(ball_display_cfg.get("edge_score_min", 0.50)),
+        },
         "team_detection": {
             "n_samples": int(team_cfg.get("n_samples", 20)),
             "min_bbox_width_px": int(team_cfg.get("min_bbox_width_px", 12)),
@@ -411,6 +446,41 @@ def _hardware_info() -> Dict[str, Any]:
         info["cuda_available"] = None
 
     return info
+
+
+def _source_revision() -> Dict[str, Any]:
+    """Record enough source provenance to reproduce a rendered evidence run."""
+    repo_root = Path(__file__).resolve().parents[3]
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=repo_root,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        ).stdout.strip()
+        status_lines = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=normal"],
+            cwd=repo_root,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        ).stdout.splitlines()
+        return {
+            "repo_root": str(repo_root),
+            "git_commit": commit or None,
+            "git_dirty": bool(status_lines),
+            "git_status_entry_count": len(status_lines),
+        }
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {
+            "repo_root": str(repo_root),
+            "git_commit": None,
+            "git_dirty": None,
+            "error": str(exc),
+        }
 
 
 def _serialize_arg_value(value: Any) -> Any:
@@ -799,8 +869,11 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
 
     # --- Ball tracking (optional) ---
     ball_timeline = None
+    ball_display_timeline = None
     ball_camera_tracks = None
     ball_stats = {}
+    ball_fusion_settings = settings["ball_fusion"]
+    ball_display_settings = settings["ball_display"]
     if getattr(args, "ball_weights", None) and args.ball_weights:
         t0 = time.time()
         ball_config_path = getattr(args, "ball_config", None) or (
@@ -828,13 +901,27 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             config=ball_config,
             image_point_transform=image_point_transforms.get("right_camera"),
         )
+        # Keep the unclamped projection as audit evidence. This also makes the
+        # fresh and reused paths obey the same projection-quality contract.
+        left_ball = annotate_ball_projection_metadata(left_ball, left_h, field_spec)
+        right_ball = annotate_ball_projection_metadata(right_ball, right_h, field_spec)
         ball_timeline = fuse_ball_timelines(
             left_ball=left_ball,
             right_ball=right_ball,
             alignment_left_start=alignment.left_start_frame,
             alignment_right_start=alignment.right_start_frame,
             aligned_frames=alignment.aligned_frames,
+            fps=fps,
+            max_speed_mps=float(ball_fusion_settings["max_speed_mps"]),
+            interpolate_max_gap=int(ball_fusion_settings["interpolate_max_gap_frames"]),
+            fuse_agreeing_detections=bool(
+                ball_fusion_settings["fuse_agreeing_detections"]
+            ),
+            agree_tol_m=float(ball_fusion_settings["agreement_tolerance_m"]),
             field_spec=field_spec,
+            max_projection_clamp_distance_m=float(
+                ball_fusion_settings["max_projection_clamp_distance_m"]
+            ),
         )
         ball_camera_tracks = {"left": left_ball, "right": right_ball}
         ball_stats = {
@@ -858,13 +945,25 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             left_ball = json.load(f)
         with (args.reuse_detections_from / "ball_tracks_right.json").open("r", encoding="utf-8") as f:
             right_ball = json.load(f)
+        left_ball = annotate_ball_projection_metadata(left_ball, left_h, field_spec)
+        right_ball = annotate_ball_projection_metadata(right_ball, right_h, field_spec)
         ball_timeline = fuse_ball_timelines(
             left_ball=left_ball,
             right_ball=right_ball,
             alignment_left_start=alignment.left_start_frame,
             alignment_right_start=alignment.right_start_frame,
             aligned_frames=alignment.aligned_frames,
+            fps=fps,
+            max_speed_mps=float(ball_fusion_settings["max_speed_mps"]),
+            interpolate_max_gap=int(ball_fusion_settings["interpolate_max_gap_frames"]),
+            fuse_agreeing_detections=bool(
+                ball_fusion_settings["fuse_agreeing_detections"]
+            ),
+            agree_tol_m=float(ball_fusion_settings["agreement_tolerance_m"]),
             field_spec=field_spec,
+            max_projection_clamp_distance_m=float(
+                ball_fusion_settings["max_projection_clamp_distance_m"]
+            ),
         )
         ball_camera_tracks = {"left": left_ball, "right": right_ball}
         ball_stats = {
@@ -877,6 +976,29 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             "fused_ball_frames_detected": sum(1 for f in ball_timeline if f.get("ball_detected")),
         }
         timings["ball_tracking"] = time.time() - t0
+
+    if ball_timeline is not None:
+        t0 = time.time()
+        ball_display_timeline, ball_display_stats = prepare_ball_timeline_for_display(
+            ball_timeline,
+            fps=fps,
+            field_spec=field_spec,
+            smoothing_passes=int(ball_display_settings["smoothing_passes"]),
+            max_speed_mps=float(ball_display_settings["max_speed_mps"]),
+            camera_switch_reset_speed_mps=float(
+                ball_display_settings["camera_switch_reset_speed_mps"]
+            ),
+            camera_disagreement_max_m=float(
+                ball_display_settings["camera_disagreement_max_m"]
+            ),
+            max_projection_clamp_distance_m=float(
+                ball_display_settings["max_projection_clamp_distance_m"]
+            ),
+            edge_score_min=float(ball_display_settings["edge_score_min"]),
+        )
+        ball_stats["fusion"] = dict(ball_fusion_settings)
+        ball_stats["display"] = ball_display_stats
+        timings["ball_display_stabilization"] = time.time() - t0
 
     # --- Team detection (optional) ---
     team_identification_result: Dict[str, Any] = {
@@ -1059,7 +1181,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         fps=fps,
         trail_frames=int(settings["field_map_trail_frames"]),
         pixels_per_meter=float(settings["field_map_pixels_per_meter"]),
-        ball_timeline=ball_timeline,
+        ball_timeline=ball_display_timeline,
         allowed_projection_qualities={PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED},
         allowed_trust_states=debug_trust_states,
         display_hold_frames=int(settings["field_map_display_hold_frames"]),
@@ -1068,6 +1190,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         bridgeable_trust_states=debug_trust_states,
         pitch_style=str(settings["field_map_pitch_style"]),
         render_style=str(settings["field_map_render_style"]),
+        ball_trail_frames=int(ball_display_settings["trail_frames"]),
+        ball_display_max_speed_mps=float(ball_display_settings["max_speed_mps"]),
     )
     field_map_debug_overlay_path = args.output_dir / "field_map_overlay_debug.mp4"
     field_map_debug_info = export_field_map_overlay(
@@ -1084,6 +1208,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         display_hold_frames=0,
         display_fade_frames=0,
         pitch_style=str(settings["field_map_pitch_style"]),
+        ball_trail_frames=int(settings["field_map_trail_frames"]),
+        ball_display_max_speed_mps=float(ball_fusion_settings["max_speed_mps"]),
     )
     review_combo_overlay_path = args.output_dir / "review_combo_overlay.mp4"
     review_combo_info = None
@@ -1132,6 +1258,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         "runtime": {
             "cwd": str(Path.cwd()),
             "args": _args_snapshot(args),
+            "source_revision": _source_revision(),
         },
         "field": calibration["field"],
         "alignment": alignment.to_dict(),
@@ -1319,6 +1446,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         review_combo_overlay_path=review_combo_overlay_path if review_combo_info is not None else None,
         manifest=manifest,
         ball_timeline=ball_timeline,
+        ball_display_timeline=ball_display_timeline,
         ball_camera_tracks=ball_camera_tracks,
         game_analytics=game_analytics_result,
         analytics_visuals=analytics_visuals_info,

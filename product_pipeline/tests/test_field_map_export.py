@@ -567,7 +567,7 @@ def test_export_field_map_overlay_resets_history_for_implausible_gap_jump(tmp_pa
     assert info["display_smoothing"]["history_speed_resets"] == 1
 
 
-def test_export_field_map_overlay_resets_ball_trail_after_long_gap(tmp_path: Path) -> None:
+def test_export_field_map_overlay_expires_ball_trail_by_frame_age(tmp_path: Path) -> None:
     timeline = {
         "alignment": {"aligned_frames": 20},
         "frames": [
@@ -595,7 +595,253 @@ def test_export_field_map_overlay_resets_ball_trail_after_long_gap(tmp_path: Pat
         ball_timeline=ball_timeline,
     )
 
+    stats = info["display_smoothing"]
+    assert stats["ball_trail_resets"] == 0
+    assert stats["ball_trail_reset_reasons"] == {}
+    assert stats["ball_trail_points_expired"] == 1
+    assert stats["ball_trail_points_remaining"] == 1
+
+
+def test_export_field_map_overlay_removes_stale_trail_during_terminal_gap(
+    tmp_path: Path,
+) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 20},
+        "frames": [
+            {
+                "aligned_frame_index": idx,
+                "left_frame_index": idx,
+                "right_frame_index": idx,
+                "players": [],
+            }
+            for idx in range(20)
+        ],
+    }
+    ball_timeline = [
+        {
+            "aligned_frame_index": 0,
+            "ball_detected": True,
+            "ball_xy_m": [1.0, 1.0],
+            "source": "detection",
+        },
+        {
+            "aligned_frame_index": 1,
+            "ball_detected": True,
+            "ball_xy_m": [1.2, 1.0],
+            "source": "detection",
+        },
+    ]
+
+    info = export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=30.0, width_m=10.0),
+        out_path=tmp_path / "field_map_ball_terminal_gap.mp4",
+        fps=10.0,
+        trail_frames=30,
+        ball_trail_frames=3,
+        pixels_per_meter=20.0,
+        ball_timeline=ball_timeline,
+    )
+
+    stats = info["display_smoothing"]
+    assert stats["ball_trail_points_appended"] == 2
+    assert stats["ball_trail_points_expired"] == 2
+    assert stats["ball_trail_points_remaining"] == 0
+
+
+def test_export_field_map_overlay_uses_separate_ball_trail_and_speed_limits(
+    tmp_path: Path,
+) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 2},
+        "frames": [
+            {
+                "aligned_frame_index": idx,
+                "left_frame_index": idx,
+                "right_frame_index": idx,
+                "players": [],
+            }
+            for idx in range(2)
+        ],
+    }
+    ball_timeline = [
+        {
+            "aligned_frame_index": 0,
+            "ball_detected": True,
+            "ball_xy_m": [1.0, 1.0],
+            "source": "detection",
+        },
+        {
+            "aligned_frame_index": 1,
+            "ball_detected": True,
+            "ball_xy_m": [20.0, 1.0],
+            "source": "detection",
+        },
+    ]
+
+    info = export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=30.0, width_m=10.0),
+        out_path=tmp_path / "field_map_ball_limits.mp4",
+        fps=10.0,
+        trail_frames=30,
+        ball_trail_frames=3,
+        pixels_per_meter=20.0,
+        ball_timeline=ball_timeline,
+        display_max_speed_mps=1_000.0,
+        ball_display_max_speed_mps=5.0,
+    )
+
+    assert info["trail_frames"] == 30
+    assert info["ball_trail_frames"] == 3
+    assert info["display_smoothing"]["ball_trail_frames"] == 3
+    assert info["display_smoothing"]["max_speed_mps"] == 1_000.0
+    assert info["display_smoothing"]["ball_max_speed_mps"] == 5.0
+    # The speed guard must also run between adjacent frames (delta == 1).
     assert info["display_smoothing"]["ball_trail_resets"] == 1
+    assert info["display_smoothing"]["ball_trail_reset_reasons"] == {"speed": 1}
+
+
+def test_export_field_map_overlay_breaks_trail_at_uncertain_ball_but_draws_marker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 3},
+        "frames": [
+            {
+                "aligned_frame_index": idx,
+                "left_frame_index": idx,
+                "right_frame_index": idx,
+                "players": [],
+            }
+            for idx in range(3)
+        ],
+    }
+    ball_timeline = [
+        {
+            "aligned_frame_index": 0,
+            "ball_detected": True,
+            "ball_xy_m": [1.0, 1.0],
+            "source": "detection",
+            "display_trail_eligible": True,
+            "display_trail_reset": True,
+            "display_trail_reset_reason": "segment_start",
+        },
+        {
+            "aligned_frame_index": 1,
+            "ball_detected": True,
+            "ball_xy_m": [2.0, 1.0],
+            "source": "detection",
+            "display_trust": "uncertain_edge",
+            "display_trail_eligible": False,
+            "display_trail_reset": True,
+        },
+        {
+            "aligned_frame_index": 2,
+            "ball_detected": True,
+            "ball_xy_m": [3.0, 1.0],
+            "source": "detection",
+            "display_trail_eligible": True,
+            "display_trail_reset": True,
+            "display_trail_reset_reason": "segment_start",
+        },
+    ]
+
+    circle_calls = []
+    original_circle = field_map_export_module.cv2.circle
+
+    def _record_circle(image, center, radius, color, thickness, *args, **kwargs):
+        circle_calls.append((center, radius, color, thickness))
+        return original_circle(image, center, radius, color, thickness, *args, **kwargs)
+
+    monkeypatch.setattr(field_map_export_module.cv2, "circle", _record_circle)
+
+    info = export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=10.0, width_m=5.0),
+        out_path=tmp_path / "field_map_uncertain_ball.mp4",
+        fps=10.0,
+        trail_frames=30,
+        ball_trail_frames=2,
+        pixels_per_meter=20.0,
+        ball_timeline=ball_timeline,
+        render_style="product",
+    )
+
+    stats = info["display_smoothing"]
+    assert stats["ball_uncertain_frames"] == 1
+    assert stats["ball_trail_points_appended"] == 2
+    assert stats["ball_explicit_trail_reset_frames"] == 3
+    assert stats["ball_trail_resets"] == 1
+    assert stats["ball_trail_reset_reasons"] == {"trail_ineligible": 1}
+    assert stats["ball_uncertainty_reasons"] == {"uncertain_edge": 1}
+    # Even product rendering keeps an excluded measurement visible, but hollow.
+    assert any(
+        radius == 7 and color == (0, 165, 255) and thickness == 2
+        for _center, radius, color, thickness in circle_calls
+    )
+
+
+def test_export_field_map_overlay_does_not_persist_uncertain_ball_as_ghost(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 3},
+        "frames": [
+            {
+                "aligned_frame_index": idx,
+                "left_frame_index": idx,
+                "right_frame_index": idx,
+                "players": [],
+            }
+            for idx in range(3)
+        ],
+    }
+    ball_timeline = [
+        {
+            "aligned_frame_index": 0,
+            "ball_detected": True,
+            "ball_xy_m": [1.0, 1.0],
+            "source": "detection",
+            "display_trail_eligible": True,
+            "display_trail_reset": True,
+            "display_trail_reset_reason": "segment_start",
+        },
+        {
+            "aligned_frame_index": 1,
+            "ball_detected": True,
+            "ball_xy_m": [2.0, 1.0],
+            "source": "detection",
+            "display_trust": "uncertain_camera_disagreement",
+            "display_trail_eligible": False,
+            "display_trail_reset": True,
+        },
+    ]
+
+    circle_centers = []
+    original_circle = field_map_export_module.cv2.circle
+
+    def _record_circle(image, center, radius, color, thickness, *args, **kwargs):
+        circle_centers.append(center)
+        return original_circle(image, center, radius, color, thickness, *args, **kwargs)
+
+    monkeypatch.setattr(field_map_export_module.cv2, "circle", _record_circle)
+
+    export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=10.0, width_m=5.0),
+        out_path=tmp_path / "field_map_uncertain_ball_no_ghost.mp4",
+        fps=10.0,
+        pixels_per_meter=20.0,
+        margin_px=42,
+        ball_timeline=ball_timeline,
+    )
+
+    # (2 m, 1 m) maps to (82 px, 62 px). It is drawn once as a hollow
+    # uncertainty marker, then never re-used for the following ghost frame.
+    assert circle_centers.count((82, 62)) == 1
 
 
 def test_bridge_field_map_timeline_fills_gap_and_rejects_teleport() -> None:

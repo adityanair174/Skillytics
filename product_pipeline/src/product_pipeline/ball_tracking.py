@@ -128,8 +128,14 @@ def _observation_to_frame_entry(
     px, py = raw_px, raw_py
     if image_point_transform is not None and image_point_transform.mode != "none":
         px, py = transform_point((px, py), image_point_transform)
-    field_xy = project_point_to_field((px, py), homography)
-    field_xy = clamp_to_field(field_xy, field_spec)
+    field_xy_unclamped = project_point_to_field((px, py), homography)
+    field_xy = clamp_to_field(field_xy_unclamped, field_spec)
+    clamp_distance_m = float(
+        np.linalg.norm(
+            np.asarray(field_xy_unclamped, dtype=np.float64)
+            - np.asarray(field_xy, dtype=np.float64)
+        )
+    )
     bbox = getattr(observation, "bbox_xyxy", None)
     size_wh = getattr(observation, "size_wh", None)
 
@@ -138,6 +144,9 @@ def _observation_to_frame_entry(
         "camera_id": camera_id,
         "ball_detected": True,
         "ball_xy_m": [field_xy[0], field_xy[1]],
+        "ball_xy_m_unclamped": [field_xy_unclamped[0], field_xy_unclamped[1]],
+        "projection_clamp_distance_m": clamp_distance_m,
+        "projection_clamped": bool(clamp_distance_m > 1e-6),
         "score": float(observation.score),
         "source": str(observation.source),
         "mode": str(observation.mode.value),
@@ -161,6 +170,47 @@ def _observation_to_frame_entry(
             else None
         ),
     }
+
+
+def annotate_ball_projection_metadata(
+    ball_tracks: Dict[str, Any],
+    homography_img_to_field: np.ndarray,
+    field_spec: FieldSpec,
+) -> Dict[str, Any]:
+    """Backfill unclamped field projection metadata on saved ball tracks.
+
+    Older product bundles retained the transformed image point but discarded the
+    unclamped field coordinate. Reuse runs therefore could not distinguish an
+    in-field measurement from an out-of-field projection pinned to the boundary.
+    This helper reconstructs that evidence without rerunning the detector.
+    """
+    out = {**ball_tracks}
+    out_frames: List[Dict[str, Any]] = []
+    for frame in ball_tracks.get("frames", []):
+        row = dict(frame)
+        projection_px = row.get("projection_input_px")
+        if row.get("ball_detected") and projection_px is not None:
+            field_xy_unclamped = project_point_to_field(
+                (float(projection_px[0]), float(projection_px[1])),
+                homography_img_to_field,
+            )
+            field_xy = clamp_to_field(field_xy_unclamped, field_spec)
+            clamp_distance_m = float(
+                np.linalg.norm(
+                    np.asarray(field_xy_unclamped, dtype=np.float64)
+                    - np.asarray(field_xy, dtype=np.float64)
+                )
+            )
+            row["ball_xy_m"] = [float(field_xy[0]), float(field_xy[1])]
+            row["ball_xy_m_unclamped"] = [
+                float(field_xy_unclamped[0]),
+                float(field_xy_unclamped[1]),
+            ]
+            row["projection_clamp_distance_m"] = clamp_distance_m
+            row["projection_clamped"] = bool(clamp_distance_m > 1e-6)
+        out_frames.append(row)
+    out["frames"] = out_frames
+    return out
 
 
 def _fuse_pick_consistent(
@@ -202,6 +252,86 @@ def _fuse_pick_consistent(
     return higher  # no trajectory basis -> fall back to score
 
 
+def _ball_measurement_distance_m(
+    left_frame: Dict[str, Any],
+    right_frame: Dict[str, Any],
+) -> float | None:
+    """Return camera disagreement, preferring unclamped coordinates when present."""
+    left_xy = left_frame.get("ball_xy_m_unclamped") or left_frame.get("ball_xy_m")
+    right_xy = right_frame.get("ball_xy_m_unclamped") or right_frame.get("ball_xy_m")
+    if left_xy is None or right_xy is None:
+        return None
+    return float(
+        np.linalg.norm(
+            np.asarray(left_xy, dtype=np.float64)
+            - np.asarray(right_xy, dtype=np.float64)
+        )
+    )
+
+
+def _fuse_agreeing_ball_frames(
+    left_frame: Dict[str, Any],
+    right_frame: Dict[str, Any],
+    *,
+    field_spec: FieldSpec | None,
+) -> Dict[str, Any]:
+    """Confidence-weight two agreeing camera measurements.
+
+    The higher-score observation remains the metadata donor, while the metric
+    position uses both cameras. This reduces source-switch jitter without using
+    trajectory history to arbitrate genuine camera disagreement.
+    """
+    left_score = max(0.0, float(left_frame.get("score", 0.0)))
+    right_score = max(0.0, float(right_frame.get("score", 0.0)))
+    weight_sum = left_score + right_score
+    if weight_sum <= 1e-9:
+        left_weight = right_weight = 0.5
+    else:
+        left_weight = left_score / weight_sum
+        right_weight = right_score / weight_sum
+    donor = left_frame if left_score >= right_score else right_frame
+    out = dict(donor)
+
+    left_xy = np.asarray(left_frame["ball_xy_m"], dtype=np.float64)
+    right_xy = np.asarray(right_frame["ball_xy_m"], dtype=np.float64)
+    fused_xy = left_weight * left_xy + right_weight * right_xy
+    out["ball_xy_m"] = [float(fused_xy[0]), float(fused_xy[1])]
+
+    left_unclamped = left_frame.get("ball_xy_m_unclamped")
+    right_unclamped = right_frame.get("ball_xy_m_unclamped")
+    if left_unclamped is not None and right_unclamped is not None:
+        fused_unclamped = (
+            left_weight * np.asarray(left_unclamped, dtype=np.float64)
+            + right_weight * np.asarray(right_unclamped, dtype=np.float64)
+        )
+        if field_spec is not None:
+            fused_clamped = np.asarray(
+                clamp_to_field((float(fused_unclamped[0]), float(fused_unclamped[1])), field_spec),
+                dtype=np.float64,
+            )
+            out["ball_xy_m"] = [float(fused_clamped[0]), float(fused_clamped[1])]
+            clamp_distance_m = float(np.linalg.norm(fused_unclamped - fused_clamped))
+            out["projection_clamp_distance_m"] = clamp_distance_m
+            out["projection_clamped"] = bool(clamp_distance_m > 1e-6)
+        out["ball_xy_m_unclamped"] = [
+            float(fused_unclamped[0]),
+            float(fused_unclamped[1]),
+        ]
+
+    out["camera_id"] = "fused"
+    out["selected_camera_id"] = str(donor.get("camera_id", "unknown"))
+    out["camera_ids"] = ["left", "right"]
+    out["camera_scores"] = {"left": left_score, "right": right_score}
+    out["camera_xy_m"] = {
+        "left": [float(left_xy[0]), float(left_xy[1])],
+        "right": [float(right_xy[0]), float(right_xy[1])],
+    }
+    out["score"] = max(left_score, right_score)
+    if left_frame.get("source") == "detection" or right_frame.get("source") == "detection":
+        out["source"] = "detection"
+    return out
+
+
 def fuse_ball_timelines(
     left_ball: Dict[str, Any],
     right_ball: Dict[str, Any],
@@ -216,6 +346,10 @@ def fuse_ball_timelines(
     field_spec: FieldSpec | None = None,
     edge_prediction_score_max: float = 0.30,
     edge_prediction_margin_m: float = 0.35,
+    fps: float = 30.0,
+    max_speed_mps: float = 35.0,
+    fuse_agreeing_detections: bool = False,
+    max_projection_clamp_distance_m: float | None = None,
 ) -> List[Dict[str, Any]]:
     """Fuse ball detections from two cameras, picking the higher-confidence detection per frame.
 
@@ -246,8 +380,24 @@ def fuse_ball_timelines(
         left_det = left_frame and left_frame.get("ball_detected", False)
         right_det = right_frame and right_frame.get("ball_detected", False)
 
+        agreement_distance_m: float | None = None
+        fusion_decision: str
         if left_det and right_det:
-            if cross_camera_consistency:
+            agreement_distance_m = _ball_measurement_distance_m(left_frame, right_frame)
+            if (
+                fuse_agreeing_detections
+                and left_frame.get("source") == "detection"
+                and right_frame.get("source") == "detection"
+                and agreement_distance_m is not None
+                and agreement_distance_m <= float(agree_tol_m)
+            ):
+                winner = _fuse_agreeing_ball_frames(
+                    left_frame,
+                    right_frame,
+                    field_spec=field_spec,
+                )
+                fusion_decision = "fused_agree"
+            elif cross_camera_consistency:
                 winner = _fuse_pick_consistent(
                     left_frame,
                     right_frame,
@@ -257,16 +407,39 @@ def fuse_ball_timelines(
                     trajectory_tol_m=trajectory_tol_m,
                     max_trajectory_gap=max_trajectory_gap,
                 )
+                higher = (
+                    left_frame
+                    if float(left_frame.get("score", 0.0)) >= float(right_frame.get("score", 0.0))
+                    else right_frame
+                )
+                if (
+                    agreement_distance_m is not None
+                    and agreement_distance_m <= float(agree_tol_m)
+                ):
+                    fusion_decision = "higher_score_agreement"
+                elif winner is not higher:
+                    fusion_decision = "trajectory_consistent_disagreement"
+                else:
+                    fusion_decision = "higher_score_disagreement"
             else:
                 left_score = float(left_frame.get("score", 0.0))
                 right_score = float(right_frame.get("score", 0.0))
                 winner = left_frame if left_score >= right_score else right_frame
+                fusion_decision = (
+                    "higher_score_agreement"
+                    if agreement_distance_m is not None
+                    and agreement_distance_m <= float(agree_tol_m)
+                    else "higher_score_disagreement"
+                )
         elif left_det:
             winner = left_frame
+            fusion_decision = "left_only"
         elif right_det:
             winner = right_frame
+            fusion_decision = "right_only"
         else:
             winner = None
+            fusion_decision = "no_detection"
 
         if winner and winner.get("ball_detected"):
             entry = {
@@ -277,6 +450,8 @@ def fuse_ball_timelines(
                 "source": winner.get("source", "detection"),
                 "camera_id": winner.get("camera_id", "unknown"),
                 "camera_frame_index": int(winner.get("frame_index", -1)),
+                "fusion_decision": fusion_decision,
+                "camera_agreement_distance_m": agreement_distance_m,
             }
             for key in (
                 "center_px",
@@ -287,6 +462,13 @@ def fuse_ball_timelines(
                 "size_wh",
                 "track_id",
                 "mode",
+                "ball_xy_m_unclamped",
+                "projection_clamp_distance_m",
+                "projection_clamped",
+                "selected_camera_id",
+                "camera_ids",
+                "camera_scores",
+                "camera_xy_m",
             ):
                 if key in winner:
                     entry[key] = winner.get(key)
@@ -303,13 +485,21 @@ def fuse_ball_timelines(
 
     timeline = sanitise_ball_timeline(
         timeline,
+        fps=fps,
+        max_speed_mps=max_speed_mps,
         field_spec=field_spec,
         edge_prediction_score_max=edge_prediction_score_max,
         edge_prediction_margin_m=edge_prediction_margin_m,
+        max_projection_clamp_distance_m=max_projection_clamp_distance_m,
     )
 
     if interpolate_max_gap > 0:
-        timeline = interpolate_ball_timeline(timeline, max_gap=interpolate_max_gap)
+        timeline = interpolate_ball_timeline(
+            timeline,
+            max_gap=interpolate_max_gap,
+            fps=fps,
+            max_speed_mps=max_speed_mps,
+        )
 
     return timeline
 
@@ -324,6 +514,7 @@ def sanitise_ball_timeline(
     field_spec: FieldSpec | None = None,
     edge_prediction_score_max: float = 0.30,
     edge_prediction_margin_m: float = 0.35,
+    max_projection_clamp_distance_m: float | None = None,
 ) -> List[Dict[str, Any]]:
     """Remove physically impossible detections from the fused ball timeline.
 
@@ -357,11 +548,11 @@ def sanitise_ball_timeline(
     pending: List[int] = []  # indices into result that are buffered
 
     def _reject(i: int, reason: str) -> None:
-        result[i] = {
-            "aligned_frame_index": result[i]["aligned_frame_index"],
-            "ball_detected": False,
-            "source": reason,
-        }
+        original = dict(result[i])
+        original["ball_detected"] = False
+        original["source_before_rejection"] = original.get("source")
+        original["source"] = reason
+        result[i] = original
 
     def _flush_pending_as_rejected(reason: str) -> None:
         for pi in pending:
@@ -387,9 +578,26 @@ def sanitise_ball_timeline(
             or y_m >= float(field_spec.width_m) - margin
         )
 
+    def _is_excessively_clamped(frame: Dict[str, Any]) -> bool:
+        if max_projection_clamp_distance_m is None:
+            return False
+        clamp_distance_m = frame.get("projection_clamp_distance_m")
+        if clamp_distance_m is None:
+            return False
+        return float(clamp_distance_m) > float(max_projection_clamp_distance_m)
+
     for i, frame in enumerate(result):
         if not frame.get("ball_detected"):
             # Track gap for re-entry guard trigger
+            if last_accepted_i is not None and not in_reentry:
+                gap = i - last_accepted_i
+                if gap > reentry_gap_frames:
+                    in_reentry = True
+                    pending.clear()
+            continue
+
+        if _is_excessively_clamped(frame):
+            _reject(i, "rejected_projection_clamp")
             if last_accepted_i is not None and not in_reentry:
                 gap = i - last_accepted_i
                 if gap > reentry_gap_frames:
@@ -488,12 +696,7 @@ def interpolate_ball_timeline(
 
     det_indices: List[int] = [
         i for i, f in enumerate(timeline)
-        if f.get("ball_detected") and f.get("source", "") not in (
-            "interpolated",
-            "rejected_velocity",
-            "rejected_reentry",
-            "rejected_edge_prediction",
-        )
+        if f.get("ball_detected") and f.get("source") == "detection"
     ]
 
     if len(det_indices) < 2:
@@ -507,6 +710,14 @@ def interpolate_ball_timeline(
         gap = i_end - i_start - 1
 
         if gap <= 0 or gap > max_gap:
+            continue
+
+        # Never resurrect a measurement that the sanitizer explicitly rejected.
+        # Interpolation is optional legacy behavior; a rejection is authoritative.
+        if any(
+            str(timeline[i].get("source", "")).startswith("rejected_")
+            for i in range(i_start + 1, i_end)
+        ):
             continue
 
         xy_start = np.asarray(timeline[i_start]["ball_xy_m"], dtype=np.float64)
@@ -535,3 +746,236 @@ def interpolate_ball_timeline(
             }
 
     return result
+
+
+def _is_ball_on_field_edge(
+    xy_m: List[float] | Tuple[float, float],
+    field_spec: FieldSpec | None,
+    *,
+    tolerance_m: float = 1e-5,
+) -> bool:
+    if field_spec is None:
+        return False
+    x_m, y_m = float(xy_m[0]), float(xy_m[1])
+    return min(
+        abs(x_m),
+        abs(x_m - float(field_spec.length_m)),
+        abs(y_m),
+        abs(y_m - float(field_spec.width_m)),
+    ) <= float(tolerance_m)
+
+
+def _smooth_ball_segment(
+    points: np.ndarray,
+    *,
+    smoothing_passes: int,
+) -> np.ndarray:
+    """Centered robust smoothing that preserves constant-velocity motion."""
+    if len(points) < 3:
+        return points.copy()
+
+    smoothed = points.copy()
+    median = smoothed.copy()
+    for i in range(1, len(smoothed) - 1):
+        median[i] = np.median(smoothed[i - 1 : i + 2], axis=0)
+    smoothed = median
+
+    for _ in range(max(0, int(smoothing_passes))):
+        filtered = smoothed.copy()
+        filtered[1:-1] = (
+            smoothed[:-2] + 2.0 * smoothed[1:-1] + smoothed[2:]
+        ) / 4.0
+        smoothed = filtered
+    return smoothed
+
+
+def prepare_ball_timeline_for_display(
+    timeline: List[Dict[str, Any]],
+    *,
+    fps: float = 30.0,
+    field_spec: FieldSpec | None = None,
+    smoothing_passes: int = 2,
+    max_speed_mps: float = 35.0,
+    camera_switch_reset_speed_mps: float = 20.0,
+    camera_disagreement_max_m: float = 1.5,
+    max_projection_clamp_distance_m: float = 0.75,
+    edge_score_min: float = 0.50,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Build an honest, stable ball timeline for the product minimap only.
+
+    Analytics retain the sanitized measurement timeline. The display timeline:
+
+    * never treats tracker predictions or linear interpolation as measurements;
+    * hides projections clamped too far back onto the field;
+    * shows edge-pinned or camera-disagreeing measurements as uncertain dots,
+      but never connects them into the trusted trail; and
+    * applies centered, segment-local smoothing with no causal lag.
+
+    Missing or uncertain frames break a segment, so smoothing cannot bridge a
+    rejected measurement or fabricate a path across an occlusion.
+    """
+    fps = max(float(fps), 1e-6)
+    output: List[Dict[str, Any]] = []
+    segment_members: Dict[int, List[int]] = {}
+    segment_id = -1
+    previous_trusted: Tuple[int, np.ndarray, str] | None = None
+
+    stats: Dict[str, Any] = {
+        "input_detected_frames": 0,
+        "output_detected_frames": 0,
+        "trusted_trail_frames": 0,
+        "uncertain_edge_frames": 0,
+        "uncertain_disagreement_frames": 0,
+        "rejected_prediction_frames": 0,
+        "rejected_interpolated_frames": 0,
+        "rejected_projection_clamp_frames": 0,
+        "rejected_low_score_edge_frames": 0,
+        "trail_segment_count": 0,
+        "trail_reset_gap_frames": 0,
+        "trail_reset_speed_frames": 0,
+        "trail_reset_camera_switch_frames": 0,
+        "smoothed_frames": 0,
+        "smoothing_passes": max(0, int(smoothing_passes)),
+        "max_speed_mps": float(max_speed_mps),
+        "camera_switch_reset_speed_mps": float(camera_switch_reset_speed_mps),
+        "camera_disagreement_max_m": float(camera_disagreement_max_m),
+        "max_projection_clamp_distance_m": float(max_projection_clamp_distance_m),
+        "edge_score_min": float(edge_score_min),
+    }
+
+    def _reject_for_display(row: Dict[str, Any], reason: str) -> Dict[str, Any]:
+        rejected = dict(row)
+        rejected["ball_detected_raw"] = bool(row.get("ball_detected"))
+        if row.get("ball_xy_m") is not None:
+            rejected["ball_xy_m_raw"] = [float(v) for v in row["ball_xy_m"][:2]]
+        rejected["ball_detected"] = False
+        rejected["display_rejection_reason"] = reason
+        rejected["display_trail_eligible"] = False
+        return rejected
+
+    for frame in timeline:
+        row = dict(frame)
+        if not row.get("ball_detected") or row.get("ball_xy_m") is None:
+            row["ball_detected_raw"] = bool(row.get("ball_detected"))
+            output.append(row)
+            continue
+
+        stats["input_detected_frames"] += 1
+        source = str(row.get("source", "detection"))
+        if source == "prediction":
+            output.append(_reject_for_display(row, "prediction"))
+            stats["rejected_prediction_frames"] += 1
+            continue
+        if source == "interpolated":
+            output.append(_reject_for_display(row, "interpolated"))
+            stats["rejected_interpolated_frames"] += 1
+            continue
+
+        clamp_distance_m = float(row.get("projection_clamp_distance_m", 0.0) or 0.0)
+        if clamp_distance_m > float(max_projection_clamp_distance_m):
+            output.append(_reject_for_display(row, "projection_clamp"))
+            stats["rejected_projection_clamp_frames"] += 1
+            continue
+
+        xy = np.asarray(row["ball_xy_m"], dtype=np.float64)
+        row["ball_detected_raw"] = True
+        row["ball_xy_m_raw"] = [float(xy[0]), float(xy[1])]
+        on_edge = bool(row.get("projection_clamped")) or _is_ball_on_field_edge(
+            row["ball_xy_m"], field_spec
+        )
+        if on_edge and float(row.get("score", 0.0)) < float(edge_score_min):
+            output.append(_reject_for_display(row, "low_score_edge"))
+            stats["rejected_low_score_edge_frames"] += 1
+            continue
+
+        disagreement_m = row.get("camera_agreement_distance_m")
+        camera_disagreement = (
+            disagreement_m is not None
+            and float(disagreement_m) > float(camera_disagreement_max_m)
+        )
+        trail_eligible = not on_edge and not camera_disagreement
+        if on_edge:
+            row["display_trust"] = "uncertain_edge"
+            stats["uncertain_edge_frames"] += 1
+        elif camera_disagreement:
+            row["display_trust"] = "uncertain_camera_disagreement"
+            stats["uncertain_disagreement_frames"] += 1
+        else:
+            row["display_trust"] = (
+                "trusted_fused" if row.get("fusion_decision") == "fused_agree" else "trusted_single_camera"
+            )
+        row["display_trail_eligible"] = trail_eligible
+
+        if not trail_eligible:
+            row["display_trail_reset"] = True
+            row["display_segment_id"] = None
+            output.append(row)
+            stats["output_detected_frames"] += 1
+            continue
+
+        idx = int(row.get("aligned_frame_index", len(output)))
+        selected_camera = str(row.get("selected_camera_id") or row.get("camera_id", "unknown"))
+        reset_reason: str | None = None
+        if previous_trusted is None:
+            reset_reason = "segment_start"
+        else:
+            prev_idx, prev_xy, prev_camera = previous_trusted
+            gap_frames = idx - prev_idx
+            if gap_frames != 1:
+                reset_reason = "gap"
+                stats["trail_reset_gap_frames"] += 1
+            else:
+                speed_mps = float(np.linalg.norm(xy - prev_xy)) * fps
+                if speed_mps > float(max_speed_mps):
+                    reset_reason = "speed"
+                    stats["trail_reset_speed_frames"] += 1
+                elif (
+                    selected_camera != prev_camera
+                    and speed_mps > float(camera_switch_reset_speed_mps)
+                ):
+                    reset_reason = "camera_switch"
+                    stats["trail_reset_camera_switch_frames"] += 1
+
+        if reset_reason is not None:
+            segment_id += 1
+            row["display_trail_reset"] = True
+            row["display_trail_reset_reason"] = reset_reason
+            stats["trail_segment_count"] += 1
+        else:
+            row["display_trail_reset"] = False
+        row["display_segment_id"] = segment_id
+        output_index = len(output)
+        output.append(row)
+        segment_members.setdefault(segment_id, []).append(output_index)
+        stats["output_detected_frames"] += 1
+        stats["trusted_trail_frames"] += 1
+        previous_trusted = (idx, xy, selected_camera)
+
+    displacements: List[float] = []
+    for members in segment_members.values():
+        points = np.asarray(
+            [output[i]["ball_xy_m_raw"] for i in members],
+            dtype=np.float64,
+        )
+        smoothed = _smooth_ball_segment(
+            points,
+            smoothing_passes=int(smoothing_passes),
+        )
+        for output_index, smooth_xy, raw_xy in zip(members, smoothed, points):
+            output[output_index]["ball_xy_m"] = [float(smooth_xy[0]), float(smooth_xy[1])]
+            displacement_m = float(np.linalg.norm(smooth_xy - raw_xy))
+            output[output_index]["display_smoothing_displacement_m"] = displacement_m
+            displacements.append(displacement_m)
+            if displacement_m > 1e-9:
+                stats["smoothed_frames"] += 1
+
+    stats["display_displacement_mean_m"] = (
+        float(np.mean(displacements)) if displacements else 0.0
+    )
+    stats["display_displacement_p95_m"] = (
+        float(np.percentile(displacements, 95)) if displacements else 0.0
+    )
+    stats["display_displacement_max_m"] = (
+        float(np.max(displacements)) if displacements else 0.0
+    )
+    return output, stats

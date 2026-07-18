@@ -15,6 +15,26 @@ association:
   distance_threshold_m: 1.8
   min_matches: 3
 
+# Ball measurements are sanitised after per-frame camera fusion. Rejected
+# observations remain gaps; interpolation cannot resurrect known-bad positions.
+ball_fusion:
+  interpolate_max_gap_frames: 0
+  fuse_agreeing_detections: true
+  agreement_tolerance_m: 1.5
+  max_speed_mps: 35.0
+  max_projection_clamp_distance_m: 0.75
+
+# Display-only stabilisation. Analytics continue to consume the unsmoothed,
+# sanitised ball timeline while the minimap uses this trust-aware presentation.
+ball_display:
+  trail_frames: 15
+  smoothing_passes: 2
+  max_speed_mps: 35.0
+  camera_switch_reset_speed_mps: 20.0
+  camera_disagreement_max_m: 1.5
+  max_projection_clamp_distance_m: 0.75
+  edge_score_min: 0.50
+
 # Used when run_game is invoked with --identity-mode reid (de-cross split +
 # OSNet appearance merge; geometry association stays the default mode).
 identity:

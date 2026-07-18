@@ -656,11 +656,20 @@ Additional 2D map artifacts:
 
 Optional additive outputs when the right inputs are provided:
 - `ball_timeline.json`
+- `ball_timeline_display.json`
 - `game_analytics.json`
 - `team_identification.json`
 - `analytics_visuals/possession_summary.png`
 - `analytics_visuals/pass_map.png`
 - `analytics_visuals/passing_network.png`
+
+`ball_timeline.json` is the sanitized measurement/analytics record.
+`ball_timeline_display.json` is the zero-lag, trust-aware product timeline: it
+keeps uncertain projections auditable while preventing predictions, large
+projection clamps, camera disagreements, and gaps from forming a solid minimap
+trail. See
+[`docs/agent-playbooks/ball-minimap-stability-2026-07-18.md`](../docs/agent-playbooks/ball-minimap-stability-2026-07-18.md)
+for the validation contract and QF1/Game4 A/B evidence.
 
 When seeded team identification succeeds, these extra fields now appear in `player_metrics.csv/json`:
 - `team_id`
