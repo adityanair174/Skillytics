@@ -492,6 +492,7 @@ def render_run_page(repo_root: Path, record: RunRecord) -> str:
         outputs.get("field_map_timeline_json"),
         outputs.get("field_map_overlay_mp4"),
         outputs.get("ball_timeline_json"),
+        outputs.get("ball_timeline_display_json"),
         outputs.get("game_analytics_json"),
     ):
         artifact_link = _maybe_relative_artifact_link(page_path, repo_root, artifact)

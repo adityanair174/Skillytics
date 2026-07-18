@@ -196,6 +196,41 @@ def test_build_run_game_argv_adds_team_seeds_when_configured(tmp_path: Path) -> 
     assert "0.0" in argv
 
 
+def test_canonical_launcher_inherits_promoted_ball_minimap_defaults(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    config = launch_local.load_launch_config(repo_root)
+    argv = launch_local.build_run_game_argv(
+        config,
+        (repo_root / "output" / "default_ball_display").resolve(),
+    )
+
+    # The human-facing launcher intentionally needs no experiment/profile flag.
+    assert "--config" not in argv
+    args = launch_local.run_game.build_parser().parse_args(argv)
+    assert args.config == launch_local.run_game._default_config_path()
+
+    settings = launch_local.run_game._resolve_settings(
+        args,
+        launch_local.run_game._load_yaml(args.config),
+    )
+    assert settings["ball_fusion"] == {
+        "interpolate_max_gap_frames": 0,
+        "fuse_agreeing_detections": True,
+        "agreement_tolerance_m": 1.5,
+        "max_speed_mps": 35.0,
+        "max_projection_clamp_distance_m": 0.75,
+    }
+    assert settings["ball_display"] == {
+        "trail_frames": 15,
+        "smoothing_passes": 2,
+        "max_speed_mps": 35.0,
+        "camera_switch_reset_speed_mps": 20.0,
+        "camera_disagreement_max_m": 1.5,
+        "max_projection_clamp_distance_m": 0.75,
+        "edge_score_min": 0.5,
+    }
+
+
 def test_launch_local_run_happy_path_refreshes_brain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo_root = _build_launch_repo(tmp_path)
     calls: dict[str, Path] = {}

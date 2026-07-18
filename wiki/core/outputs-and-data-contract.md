@@ -59,8 +59,14 @@ Current canonical runs also produce:
 Optional additive outputs:
 
 - `ball_timeline.json`
+- `ball_timeline_display.json`
 - `game_analytics.json`
 - `team_identification.json`
+
+When ball tracking is available, `ball_timeline.json` remains the sanitized raw
+analytics record while `ball_timeline_display.json` is the promoted trust-aware
+product minimap input. Canonical runs and rerender helpers must not substitute
+the raw timeline into the product renderer.
 
 ## Manifest Semantics
 

@@ -169,11 +169,15 @@ def test_record_run_handles_missing_optional_sections(tmp_path: Path) -> None:
             "run_manifest_json": "output/minimal_run/run_manifest.json",
             "player_metrics_csv": "output/minimal_run/player_metrics.csv",
             "player_metrics_json": "output/minimal_run/player_metrics.json",
+            "ball_timeline_display_json": "output/minimal_run/ball_timeline_display.json",
         },
     }
     manifest_path = repo_root / "evidence" / "pipeline-runs" / "minimal_run" / "run_manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    display_path = repo_root / "output" / "minimal_run" / "ball_timeline_display.json"
+    display_path.parent.mkdir(parents=True, exist_ok=True)
+    display_path.write_text("[]\n", encoding="utf-8")
 
     brain_writer.record_run(repo_root, manifest_path)
 
@@ -182,6 +186,7 @@ def test_record_run_handles_missing_optional_sections(tmp_path: Path) -> None:
     assert "`minimal_run` used `calibration_points.yaml`" in page_text
     assert "evidence/pipeline-runs/minimal_run/run_manifest.json" in page_text
     assert "output/minimal_run/player_metrics.csv" not in page_text
+    assert "output/minimal_run/ball_timeline_display.json" in page_text
 
 
 def test_collect_run_records_prefers_evidence_over_output_by_slug(tmp_path: Path) -> None:

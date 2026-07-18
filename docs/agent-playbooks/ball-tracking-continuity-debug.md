@@ -4,8 +4,8 @@ Purpose: keep the current ball-tracking diagnosis explicit so future iterations 
 
 ## Accepted Product Resolution — 2026-07-18
 
-The downstream continuity problem is now fixed and validated on QF1 plus the
-90-second Game4 holdout. See
+The downstream continuity problem is now fixed, promoted as the product
+default, and validated on QF1 plus the 90-second Game4 evaluation clip. See
 [`ball-minimap-stability-2026-07-18.md`](ball-minimap-stability-2026-07-18.md)
 for the diagnosis, implementation contract, exact commands, quantitative A/B,
 and review videos.

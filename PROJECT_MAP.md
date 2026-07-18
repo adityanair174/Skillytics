@@ -183,6 +183,7 @@ Required output artifacts (per `product_pipeline/README.md`):
 
 Conditional outputs:
 - `ball_timeline.json` (if ball path enabled)
+- `ball_timeline_display.json` (promoted product minimap timeline)
 - `game_analytics.json`
 - `team_identification.json` (seeded team flow)
 

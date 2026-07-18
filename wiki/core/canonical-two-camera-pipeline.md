@@ -109,8 +109,12 @@ Current canonical runs also export:
 Optional integrated outputs:
 
 - `ball_timeline.json`
+- `ball_timeline_display.json`
 - `game_analytics.json`
 - `team_identification.json`
+
+The trust-aware display timeline is the default ball input for the product
+minimap. The raw sanitized timeline remains the analytics and debug input.
 
 ## Important Files
 

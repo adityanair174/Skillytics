@@ -702,6 +702,35 @@ def test_export_field_map_overlay_uses_separate_ball_trail_and_speed_limits(
     assert info["display_smoothing"]["ball_trail_reset_reasons"] == {"speed": 1}
 
 
+def test_product_renderer_falls_back_to_promoted_ball_limits(tmp_path: Path) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 1},
+        "frames": [
+            {
+                "aligned_frame_index": 0,
+                "left_frame_index": 0,
+                "right_frame_index": 0,
+                "players": [],
+            }
+        ],
+    }
+
+    info = export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=30.0, width_m=10.0),
+        out_path=tmp_path / "field_map_product_ball_defaults.mp4",
+        fps=10.0,
+        trail_frames=45,
+        display_max_speed_mps=12.5,
+        ball_timeline=[],
+        render_style="product",
+    )
+
+    assert info["trail_frames"] == 45
+    assert info["ball_trail_frames"] == 15
+    assert info["display_smoothing"]["ball_max_speed_mps"] == 35.0
+
+
 def test_export_field_map_overlay_breaks_trail_at_uncertain_ball_but_draws_marker(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

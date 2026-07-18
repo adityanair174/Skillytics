@@ -338,7 +338,7 @@ def fuse_ball_timelines(
     alignment_left_start: int,
     alignment_right_start: int,
     aligned_frames: int,
-    interpolate_max_gap: int = 15,
+    interpolate_max_gap: int = 0,
     cross_camera_consistency: bool = False,
     agree_tol_m: float = 1.5,
     trajectory_tol_m: float = 2.0,
@@ -348,17 +348,18 @@ def fuse_ball_timelines(
     edge_prediction_margin_m: float = 0.35,
     fps: float = 30.0,
     max_speed_mps: float = 35.0,
-    fuse_agreeing_detections: bool = False,
-    max_projection_clamp_distance_m: float | None = None,
+    fuse_agreeing_detections: bool = True,
+    max_projection_clamp_distance_m: float | None = 0.75,
 ) -> List[Dict[str, Any]]:
-    """Fuse ball detections from two cameras, picking the higher-confidence detection per frame.
+    """Fuse ball detections with the trust-aware product defaults.
 
     Pipeline (in order):
-      1. Per-frame camera fusion (higher score wins when both cameras detect).
+      1. Confidence-weight agreeing real detections; otherwise retain the
+         auditable higher-score disagreement decision.
       2. sanitise_ball_timeline() — velocity gate + re-entry guard removes physically
          impossible jumps and oscillating false positives.
-      3. interpolate_ball_timeline() — fills short gaps with linear interpolation,
-         but only when the straight-line path is physically plausible.
+      3. Optionally interpolate explicitly requested short gaps. Product callers
+         leave interpolation disabled, and rejected rows can never be filled.
     """
     left_frames = left_ball.get("frames", [])
     right_frames = right_ball.get("frames", [])

@@ -38,6 +38,7 @@ def test_fuse_picks_higher_confidence():
         alignment_left_start=0,
         alignment_right_start=0,
         aligned_frames=2,
+        fuse_agreeing_detections=False,
     )
 
     assert len(timeline) == 2
@@ -117,6 +118,7 @@ def test_fuse_with_offset():
     timeline = fuse_ball_timelines(
         left_ball=left, right_ball=right,
         alignment_left_start=5, alignment_right_start=10, aligned_frames=1,
+        fuse_agreeing_detections=False,
     )
 
     assert len(timeline) == 1
@@ -173,6 +175,7 @@ def test_consistency_fusion_labels_agreeing_higher_score_choice():
         1,
         cross_camera_consistency=True,
         interpolate_max_gap=0,
+        fuse_agreeing_detections=False,
     )
 
     assert timeline[0]["camera_id"] == "right"
@@ -475,6 +478,38 @@ def test_fuse_keeps_legacy_positional_interpolation_argument():
     timeline = fuse_ball_timelines(left, right, 0, 0, 3, 0)
 
     assert timeline[1]["ball_detected"] is False
+
+
+def test_fuse_defaults_to_agreement_weighting_without_gap_interpolation():
+    left = {"frames": [
+        {
+            "frame_index": idx,
+            "camera_id": "left",
+            "ball_detected": idx != 1,
+            "ball_xy_m": [10.0 + idx, 5.0] if idx != 1 else None,
+            "score": 0.8,
+            "source": "detection" if idx != 1 else None,
+        }
+        for idx in range(3)
+    ]}
+    right = {"frames": [
+        {
+            "frame_index": idx,
+            "camera_id": "right",
+            "ball_detected": idx != 1,
+            "ball_xy_m": [10.5 + idx, 5.0] if idx != 1 else None,
+            "score": 0.6,
+            "source": "detection" if idx != 1 else None,
+        }
+        for idx in range(3)
+    ]}
+
+    timeline = fuse_ball_timelines(left, right, 0, 0, 3)
+
+    assert timeline[0]["camera_id"] == "fused"
+    assert timeline[0]["fusion_decision"] == "fused_agree"
+    assert timeline[1]["ball_detected"] is False
+    assert timeline[1].get("source") != "interpolated"
 
 
 def test_sanitizer_uses_supplied_fps_for_velocity_gate():

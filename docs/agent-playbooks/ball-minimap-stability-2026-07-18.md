@@ -1,8 +1,9 @@
 # Ball Minimap Stability — 2026-07-18
 
-Status: accepted for product minimap stability on the QF1 10-second diagnostic
-clip and the Game4 90-second evaluation clip. Implemented on
-`codex/ball-minimap-stability`, based on
+Status: promoted as the default product minimap ball path after acceptance on
+the QF1 10-second diagnostic clip and the Game4 90-second evaluation clip. The
+canonical launcher and direct `run_game` require no stabilization flag.
+Implemented on `codex/ball-minimap-stability`, based on
 `feature/global-reid-v2` at `2676b21`.
 
 The final QF1 and Game4 artifacts were rendered from implementation commit
@@ -152,8 +153,9 @@ export PYTHONPATH="$PWD/product_pipeline/src"
 ```
 
 Result with the existing local sample/model assets temporarily linked into the
-isolated worktree: `311 passed in 7.05s`. The focused ball, renderer, report,
-analytics, and pipeline-label suite also passed: `57 passed`. The wiki contract
+isolated worktree after default promotion hardening: `320 passed in 5.76s`. The
+focused ball, renderer, launcher, rerender, report, brain-writer, and
+team-rerun suite also passed: `73 passed`. The wiki contract
 test remains
 environment-dependent in a worktree because its catalog references untracked
 datasets and checkpoints, so it was the only test file excluded from the final

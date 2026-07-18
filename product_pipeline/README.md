@@ -667,7 +667,9 @@ Optional additive outputs when the right inputs are provided:
 `ball_timeline_display.json` is the zero-lag, trust-aware product timeline: it
 keeps uncertain projections auditable while preventing predictions, large
 projection clamps, camera disagreements, and gaps from forming a solid minimap
-trail. See
+trail. This is the promoted default whenever ball tracking is available; both
+the canonical launcher and direct `run_game` use it without an experiment flag.
+The raw sanitized timeline remains the analytics input and debug artifact. See
 [`docs/agent-playbooks/ball-minimap-stability-2026-07-18.md`](../docs/agent-playbooks/ball-minimap-stability-2026-07-18.md)
 for the validation contract and QF1/Game4 A/B evidence.
 

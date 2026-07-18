@@ -803,11 +803,15 @@ def export_field_map_overlay(
         else None
     )
     trail_frames = max(1, int(trail_frames))
+    # Product callers that omit ball-specific arguments must still inherit the
+    # promoted ball contract rather than the player's longer/slower trail.
     resolved_ball_trail_frames = (
-        trail_frames if ball_trail_frames is None else max(1, int(ball_trail_frames))
+        (15 if product_style else trail_frames)
+        if ball_trail_frames is None
+        else max(1, int(ball_trail_frames))
     )
     effective_ball_display_max_speed_mps = (
-        display_max_speed_mps
+        (35.0 if product_style else display_max_speed_mps)
         if ball_display_max_speed_mps is None
         else float(ball_display_max_speed_mps)
     )
