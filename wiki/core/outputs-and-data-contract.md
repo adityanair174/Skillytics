@@ -68,6 +68,11 @@ analytics record while `ball_timeline_display.json` is the promoted trust-aware
 product minimap input. Canonical runs and rerender helpers must not substitute
 the raw timeline into the product renderer.
 
+`field_map_overlay.mp4` interprets the configured player and ball trail lengths
+as aligned video-frame ages, not counts of intermittent observations. The
+manifest's field-map display summary records appended, expired, and remaining
+player-trail points so stale-line behavior can be audited.
+
 ## Manifest Semantics
 
 `run_manifest.json` is the highest-value summary file. It records:
@@ -82,6 +87,12 @@ the raw timeline into the product renderer.
 - hardware info
 - output paths
 - optional ball, team-identification, and game-analytics summaries
+
+For opt-in ReID runs, the `identity` section also records cluster-consistency
+candidate rejections, tail-only rejections, distinct violating member pairs,
+worst rejected distance/fraction/run evidence, and any explicitly enabled
+overlap-handoff refinement. Divergent handoff tails are reported as reassigned
+local fragments rather than silently deleted.
 
 When ball tracking is enabled, the `ball_tracking` section now records provenance as well as counts:
 

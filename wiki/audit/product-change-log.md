@@ -22,6 +22,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-07-19] qf2-reid-and-trail-hardening | Close sustained-swap and stale-trail gaps
+
+- change_type: `product`
+- summary: Extended the opt-in ReID cluster-consistency invariant beyond a median-only check: a proposed union is now also rejected when at least 5% of a co-observed member pair exceeds its distance ceiling in a run of 15 consecutive aligned frames. This catches the audited QF2 same-team tail swap whose 2.492 m median narrowly passed the 2.5 m gate, while preserving isolated projection outliers and the separately validated relaxed keeper threshold. Added precise tail-only/member-pair diagnostics, threshold validation, and a local-window twin diagnostic that ignores incidental proximity without missing a sustained partial-lifetime twin. An explicit `--identity-handoff-overlap-trim` experiment can remove only a proven duplicate overlap prefix and preserves any divergent tail under a fresh local ID; it remains disabled by default pending candidate-blind identity GT. The field-map renderer now expires player trail points by aligned frame age, eliminating long fabricated lines across intermittent identity gaps. Direct frozen-QF2 replay identifies exactly two OSNet handoffs (8 duplicate rows removed, 13 divergent rows reassigned) and one torso handoff (6 duplicate rows), with no ambiguous candidate. Validation includes 76 focused tests, 338 broad worktree passes, 12/12 external-asset tests from the primary workspace, compilation, YAML parsing, diff checks, and independent review. Geometry remains the production identity default; detector and ball-model weights are unchanged.
+- affected_areas: [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/outputs-and-data-contract]]
+- decision_refs: none
+- evidence: [product pipeline README](../../product_pipeline/README.md), [associate_global_reid.py](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [merge_player_tracklets_reid.py](../../product_pipeline/src/product_pipeline/merge_player_tracklets_reid.py), [field_map_export.py](../../product_pipeline/src/product_pipeline/field_map_export.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [test_associate_global_reid.py](../../product_pipeline/tests/test_associate_global_reid.py), [test_merge_player_tracklets_reid.py](../../product_pipeline/tests/test_merge_player_tracklets_reid.py), [test_field_map_export.py](../../product_pipeline/tests/test_field_map_export.py)
+
 ## [2026-07-19] player-tracking-reid-cluster-consistency | Block transitive cross-camera false merges
 
 - change_type: `product`
