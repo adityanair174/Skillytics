@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-07-13
+updated: 2026-07-19
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -21,6 +21,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-07-19] player-tracking-reid-cluster-consistency | Block transitive cross-camera false merges
+
+- change_type: `product`
+- summary: Hardened both the opt-in product ReID path and the offline ReID merge CLI against transitive cluster contamination. Before every greedy union, all newly combined simultaneous cross-camera record pairs must satisfy the normal 2.5 m median field-distance gate over at least three frames; only candidates already validated by the goal-zone dwell, appearance, and geometry linker may use the relaxed 9 m keeper ceiling. Candidate edges are deduplicated and rejection diagnostics are written to the run manifest/merge summary. On the frozen QF2 20-second smoke cache, the unsafe OSNet association contained three identities with greater-than-9 m cross-camera contradictions; the guard rejected exactly three unions, preserved the valid keeper links, and produced 18 identities with one unlinked-twin warning and zero temporal teleports. Geometry association remains the production default, and independent QF2 identity GT is still required before promoting ReID.
+- affected_areas: [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [product pipeline README](../../product_pipeline/README.md), [associate_global_reid.py](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [merge_player_tracklets_reid.py](../../product_pipeline/src/product_pipeline/merge_player_tracklets_reid.py), [test_associate_global_reid.py](../../product_pipeline/tests/test_associate_global_reid.py), [test_merge_player_tracklets_reid.py](../../product_pipeline/tests/test_merge_player_tracklets_reid.py)
 
 ## [2026-07-13] player-tracking-duplicate-fragments | Conservative duplicate-track suppression
 

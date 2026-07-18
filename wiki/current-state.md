@@ -2,12 +2,13 @@
 title: Current State
 page_type: overview
 status: mixed
-updated: 2026-07-05
+updated: 2026-07-19
 summary: Snapshot of the current Skillytics project state, notable workspace signals, and the repo-local experiment brain workflow.
 source_paths:
   - product_pipeline/README.md
   - product_pipeline/PRODUCT_DECISIONS.md
   - product_pipeline/src/product_pipeline/ball_tracking.py
+  - product_pipeline/src/product_pipeline/associate_global_reid.py
   - product_pipeline/src/product_pipeline/distance_metrics.py
   - wiki/audit/index.md
 artifact_paths:
@@ -68,7 +69,7 @@ These are current workspace facts, not timeless product rules:
 - the core engine still does not call the brain directly, but the canonical local launcher now runs `product-brain record-run` and `product-brain import-gbrain --embed-stale` automatically after successful local runs
 - when the local git hooks are installed, post-commit and post-merge also trigger a best-effort `sync-memory` refresh so `brain/` and gBrain stay closer to repo reality between runs
 - the current run-memory seed set is the six tracked manifests under `evidence/pipeline-runs/`, including `smoke_30s_fused`
-- `run_game` now has an opt-in ReID identity mode that de-crosses tracklets and merges them with OSNet appearance features before product rendering; geometry association remains the default mode
+- `run_game` has an opt-in ReID identity mode that de-crosses tracklets and merges them with OSNet appearance features before product rendering; every proposed cluster union now rechecks simultaneous cross-camera members at the normal 2.5 m field gate, with the relaxed 9 m ceiling restricted to verified goal-zone link candidates; geometry association remains the default mode
 - seeded team identification is now part of the product surface when `team_seeds` are supplied, with separate analytics labels, weak neutral render labels, holdout accuracy, goalkeeper/non-player handling, and seed/holdout goal-zone warnings
 - the product minimap render now uses a polished render style with per-identity gap bridging, production-readiness metrics, and a separate debug overlay for projection trust review
 - successful integrated smoke runs exist under `output/smoke_30s*/`

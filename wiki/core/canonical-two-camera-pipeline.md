@@ -2,7 +2,7 @@
 title: Canonical Two-Camera Pipeline
 page_type: workflow
 status: canonical
-updated: 2026-04-17
+updated: 2026-07-19
 summary: End-to-end explanation of the canonical `run_game` product flow.
 source_paths:
   - product_pipeline/README.md
@@ -10,6 +10,7 @@ source_paths:
   - product_pipeline/src/product_pipeline/run_game.py
   - product_pipeline/src/product_pipeline/detect_track.py
   - product_pipeline/src/product_pipeline/associate_global.py
+  - product_pipeline/src/product_pipeline/associate_global_reid.py
   - product_pipeline/src/product_pipeline/distance_metrics.py
   - product_pipeline/src/product_pipeline/ball_tracking.py
   - product_pipeline/src/product_pipeline/team_detection.py
@@ -17,6 +18,7 @@ source_paths:
   - product_pipeline/tests/test_e2e_smoke.py
   - product_pipeline/tests/test_game_analytics.py
   - product_pipeline/tests/test_global_association.py
+  - product_pipeline/tests/test_associate_global_reid.py
   - product_pipeline/tests/test_calibration_gate.py
 ---
 
@@ -62,6 +64,7 @@ Common runtime controls:
 - `--right-offset-frames`
 - detection model and threshold settings
 - association thresholds
+- `--identity-mode reid` with optional OSNet de-crossing overrides
 - distance cleanup thresholds
 - calibration hard-fail threshold
 
@@ -82,7 +85,7 @@ Optional additive inputs:
 4. Run RF-DETR plus ByteTrack independently on left and right videos.
 5. Project detections to metric field coordinates.
 6. Compute the aligned frame window between the two cameras.
-7. Associate left and right player tracks into global player IDs.
+7. Associate left and right player tracks into global player IDs. Geometry association is the default. The opt-in ReID path de-crosses local tracklets, merges them with OSNet appearance plus field evidence, and rejects a proposed cluster union if any newly combined simultaneous cross-camera member pair violates the 2.5 m field gate. Only verified goal-zone link candidates may use the relaxed 9 m keeper ceiling.
 8. Smooth and segment player trajectories, interpolate short gaps, and clamp implausible motion before accumulating distance.
 9. Optionally run per-camera ball tracking, fuse the aligned ball timeline, run seeded team identification when `--team-seeds` is provided, and compute possession/pass analytics from the filtered competitive team map.
 10. Export the artifact bundle and the run manifest.
@@ -121,6 +124,7 @@ minimap. The raw sanitized timeline remains the analytics and debug input.
 - [../../product_pipeline/src/product_pipeline/run_game.py](../../product_pipeline/src/product_pipeline/run_game.py)
 - [../../product_pipeline/src/product_pipeline/detect_track.py](../../product_pipeline/src/product_pipeline/detect_track.py)
 - [../../product_pipeline/src/product_pipeline/associate_global.py](../../product_pipeline/src/product_pipeline/associate_global.py)
+- [../../product_pipeline/src/product_pipeline/associate_global_reid.py](../../product_pipeline/src/product_pipeline/associate_global_reid.py)
 - [../../product_pipeline/src/product_pipeline/distance_metrics.py](../../product_pipeline/src/product_pipeline/distance_metrics.py)
 - [../../product_pipeline/src/product_pipeline/ball_tracking.py](../../product_pipeline/src/product_pipeline/ball_tracking.py)
 - [../../product_pipeline/src/product_pipeline/team_detection.py](../../product_pipeline/src/product_pipeline/team_detection.py)
