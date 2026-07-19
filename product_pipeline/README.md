@@ -12,6 +12,8 @@ Scope:
 Experimental additive path:
 - single-camera tiled ball tracker with explicit occlusion/reacquire state machine
 - entrypoint: `python -m product_pipeline.run_ball_track_v2`
+- high-res ball tracker validation lane for the June 27 full-sensor capture:
+  [HIGHRES_BALL_TRACKER_VALIDATION.md](/Users/adityanair/Dev/skillytics/product_pipeline/HIGHRES_BALL_TRACKER_VALIDATION.md)
 
 Out of scope:
 - Stitching pipeline
@@ -638,11 +640,19 @@ Each run writes:
 Additional 2D map artifacts:
 - `field_map_timeline.json`
 - `field_map_overlay.mp4`
+- `analytics_visuals/analytics_visuals_manifest.json`
+- `analytics_visuals/all_players_heatmap.png`
+- `analytics_visuals/distance_leaderboard.png`
+- `analytics_visuals/max_speed_leaderboard.png`
+- `analytics_visuals/speed_zone_split.png`
 
 Optional additive outputs when the right inputs are provided:
 - `ball_timeline.json`
 - `game_analytics.json`
 - `team_identification.json`
+- `analytics_visuals/possession_summary.png`
+- `analytics_visuals/pass_map.png`
+- `analytics_visuals/passing_network.png`
 
 When seeded team identification succeeds, these extra fields now appear in `player_metrics.csv/json`:
 - `team_id`
@@ -783,6 +793,41 @@ OpenAPI examples for frontend integration:
 Frontend reference app:
 - `web/frontend_reference/index.html`
 - Serve locally with `./scripts/run_frontend_demo.sh --port 5173`
+
+### Post-Game Analytics V2 Prototype
+
+The additive V2 report layer turns an existing run bundle into a local
+operator-preview contract with explicit `publish`, `directional`, and
+`suppressed` metric states. It is designed to feed the consumer experience after
+roster identity, privacy, and per-player quality gates are implemented; the
+prototype payload is deliberately marked as non-shareable.
+It does not change detector, tracker, calibration, or game-analytics runtime
+behavior. Weak possession, passing, or peak-speed evidence is withheld instead
+of being rendered as an authoritative player claim.
+
+The generated payload starts at the narrow prototype schema
+`post_game_report/0.1.0`. The proposed promotion target and full acceptance
+criteria are versioned separately in the V2 product specification.
+
+Build a report from an existing run:
+
+```bash
+PYTHONPATH=product_pipeline/src /Users/adityanair/Dev/skillytics/.vision/bin/python \
+  -m product_pipeline.post_game_report \
+  --run-dir /Users/adityanair/Dev/skillytics/output/game4_prokick_90s_production_v3 \
+  --out /tmp/skillytics_post_game_report_v2.json
+```
+
+Open the responsive local prototype:
+
+```bash
+./product_pipeline/scripts/run_frontend_demo.sh --app post_game_report_v2 --port 5175
+```
+
+The prototype starts with a bundled trust-gated sample. Use its report loader to
+inspect another V2 JSON contract without copying or modifying the source run.
+The implementation specification and metric acceptance gates live in
+`../docs/product/post-game-analytics-v2.md`.
 
 Example create-job request:
 

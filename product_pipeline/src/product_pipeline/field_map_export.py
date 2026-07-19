@@ -348,6 +348,158 @@ def filter_field_map_timeline(
     }
 
 
+def bridge_field_map_timeline(
+    field_map_timeline: Dict[str, Any],
+    *,
+    max_gap_frames: int,
+    fps: float = 30.0,
+    max_bridge_speed_mps: float = 12.5,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Fill per-identity gaps with interpolated positions so players never blink out.
+
+    A player who exists must stay on the product minimap. For each global id,
+    gaps of up to ``max_gap_frames`` between two real observations are filled
+    with linearly interpolated entries (marked ``"bridged": true``). A gap
+    whose implied speed exceeds ``max_bridge_speed_mps`` is NOT bridged: that
+    is an identity switch or teleport, and painting it as a sprint would
+    fabricate motion. Returns (bridged_timeline, stats).
+    """
+    frames = field_map_timeline.get("frames", [])
+    observations: Dict[int, List[Tuple[int, int, Dict[str, Any]]]] = {}
+    for position, frame in enumerate(frames):
+        for player in frame.get("players", []):
+            gid = int(player["global_player_id"])
+            observations.setdefault(gid, []).append((position, int(frame.get("aligned_frame_index", position)), player))
+
+    inserts: Dict[int, List[Dict[str, Any]]] = {}
+    bridged_entries = 0
+    bridged_gaps = 0
+    skipped_speed_gaps = 0
+    for gid, rows in observations.items():
+        for (pos_a, _fa, player_a), (pos_b, _fb, player_b) in zip(rows, rows[1:]):
+            gap = pos_b - pos_a
+            if gap <= 1 or gap > int(max_gap_frames):
+                continue
+            ax, ay = float(player_a["x_m"]), float(player_a["y_m"])
+            bx, by = float(player_b["x_m"]), float(player_b["y_m"])
+            dt_s = gap / max(float(fps), 1e-6)
+            speed = float(np.hypot(bx - ax, by - ay)) / dt_s if dt_s > 0 else 0.0
+            if speed > float(max_bridge_speed_mps):
+                skipped_speed_gaps += 1
+                continue
+            bridged_gaps += 1
+            for step in range(1, gap):
+                t = step / gap
+                entry = dict(player_a)
+                entry["x_m"] = ax + t * (bx - ax)
+                entry["y_m"] = ay + t * (by - ay)
+                entry["bridged"] = True
+                inserts.setdefault(pos_a + step, []).append(entry)
+                bridged_entries += 1
+
+    frames_out: List[Dict[str, Any]] = []
+    for position, frame in enumerate(frames):
+        new_frame = dict(frame)
+        extra = inserts.get(position)
+        if extra:
+            new_frame["players"] = list(frame.get("players", [])) + extra
+        frames_out.append(new_frame)
+
+    stats = {
+        "max_gap_frames": int(max_gap_frames),
+        "max_bridge_speed_mps": float(max_bridge_speed_mps),
+        "bridged_gap_count": int(bridged_gaps),
+        "bridged_entry_count": int(bridged_entries),
+        "gaps_skipped_speed": int(skipped_speed_gaps),
+    }
+    return (
+        {
+            "alignment": field_map_timeline.get("alignment", {}),
+            "frames": frames_out,
+            "fusion": dict(field_map_timeline.get("fusion", {})),
+        },
+        stats,
+    )
+
+
+def compute_production_readiness(
+    field_map_timeline: Dict[str, Any],
+    *,
+    fps: float = 30.0,
+    min_identity_frames: int = 45,
+    min_presence_ratio: float = 0.99,
+    max_gap_s: float = 1.0,
+    teleport_distance_m: float = 8.0,
+    teleport_window_s: float = 1.0,
+    identity_filter: Iterable[int] | None = None,
+) -> Dict[str, Any]:
+    """Score the render timeline against the production-minimap gates.
+
+    Evaluated on sustained identities (>= min_identity_frames) over each
+    identity's own active span (first to last observation): presence ratio,
+    longest gap, and teleport count. These are the objective versions of
+    "players never disappear and never jump".
+    """
+    frames = field_map_timeline.get("frames", [])
+    total = len(frames)
+    seen: Dict[int, List[Tuple[int, float, float]]] = {}
+    for position, frame in enumerate(frames):
+        for player in frame.get("players", []):
+            gid = int(player["global_player_id"])
+            seen.setdefault(gid, []).append((position, float(player["x_m"]), float(player["y_m"])))
+
+    allowed_ids = {int(v) for v in identity_filter} if identity_filter is not None else None
+    per_identity: List[Dict[str, Any]] = []
+    teleports = 0
+    for gid, rows in sorted(seen.items()):
+        if allowed_ids is not None and gid not in allowed_ids:
+            continue
+        if len(rows) < int(min_identity_frames):
+            continue
+        span = rows[-1][0] - rows[0][0] + 1
+        presence = len(rows) / span if span > 0 else 0.0
+        longest_gap = 0
+        for (pos_a, ax, ay), (pos_b, bx, by) in zip(rows, rows[1:]):
+            gap = pos_b - pos_a
+            longest_gap = max(longest_gap, gap - 1)
+            if gap <= int(teleport_window_s * fps):
+                if float(np.hypot(bx - ax, by - ay)) > float(teleport_distance_m):
+                    teleports += 1
+        per_identity.append(
+            {
+                "global_player_id": int(gid),
+                "presence_ratio": round(float(presence), 4),
+                "longest_gap_frames": int(longest_gap),
+            }
+        )
+
+    presence_values = [row["presence_ratio"] for row in per_identity]
+    worst_presence = min(presence_values) if presence_values else None
+    longest_gap = max((row["longest_gap_frames"] for row in per_identity), default=0)
+    gates = {
+        "presence": worst_presence is not None and worst_presence >= float(min_presence_ratio),
+        "max_gap": longest_gap <= int(max_gap_s * fps),
+        "teleports": teleports == 0,
+    }
+    return {
+        "frames_evaluated": int(total),
+        "sustained_identity_count": len(per_identity),
+        "mean_presence_ratio": round(float(np.mean(presence_values)), 4) if presence_values else None,
+        "worst_presence_ratio": worst_presence,
+        "longest_gap_frames": int(longest_gap),
+        "teleport_count": int(teleports),
+        "thresholds": {
+            "min_identity_frames": int(min_identity_frames),
+            "min_presence_ratio": float(min_presence_ratio),
+            "max_gap_s": float(max_gap_s),
+            "teleport_distance_m": float(teleport_distance_m),
+        },
+        "gates": gates,
+        "passes": all(gates.values()),
+        "per_identity": per_identity,
+    }
+
+
 def compute_render_coverage_stats(field_map_timeline: Dict[str, Any]) -> Dict[str, Any]:
     rendered_counts: List[int] = []
     total_group_counts: List[int] = []
@@ -526,6 +678,42 @@ def _build_field_canvas(
     return canvas
 
 
+def _ema_positions(
+    frames: List[Dict[str, Any]],
+    *,
+    fps: float,
+    max_speed_mps: float,
+    alpha: float,
+    reset_gap_frames: int,
+) -> Dict[Tuple[int, int], Tuple[float, float]]:
+    """One velocity-limited EMA pass; keyed by (aligned_frame_index, gid)."""
+    state: Dict[int, Tuple[float, float, int]] = {}
+    out: Dict[Tuple[int, int], Tuple[float, float]] = {}
+    for frame in frames:
+        idx = int(frame.get("aligned_frame_index", -1))
+        for player in frame.get("players", []):
+            gid = int(player["global_player_id"])
+            x, y = float(player["x_m"]), float(player["y_m"])
+            prev = state.get(gid)
+            if prev is None or abs(idx - prev[2]) > reset_gap_frames:
+                sx, sy = x, y
+            else:
+                dt_s = max(1, abs(idx - prev[2])) / float(fps)
+                max_step = float(max_speed_mps) * dt_s
+                dx, dy = x - prev[0], y - prev[1]
+                dist = (dx * dx + dy * dy) ** 0.5
+                if dist > max_step > 0.0 and dist > 1e-9:
+                    scale = max_step / dist
+                    x_lim, y_lim = prev[0] + dx * scale, prev[1] + dy * scale
+                else:
+                    x_lim, y_lim = x, y
+                sx = alpha * x_lim + (1.0 - alpha) * prev[0]
+                sy = alpha * y_lim + (1.0 - alpha) * prev[1]
+            state[gid] = (sx, sy, idx)
+            out[(idx, gid)] = (sx, sy)
+    return out
+
+
 def smooth_field_map_timeline(
     field_map_timeline: Dict[str, Any],
     *,
@@ -533,6 +721,7 @@ def smooth_field_map_timeline(
     max_speed_mps: float = 10.0,
     alpha: float = 0.5,
     reset_gap_frames: int = 8,
+    zero_lag: bool = False,
 ) -> Dict[str, Any]:
     """Velocity-limited EMA smoothing of rendered player positions, per global id.
 
@@ -547,31 +736,33 @@ def smooth_field_map_timeline(
     Intended for the RENDER path only. Distance/speed metrics keep their own raw,
     separately-validated smoothing, so this does not double-smooth analytics.
     Original positions are preserved as ``x_m_raw`` / ``y_m_raw``.
+
+    ``zero_lag`` runs the EMA forward AND backward over the (offline) timeline
+    and averages the two passes — a zero-phase low-pass. Motion calms without
+    dots trailing behind the play, which a stronger causal EMA would cause.
     """
-    state: Dict[int, Tuple[float, float, int]] = {}
+    frames = list(field_map_timeline.get("frames", []))
+    forward = _ema_positions(
+        frames, fps=fps, max_speed_mps=max_speed_mps, alpha=alpha, reset_gap_frames=reset_gap_frames
+    )
+    backward = (
+        _ema_positions(
+            list(reversed(frames)), fps=fps, max_speed_mps=max_speed_mps, alpha=alpha, reset_gap_frames=reset_gap_frames
+        )
+        if zero_lag
+        else None
+    )
     out_frames: List[Dict[str, Any]] = []
-    for frame in field_map_timeline.get("frames", []):
+    for frame in frames:
         idx = int(frame.get("aligned_frame_index", -1))
         new_players: List[Dict[str, Any]] = []
         for player in frame.get("players", []):
             gid = int(player["global_player_id"])
             x, y = float(player["x_m"]), float(player["y_m"])
-            prev = state.get(gid)
-            if prev is None or (idx - prev[2]) > reset_gap_frames:
-                sx, sy = x, y
-            else:
-                dt_s = max(1, idx - prev[2]) / float(fps)
-                max_step = float(max_speed_mps) * dt_s
-                dx, dy = x - prev[0], y - prev[1]
-                dist = (dx * dx + dy * dy) ** 0.5
-                if dist > max_step > 0.0 and dist > 1e-9:
-                    scale = max_step / dist
-                    x_lim, y_lim = prev[0] + dx * scale, prev[1] + dy * scale
-                else:
-                    x_lim, y_lim = x, y
-                sx = alpha * x_lim + (1.0 - alpha) * prev[0]
-                sy = alpha * y_lim + (1.0 - alpha) * prev[1]
-            state[gid] = (sx, sy, idx)
+            sx, sy = forward[(idx, gid)]
+            if backward is not None:
+                bx, by = backward[(idx, gid)]
+                sx, sy = (sx + bx) / 2.0, (sy + by) / 2.0
             new_players.append({**player, "x_m": sx, "y_m": sy, "x_m_raw": x, "y_m_raw": y})
         out_frames.append({**frame, "players": new_players})
     return {**field_map_timeline, "frames": out_frames}
@@ -594,7 +785,12 @@ def export_field_map_overlay(
     display_max_speed_mps: float | None = None,
     bridgeable_trust_states: Iterable[str] | None = None,
     pitch_style: str = "pipeline",
+    render_style: str = "debug",
 ) -> Dict[str, Any]:
+    # "product": every drawn dot is solid and confidently styled — no "?" or
+    # "!" trust suffixes, no faded ghosts. Uncertainty handling belongs to the
+    # timeline filters/bridging that decide WHAT to draw, not to the dot style.
+    product_style = str(render_style) == "product"
     frames = field_map_timeline.get("frames", [])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     allowed = {str(value) for value in (allowed_projection_qualities or (PROJECTION_QUALITY_EXACT,))}
@@ -636,13 +832,15 @@ def export_field_map_overlay(
     track_histories: Dict[int, Dict[str, Any]] = {}
     ball_trail: deque[Tuple[int, int]] = deque(maxlen=trail_frames)
     last_ball_pixel: Tuple[int, int] | None = None
+    last_ball_frame: int = -1
+    last_ball_xy: Tuple[float, float] | None = None
     last_ball_source: str = "detection"
     ball_gap_frames: int = 0  # frames since last real/interpolated ball position
     _BALL_GHOST_MAX_FRAMES = 12  # show ghost dot for up to this many frames after last known position
-    color_cache: Dict[int, Tuple[int, int, int]] = {}
     ghost_player_frames = 0
     ghost_player_fade_frames = 0
     history_speed_resets = 0
+    ball_trail_resets = 0
 
     for frame_i, frame in enumerate(frames):
         canvas = base.copy()
@@ -718,7 +916,9 @@ def export_field_map_overlay(
                 continue
             pts = list(hist["pts"])
             if len(pts) >= 2:
-                color = color_cache.setdefault(gid, _color_for_player(gid, hist.get("team_id")))
+                # Resolve per frame: roles are time-windowed (keeper slots), so a
+                # cached first-seen color would freeze a stale role.
+                color = _color_for_player(gid, hist.get("team_id"))
                 cv2.polylines(canvas, [np.asarray(pts, dtype=np.int32)], False, color, 2)
 
         for player in visible_players:
@@ -732,8 +932,14 @@ def export_field_map_overlay(
                 margin_px=margin_px,
                 pixels_per_meter=pixels_per_meter,
             )
-            color = color_cache.setdefault(gid, _color_for_player(gid, player.get("team_id")))
-            if trust_state == FIELD_MAP_TRUST_STATE_BEST_BY_WEIGHT_DISAGREEMENT:
+            color = _color_for_player(gid, player.get("team_id"))
+            if product_style:
+                radius = 5 if player.get("bridged") else 6
+                cv2.circle(canvas, (px, py), radius, color, -1)
+                label = f"G:{gid}"
+                label_color = color
+                thickness = 1
+            elif trust_state == FIELD_MAP_TRUST_STATE_BEST_BY_WEIGHT_DISAGREEMENT:
                 disagreement_m = player.get("agreement_distance_m")
                 cv2.circle(canvas, (px, py), 7, (0, 165, 255), 2)
                 cv2.circle(canvas, (px, py), 3, (0, 215, 255), -1)
@@ -807,9 +1013,35 @@ def export_field_map_overlay(
         ball_frame = ball_by_frame.get(aligned_idx)
         if ball_frame:
             bx_m, by_m = ball_frame["ball_xy_m"]
+            current_ball_xy = (float(bx_m), float(by_m))
+            reset_ball_trail = False
+            if last_ball_frame >= 0:
+                gap_since_ball = int(aligned_idx - last_ball_frame)
+                if gap_since_ball > _BALL_GHOST_MAX_FRAMES:
+                    reset_ball_trail = True
+                elif (
+                    display_max_speed_mps is not None
+                    and display_max_speed_mps > 0.0
+                    and gap_since_ball > 1
+                    and last_ball_xy is not None
+                ):
+                    dt_s = float(gap_since_ball) / max(float(fps), 1e-6)
+                    dist_m = float(
+                        np.linalg.norm(
+                            np.asarray(current_ball_xy, dtype=np.float64)
+                            - np.asarray(last_ball_xy, dtype=np.float64)
+                        )
+                    )
+                    if dt_s > 0.0 and (dist_m / dt_s) > float(display_max_speed_mps):
+                        reset_ball_trail = True
+                if reset_ball_trail:
+                    ball_trail.clear()
+                    ball_trail_resets += 1
             bpx, bpy = _field_to_pixel(bx_m, by_m, field_spec, margin_px, pixels_per_meter)
             ball_trail.append((bpx, bpy))
             last_ball_pixel = (bpx, bpy)
+            last_ball_frame = aligned_idx
+            last_ball_xy = current_ball_xy
             last_ball_source = str(ball_frame.get("source", "detection"))
             ball_gap_frames = 0
         else:
@@ -879,5 +1111,6 @@ def export_field_map_overlay(
             "ghost_player_frames": int(ghost_player_frames),
             "ghost_player_fade_frames": int(ghost_player_fade_frames),
             "history_speed_resets": int(history_speed_resets),
+            "ball_trail_resets": int(ball_trail_resets),
         },
     }

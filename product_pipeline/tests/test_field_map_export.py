@@ -565,3 +565,145 @@ def test_export_field_map_overlay_resets_history_for_implausible_gap_jump(tmp_pa
     )
 
     assert info["display_smoothing"]["history_speed_resets"] == 1
+
+
+def test_export_field_map_overlay_resets_ball_trail_after_long_gap(tmp_path: Path) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 20},
+        "frames": [
+            {
+                "aligned_frame_index": idx,
+                "left_frame_index": idx,
+                "right_frame_index": idx,
+                "players": [],
+            }
+            for idx in range(20)
+        ],
+    }
+    ball_timeline = [
+        {"aligned_frame_index": 0, "ball_detected": True, "ball_xy_m": [1.0, 1.0], "source": "detection"},
+        {"aligned_frame_index": 19, "ball_detected": True, "ball_xy_m": [20.0, 1.0], "source": "detection"},
+    ]
+
+    info = export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=30.0, width_m=10.0),
+        out_path=tmp_path / "field_map_ball_gap.mp4",
+        fps=10.0,
+        trail_frames=10,
+        pixels_per_meter=20.0,
+        ball_timeline=ball_timeline,
+    )
+
+    assert info["display_smoothing"]["ball_trail_resets"] == 1
+
+
+def test_bridge_field_map_timeline_fills_gap_and_rejects_teleport() -> None:
+    from product_pipeline.field_map_export import bridge_field_map_timeline
+
+    def _frame(idx, players):
+        return {
+            "aligned_frame_index": idx,
+            "left_frame_index": idx,
+            "right_frame_index": idx,
+            "players": players,
+            "player_counts": {},
+        }
+
+    def _player(gid, x, y):
+        return {"global_player_id": gid, "x_m": float(x), "y_m": float(y), "projection_quality": "exact"}
+
+    frames = []
+    for idx in range(10):
+        players = []
+        # gid 1: visible at 0-2 and 6-9 with a 3-frame hole, 1 m apart -> bridge.
+        if idx <= 2 or idx >= 6:
+            players.append(_player(1, 10.0 + (0.0 if idx <= 2 else 1.0), 5.0))
+        # gid 2: visible at 0 and 9, 30 m apart -> implied sprint, do not bridge.
+        if idx in (0, 9):
+            players.append(_player(2, 1.0 if idx == 0 else 31.0, 5.0))
+        frames.append(_frame(idx, players))
+
+    bridged, stats = bridge_field_map_timeline(
+        {"alignment": {}, "frames": frames, "fusion": {}},
+        max_gap_frames=150,
+        fps=30.0,
+        max_bridge_speed_mps=12.5,
+    )
+
+    by_frame = {f["aligned_frame_index"]: f for f in bridged["frames"]}
+    gid1_frames = [i for i in range(10) if any(p["global_player_id"] == 1 for p in by_frame[i]["players"])]
+    assert gid1_frames == list(range(10)), "gap must be fully bridged"
+    mid = [p for p in by_frame[4]["players"] if p["global_player_id"] == 1][0]
+    assert mid["bridged"] is True
+    assert 10.0 < mid["x_m"] < 11.0
+    gid2_frames = [i for i in range(10) if any(p["global_player_id"] == 2 for p in by_frame[i]["players"])]
+    assert gid2_frames == [0, 9], "teleport-speed gap must not be bridged"
+    assert stats["bridged_gap_count"] == 1
+    assert stats["gaps_skipped_speed"] == 1
+
+
+def test_compute_production_readiness_gates() -> None:
+    from product_pipeline.field_map_export import compute_production_readiness
+
+    def _timeline(positions_by_frame):
+        frames = []
+        for idx, players in enumerate(positions_by_frame):
+            frames.append(
+                {
+                    "aligned_frame_index": idx,
+                    "players": [
+                        {"global_player_id": gid, "x_m": float(x), "y_m": float(y)} for gid, x, y in players
+                    ],
+                }
+            )
+        return {"frames": frames}
+
+    # continuous identity -> passes
+    good = _timeline([[(1, 10.0 + 0.01 * i, 5.0)] for i in range(100)])
+    ready = compute_production_readiness(good, fps=30.0, min_identity_frames=50)
+    assert ready["passes"] is True
+    assert ready["teleport_count"] == 0
+
+    # same identity with a 60-frame hole and a teleport -> fails both gates
+    rows = []
+    for i in range(100):
+        if 20 <= i < 80:
+            rows.append([])
+        else:
+            rows.append([(1, 10.0 if i < 20 else 30.0, 5.0)])
+    bad = compute_production_readiness(_timeline(rows), fps=30.0, min_identity_frames=30)
+    assert bad["passes"] is False
+    assert bad["gates"]["max_gap"] is False
+
+
+def test_reid_physics_filter_rejects_impossible_temporal_merge() -> None:
+    from product_pipeline.associate_global_reid import _filter_physically_feasible_pairs
+    from product_pipeline.merge_player_tracklets_reid import TrackRecord
+
+    def _record(camera, local_id, frames, xy):
+        return TrackRecord(
+            key=(camera, local_id),
+            clip_id=camera,
+            camera=camera,
+            frames=set(frames),
+            start_frame=min(frames),
+            end_frame=max(frames),
+            embedding=None,
+            field_xy_by_frame={f: xy for f in frames},
+            detection_count=len(frames),
+        )
+
+    # A ends at (10,5) frame 9; B starts at (11,5) frame 20 -> feasible walk.
+    # C starts at (35,5) frame 20 -> 25 m in 11 frames (~68 m/s) -> impossible.
+    a = _record("left", 0, range(0, 10), (10.0, 5.0))
+    b = _record("left", 1, range(20, 30), (11.0, 5.0))
+    c = _record("left", 2, range(20, 30), (35.0, 5.0))
+    records = [a, b, c]
+    pairs = [(0.1, 0, 1), (0.1, 0, 2)]
+    kept, rejected = _filter_physically_feasible_pairs(
+        pairs, records, max_speed_mps=9.0, slack_m=2.0, fps=30.0
+    )
+    assert (0.1, 0, 1) in kept
+    assert (0.1, 0, 2) not in kept
+    assert rejected == 1

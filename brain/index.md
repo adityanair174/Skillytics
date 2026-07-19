@@ -31,6 +31,8 @@ wiki_mirror_count: 9
 - [DEC-2026-04-20-BRAIN-FIRST Brain-First Decision Memory Contract](decisions/DEC-2026-04-20-brain-first-decision-memory.md)
 - [DEC-2026-06-13-CHECKERBOARD-INTRINSICS Checkerboard Fisheye Intrinsics And Near-Touchline Capture Gap](decisions/DEC-2026-06-13-checkerboard-intrinsics-and-touchline-capture-gap.md)
 - [DEC-2026-06-14-MINIMAP-REVIEW-OUTPUT Minimap Review Output And Promotion Gates](decisions/DEC-2026-06-14-minimap-review-output-and-promotion-gates.md)
+- [DEC-2026-06-20-FIXED-MOUNT-ARCH Fixed-Mount Deployment Architecture And Per-Game Drift Gate](decisions/DEC-2026-06-20-fixed-mount-architecture.md)
+- [DEC-2026-06-26-BALL-RES-TILING Ball Resolution And Finer-Tiling Audit](decisions/DEC-2026-06-26-ball-resolution-tiling-audit.md)
 
 ## Rollups
 

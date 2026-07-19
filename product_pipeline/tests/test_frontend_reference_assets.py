@@ -32,3 +32,23 @@ def test_calibration_tool_mentions_guidance_inputs_and_export_guard() -> None:
     assert "findNextTargetIndex" in js
     assert "image_sizes" in js
     assert "cone_ids" in js
+
+
+def test_post_game_report_v2_assets_and_local_loader_exist() -> None:
+    root = Path(__file__).resolve().parents[1]
+    app_root = root / "web" / "post_game_report_v2"
+
+    for filename in ("index.html", "styles.css", "app.js", "sample-report.js", "README.md"):
+        assert (app_root / filename).exists()
+
+    html = (app_root / "index.html").read_text(encoding="utf-8")
+    app = (app_root / "app.js").read_text(encoding="utf-8")
+    sample = (app_root / "sample-report.js").read_text(encoding="utf-8")
+
+    assert 'id="report-file"' in html
+    assert 'id="movement-map"' in html
+    assert "nothing is uploaded" in html
+    assert 'source.version === "post_game_report_v2"' in app
+    assert "innerHTML" not in app
+    assert 'status: "publish"' not in sample
+    assert "attacking direction unavailable" in sample

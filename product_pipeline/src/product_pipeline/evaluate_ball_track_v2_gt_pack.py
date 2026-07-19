@@ -20,6 +20,10 @@ def _stats(values: List[float]) -> Dict[str, float]:
     }
 
 
+def _safe_rate(numerator: int, denominator: int) -> float:
+    return float(numerator / denominator) if denominator > 0 else 0.0
+
+
 def _load_manifest(path: Path) -> Dict[str, Any]:
     with path.open("r", encoding="utf-8") as f:
         payload = json.load(f)
@@ -50,11 +54,27 @@ def _group_evaluated_clips(rows: List[Dict[str, Any]], key: str) -> List[Dict[st
                 "non_visible_false_positive_rate_stats": _stats(
                     [float(item["non_visible_false_positive_rate"]) for item in items]
                 ),
+                "iou_at_0_25_recall_stats": _stats(
+                    [
+                        float(item["iou_at_0_25_recall"])
+                        for item in items
+                        if int(item.get("visible_frames_with_gt_bbox", 0)) > 0
+                    ]
+                ),
+                "iou_at_0_50_recall_stats": _stats(
+                    [
+                        float(item["iou_at_0_50_recall"])
+                        for item in items
+                        if int(item.get("visible_frames_with_gt_bbox", 0)) > 0
+                    ]
+                ),
                 "clips": [
                     {
                         "clip_id": str(item["clip_id"]),
                         "label": str(item["label"]),
                         "visible_recall": float(item["visible_recall"]),
+                        "iou_at_0_25_recall": float(item.get("iou_at_0_25_recall", 0.0)),
+                        "iou_at_0_50_recall": float(item.get("iou_at_0_50_recall", 0.0)),
                         "longest_visible_miss_streak_labeled_frames": int(
                             item["longest_visible_miss_streak_labeled_frames"]
                         ),
@@ -75,6 +95,23 @@ def evaluate_gt_pack(manifest_json: Path) -> Dict[str, Any]:
     top_false_positive_windows: List[Dict[str, Any]] = []
     visible_recalls: List[float] = []
     visible_miss_streaks: List[int] = []
+    iou_at_0_25_recalls: List[float] = []
+    iou_at_0_50_recalls: List[float] = []
+    totals = {
+        "visible_labeled_frames": 0,
+        "visible_hits": 0,
+        "visible_misses": 0,
+        "visible_frames_with_gt_bbox": 0,
+        "visible_hits_with_gt_bbox": 0,
+        "iou_at_0_25_count": 0,
+        "iou_at_0_50_count": 0,
+        "non_visible_labeled_frames": 0,
+        "non_visible_false_positive_frames": 0,
+        "occluded_labeled_frames": 0,
+        "occluded_false_positive_frames": 0,
+        "out_of_frame_labeled_frames": 0,
+        "out_of_frame_false_positive_frames": 0,
+    }
 
     for clip in clips:
         clip_id = str(clip.get("clip_id", "unknown"))
@@ -115,6 +152,26 @@ def evaluate_gt_pack(manifest_json: Path) -> Dict[str, Any]:
 
         visible = report["visible_frame_metrics"]
         non_visible = report["non_visible_frame_metrics"]
+        bbox = report["bbox_metrics"]
+        visibility_counts = report["gt_info"].get("visibility_counts", {})
+
+        visible_labeled_frames = int(visible["visible_labeled_frames"])
+        visible_hits = int(visible["visible_hits"])
+        visible_misses = int(visible["visible_misses"])
+        visible_frames_with_gt_bbox = int(bbox.get("visible_frames_with_gt_bbox", 0))
+        visible_hits_with_gt_bbox = int(bbox.get("visible_hits_with_gt_bbox", 0))
+        iou_at_0_25_count = int(bbox.get("iou_at_0_25_count", 0))
+        iou_at_0_50_count = int(bbox.get("iou_at_0_50_count", 0))
+        iou_at_0_25_recall = _safe_rate(iou_at_0_25_count, visible_frames_with_gt_bbox)
+        iou_at_0_50_recall = _safe_rate(iou_at_0_50_count, visible_frames_with_gt_bbox)
+
+        non_visible_labeled_frames = int(non_visible.get("non_visible_labeled_frames", 0))
+        non_visible_false_positive_frames = int(non_visible["non_visible_false_positive_frames"])
+        occluded_labeled_frames = int(visibility_counts.get("occluded", 0))
+        out_of_frame_labeled_frames = int(visibility_counts.get("out_of_frame", 0))
+        occluded_false_positive_frames = int(non_visible.get("occluded_false_positive_frames", 0))
+        out_of_frame_false_positive_frames = int(non_visible.get("out_of_frame_false_positive_frames", 0))
+
         summary = {
             "clip_id": clip_id,
             "label": str(clip.get("label", clip_id)),
@@ -126,15 +183,50 @@ def evaluate_gt_pack(manifest_json: Path) -> Dict[str, Any]:
             "labeled_frame_count": labeled_count,
             "todo_frame_count": int(todo_count),
             "visible_recall": float(visible["visible_recall"]),
-            "visible_hits": int(visible["visible_hits"]),
-            "visible_misses": int(visible["visible_misses"]),
+            "visible_labeled_frames": visible_labeled_frames,
+            "visible_hits": visible_hits,
+            "visible_misses": visible_misses,
             "longest_visible_miss_streak_labeled_frames": int(visible["longest_visible_miss_streak_labeled_frames"]),
             "non_visible_false_positive_rate": float(non_visible["non_visible_false_positive_rate"]),
-            "non_visible_false_positive_frames": int(non_visible["non_visible_false_positive_frames"]),
+            "non_visible_labeled_frames": non_visible_labeled_frames,
+            "non_visible_false_positive_frames": non_visible_false_positive_frames,
+            "occluded_labeled_frames": occluded_labeled_frames,
+            "occluded_false_positive_frames": occluded_false_positive_frames,
+            "occluded_false_positive_rate": _safe_rate(occluded_false_positive_frames, occluded_labeled_frames),
+            "out_of_frame_labeled_frames": out_of_frame_labeled_frames,
+            "out_of_frame_false_positive_frames": out_of_frame_false_positive_frames,
+            "out_of_frame_false_positive_rate": _safe_rate(
+                out_of_frame_false_positive_frames,
+                out_of_frame_labeled_frames,
+            ),
+            "visible_frames_with_gt_bbox": visible_frames_with_gt_bbox,
+            "visible_hits_with_gt_bbox": visible_hits_with_gt_bbox,
+            "iou_at_0_25_count": iou_at_0_25_count,
+            "iou_at_0_25_recall": iou_at_0_25_recall,
+            "iou_at_0_50_count": iou_at_0_50_count,
+            "iou_at_0_50_recall": iou_at_0_50_recall,
+            "iou_stats": bbox.get("iou_stats", {}),
         }
         clip_summaries.append(summary)
         visible_recalls.append(float(visible["visible_recall"]))
         visible_miss_streaks.append(int(visible["longest_visible_miss_streak_labeled_frames"]))
+        if visible_frames_with_gt_bbox > 0:
+            iou_at_0_25_recalls.append(iou_at_0_25_recall)
+            iou_at_0_50_recalls.append(iou_at_0_50_recall)
+
+        totals["visible_labeled_frames"] += visible_labeled_frames
+        totals["visible_hits"] += visible_hits
+        totals["visible_misses"] += visible_misses
+        totals["visible_frames_with_gt_bbox"] += visible_frames_with_gt_bbox
+        totals["visible_hits_with_gt_bbox"] += visible_hits_with_gt_bbox
+        totals["iou_at_0_25_count"] += iou_at_0_25_count
+        totals["iou_at_0_50_count"] += iou_at_0_50_count
+        totals["non_visible_labeled_frames"] += non_visible_labeled_frames
+        totals["non_visible_false_positive_frames"] += non_visible_false_positive_frames
+        totals["occluded_labeled_frames"] += occluded_labeled_frames
+        totals["occluded_false_positive_frames"] += occluded_false_positive_frames
+        totals["out_of_frame_labeled_frames"] += out_of_frame_labeled_frames
+        totals["out_of_frame_false_positive_frames"] += out_of_frame_false_positive_frames
 
         for window in visible.get("visible_miss_windows_head", []):
             top_visible_miss_windows.append(
@@ -190,6 +282,32 @@ def evaluate_gt_pack(manifest_json: Path) -> Dict[str, Any]:
         "missing_gt_clip_count": int(len(missing)),
         "visible_recall_stats": _stats(visible_recalls),
         "longest_visible_miss_stats": _stats([float(v) for v in visible_miss_streaks]),
+        "micro_metrics": {
+            **totals,
+            "visible_recall": _safe_rate(totals["visible_hits"], totals["visible_labeled_frames"]),
+            "iou_at_0_25_recall": _safe_rate(
+                totals["iou_at_0_25_count"],
+                totals["visible_frames_with_gt_bbox"],
+            ),
+            "iou_at_0_50_recall": _safe_rate(
+                totals["iou_at_0_50_count"],
+                totals["visible_frames_with_gt_bbox"],
+            ),
+            "non_visible_false_positive_rate": _safe_rate(
+                totals["non_visible_false_positive_frames"],
+                totals["non_visible_labeled_frames"],
+            ),
+            "occluded_false_positive_rate": _safe_rate(
+                totals["occluded_false_positive_frames"],
+                totals["occluded_labeled_frames"],
+            ),
+            "out_of_frame_false_positive_rate": _safe_rate(
+                totals["out_of_frame_false_positive_frames"],
+                totals["out_of_frame_labeled_frames"],
+            ),
+        },
+        "iou_at_0_25_recall_stats": _stats(iou_at_0_25_recalls),
+        "iou_at_0_50_recall_stats": _stats(iou_at_0_50_recalls),
         "clips": clip_summaries,
         "rankings": {
             "worst_visible_recall_first": evaluated,
@@ -218,6 +336,16 @@ def _print_summary(summary: Dict[str, Any]) -> None:
             f"visible_recall_mean={visible_recall_stats['mean']:.3f} "
             f"min={visible_recall_stats['min']:.3f} "
             f"max={visible_recall_stats['max']:.3f}"
+        )
+        micro = summary["micro_metrics"]
+        print(
+            f"micro_visible_recall={micro['visible_recall']:.3f} "
+            f"iou25_recall={micro['iou_at_0_25_recall']:.3f} "
+            f"iou50_recall={micro['iou_at_0_50_recall']:.3f} "
+            f"oof_fp={micro['out_of_frame_false_positive_frames']}/"
+            f"{micro['out_of_frame_labeled_frames']} "
+            f"occluded_fp={micro['occluded_false_positive_frames']}/"
+            f"{micro['occluded_labeled_frames']}"
         )
         worst = summary["rankings"]["worst_visible_recall_first"][0]
         print(

@@ -52,6 +52,13 @@ def _parse_frontmatter(text: str) -> dict[str, object]:
 
 def test_bootstrap_builds_expected_brain_pages(tmp_path: Path) -> None:
     repo_root = _copy_repo_fixtures(tmp_path)
+    expected_decision_records = len(
+        [
+            path
+            for path in (SOURCE_REPO_ROOT / "brain" / "decisions").glob("*.md")
+            if path.name != "index.md"
+        ]
+    )
 
     changed = brain_writer.bootstrap_brain(repo_root)
 
@@ -70,7 +77,7 @@ def test_bootstrap_builds_expected_brain_pages(tmp_path: Path) -> None:
 
     assert len(run_pages) == 6
     assert len(wiki_pages) == 9
-    assert len(decision_pages) == 11
+    assert len(decision_pages) == expected_decision_records + 1
     assert repo_root / "brain" / "sources" / "pipeline-runs" / "smoke_30s_undistorted.md" in changed
     assert (repo_root / "brain" / "concepts" / "wiki" / "core-team-identification.md").exists()
     assert (repo_root / "brain" / "decisions" / "DEC-2026-04-20-brain-first-decision-memory.md").exists()
@@ -88,12 +95,12 @@ def test_bootstrap_builds_expected_brain_pages(tmp_path: Path) -> None:
     assert run_frontmatter["output_dir"] == "evidence/pipeline-runs/smoke_30s_undistorted"
 
     index_frontmatter = _parse_frontmatter((repo_root / "brain" / "index.md").read_text(encoding="utf-8"))
-    assert index_frontmatter["decision_page_count"] == 10
+    assert index_frontmatter["decision_page_count"] == expected_decision_records
 
     decision_index_frontmatter = _parse_frontmatter(
         (repo_root / "brain" / "decisions" / "index.md").read_text(encoding="utf-8")
     )
-    assert decision_index_frontmatter["decision_page_count"] == 10
+    assert decision_index_frontmatter["decision_page_count"] == expected_decision_records
 
 
 def test_record_run_is_idempotent(tmp_path: Path) -> None:
@@ -281,7 +288,9 @@ def test_collect_decision_records_reads_brain_decisions(tmp_path: Path) -> None:
 
     decisions = brain_writer.collect_decision_records(repo_root)
 
-    assert len(decisions) == 10
+    # The fixture copies the live brain/ pages, so the count grows as real
+    # decisions are recorded; assert the floor and ordering, not an exact count.
+    assert len(decisions) >= 10
     assert decisions[0].decision_id == "ADR-0001"
     assert any(record.decision_id == "DEC-2026-04-20-BRAIN-FIRST" for record in decisions)
 

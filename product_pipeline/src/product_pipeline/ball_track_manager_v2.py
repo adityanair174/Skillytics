@@ -80,6 +80,16 @@ class BallTrackConfig:
     full_frame_score_min: float = 0.30
     fallback_probation_frames: int = 2
     fallback_probation_max_dist_px: float = 36.0
+    strict_no_ball_gate_enabled: bool = False
+    global_acquire_probation_frames: int = 1
+    global_reacquire_probation_frames: int = 1
+    candidate_probation_max_frames: int = 6
+    candidate_probation_min_total_displacement_px: float = 0.0
+    candidate_probation_min_motion_score: float = 0.0
+    post_track_loss_broad_search_cooldown_frames: int = 0
+    post_track_loss_broad_search_min_hits: int = 2
+    post_track_loss_broad_search_score_min: float = 1.01
+    post_track_loss_allow_rejoin: bool = True
 
     local_roi_half_w_px: float = 135.0
     local_roi_half_h_px: float = 105.0
@@ -116,6 +126,12 @@ class BallTrackConfig:
     prediction_score_decay: float = 0.78
     possession_score_decay: float = 0.86
 
+    exit_gate_enabled: bool = False
+    exit_edge_margin_px: float = 36.0
+    exit_min_outward_speed_px: float = 5.0
+    exit_full_frame_cooldown_frames: int = 45
+    exit_reset_allow_rejoin: bool = False
+
     static_invalid_min_hits: int = 10
     static_invalid_max_span_px: float = 5.0
     static_invalid_max_mean_area_px2: float = 105.0
@@ -125,6 +141,13 @@ class BallTrackConfig:
     motion_norm: float = 20.0
     acquire_min_motion: float = 2.0
     trace_history: int = 45
+
+    # Optional continuity confirm gate (disabled by default; enable via experiment config JSON).
+    continuity_confirm_gate_enabled: bool = False
+    continuity_confirm_min_hits: int = 3
+    continuity_confirm_min_score: float = 0.85
+    continuity_confirm_max_jump_px: float = 90.0
+    continuity_confirm_predict_window: int = 2
 
 
 @dataclass
@@ -240,16 +263,32 @@ class BallTrackState:
     age: int = 0
     trace_xy: List[Tuple[float, float]] = field(default_factory=list)
     detection_history: List[DetectionPoint] = field(default_factory=list)
+    consecutive_high_score_hits: int = 0
 
 
 @dataclass
 class PendingFallbackCandidate:
     candidate: BallCandidate
     frame_index: int
+    first_frame_index: int
+    first_center_xy: np.ndarray
+    first_area_px2: float
+    first_score: float
+    max_motion_score: float
     hits: int
     from_reacquire: bool
     from_cold_start_full_frame: bool
     search_scope: str
+    probation_frames: int
+
+
+@dataclass
+class PendingCommitContext:
+    first_frame_index: int
+    first_center_xy: np.ndarray
+    first_area_px2: float
+    first_score: float
+    hits: int
 
 
 @dataclass
@@ -307,10 +346,13 @@ class BallTrackManagerV2:
         self.config = config or BallTrackConfig()
         self.state: Optional[BallTrackState] = None
         self.pending_fallback: Optional[PendingFallbackCandidate] = None
+        self.pending_commit_context: Optional[PendingCommitContext] = None
         self.recoverable_track: Optional[RecoverableTrack] = None
         self.next_track_id = 1
         self.prev_gray: Optional[np.ndarray] = None
         self.frames_since_confirmed_ball = 0
+        self.frame_exit_cooldown_until = -1
+        self.post_track_loss_broad_search_cooldown_until = -1
         self.stats = {
             "frames_with_detection": 0,
             "frames_with_prediction": 0,
@@ -328,6 +370,15 @@ class BallTrackManagerV2:
             "full_frame_reacquire_successes": 0,
             "cold_start_full_frame_hits": 0,
             "fallback_frames": 0,
+            "candidate_probation_starts": 0,
+            "candidate_probation_commits": 0,
+            "candidate_probation_rejects": 0,
+            "frame_exit_resets": 0,
+            "frame_exit_full_frame_blocks": 0,
+            "post_track_loss_broad_search_blocks": 0,
+            "post_track_loss_high_conf_overrides": 0,
+            "continuity_jump_rejects": 0,
+            "continuity_score_streak_resets": 0,
             "max_local_half_w_px": float(self.config.local_roi_half_w_px),
             "max_local_half_h_px": float(self.config.local_roi_half_h_px),
         }
@@ -345,6 +396,9 @@ class BallTrackManagerV2:
         )
 
     def _full_frame_roi_xyxy(self) -> np.ndarray:
+        return np.array([0.0, 0.0, float(self.frame_width), float(self.frame_height)], dtype=np.float32)
+
+    def _frame_bounds_xyxy(self) -> np.ndarray:
         return np.array([0.0, 0.0, float(self.frame_width), float(self.frame_height)], dtype=np.float32)
 
     def _build_tiles_for_roi(
@@ -595,6 +649,7 @@ class BallTrackManagerV2:
                 )
                 for point in state.detection_history
             ],
+            consecutive_high_score_hits=int(state.consecutive_high_score_hits),
         )
 
     def _prune_recoverable_track(self, frame_index: int) -> None:
@@ -642,6 +697,20 @@ class BallTrackManagerV2:
         return True
 
     def _reset(self, frame_index: Optional[int] = None, allow_rejoin: bool = True) -> None:
+        post_track_loss_cooldown_activated = (
+            self.config.strict_no_ball_gate_enabled
+            and self.state is not None
+            and frame_index is not None
+            and self.state.hits >= int(self.config.post_track_loss_broad_search_min_hits)
+            and int(self.config.post_track_loss_broad_search_cooldown_frames) > 0
+        )
+        if post_track_loss_cooldown_activated:
+            self.post_track_loss_broad_search_cooldown_until = max(
+                int(self.post_track_loss_broad_search_cooldown_until),
+                int(frame_index) + int(self.config.post_track_loss_broad_search_cooldown_frames),
+            )
+            if not self.config.post_track_loss_allow_rejoin:
+                allow_rejoin = False
         if allow_rejoin and self.state is not None and frame_index is not None:
             self.recoverable_track = RecoverableTrack(
                 state=self._clone_track_state(self.state),
@@ -652,14 +721,122 @@ class BallTrackManagerV2:
             self.recoverable_track = None
         self.state = None
         self.pending_fallback = None
+        self.pending_commit_context = None
         self.stats["raw_track_resets"] += 1
         self.stats["net_track_resets"] += 1
         self.stats["track_resets"] = int(self.stats["net_track_resets"])
+
+    def _full_frame_reacquire_blocked_by_exit(self, frame_index: int) -> bool:
+        if not self.config.exit_gate_enabled:
+            return False
+        return int(frame_index) <= int(self.frame_exit_cooldown_until)
+
+    def _broad_search_blocked_after_track_loss(self, frame_index: int, candidate: Optional[BallCandidate] = None) -> bool:
+        if not self.config.strict_no_ball_gate_enabled:
+            return False
+        if int(frame_index) > int(self.post_track_loss_broad_search_cooldown_until):
+            return False
+        if candidate is not None and float(candidate.score) >= float(self.config.post_track_loss_broad_search_score_min):
+            self.stats["post_track_loss_high_conf_overrides"] += 1
+            return False
+        self.stats["post_track_loss_broad_search_blocks"] += 1
+        return True
+
+    def _motion_exits_bounds(
+        self,
+        center_xy: np.ndarray,
+        velocity_xy: np.ndarray,
+        bounds_xyxy: np.ndarray,
+    ) -> bool:
+        margin = max(0.0, float(self.config.exit_edge_margin_px))
+        min_speed = max(0.0, float(self.config.exit_min_outward_speed_px))
+        x0, y0, x1, y1 = [float(v) for v in bounds_xyxy]
+        x, y = [float(v) for v in center_xy]
+        vx, vy = [float(v) for v in velocity_xy]
+
+        return (
+            (x <= x0 + margin and vx <= -min_speed)
+            or (x >= x1 - margin and vx >= min_speed)
+            or (y <= y0 + margin and vy <= -min_speed)
+            or (y >= y1 - margin and vy >= min_speed)
+            or (x < x0 and vx < 0.0)
+            or (x > x1 and vx > 0.0)
+            or (y < y0 and vy < 0.0)
+            or (y > y1 and vy > 0.0)
+        )
+
+    def _track_likely_exiting_frame(self, center_xy: Optional[np.ndarray] = None) -> bool:
+        if not self.config.exit_gate_enabled or self.state is None:
+            return False
+        if self.state.hits < self.config.min_confirm_hits:
+            return False
+        center = self.state.center_xy if center_xy is None else np.asarray(center_xy, dtype=np.float32)
+        return self._motion_exits_bounds(center, self.state.velocity_xy, self._frame_bounds_xyxy())
+
+    def _reset_for_frame_exit(self, frame_index: int) -> None:
+        self.stats["frame_exit_resets"] += 1
+        self.frame_exit_cooldown_until = int(frame_index) + max(0, int(self.config.exit_full_frame_cooldown_frames))
+        self._reset(frame_index=frame_index, allow_rejoin=bool(self.config.exit_reset_allow_rejoin))
 
     def _predict_center(self) -> Optional[np.ndarray]:
         if self.state is None:
             return None
         return self.state.center_xy + self.state.velocity_xy
+
+    def _continuity_gate_active(self) -> bool:
+        return bool(self.config.continuity_confirm_gate_enabled)
+
+    def _is_continuity_confirmed(self) -> bool:
+        if self.state is None:
+            return False
+        if not self._continuity_gate_active():
+            return self.state.hits >= self.config.min_confirm_hits
+        return (
+            self.state.hits >= self.config.min_confirm_hits
+            and len(self.state.detection_history) >= self.config.min_confirm_hits
+        )
+
+    def _track_meets_confirm_threshold(self) -> bool:
+        if self.state is None:
+            return False
+        return self.state.hits >= self.config.min_confirm_hits
+
+    def _predict_center_for_association(self) -> Optional[np.ndarray]:
+        if self.state is None:
+            return None
+        if (
+            self._continuity_gate_active()
+            and self._is_continuity_confirmed()
+            and len(self.state.detection_history) >= 2
+        ):
+            window = max(2, int(self.config.continuity_confirm_predict_window))
+            points = self.state.detection_history[-window:]
+            if len(points) >= 2:
+                last = points[-1]
+                prev = points[-2]
+                dt = max(1, int(last.frame_index - prev.frame_index))
+                velocity = (last.center_xy - prev.center_xy) / float(dt)
+                return last.center_xy + velocity
+        return self._predict_center()
+
+    def _update_high_score_streak(self, score: float) -> None:
+        if self.state is None or not self._continuity_gate_active():
+            return
+        if float(score) >= float(self.config.continuity_confirm_min_score):
+            self.state.consecutive_high_score_hits += 1
+        else:
+            if int(self.state.consecutive_high_score_hits) > 0:
+                self.stats["continuity_score_streak_resets"] += 1
+            self.state.consecutive_high_score_hits = 0
+
+    def _continuity_rejects_candidate(self, candidate: BallCandidate, predicted_center: np.ndarray) -> bool:
+        if not self._continuity_gate_active() or not self._is_continuity_confirmed():
+            return False
+        dist = float(np.linalg.norm(candidate.center_xy - predicted_center))
+        if dist > float(self.config.continuity_confirm_max_jump_px):
+            self.stats["continuity_jump_rejects"] += 1
+            return True
+        return False
 
     def _predicted_bbox(self) -> Optional[np.ndarray]:
         if self.state is None:
@@ -747,6 +924,8 @@ class BallTrackManagerV2:
         ranked: List[Tuple[float, BallCandidate]] = []
         for cand in candidates:
             dist = float(np.linalg.norm(cand.center_xy - predicted_center))
+            if self._continuity_rejects_candidate(cand, predicted_center):
+                continue
             if dist > max_dist:
                 continue
             if dist > self.config.max_speed_px_per_frame * max(1, misses + 1):
@@ -788,6 +967,19 @@ class BallTrackManagerV2:
     def _clear_pending_fallback(self) -> None:
         self.pending_fallback = None
 
+    def _capture_pending_commit_context(self) -> None:
+        if self.pending_fallback is None:
+            self.pending_commit_context = None
+            return
+        pending = self.pending_fallback
+        self.pending_commit_context = PendingCommitContext(
+            first_frame_index=int(pending.first_frame_index),
+            first_center_xy=pending.first_center_xy.copy(),
+            first_area_px2=float(pending.first_area_px2),
+            first_score=float(pending.first_score),
+            hits=int(pending.hits),
+        )
+
     def _pending_fallback_matches(self, candidate: BallCandidate, frame_index: int, from_reacquire: bool) -> bool:
         if self.pending_fallback is None:
             return False
@@ -804,6 +996,74 @@ class BallTrackManagerV2:
         ratio = max(prev_area, curr_area) / min(prev_area, curr_area)
         return ratio <= float(self.config.max_size_ratio)
 
+    def _pending_fallback_ready_to_commit(self) -> bool:
+        if self.pending_fallback is None:
+            return False
+        pending = self.pending_fallback
+        if int(pending.hits) < max(1, int(pending.probation_frames)):
+            return False
+        min_disp = max(0.0, float(self.config.candidate_probation_min_total_displacement_px))
+        min_motion = max(0.0, float(self.config.candidate_probation_min_motion_score))
+        if min_disp <= 0.0 and min_motion <= 0.0:
+            return True
+        total_disp = float(np.linalg.norm(pending.candidate.center_xy - pending.first_center_xy))
+        displacement_ok = min_disp > 0.0 and total_disp >= min_disp
+        motion_ok = min_motion > 0.0 and float(pending.max_motion_score) >= min_motion
+        return displacement_ok or motion_ok
+
+    def _pending_fallback_expired(self, frame_index: int) -> bool:
+        if self.pending_fallback is None:
+            return False
+        max_frames = max(
+            int(self.pending_fallback.probation_frames),
+            int(self.config.candidate_probation_max_frames),
+        )
+        age = int(frame_index) - int(self.pending_fallback.first_frame_index) + 1
+        return age >= max_frames
+
+    def _replace_pending_fallback(
+        self,
+        candidate: BallCandidate,
+        frame_index: int,
+        from_reacquire: bool,
+        from_cold_start_full_frame: bool,
+        search_scope: str,
+        probation_frames: int,
+    ) -> None:
+        self.pending_fallback = PendingFallbackCandidate(
+            candidate=candidate,
+            frame_index=int(frame_index),
+            first_frame_index=int(frame_index),
+            first_center_xy=candidate.center_xy.copy(),
+            first_area_px2=float(candidate.area_px2),
+            first_score=float(candidate.score),
+            max_motion_score=float(candidate.motion_score),
+            hits=1,
+            from_reacquire=bool(from_reacquire),
+            from_cold_start_full_frame=bool(from_cold_start_full_frame),
+            search_scope=str(search_scope),
+            probation_frames=max(1, int(probation_frames)),
+        )
+        self.stats["candidate_probation_starts"] += 1
+
+    def _update_pending_fallback(self, candidate: BallCandidate, frame_index: int) -> None:
+        assert self.pending_fallback is not None
+        pending = self.pending_fallback
+        self.pending_fallback = PendingFallbackCandidate(
+            candidate=candidate,
+            frame_index=int(frame_index),
+            first_frame_index=int(pending.first_frame_index),
+            first_center_xy=pending.first_center_xy.copy(),
+            first_area_px2=float(pending.first_area_px2),
+            first_score=float(pending.first_score),
+            max_motion_score=max(float(pending.max_motion_score), float(candidate.motion_score)),
+            hits=int(pending.hits) + 1,
+            from_reacquire=bool(pending.from_reacquire),
+            from_cold_start_full_frame=bool(pending.from_cold_start_full_frame),
+            search_scope=str(pending.search_scope),
+            probation_frames=int(pending.probation_frames),
+        )
+
     def _stage_or_commit_fallback_candidate(
         self,
         candidate: BallCandidate,
@@ -811,40 +1071,41 @@ class BallTrackManagerV2:
         from_reacquire: bool,
         from_cold_start_full_frame: bool,
         search_scope: str,
+        probation_frames: Optional[int] = None,
     ) -> Tuple[Optional[BallCandidate], bool, bool, str]:
-        probation_frames = max(1, int(self.config.fallback_probation_frames))
+        probation_frames = max(
+            1,
+            int(self.config.fallback_probation_frames if probation_frames is None else probation_frames),
+        )
         if probation_frames <= 1:
             self._clear_pending_fallback()
             return candidate, from_reacquire, from_cold_start_full_frame, search_scope
 
         if self._pending_fallback_matches(candidate, frame_index, from_reacquire):
-            hits = int(self.pending_fallback.hits) + 1
-            self.pending_fallback = PendingFallbackCandidate(
-                candidate=candidate,
-                frame_index=int(frame_index),
-                hits=hits,
-                from_reacquire=bool(from_reacquire),
-                from_cold_start_full_frame=bool(from_cold_start_full_frame),
-                search_scope=str(search_scope),
-            )
-            if hits >= probation_frames:
+            self._update_pending_fallback(candidate, frame_index)
+            if self._pending_fallback_ready_to_commit():
                 committed = self.pending_fallback
+                self._capture_pending_commit_context()
                 self._clear_pending_fallback()
+                self.stats["candidate_probation_commits"] += 1
                 return (
                     committed.candidate,
                     bool(committed.from_reacquire),
                     bool(committed.from_cold_start_full_frame),
                     str(committed.search_scope),
                 )
+            if self._pending_fallback_expired(frame_index):
+                self._clear_pending_fallback()
+                self.stats["candidate_probation_rejects"] += 1
             return None, from_reacquire, from_cold_start_full_frame, search_scope
 
-        self.pending_fallback = PendingFallbackCandidate(
-            candidate=candidate,
-            frame_index=int(frame_index),
-            hits=1,
-            from_reacquire=bool(from_reacquire),
-            from_cold_start_full_frame=bool(from_cold_start_full_frame),
-            search_scope=str(search_scope),
+        self._replace_pending_fallback(
+            candidate,
+            frame_index,
+            from_reacquire=from_reacquire,
+            from_cold_start_full_frame=from_cold_start_full_frame,
+            search_scope=search_scope,
+            probation_frames=probation_frames,
         )
         return None, from_reacquire, from_cold_start_full_frame, search_scope
 
@@ -882,17 +1143,14 @@ class BallTrackManagerV2:
         local_candidates, local_roi, local_half = self._local_candidates(frame_bgr, pending.candidate.center_xy, 0)
         matched = self._match_pending_candidate(local_candidates, frame_index, pending.from_reacquire)
         if matched is not None:
-            self.pending_fallback = PendingFallbackCandidate(
-                candidate=matched,
-                frame_index=int(frame_index),
-                hits=int(pending.hits) + 1,
-                from_reacquire=bool(pending.from_reacquire),
-                from_cold_start_full_frame=bool(pending.from_cold_start_full_frame),
-                search_scope="local",
-            )
-            if self.pending_fallback.hits >= max(1, int(self.config.fallback_probation_frames)):
+            self._update_pending_fallback(matched, frame_index)
+            if self.pending_fallback is not None:
+                self.pending_fallback.search_scope = "local"
+            if self._pending_fallback_ready_to_commit():
                 committed = self.pending_fallback
+                self._capture_pending_commit_context()
                 self._clear_pending_fallback()
+                self.stats["candidate_probation_commits"] += 1
                 return (
                     committed.candidate,
                     bool(committed.from_reacquire),
@@ -901,31 +1159,42 @@ class BallTrackManagerV2:
                     local_roi,
                     local_half,
                 )
+            if self._pending_fallback_expired(frame_index):
+                self._clear_pending_fallback()
+                self.stats["candidate_probation_rejects"] += 1
             return None, None, None, None, local_roi, local_half
 
-        full_frame_candidates = self._full_frame_candidates(frame_bgr)
-        matched = self._match_pending_candidate(full_frame_candidates, frame_index, pending.from_reacquire)
+        if pending.search_scope == "global_tiles_full_frame":
+            broad_candidates = self._full_frame_candidates(frame_bgr)
+            broad_roi = self._full_frame_roi_xyxy()
+            broad_scope = "global_tiles_full_frame"
+        else:
+            broad_candidates = self._global_candidates(frame_bgr)
+            broad_roi = self._base_roi_xyxy()
+            broad_scope = "global_tiles_roi"
+
+        matched = self._match_pending_candidate(broad_candidates, frame_index, pending.from_reacquire)
         if matched is not None:
-            self.pending_fallback = PendingFallbackCandidate(
-                candidate=matched,
-                frame_index=int(frame_index),
-                hits=int(pending.hits) + 1,
-                from_reacquire=bool(pending.from_reacquire),
-                from_cold_start_full_frame=bool(pending.from_cold_start_full_frame),
-                search_scope="global_tiles_full_frame",
-            )
-            if self.pending_fallback.hits >= max(1, int(self.config.fallback_probation_frames)):
+            self._update_pending_fallback(matched, frame_index)
+            if self.pending_fallback is not None:
+                self.pending_fallback.search_scope = broad_scope
+            if self._pending_fallback_ready_to_commit():
                 committed = self.pending_fallback
+                self._capture_pending_commit_context()
                 self._clear_pending_fallback()
+                self.stats["candidate_probation_commits"] += 1
                 return (
                     committed.candidate,
                     bool(committed.from_reacquire),
                     bool(committed.from_cold_start_full_frame),
-                    "global_tiles_full_frame",
-                    self._full_frame_roi_xyxy(),
+                    broad_scope,
+                    broad_roi,
                     None,
                 )
-            return None, None, None, None, self._full_frame_roi_xyxy(), None
+            if self._pending_fallback_expired(frame_index):
+                self._clear_pending_fallback()
+                self.stats["candidate_probation_rejects"] += 1
+            return None, None, None, None, broad_roi, None
 
         self._clear_pending_fallback()
         return None, None, None, None, local_roi, local_half
@@ -946,24 +1215,59 @@ class BallTrackManagerV2:
                 self.stats["track_resets"] = int(self.stats["net_track_resets"])
             self.stats["track_rejoins"] += 1
             self.recoverable_track = None
+            self.pending_commit_context = None
             return self._update_track(candidate, frame_index, mode, search_scope)
 
         self.recoverable_track = None
+        pending_context = self.pending_commit_context
+        hits = 1
+        age = 1
+        velocity_xy = np.zeros((2,), dtype=np.float32)
+        trace_xy: List[Tuple[float, float]] = []
+        detection_history: List[DetectionPoint] = []
+        if pending_context is not None and int(pending_context.hits) > 1:
+            hits = max(1, int(pending_context.hits))
+            age = hits
+            dt = max(1, int(frame_index) - int(pending_context.first_frame_index))
+            velocity_xy = ((candidate.center_xy - pending_context.first_center_xy) / float(dt)).astype(np.float32)
+            if not np.allclose(pending_context.first_center_xy, candidate.center_xy):
+                trace_xy.append((float(pending_context.first_center_xy[0]), float(pending_context.first_center_xy[1])))
+            if int(pending_context.first_frame_index) != int(frame_index):
+                detection_history.append(
+                    DetectionPoint(
+                        frame_index=int(pending_context.first_frame_index),
+                        center_xy=pending_context.first_center_xy.copy(),
+                        area_px2=float(pending_context.first_area_px2),
+                        score=float(pending_context.first_score),
+                    )
+                )
         self.state = BallTrackState(
             track_id=self.next_track_id,
             center_xy=candidate.center_xy.copy(),
-            velocity_xy=np.zeros((2,), dtype=np.float32),
+            velocity_xy=velocity_xy,
             size_wh=candidate.size_wh.copy(),
             confidence=float(candidate.score),
             mode=mode,
-            hits=1,
+            hits=hits,
             misses=0,
-            age=1,
+            age=age,
+            trace_xy=trace_xy,
+            detection_history=detection_history,
+            consecutive_high_score_hits=0,
         )
         self.next_track_id += 1
         self._append_trace()
         self._append_detection_history(frame_index, candidate)
-        return self._build_observation(candidate.bbox_xyxy, candidate.score, "detection", candidate.tile_id, search_scope)
+        if pending_context is not None and self._continuity_gate_active():
+            if float(pending_context.first_score) >= float(self.config.continuity_confirm_min_score):
+                self.state.consecutive_high_score_hits = int(pending_context.hits)
+            else:
+                self.state.consecutive_high_score_hits = 0
+        else:
+            self._update_high_score_streak(float(candidate.score))
+        observation = self._build_observation(candidate.bbox_xyxy, candidate.score, "detection", candidate.tile_id, search_scope)
+        self.pending_commit_context = None
+        return observation
 
     def _update_track(
         self,
@@ -984,6 +1288,7 @@ class BallTrackManagerV2:
         self.state.age += 1
         self._append_trace()
         self._append_detection_history(frame_index, candidate)
+        self._update_high_score_streak(float(candidate.score))
         return self._build_observation(
             candidate.bbox_xyxy,
             float(candidate.score),
@@ -1038,7 +1343,7 @@ class BallTrackManagerV2:
             center_xy=self.state.center_xy.copy(),
             size_wh=self.state.size_wh.copy(),
             trace_xy=list(self.state.trace_xy),
-            confirmed=bool(self.state.hits >= self.config.min_confirm_hits),
+            confirmed=bool(self._track_meets_confirm_threshold()),
             mode=self.state.mode,
             misses=int(self.state.misses),
         )
@@ -1049,7 +1354,48 @@ class BallTrackManagerV2:
         interval = max(1, int(self.config.full_frame_cold_start_interval))
         return self.state is None and self.frames_since_confirmed_ball >= interval and self.frames_since_confirmed_ball % interval == 0
 
+    def _broad_candidate_probation_frames(
+        self,
+        active: bool,
+        from_reacquire: bool,
+        from_cold_start_full_frame: bool,
+    ) -> int:
+        if self.config.continuity_confirm_gate_enabled and (from_reacquire or from_cold_start_full_frame):
+            return max(1, int(self.config.continuity_confirm_min_hits))
+        if from_cold_start_full_frame:
+            return max(
+                int(self.config.fallback_probation_frames),
+                int(self.config.global_acquire_probation_frames)
+                if self.config.strict_no_ball_gate_enabled
+                else int(self.config.fallback_probation_frames),
+            )
+        if not self.config.strict_no_ball_gate_enabled:
+            return 1
+        if from_reacquire or active:
+            return max(1, int(self.config.global_reacquire_probation_frames))
+        return max(1, int(self.config.global_acquire_probation_frames))
+
+    def _candidate_needs_probation(
+        self,
+        active: bool,
+        from_reacquire: bool,
+        from_full_frame: bool,
+        from_cold_start_full_frame: bool,
+    ) -> bool:
+        if from_full_frame:
+            return True
+        if self.config.continuity_confirm_gate_enabled:
+            return bool(from_reacquire)
+        if not self.config.strict_no_ball_gate_enabled:
+            return False
+        if from_cold_start_full_frame:
+            return True
+        if from_reacquire:
+            return True
+        return self.state is None or not active
+
     def step(self, frame_bgr: np.ndarray, frame_index: int) -> Tuple[Optional[BallTrackObservation], Dict[str, object]]:
+        self.pending_commit_context = None
         if self.pending_fallback is not None and int(frame_index) - int(self.pending_fallback.frame_index) > 1:
             self._clear_pending_fallback()
         self._prune_recoverable_track(frame_index)
@@ -1066,7 +1412,8 @@ class BallTrackManagerV2:
         }
 
         active = self.state is not None and self.state.misses <= self.config.max_possession_gap
-        predicted_center = self._predict_center() if active else None
+        predicted_center = self._predict_center_for_association() if active else None
+        predicted_frame_exit = self._track_likely_exiting_frame(predicted_center) if predicted_center is not None else False
         observation: Optional[BallTrackObservation] = None
         selected: Optional[BallCandidate] = None
         selected_from_global_reacquire = False
@@ -1074,6 +1421,7 @@ class BallTrackManagerV2:
         selected_from_cold_start_full_frame = False
         selected_from_pending_commit = False
         selected_search_scope = "global_tiles_roi"
+        pending_candidate_was_active = self.pending_fallback is not None
 
         if self.pending_fallback is not None:
             (
@@ -1100,7 +1448,9 @@ class BallTrackManagerV2:
                 selected_from_pending_commit = True
                 selected_search_scope = str(pending_search_scope)
 
-        if selected is None and (
+        if selected is None and pending_candidate_was_active:
+            debug["fallback_probation_active"] = self.pending_fallback is not None
+        elif selected is None and (
             active
             and predicted_center is not None
             and self.state is not None
@@ -1118,6 +1468,8 @@ class BallTrackManagerV2:
             if selected is None and (self.state.misses > 0 or frame_index % self.config.global_sweep_interval == 0):
                 global_candidates = self._global_candidates(frame_bgr)
                 selected = self._rank_for_update(global_candidates, predicted_center, self.state.misses, reacquire=True)
+                if selected is not None and self._broad_search_blocked_after_track_loss(frame_index, selected):
+                    selected = None
                 if selected is not None:
                     selected_from_global_reacquire = True
                     debug["search_mode"] = "global_tiles"
@@ -1131,15 +1483,20 @@ class BallTrackManagerV2:
                 and self.config.full_frame_fallback_enabled
                 and self.state.misses >= self.config.full_frame_reacquire_after_misses
             ):
-                full_frame_candidates = self._full_frame_candidates(frame_bgr)
-                selected = self._rank_for_update(full_frame_candidates, predicted_center, self.state.misses, reacquire=True)
-                debug["search_mode"] = "global_tiles"
-                debug["search_scope"] = "global_tiles_full_frame"
-                debug["active_search_xyxy"] = self._full_frame_roi_xyxy().tolist()
-                debug["active_search_half_size_px"] = None
-                selected_search_scope = "global_tiles_full_frame"
-                if selected is not None:
-                    selected_from_full_frame = True
+                if predicted_frame_exit or self._full_frame_reacquire_blocked_by_exit(frame_index):
+                    self.stats["frame_exit_full_frame_blocks"] += 1
+                else:
+                    full_frame_candidates = self._full_frame_candidates(frame_bgr)
+                    selected = self._rank_for_update(full_frame_candidates, predicted_center, self.state.misses, reacquire=True)
+                    if selected is not None and self._broad_search_blocked_after_track_loss(frame_index, selected):
+                        selected = None
+                    debug["search_mode"] = "global_tiles"
+                    debug["search_scope"] = "global_tiles_full_frame"
+                    debug["active_search_xyxy"] = self._full_frame_roi_xyxy().tolist()
+                    debug["active_search_half_size_px"] = None
+                    selected_search_scope = "global_tiles_full_frame"
+                    if selected is not None:
+                        selected_from_full_frame = True
         elif selected is None:
             global_candidates = self._global_candidates(frame_bgr)
             debug["active_search_xyxy"] = self._base_roi_xyxy().tolist()
@@ -1147,18 +1504,44 @@ class BallTrackManagerV2:
             debug["search_mode"] = "global_tiles"
             debug["search_scope"] = "global_tiles_roi"
             selected = self._rank_global(global_candidates)
+            if selected is not None and self._broad_search_blocked_after_track_loss(frame_index, selected):
+                selected = None
             if selected is None and self._should_run_cold_start_full_frame():
-                full_frame_candidates = self._full_frame_candidates(frame_bgr)
-                selected = self._rank_global(full_frame_candidates)
-                debug["search_scope"] = "global_tiles_full_frame"
-                debug["active_search_xyxy"] = self._full_frame_roi_xyxy().tolist()
-                selected_search_scope = "global_tiles_full_frame"
-                if selected is not None:
-                    selected_from_full_frame = True
-                    selected_from_cold_start_full_frame = True
+                if self._full_frame_reacquire_blocked_by_exit(frame_index):
+                    self.stats["frame_exit_full_frame_blocks"] += 1
+                else:
+                    full_frame_candidates = self._full_frame_candidates(frame_bgr)
+                    selected = self._rank_global(full_frame_candidates)
+                    if selected is not None and self._broad_search_blocked_after_track_loss(frame_index, selected):
+                        selected = None
+                    debug["search_scope"] = "global_tiles_full_frame"
+                    debug["active_search_xyxy"] = self._full_frame_roi_xyxy().tolist()
+                    selected_search_scope = "global_tiles_full_frame"
+                    if selected is not None:
+                        selected_from_full_frame = True
+                        selected_from_cold_start_full_frame = True
 
-        if selected_from_full_frame and selected is not None and not selected_from_pending_commit:
-            from_reacquire = not selected_from_cold_start_full_frame
+        selected_from_broad_probation = False
+        if selected is not None and not selected_from_pending_commit:
+            from_reacquire = selected_from_global_reacquire or (
+                selected_from_full_frame and not selected_from_cold_start_full_frame
+            )
+            selected_from_broad_probation = self._candidate_needs_probation(
+                active=active,
+                from_reacquire=from_reacquire,
+                from_full_frame=selected_from_full_frame,
+                from_cold_start_full_frame=selected_from_cold_start_full_frame,
+            )
+        if selected_from_broad_probation and selected is not None and not selected_from_pending_commit:
+            from_reacquire = selected_from_global_reacquire or (
+                selected_from_full_frame and not selected_from_cold_start_full_frame
+            )
+            was_from_full_frame = bool(selected_from_full_frame)
+            probation_frames = self._broad_candidate_probation_frames(
+                active=active,
+                from_reacquire=from_reacquire,
+                from_cold_start_full_frame=selected_from_cold_start_full_frame,
+            )
             selected, selected_from_global_reacquire, selected_from_cold_start_full_frame, selected_search_scope = (
                 self._stage_or_commit_fallback_candidate(
                     selected,
@@ -1166,9 +1549,10 @@ class BallTrackManagerV2:
                     from_reacquire=from_reacquire,
                     from_cold_start_full_frame=selected_from_cold_start_full_frame,
                     search_scope=selected_search_scope,
+                    probation_frames=probation_frames,
                 )
             )
-            selected_from_full_frame = selected is not None
+            selected_from_full_frame = was_from_full_frame and selected is not None
             if selected is not None:
                 if from_reacquire:
                     selected_from_global_reacquire = True
@@ -1209,29 +1593,37 @@ class BallTrackManagerV2:
                 observation = None
         elif (
             self.state is not None
-            and self.state.hits >= self.config.min_confirm_hits
+            and self._track_meets_confirm_threshold()
             and self.state.confidence >= self.config.min_conf_for_prediction
             and self.state.misses < self.config.max_prediction_gap
         ):
-            observation = self._predict_only(
-                TrackMode.SHORT_OCCLUSION,
-                self.config.prediction_score_decay,
-                str(debug["search_scope"]),
-                frame_index,
-            )
+            if predicted_frame_exit:
+                self._reset_for_frame_exit(frame_index)
+                observation = None
+            else:
+                observation = self._predict_only(
+                    TrackMode.SHORT_OCCLUSION,
+                    self.config.prediction_score_decay,
+                    str(debug["search_scope"]),
+                    frame_index,
+                )
         elif (
             self.state is not None
-            and self.state.hits >= self.config.min_confirm_hits
+            and self._track_meets_confirm_threshold()
             and self.state.confidence >= self.config.min_conf_for_possession
             and self.state.misses < self.config.max_possession_gap
             and self._recent_speed() <= self.config.possession_max_recent_speed_px
         ):
-            observation = self._predict_only(
-                TrackMode.POSSESSION_CANDIDATE,
-                self.config.possession_score_decay,
-                str(debug["search_scope"]),
-                frame_index,
-            )
+            if predicted_frame_exit:
+                self._reset_for_frame_exit(frame_index)
+                observation = None
+            else:
+                observation = self._predict_only(
+                    TrackMode.POSSESSION_CANDIDATE,
+                    self.config.possession_score_decay,
+                    str(debug["search_scope"]),
+                    frame_index,
+                )
         elif self.state is not None:
             self._reset(frame_index=frame_index)
             observation = None

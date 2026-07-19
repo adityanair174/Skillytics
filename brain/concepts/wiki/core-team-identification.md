@@ -240,6 +240,15 @@ When `team_id` exists, overlays and minimap rendering use stable role-aware colo
 
 If no team label exists, the older deterministic fallback color remains in place for backwards compatibility.
 
+Goalkeeper rendering is time-windowed when the keeper-slot schedule is available. The schedule can include multiple identities over a match because of track fragmentation or keeper rotations, but it permits at most one active keeper per goal at a frame. Team A, Team B, and non-player seed labels always win over the schedule; the schedule only decides when an identity already classified as `goalkeeper` should render in the goalkeeper color.
+
+For validation, prefer the active-slot fields in `team_identification.summary` and the manifest:
+
+- `goalkeeper_identity_count`: identities ever classified as goalkeeper
+- `scheduled_goalkeeper_identity_count`: identities that ever held a scheduled keeper slot
+- `active_goalkeeper_slot_count_max`: maximum active keeper slots in any frame; should be `<= 2`
+- `active_goalkeeper_identity_count_max`: maximum unique goalkeeper identities rendered in any frame; should be `<= 2`
+
 ## What To Inspect When Labels Look Wrong
 
 Check these in order:

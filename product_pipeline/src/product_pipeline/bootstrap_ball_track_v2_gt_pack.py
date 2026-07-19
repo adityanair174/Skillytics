@@ -149,8 +149,65 @@ def paired_benchmark_v2_clip_specs() -> List[ClipSpec]:
     ]
 
 
+def highres_ball_benchmark_v1_clip_specs() -> List[ClipSpec]:
+    repo_root = _repo_root()
+    video_root = Path.home() / "Desktop" / "Footy-videos-Adi" / "test_videos" / "highres_ball_benchmark_v1"
+    run_root = repo_root / "data_output" / "ball_track_v2_runs" / "highres_ball_benchmark_v1"
+    return [
+        ClipSpec(
+            clip_id="highres_cam0_cone_fp_3m11",
+            label="High-res cam0 cone false-positive stress 3:11",
+            camera="cam0",
+            scenario="cone_false_positive_stress",
+            run_dir=run_root / "highres_cam0_cone_fp_3m11",
+            input_video=video_root / "highres_cam0_cone_fp_3m11.mp4",
+        ),
+        ClipSpec(
+            clip_id="highres_cam1_cone_fp_3m11",
+            label="High-res cam1 cone false-positive stress 3:11",
+            camera="cam1",
+            scenario="cone_false_positive_stress",
+            run_dir=run_root / "highres_cam1_cone_fp_3m11",
+            input_video=video_root / "highres_cam1_cone_fp_3m11.mp4",
+        ),
+        ClipSpec(
+            clip_id="highres_cam0_far_clean_6m29",
+            label="High-res cam0 far clean ball 6:29",
+            camera="cam0",
+            scenario="far_clean",
+            run_dir=run_root / "highres_cam0_far_clean_6m29",
+            input_video=video_root / "highres_cam0_far_clean_6m29.mp4",
+        ),
+        ClipSpec(
+            clip_id="highres_cam1_far_clean_6m29",
+            label="High-res cam1 far clean ball 6:29",
+            camera="cam1",
+            scenario="far_clean",
+            run_dir=run_root / "highres_cam1_far_clean_6m29",
+            input_video=video_root / "highres_cam1_far_clean_6m29.mp4",
+        ),
+        ClipSpec(
+            clip_id="highres_cam0_far_clutter_7m14",
+            label="High-res cam0 far clutter ball 7:14",
+            camera="cam0",
+            scenario="far_clutter",
+            run_dir=run_root / "highres_cam0_far_clutter_7m14",
+            input_video=video_root / "highres_cam0_far_clutter_7m14.mp4",
+        ),
+        ClipSpec(
+            clip_id="highres_cam1_far_clutter_7m14",
+            label="High-res cam1 far clutter ball 7:14",
+            camera="cam1",
+            scenario="far_clutter",
+            run_dir=run_root / "highres_cam1_far_clutter_7m14",
+            input_video=video_root / "highres_cam1_far_clutter_7m14.mp4",
+        ),
+    ]
+
+
 def benchmark_set_names() -> List[str]:
     return [
+        "highres_ball_benchmark_v1",
         "paired_benchmark_v2",
         "validated_set_v1",
     ]
@@ -158,6 +215,8 @@ def benchmark_set_names() -> List[str]:
 
 def clip_specs_for_benchmark(benchmark_set: str) -> List[ClipSpec]:
     normalized = str(benchmark_set).strip().lower()
+    if normalized == "highres_ball_benchmark_v1":
+        return highres_ball_benchmark_v1_clip_specs()
     if normalized == "paired_benchmark_v2":
         return paired_benchmark_v2_clip_specs()
     if normalized == "validated_set_v1":

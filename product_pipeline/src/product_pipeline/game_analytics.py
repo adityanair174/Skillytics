@@ -229,6 +229,18 @@ def detect_passes_with_stats(
                 "distance_m": distance,
                 "pass_type": pass_type,
                 "success": same_team,
+                "from_ball_xy_m": [float(from_xy[0]), float(from_xy[1])],
+                "to_ball_xy_m": [float(to_xy[0]), float(to_xy[1])],
+                "from_player_xy_m": (
+                    [float(prev["player_xy_m"][0]), float(prev["player_xy_m"][1])]
+                    if prev.get("player_xy_m") is not None
+                    else None
+                ),
+                "to_player_xy_m": (
+                    [float(curr["player_xy_m"][0]), float(curr["player_xy_m"][1])]
+                    if curr.get("player_xy_m") is not None
+                    else None
+                ),
             }
         )
 

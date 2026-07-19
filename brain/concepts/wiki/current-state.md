@@ -10,7 +10,7 @@ tags:
 wiki_title: Current State
 wiki_page_type: overview
 wiki_status: mixed
-wiki_updated: 2026-04-17
+wiki_updated: 2026-07-05
 wiki_summary: Snapshot of the current Skillytics project state, notable workspace signals, and the repo-local experiment brain workflow.
 wiki_source_paths:
 - product_pipeline/README.md
@@ -77,6 +77,9 @@ These are current workspace facts, not timeless product rules:
 - the core engine still does not call the brain directly, but the canonical local launcher now runs `product-brain record-run` and `product-brain import-gbrain --embed-stale` automatically after successful local runs
 - when the local git hooks are installed, post-commit and post-merge also trigger a best-effort `sync-memory` refresh so `brain/` and gBrain stay closer to repo reality between runs
 - the current run-memory seed set is the six tracked manifests under `evidence/pipeline-runs/`, including `smoke_30s_fused`
+- `run_game` now has an opt-in ReID identity mode that de-crosses tracklets and merges them with OSNet appearance features before product rendering; geometry association remains the default mode
+- seeded team identification is now part of the product surface when `team_seeds` are supplied, with separate analytics labels, weak neutral render labels, holdout accuracy, goalkeeper/non-player handling, and seed/holdout goal-zone warnings
+- the product minimap render now uses a polished render style with per-identity gap bridging, production-readiness metrics, and a separate debug overlay for projection trust review
 - successful integrated smoke runs exist under `output/smoke_30s*/`
 - the paired benchmark and hard-mining helper scripts now auto-resolve externalized assets from `~/Desktop/Footy-videos-Adi` when the old in-repo trees are absent
 - `product_pipeline/src/product_pipeline/field_map_export.py`, `product_pipeline/src/product_pipeline/ball_tracking.py`, and `product_pipeline/src/product_pipeline/brain_writer.py` are active implementation surfaces in this workspace, so re-read them before assuming older docs match code

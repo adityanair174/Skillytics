@@ -163,6 +163,45 @@ def _observation_to_frame_entry(
     }
 
 
+def _fuse_pick_consistent(
+    left_frame: Dict[str, Any],
+    right_frame: Dict[str, Any],
+    last_xy: "np.ndarray | None",
+    frames_since: int,
+    agree_tol_m: float,
+    trajectory_tol_m: float,
+    max_trajectory_gap: int,
+) -> Dict[str, Any]:
+    """Pick which camera to trust when BOTH detect, using cross-camera agreement.
+
+    Higher *score* is only a tie-breaker. When the two cameras disagree on the
+    field position (one is a ghost), prefer the read consistent with the recent
+    fused trajectory rather than the louder score — this is what stops a confident
+    ghost in one camera from overriding the real ball in the other (the minimap
+    spike). Falls back to higher score when positions agree or there is no recent
+    trajectory to judge against.
+    """
+    higher = (
+        left_frame
+        if float(left_frame.get("score", 0.0)) >= float(right_frame.get("score", 0.0))
+        else right_frame
+    )
+    lxy = left_frame.get("ball_xy_m")
+    rxy = right_frame.get("ball_xy_m")
+    if lxy is None or rxy is None:
+        return higher
+    lxy = np.asarray(lxy, dtype=float)
+    rxy = np.asarray(rxy, dtype=float)
+    if float(np.linalg.norm(lxy - rxy)) <= agree_tol_m:
+        return higher  # cameras agree on where the ball is -> trust the more confident read
+    if last_xy is not None and frames_since <= max_trajectory_gap:
+        dl = float(np.linalg.norm(lxy - last_xy))
+        dr = float(np.linalg.norm(rxy - last_xy))
+        if min(dl, dr) <= trajectory_tol_m and abs(dl - dr) > 1e-9:
+            return left_frame if dl < dr else right_frame  # the one continuing the trajectory
+    return higher  # no trajectory basis -> fall back to score
+
+
 def fuse_ball_timelines(
     left_ball: Dict[str, Any],
     right_ball: Dict[str, Any],
@@ -170,6 +209,13 @@ def fuse_ball_timelines(
     alignment_right_start: int,
     aligned_frames: int,
     interpolate_max_gap: int = 15,
+    cross_camera_consistency: bool = False,
+    agree_tol_m: float = 1.5,
+    trajectory_tol_m: float = 2.0,
+    max_trajectory_gap: int = 8,
+    field_spec: FieldSpec | None = None,
+    edge_prediction_score_max: float = 0.30,
+    edge_prediction_margin_m: float = 0.35,
 ) -> List[Dict[str, Any]]:
     """Fuse ball detections from two cameras, picking the higher-confidence detection per frame.
 
@@ -187,6 +233,8 @@ def fuse_ball_timelines(
     right_by_idx = {f["frame_index"]: f for f in right_frames}
 
     timeline: List[Dict[str, Any]] = []
+    last_xy: "np.ndarray | None" = None
+    last_accepted_idx: int = -(10 ** 9)
 
     for aligned_idx in range(aligned_frames):
         left_idx = alignment_left_start + aligned_idx
@@ -199,9 +247,20 @@ def fuse_ball_timelines(
         right_det = right_frame and right_frame.get("ball_detected", False)
 
         if left_det and right_det:
-            left_score = float(left_frame.get("score", 0.0))
-            right_score = float(right_frame.get("score", 0.0))
-            winner = left_frame if left_score >= right_score else right_frame
+            if cross_camera_consistency:
+                winner = _fuse_pick_consistent(
+                    left_frame,
+                    right_frame,
+                    last_xy,
+                    frames_since=aligned_idx - last_accepted_idx,
+                    agree_tol_m=agree_tol_m,
+                    trajectory_tol_m=trajectory_tol_m,
+                    max_trajectory_gap=max_trajectory_gap,
+                )
+            else:
+                left_score = float(left_frame.get("score", 0.0))
+                right_score = float(right_frame.get("score", 0.0))
+                winner = left_frame if left_score >= right_score else right_frame
         elif left_det:
             winner = left_frame
         elif right_det:
@@ -232,13 +291,22 @@ def fuse_ball_timelines(
                 if key in winner:
                     entry[key] = winner.get(key)
             timeline.append(entry)
+            xy = winner.get("ball_xy_m")
+            if xy is not None:
+                last_xy = np.asarray(xy, dtype=float)
+                last_accepted_idx = aligned_idx
         else:
             timeline.append({
                 "aligned_frame_index": aligned_idx,
                 "ball_detected": False,
             })
 
-    timeline = sanitise_ball_timeline(timeline)
+    timeline = sanitise_ball_timeline(
+        timeline,
+        field_spec=field_spec,
+        edge_prediction_score_max=edge_prediction_score_max,
+        edge_prediction_margin_m=edge_prediction_margin_m,
+    )
 
     if interpolate_max_gap > 0:
         timeline = interpolate_ball_timeline(timeline, max_gap=interpolate_max_gap)
@@ -253,6 +321,9 @@ def sanitise_ball_timeline(
     reentry_gap_frames: int = 15,
     reentry_min_consecutive: int = 2,
     reentry_max_jump_m: float = 2.0,
+    field_spec: FieldSpec | None = None,
+    edge_prediction_score_max: float = 0.30,
+    edge_prediction_margin_m: float = 0.35,
 ) -> List[Dict[str, Any]]:
     """Remove physically impossible detections from the fused ball timeline.
 
@@ -297,9 +368,37 @@ def sanitise_ball_timeline(
             _reject(pi, reason)
         pending.clear()
 
+    def _is_low_score_edge_prediction(frame: Dict[str, Any]) -> bool:
+        if field_spec is None:
+            return False
+        if frame.get("source") != "prediction":
+            return False
+        if float(frame.get("score", 0.0)) > float(edge_prediction_score_max):
+            return False
+        xy = frame.get("ball_xy_m")
+        if xy is None:
+            return False
+        x_m, y_m = float(xy[0]), float(xy[1])
+        margin = max(0.0, float(edge_prediction_margin_m))
+        return (
+            x_m <= margin
+            or x_m >= float(field_spec.length_m) - margin
+            or y_m <= margin
+            or y_m >= float(field_spec.width_m) - margin
+        )
+
     for i, frame in enumerate(result):
         if not frame.get("ball_detected"):
             # Track gap for re-entry guard trigger
+            if last_accepted_i is not None and not in_reentry:
+                gap = i - last_accepted_i
+                if gap > reentry_gap_frames:
+                    in_reentry = True
+                    pending.clear()
+            continue
+
+        if _is_low_score_edge_prediction(frame):
+            _reject(i, "rejected_edge_prediction")
             if last_accepted_i is not None and not in_reentry:
                 gap = i - last_accepted_i
                 if gap > reentry_gap_frames:
@@ -389,7 +488,12 @@ def interpolate_ball_timeline(
 
     det_indices: List[int] = [
         i for i, f in enumerate(timeline)
-        if f.get("ball_detected") and f.get("source", "") not in ("interpolated", "rejected_velocity", "rejected_reentry")
+        if f.get("ball_detected") and f.get("source", "") not in (
+            "interpolated",
+            "rejected_velocity",
+            "rejected_reentry",
+            "rejected_edge_prediction",
+        )
     ]
 
     if len(det_indices) < 2:

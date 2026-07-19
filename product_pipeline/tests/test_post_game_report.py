@@ -1,0 +1,374 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from product_pipeline.post_game_report import (
+    GATE_POLICY_VERSION,
+    INSIGHT_POLICY_VERSION,
+    REPORT_VERSION,
+    SCHEMA_VERSION,
+    build_post_game_report,
+    main,
+)
+
+
+def _game4_like_manifest() -> dict:
+    return {
+        "created_at_utc": "2026-07-05T13:57:21+00:00",
+        "alignment": {"aligned_frames": 2700},
+        "field": {"length_m": 37.25, "width_m": 27.75},
+        "settings": {"max_speed_mps": 11.0, "identity": {"fps": 30.0}},
+        "runtime": {"args": {"output_dir": "output/game4_prokick_90s_production_v3"}},
+        "distance_quality": {
+            "calibration_gate_passed": True,
+            "distance_clamp_events_total": 63,
+            "quality_warnings": ["limited_length_coverage"],
+        },
+        "projection_support": {
+            "exact_pct": 56.94,
+            "degraded_pct": 32.44,
+            "unsupported_pct": 10.62,
+            "low_support_pct": 33.66,
+            "clamped_projection_pct": 15.02,
+        },
+        "production_readiness": {
+            "passes": False,
+            "mean_presence_ratio": 0.8568,
+            "worst_presence_ratio": 0.2957,
+            "longest_gap_frames": 1124,
+            "gates": {"presence": False, "max_gap": False, "teleports": True},
+        },
+        "bundle_quality": {
+            "warnings": ["low_trusted_render_fraction", "implausible_pass_candidates_rejected"]
+        },
+    }
+
+
+def _game4_like_players() -> dict:
+    return {
+        "players": [
+            {
+                "global_player_id": 7,
+                "team_id": "team_b",
+                "is_core_player": True,
+                "frames_seen": 2186,
+                "duration_s": 82.17,
+                "distance_m": 102.41,
+                "max_speed_mps": 11.0,
+                "walk_distance_m": 31.3,
+                "jog_distance_m": 42.6,
+                "run_distance_m": 16.4,
+                "sprint_distance_m": 12.1,
+                "passes_attempted": 4,
+                "passes_completed": 1,
+                "pass_accuracy_pct": 25.0,
+                "possession_time_s": 2.37,
+                "touches": 8,
+                "camera_support": "both",
+            },
+            {
+                "global_player_id": 14,
+                "team_id": "team_a",
+                "is_core_player": True,
+                "distance_m": 83.85,
+                "max_speed_mps": 6.86,
+                "walk_distance_m": 26.4,
+                "jog_distance_m": 40.1,
+                "run_distance_m": 16.4,
+                "sprint_distance_m": 1.0,
+                "passes_attempted": 0,
+                "passes_completed": 0,
+                "pass_accuracy_pct": 0.0,
+                "possession_time_s": 2.6,
+                "touches": 2,
+            },
+            {
+                "global_player_id": 10,
+                "team_id": "goalkeeper",
+                "is_core_player": True,
+                "distance_m": 120.24,
+                "max_speed_mps": 11.0,
+            },
+            {
+                "global_player_id": 13,
+                "team_id": "non_player",
+                "is_core_player": False,
+                "distance_m": 96.59,
+            },
+            {
+                "global_player_id": 1,
+                "team_id": "team_a",
+                "is_core_player": False,
+                "distance_m": 1.84,
+            },
+        ]
+    }
+
+
+def _game4_like_analytics() -> dict:
+    return {
+        "summary": {
+            "total_passes": 17,
+            "successful_passes": 2,
+            "unknown_team_passes": 15,
+            "total_touches": 29,
+            "ball_detected_frames": 2232,
+            "low_confidence": True,
+        },
+        "quality": {
+            "low_confidence": True,
+            "team_stats_suppressed": False,
+            "touch_events_count": 29,
+            "labeled_touch_events_count": 14,
+            "warnings": ["implausible_pass_candidates_rejected"],
+        },
+        "team_stats": {
+            "team_a": {"possession_frames": 83, "possession_pct": 37.05},
+            "team_b": {"possession_frames": 141, "possession_pct": 62.95},
+        },
+    }
+
+
+def _visuals() -> dict:
+    return {
+        "files": {
+            "all_players_heatmap_png": "analytics_visuals/all_players_heatmap.png",
+            "player_7_heatmap_png": "analytics_visuals/player_7_heatmap.png",
+            "player_14_heatmap_png": "analytics_visuals/player_14_heatmap.png",
+        },
+        "summary": {"trusted_position_count": 25628},
+    }
+
+
+def test_game4_like_report_filters_players_and_suppresses_fragile_claims() -> None:
+    report = build_post_game_report(
+        _game4_like_manifest(),
+        _game4_like_players(),
+        _game4_like_analytics(),
+        _visuals(),
+    )
+
+    assert report["version"] == REPORT_VERSION
+    assert report["schema_version"] == SCHEMA_VERSION
+    assert report["gate_policy_version"] == GATE_POLICY_VERSION
+    assert report["insight_policy_version"] == INSIGHT_POLICY_VERSION
+    assert report["run_id"] == "game4_prokick_90s_production_v3"
+    assert report["report_scope"]["audience"] == "operator_preview"
+    assert report["report_scope"]["sharing_allowed"] is False
+    assert report["match"]["match_id"] == "game4_prokick_90s_production_v3"
+    assert report["match"]["analyzed_duration_s"] == 90.0
+    assert report["data_quality"]["status"] == "directional"
+    assert report["player_filter"]["confirmed_player_count"] == 2
+    assert [player["global_player_id"] for player in report["players"]] == [7, 14]
+
+    eligibility = report["metric_eligibility"]
+    assert eligibility["movement_heatmap"]["status"] == "directional"
+    assert eligibility["distance"]["status"] == "directional"
+    assert eligibility["sustained_speed"]["status"] == "suppressed"
+    assert "speed_cap_saturation" in eligibility["sustained_speed"]["reason_codes"]
+    assert "sustained_speed_unavailable" in eligibility["sustained_speed"]["reason_codes"]
+    assert eligibility["possession"]["status"] == "suppressed"
+    assert "possession_coverage_insufficient" in eligibility["possession"]["reason_codes"]
+    assert eligibility["passing"]["status"] == "suppressed"
+    assert "unknown_team_passes" in eligibility["passing"]["reason_codes"]
+
+    player_14 = report["players"][1]
+    assert player_14["metrics"]["passing"]["attempts"] is None
+    assert player_14["metrics"]["passing"]["accuracy_pct"] is None
+    assert {card["type"] for card in report["insight_cards"]} == {"movement"}
+    assert report["insight_cards"][0]["status"] == "directional"
+    assert report["insight_cards"][0]["confidence"] == {
+        "status": "directional",
+        "score": 0.65,
+    }
+    assert report["insight_cards"][0]["action"].startswith("Review")
+
+
+def test_publishable_ball_metrics_keep_zero_attempt_accuracy_unavailable() -> None:
+    manifest = {
+        "alignment": {"aligned_frames": 1800},
+        "settings": {"max_speed_mps": 11.0, "identity": {"fps": 30.0}},
+        "distance_quality": {
+            "calibration_gate_passed": True,
+            "distance_clamp_events_total": 0,
+        },
+        "projection_support": {"exact_pct": 94.0},
+        "production_readiness": {
+            "passes": True,
+            "gates": {"presence": True, "max_gap": True, "teleports": True},
+        },
+    }
+    players = [
+        {
+            "global_player_id": 1,
+            "display_name": "Asha",
+            "team_id": "team_a",
+            "is_core_player": True,
+            "distance_m": 900.0,
+            "walk_distance_m": 200.0,
+            "jog_distance_m": 400.0,
+            "run_distance_m": 250.0,
+            "sprint_distance_m": 50.0,
+            "passes_attempted": 4,
+            "passes_completed": 3,
+            "pass_accuracy_pct": 75.0,
+            "touches": 9,
+            "possession_time_s": 18.0,
+        },
+        {
+            "global_player_id": 2,
+            "display_name": "Bea",
+            "team_id": "team_b",
+            "is_core_player": True,
+            "distance_m": 850.0,
+            "walk_distance_m": 220.0,
+            "jog_distance_m": 380.0,
+            "run_distance_m": 220.0,
+            "sprint_distance_m": 30.0,
+            "passes_attempted": 0,
+            "passes_completed": 0,
+            "pass_accuracy_pct": 0.0,
+            "touches": 5,
+            "possession_time_s": 12.0,
+        },
+    ]
+    analytics = {
+        "summary": {
+            "total_passes": 4,
+            "unknown_team_passes": 0,
+            "total_touches": 14,
+            "ball_detected_frames": 1200,
+            "low_confidence": False,
+        },
+        "quality": {
+            "low_confidence": False,
+            "team_stats_suppressed": False,
+            "touch_events_count": 14,
+            "labeled_touch_events_count": 14,
+        },
+        "team_stats": {
+            "team_a": {"possession_frames": 550, "possession_pct": 55.0},
+            "team_b": {"possession_frames": 450, "possession_pct": 45.0},
+        },
+    }
+
+    report = build_post_game_report(manifest, players, analytics, _visuals())
+
+    assert report["metric_eligibility"]["distance"]["status"] == "publish"
+    assert report["metric_eligibility"]["possession"]["status"] == "publish"
+    assert report["metric_eligibility"]["passing"]["status"] == "publish"
+    assert report["metric_eligibility"]["sustained_speed"]["status"] == "suppressed"
+    assert report["players"][0]["metrics"]["passing"]["accuracy_pct"] == 75.0
+    assert report["players"][1]["metrics"]["passing"]["attempts"] == 0
+    assert report["players"][1]["metrics"]["passing"]["accuracy_pct"] is None
+    assert {card["type"] for card in report["insight_cards"]} == {
+        "movement",
+        "possession",
+        "passing",
+    }
+
+
+def test_optional_analytics_and_visuals_are_safely_suppressed() -> None:
+    manifest = {
+        "alignment": {"aligned_frames": 300},
+        "settings": {"identity": {"fps": 30.0}},
+        "distance_quality": {"calibration_gate_passed": True},
+        "production_readiness": {"passes": True},
+    }
+    players = {
+        "1": {
+            "global_player_id": 1,
+            "team_id": "team_a",
+            "is_core_player": True,
+            "distance_m": 50.0,
+            "passes_attempted": None,
+            "pass_accuracy_pct": 0.0,
+        }
+    }
+
+    report = build_post_game_report(manifest, players)
+
+    assert report["match"]["analyzed_duration_s"] == 10.0
+    assert report["metric_eligibility"]["movement_heatmap"]["status"] == "suppressed"
+    assert report["metric_eligibility"]["touches"]["reason_codes"] == ["analytics_unavailable"]
+    assert report["metric_eligibility"]["possession"]["reason_codes"] == ["analytics_unavailable"]
+    assert report["metric_eligibility"]["passing"]["reason_codes"] == ["analytics_unavailable"]
+    assert report["players"][0]["metrics"]["passing"]["attempts"] is None
+    assert report["players"][0]["metrics"]["passing"]["accuracy_pct"] is None
+    assert report["insight_cards"] == []
+
+
+def test_cli_reads_available_artifacts_and_writes_report(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    visual_dir = run_dir / "analytics_visuals"
+    visual_dir.mkdir(parents=True)
+    (run_dir / "run_manifest.json").write_text(
+        json.dumps(_game4_like_manifest()), encoding="utf-8"
+    )
+    (run_dir / "player_metrics.json").write_text(
+        json.dumps(_game4_like_players()["players"]), encoding="utf-8"
+    )
+    (run_dir / "game_analytics.json").write_text(
+        json.dumps(_game4_like_analytics()), encoding="utf-8"
+    )
+    (visual_dir / "analytics_visuals_manifest.json").write_text(
+        json.dumps(_visuals()), encoding="utf-8"
+    )
+    out_path = tmp_path / "consumer" / "post_game_report.json"
+
+    assert main(["--run-dir", str(run_dir), "--out", str(out_path)]) == 0
+
+    report = json.loads(out_path.read_text(encoding="utf-8"))
+    assert report["version"] == REPORT_VERSION
+    assert report["player_filter"]["confirmed_player_count"] == 2
+    assert report["metric_eligibility"]["passing"]["status"] == "suppressed"
+
+
+def _players_with_sustained_metrics(capped: bool = False) -> dict:
+    payload = _game4_like_players()
+    for row in payload["players"]:
+        if str(row.get("team_id")) in {"team_a", "team_b"}:
+            row["sustained_top_speed_mps"] = 4.4 if not capped else 9.5
+            row["sustained_top_speed_raw_mps"] = 4.4 if not capped else 12.1
+            row["top_speed_capped"] = capped
+            row["observed_time_s"] = 72.9
+    return payload
+
+
+def test_sustained_speed_goes_directional_with_robust_metric() -> None:
+    report = build_post_game_report(
+        _game4_like_manifest(),
+        _players_with_sustained_metrics(),
+        _game4_like_analytics(),
+        _visuals(),
+    )
+
+    eligibility = report["metric_eligibility"]["sustained_speed"]
+    # Raw peaks still saturate the 11.0 clamp, but the sustained statistic is
+    # built from observed-only windows, so the metric is directional now.
+    assert eligibility["status"] == "directional"
+    assert "speed_cap_saturation" not in eligibility["reason_codes"]
+    assert "distance_speed_clamps_present" in eligibility["reason_codes"]
+
+    player_7 = report["players"][0]
+    speed = player_7["metrics"]["sustained_top_speed"]
+    assert speed["status"] == "directional"
+    assert speed["value"] == 4.4
+    assert player_7["coverage"]["observed_time_s"] == 72.9
+
+
+def test_sustained_speed_capped_players_still_suppress() -> None:
+    report = build_post_game_report(
+        _game4_like_manifest(),
+        _players_with_sustained_metrics(capped=True),
+        _game4_like_analytics(),
+        _visuals(),
+    )
+
+    eligibility = report["metric_eligibility"]["sustained_speed"]
+    assert eligibility["status"] == "suppressed"
+    assert "speed_cap_saturation" in eligibility["reason_codes"]
