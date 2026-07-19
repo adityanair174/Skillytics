@@ -13,6 +13,11 @@ from .io_models import FieldSpec
 from .team_detection import TEAM_ANALYTICS_IDS, color_for_player_assignment
 
 
+# Leaderboards are a product surface for PLAYERS: rows must belong to a
+# trusted team identity and carry enough truly-observed time to rank fairly
+# against fully-tracked players.
+MIN_RATE_DURATION_S = 30.0
+
 PITCH_BG = (30, 36, 32)
 PITCH_LINE = (80, 205, 95)
 PITCH_LINE_SOFT = (65, 150, 75)
@@ -238,6 +243,7 @@ def _write_bar_chart(
     unit: str,
     metrics_by_gid: Dict[int, Dict[str, Any]],
     max_rows: int = 12,
+    subtitle: str | None = None,
 ) -> None:
     rows = [row for row in rows if row.get(value_key) is not None]
     rows = sorted(rows, key=lambda row: float(row.get(value_key, 0.0)), reverse=True)[:max_rows]
@@ -247,14 +253,14 @@ def _write_bar_chart(
 
     width = 1120
     row_h = 44
-    height = 86 + row_h * len(rows)
+    height = 110 + row_h * len(rows)
     canvas = np.full((height, width, 3), PITCH_BG, dtype=np.uint8)
-    _draw_title(canvas, title)
+    _draw_title(canvas, title, subtitle)
     left = 265
     right = width - 135
     max_value = max(float(row.get(value_key, 0.0)) for row in rows) or 1.0
     for i, row in enumerate(rows):
-        y = 82 + i * row_h
+        y = 106 + i * row_h
         gid = int(row["global_player_id"])
         team_id = metrics_by_gid.get(gid, {}).get("team_id")
         color = color_for_player_assignment(gid, str(team_id) if team_id is not None else None)
@@ -533,6 +539,32 @@ def _write_csv(path: Path, rows: Sequence[Dict[str, Any]], preferred: Sequence[s
             writer.writerow({key: row.get(key) for key in keys})
 
 
+def _trusted_metric_rows(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Rows eligible for consumer leaderboards: confirmed team players only.
+
+    Referees/staff (non_player), goalkeepers, and identities the team
+    classifier could not assign rank high on raw movement metrics but must not
+    appear on player-facing charts.
+    """
+    return [row for row in rows if str(row.get("team_id")) in TEAM_ANALYTICS_IDS]
+
+
+def _coverage_time_s(row: Dict[str, Any]) -> float:
+    observed = row.get("observed_time_s")
+    if observed is not None:
+        return float(observed)
+    return float(row.get("duration_s", 0.0) or 0.0)
+
+
+def _excluded_identity_counts(rows: Sequence[Dict[str, Any]]) -> Dict[str, int]:
+    counts: Counter[str] = Counter()
+    for row in rows:
+        team_id = row.get("team_id")
+        if str(team_id) not in TEAM_ANALYTICS_IDS:
+            counts[str(team_id) if team_id is not None else "unassigned"] += 1
+    return {key: int(value) for key, value in sorted(counts.items())}
+
+
 def _leaderboard(rows: Sequence[Dict[str, Any]], key: str, limit: int = 10) -> List[Dict[str, Any]]:
     out = []
     for row in sorted(rows, key=lambda item: float(item.get(key, 0.0) or 0.0), reverse=True)[:limit]:
@@ -611,30 +643,59 @@ def export_analytics_visuals(
         )
         files[f"player_{gid}_heatmap_png"] = str(path)
 
+    trusted_rows = _trusted_metric_rows(metrics_rows)
+    excluded_counts = _excluded_identity_counts(metrics_rows)
+    excluded_total = sum(excluded_counts.values())
+    charted_rows = [row for row in trusted_rows if _coverage_time_s(row) >= MIN_RATE_DURATION_S]
+    low_coverage_total = len(trusted_rows) - len(charted_rows)
+    trust_subtitle = (
+        f"Team players tracked >={MIN_RATE_DURATION_S:.0f}s - "
+        f"{excluded_total} untrusted identities hidden (refs/keepers/unassigned)"
+        + (f", {low_coverage_total} low-coverage" if low_coverage_total else "")
+    )
+
     distance_path = out_dir / "distance_leaderboard.png"
     _write_bar_chart(
         distance_path,
-        metrics_rows,
+        charted_rows,
         title="Distance Leaderboard",
         value_key="distance_m",
         unit="m",
         metrics_by_gid=metrics_by_gid,
+        subtitle=trust_subtitle,
     )
     files["distance_leaderboard_png"] = str(distance_path)
 
+    has_sustained = any("sustained_top_speed_mps" in row for row in charted_rows)
+    speed_key = "sustained_top_speed_mps" if has_sustained else "max_speed_mps"
+    speed_title = "Top Speed (1s sustained)" if has_sustained else "Max Speed Leaderboard"
     speed_path = out_dir / "max_speed_leaderboard.png"
     _write_bar_chart(
         speed_path,
-        metrics_rows,
-        title="Max Speed Leaderboard",
-        value_key="max_speed_mps",
+        charted_rows,
+        title=speed_title,
+        value_key=speed_key,
         unit="m/s",
         metrics_by_gid=metrics_by_gid,
+        subtitle=trust_subtitle,
     )
     files["max_speed_leaderboard_png"] = str(speed_path)
 
+    rate_rows = [row for row in charted_rows if row.get("distance_per_min_m") is not None]
+    work_rate_path = out_dir / "work_rate_leaderboard.png"
+    _write_bar_chart(
+        work_rate_path,
+        rate_rows,
+        title="Work Rate Leaderboard",
+        value_key="distance_per_min_m",
+        unit="m/min",
+        metrics_by_gid=metrics_by_gid,
+        subtitle=f"Distance per observed minute - players tracked >={MIN_RATE_DURATION_S:.0f}s only",
+    )
+    files["work_rate_leaderboard_png"] = str(work_rate_path)
+
     zones_path = out_dir / "speed_zone_split.png"
-    _write_speed_zone_chart(zones_path, metrics_rows, metrics_by_gid=metrics_by_gid)
+    _write_speed_zone_chart(zones_path, charted_rows, metrics_by_gid=metrics_by_gid)
     files["speed_zone_split_png"] = str(zones_path)
 
     possession_path = out_dir / "possession_summary.png"
@@ -686,10 +747,14 @@ def export_analytics_visuals(
 
     summary = {
         "player_count": int(len(metrics_rows)),
+        "trusted_player_count": int(len(trusted_rows)),
+        "charted_player_count": int(len(charted_rows)),
+        "excluded_identity_counts": excluded_counts,
         "trusted_position_count": int(len(all_points)),
         "team_position_counts": {team: int(count) for team, count in sorted(team_counts.items())},
-        "distance_leaderboard": _leaderboard(metrics_rows, "distance_m"),
-        "max_speed_leaderboard": _leaderboard(metrics_rows, "max_speed_mps"),
+        "distance_leaderboard": _leaderboard(charted_rows, "distance_m"),
+        "max_speed_leaderboard": _leaderboard(charted_rows, speed_key),
+        "work_rate_leaderboard": _leaderboard(rate_rows, "distance_per_min_m"),
         "game_analytics_summary": dict((game_analytics or {}).get("summary") or {}),
         "game_analytics_quality": dict((game_analytics or {}).get("quality") or {}),
         "ball_detected_frames": int(sum(1 for row in (ball_timeline or []) if row.get("ball_detected"))),

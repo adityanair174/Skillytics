@@ -163,3 +163,97 @@ def test_player_heatmaps_exclude_non_team_roles(tmp_path: Path) -> None:
         ball_timeline=None,
     )
     assert not stale.exists()
+
+
+def test_leaderboards_exclude_untrusted_identities(tmp_path: Path) -> None:
+    timeline = _field_map_timeline()
+    player_metrics = [
+        {
+            "global_player_id": 1,
+            "team_id": "team_a",
+            "distance_m": 100.0,
+            "duration_s": 60.0,
+            "distance_per_min_m": 100.0,
+            "sustained_top_speed_mps": 6.5,
+            "max_speed_mps": 9.0,
+        },
+        {
+            "global_player_id": 2,
+            "team_id": "team_b",
+            "distance_m": 90.0,
+            "duration_s": 45.0,
+            "distance_per_min_m": 120.0,
+            "sustained_top_speed_mps": 5.5,
+            "max_speed_mps": 8.0,
+        },
+        # Referee: biggest raw numbers, must never chart.
+        {
+            "global_player_id": 9,
+            "team_id": "non_player",
+            "distance_m": 500.0,
+            "duration_s": 90.0,
+            "distance_per_min_m": 333.0,
+            "sustained_top_speed_mps": 9.0,
+            "max_speed_mps": 11.0,
+        },
+        # Unassigned identity (low team margin).
+        {
+            "global_player_id": 4,
+            "team_id": None,
+            "distance_m": 300.0,
+            "duration_s": 80.0,
+            "distance_per_min_m": 225.0,
+            "sustained_top_speed_mps": 8.0,
+            "max_speed_mps": 11.0,
+        },
+        # Goalkeeper: real person, but not a player-leaderboard row.
+        {
+            "global_player_id": 8,
+            "team_id": "goalkeeper",
+            "distance_m": 400.0,
+            "duration_s": 88.0,
+            "distance_per_min_m": 272.0,
+            "sustained_top_speed_mps": 7.5,
+            "max_speed_mps": 11.0,
+        },
+        # Team player observed too briefly for a trustworthy rate.
+        {
+            "global_player_id": 5,
+            "team_id": "team_a",
+            "distance_m": 22.0,
+            "duration_s": 9.0,
+            "distance_per_min_m": 146.0,
+            "sustained_top_speed_mps": 4.0,
+            "max_speed_mps": 9.0,
+        },
+    ]
+
+    result = export_analytics_visuals(
+        output_dir=tmp_path,
+        field_spec=FieldSpec(length_m=37.25, width_m=27.75),
+        field_map_timeline=timeline,
+        player_metrics=player_metrics,
+        game_analytics=None,
+        ball_timeline=None,
+    )
+
+    summary = result["summary"]
+    distance_gids = [row["global_player_id"] for row in summary["distance_leaderboard"]]
+    speed_gids = [row["global_player_id"] for row in summary["max_speed_leaderboard"]]
+    rate_gids = [row["global_player_id"] for row in summary["work_rate_leaderboard"]]
+
+    # Short-coverage player 5 (9s observed) is excluded from every board.
+    assert distance_gids == [1, 2]
+    assert set(speed_gids) == {1, 2}
+    # Speed board ranks by sustained top speed, not the jittery raw max.
+    assert speed_gids[0] == 1
+    assert summary["max_speed_leaderboard"][0]["sustained_top_speed_mps"] == 6.5
+    assert rate_gids == [2, 1]
+    assert summary["trusted_player_count"] == 3
+    assert summary["charted_player_count"] == 2
+    assert summary["excluded_identity_counts"] == {
+        "goalkeeper": 1,
+        "non_player": 1,
+        "unassigned": 1,
+    }
+    assert Path(result["files"]["work_rate_leaderboard_png"]).exists()
