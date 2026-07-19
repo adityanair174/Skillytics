@@ -15,8 +15,10 @@ import yaml
 from .associate_global import associate_global_tracks, build_alignment_plan
 from .associate_global_reid import associate_global_tracks_reid, merge_identity_config
 from .analytics_visuals import export_analytics_visuals
+from .ball_static_object_filter import filter_product_ball_tracks
 from .ball_tracking import (
     annotate_ball_projection_metadata,
+    default_product_ball_track_config_path,
     fuse_ball_timelines,
     load_ball_track_config,
     prepare_ball_timeline_for_display,
@@ -91,6 +93,59 @@ def _load_json(path: Path | None) -> Dict[str, Any]:
     if path is None or not path.exists():
         return {}
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _post_filter_ball_track_pair(
+    *,
+    left_raw: Dict[str, Any],
+    right_raw: Dict[str, Any],
+    output_dir: Path,
+    input_source: str,
+    input_paths: Dict[str, Path | None] | None = None,
+) -> tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
+    """Apply the general Phase2i filters and build manifest evidence.
+
+    ``left_raw`` and ``right_raw`` remain untouched so report export can retain
+    them as no-inference audit/reuse artifacts.  Human-confirmed static
+    locations are intentionally not part of this product-wide pass.
+    """
+    left_filtered, left_report = filter_product_ball_tracks(left_raw)
+    right_filtered, right_report = filter_product_ball_tracks(right_raw)
+    reports = {"left": left_report, "right": right_report}
+    post_filter_summary: Dict[str, Any] = {
+        "schema_version": 1,
+        "enabled": True,
+        "applied_before_fusion": True,
+        "filter_order": ["static_object", "short_excursion"],
+        "confirmed_location_filter_applied": False,
+        "input_source": str(input_source),
+        "input_artifacts": {
+            camera: str(path) if path is not None else None
+            for camera, path in (input_paths or {}).items()
+        },
+        "raw_audit_artifacts": {
+            "left": str(output_dir / "ball_tracks_left_raw.json"),
+            "right": str(output_dir / "ball_tracks_right_raw.json"),
+        },
+        "filtered_artifacts": {
+            "left": str(output_dir / "ball_tracks_left.json"),
+            "right": str(output_dir / "ball_tracks_right.json"),
+        },
+        "totals": {
+            key: int(sum(int(report.get(key, 0)) for report in reports.values()))
+            for key in (
+                "input_detected_frames",
+                "filterable_detected_frames",
+                "unfilterable_detected_frames",
+                "removed_static_object_frames",
+                "removed_short_excursion_frames",
+                "removed_total_frames",
+                "output_detected_frames",
+            )
+        },
+        "cameras": reports,
+    }
+    return left_filtered, right_filtered, post_filter_summary
 
 
 def _camera_intrinsics_map(payload: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -235,7 +290,15 @@ def build_parser() -> argparse.ArgumentParser:
     # Ball tracking (optional — requires weights)
     parser.add_argument("--ball-weights", type=Path, default=None, help="Path to RF-DETR ball detector checkpoint. Enables ball tracking when provided.")
     parser.add_argument("--ball-model-name", type=str, default="rfdetr-base")
-    parser.add_argument("--ball-config", type=Path, default=None, help="Ball tracker config JSON (default: hybrid_moderate).")
+    parser.add_argument(
+        "--ball-config",
+        type=Path,
+        default=None,
+        help=(
+            "Ball tracker config JSON (default when --ball-weights is used: "
+            "promoted hybrid_moderate 4x8 exit-gate config)."
+        ),
+    )
     parser.add_argument("--ball-proximity-m", type=float, default=2.0, help="Proximity threshold for possession assignment.")
     parser.add_argument(
         "--reuse-detections-from",
@@ -442,6 +505,22 @@ def _validate_inputs(args: argparse.Namespace) -> None:
         raise FileNotFoundError(f"Missing team seeds input: {args.team_seeds}")
     if args.camera_intrinsics is not None and not args.camera_intrinsics.exists():
         raise FileNotFoundError(f"Missing camera intrinsics input: {args.camera_intrinsics}")
+    ball_weights = getattr(args, "ball_weights", None)
+    if ball_weights is not None and not ball_weights.is_file():
+        raise FileNotFoundError(
+            "Ball tracking was explicitly enabled with --ball-weights, but the "
+            f"checkpoint is missing or is not a file: {ball_weights}. "
+            "Provide the promoted Phase2i checkpoint (or another compatible "
+            "RF-DETR Base checkpoint), or omit --ball-weights for an intentional "
+            "player-only low-level run."
+        )
+    ball_config = getattr(args, "ball_config", None)
+    if ball_config is not None and not ball_config.is_file():
+        raise FileNotFoundError(
+            "The explicit --ball-config path is missing or is not a file: "
+            f"{ball_config}. Use {default_product_ball_track_config_path()} for "
+            "the promoted 4x8 exit-gate recipe."
+        )
 
 
 def _hardware_info() -> Dict[str, Any]:
@@ -886,13 +965,15 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     ball_timeline = None
     ball_display_timeline = None
     ball_camera_tracks = None
+    ball_camera_tracks_raw = None
     ball_stats = {}
     ball_fusion_settings = settings["ball_fusion"]
     ball_display_settings = settings["ball_display"]
     if getattr(args, "ball_weights", None) and args.ball_weights:
         t0 = time.time()
-        ball_config_path = getattr(args, "ball_config", None) or (
-            Path(__file__).resolve().parents[2] / "configs" / "ball_track_v2.hybrid_moderate.json"
+        ball_config_path = (
+            getattr(args, "ball_config", None)
+            or default_product_ball_track_config_path()
         )
         ball_model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
         ball_config = load_ball_track_config(ball_config_path)
@@ -918,8 +999,14 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         )
         # Keep the unclamped projection as audit evidence. This also makes the
         # fresh and reused paths obey the same projection-quality contract.
-        left_ball = annotate_ball_projection_metadata(left_ball, left_h, field_spec)
-        right_ball = annotate_ball_projection_metadata(right_ball, right_h, field_spec)
+        left_ball_raw = annotate_ball_projection_metadata(left_ball, left_h, field_spec)
+        right_ball_raw = annotate_ball_projection_metadata(right_ball, right_h, field_spec)
+        left_ball, right_ball, post_filter_stats = _post_filter_ball_track_pair(
+            left_raw=left_ball_raw,
+            right_raw=right_ball_raw,
+            output_dir=args.output_dir,
+            input_source="fresh_tracker",
+        )
         ball_timeline = fuse_ball_timelines(
             left_ball=left_ball,
             right_ball=right_ball,
@@ -939,6 +1026,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             ),
         )
         ball_camera_tracks = {"left": left_ball, "right": right_ball}
+        ball_camera_tracks_raw = {"left": left_ball_raw, "right": right_ball_raw}
         ball_stats = {
             "reused_from": None,
             "weights_path": str(args.ball_weights),
@@ -947,6 +1035,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             "left_ball_frames_detected": sum(1 for f in left_ball.get("frames", []) if f.get("ball_detected")),
             "right_ball_frames_detected": sum(1 for f in right_ball.get("frames", []) if f.get("ball_detected")),
             "fused_ball_frames_detected": sum(1 for f in ball_timeline if f.get("ball_detected")),
+            "post_filter": post_filter_stats,
         }
         timings["ball_tracking"] = time.time() - t0
     elif getattr(args, "reuse_detections_from", None) and (
@@ -956,12 +1045,29 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         # No fresh ball run requested: re-fuse the reused bundle's per-camera
         # ball tracks (exact for the same videos + calibration).
         t0 = time.time()
-        with (args.reuse_detections_from / "ball_tracks_left.json").open("r", encoding="utf-8") as f:
-            left_ball = json.load(f)
-        with (args.reuse_detections_from / "ball_tracks_right.json").open("r", encoding="utf-8") as f:
-            right_ball = json.load(f)
-        left_ball = annotate_ball_projection_metadata(left_ball, left_h, field_spec)
-        right_ball = annotate_ball_projection_metadata(right_ball, right_h, field_spec)
+        reused_raw_left_path = args.reuse_detections_from / "ball_tracks_left_raw.json"
+        reused_raw_right_path = args.reuse_detections_from / "ball_tracks_right_raw.json"
+        if reused_raw_left_path.exists() and reused_raw_right_path.exists():
+            reused_left_path = reused_raw_left_path
+            reused_right_path = reused_raw_right_path
+            post_filter_input_source = "reused_raw_audit"
+        else:
+            reused_left_path = args.reuse_detections_from / "ball_tracks_left.json"
+            reused_right_path = args.reuse_detections_from / "ball_tracks_right.json"
+            post_filter_input_source = "reused_legacy_canonical"
+        with reused_left_path.open("r", encoding="utf-8") as f:
+            left_ball_raw = json.load(f)
+        with reused_right_path.open("r", encoding="utf-8") as f:
+            right_ball_raw = json.load(f)
+        left_ball_raw = annotate_ball_projection_metadata(left_ball_raw, left_h, field_spec)
+        right_ball_raw = annotate_ball_projection_metadata(right_ball_raw, right_h, field_spec)
+        left_ball, right_ball, post_filter_stats = _post_filter_ball_track_pair(
+            left_raw=left_ball_raw,
+            right_raw=right_ball_raw,
+            output_dir=args.output_dir,
+            input_source=post_filter_input_source,
+            input_paths={"left": reused_left_path, "right": reused_right_path},
+        )
         ball_timeline = fuse_ball_timelines(
             left_ball=left_ball,
             right_ball=right_ball,
@@ -981,6 +1087,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             ),
         )
         ball_camera_tracks = {"left": left_ball, "right": right_ball}
+        ball_camera_tracks_raw = {"left": left_ball_raw, "right": right_ball_raw}
         ball_stats = {
             "reused_from": str(args.reuse_detections_from),
             "weights_path": None,
@@ -989,6 +1096,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             "left_ball_frames_detected": sum(1 for f in left_ball.get("frames", []) if f.get("ball_detected")),
             "right_ball_frames_detected": sum(1 for f in right_ball.get("frames", []) if f.get("ball_detected")),
             "fused_ball_frames_detected": sum(1 for f in ball_timeline if f.get("ball_detected")),
+            "post_filter": post_filter_stats,
         }
         timings["ball_tracking"] = time.time() - t0
 
@@ -1463,6 +1571,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         ball_timeline=ball_timeline,
         ball_display_timeline=ball_display_timeline,
         ball_camera_tracks=ball_camera_tracks,
+        ball_camera_tracks_raw=ball_camera_tracks_raw,
         game_analytics=game_analytics_result,
         analytics_visuals=analytics_visuals_info,
         team_identification=team_identification_result if str(team_identification_result.get("status")) == "ok" else None,

@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -213,6 +214,42 @@ def filter_confirmed_static_locations(
     return filtered, removed
 
 
+def find_short_excursion_indices(
+    points: Sequence[Tuple[float, float, int]],
+    jump_px_per_frame: float = 180.0,
+    max_excursion_detections: int = 3,
+) -> Set[int]:
+    """Return indices belonging to short, interior teleport excursions.
+
+    The returned indices refer to ``points`` in its original order.  Sorting is
+    internal so callers can use this helper with COCO annotations or product
+    per-frame ball tracks without first reshaping either payload.
+    """
+    ordered = sorted(range(len(points)), key=lambda idx: int(points[idx][2]))
+    segments: List[List[int]] = []
+    previous: Tuple[float, float, int] | None = None
+    for point_index in ordered:
+        cx, cy, frame = points[point_index]
+        if previous is not None:
+            gap = max(1, int(frame) - int(previous[2]))
+            distance = ((cx - previous[0]) ** 2 + (cy - previous[1]) ** 2) ** 0.5
+            if distance > float(jump_px_per_frame) * gap:
+                segments.append([])
+        if not segments:
+            segments.append([])
+        segments[-1].append(point_index)
+        previous = (cx, cy, int(frame))
+
+    removed: Set[int] = set()
+    for segment_index, segment in enumerate(segments):
+        if (
+            0 < segment_index < len(segments) - 1
+            and len(segment) <= int(max_excursion_detections)
+        ):
+            removed.update(segment)
+    return removed
+
+
 def filter_track_excursions(
     coco: Dict[str, Any],
     jump_px_per_frame: float = 180.0,
@@ -229,24 +266,154 @@ def filter_track_excursions(
     """
     id_to_frame = {im["id"]: int(im["frame_index"]) for im in coco.get("images", [])}
     anns = sorted(coco.get("annotations", []), key=lambda a: id_to_frame[a["image_id"]])
-    segments: List[List[Dict[str, Any]]] = []
-    prev = None
+    points: List[Tuple[float, float, int]] = []
     for ann in anns:
         x, y, w, h = ann["bbox"]
-        cx, cy, f = x + w / 2.0, y + h / 2.0, id_to_frame[ann["image_id"]]
-        if prev is not None:
-            gap = max(1, f - prev[2])
-            dist = ((cx - prev[0]) ** 2 + (cy - prev[1]) ** 2) ** 0.5
-            if dist > jump_px_per_frame * gap:
-                segments.append([])
-        if not segments:
-            segments.append([])
-        segments[-1].append(ann)
-        prev = (cx, cy, f)
-    removed_ids = set()
-    for i, seg in enumerate(segments):
-        if 0 < i < len(segments) - 1 and len(seg) <= max_excursion_detections:
-            removed_ids.update(a["id"] for a in seg)
+        points.append(
+            (
+                x + w / 2.0,
+                y + h / 2.0,
+                id_to_frame[ann["image_id"]],
+            )
+        )
+    removed_indices = find_short_excursion_indices(
+        points,
+        jump_px_per_frame=jump_px_per_frame,
+        max_excursion_detections=max_excursion_detections,
+    )
     filtered = dict(coco)
-    filtered["annotations"] = [a for a in anns if a["id"] not in removed_ids]
-    return filtered, len(removed_ids)
+    filtered["annotations"] = [
+        annotation
+        for annotation_index, annotation in enumerate(anns)
+        if annotation_index not in removed_indices
+    ]
+    return filtered, len(removed_indices)
+
+
+def _product_track_center(frame: Dict[str, Any]) -> Tuple[float, float] | None:
+    center = frame.get("raw_center_px") or frame.get("center_px")
+    if not isinstance(center, Sequence) or isinstance(center, (str, bytes)) or len(center) < 2:
+        return None
+    try:
+        cx, cy = float(center[0]), float(center[1])
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(cx) or not math.isfinite(cy):
+        return None
+    return cx, cy
+
+
+def filter_product_ball_tracks(
+    ball_tracks: Dict[str, Any],
+    static_config: StaticObjectFilterConfig = StaticObjectFilterConfig(),
+    *,
+    jump_px_per_frame: float = 180.0,
+    max_excursion_detections: int = 3,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Apply the general Phase2i post-filters to product ball-track frames.
+
+    This is the product-pipeline adapter for the already validated COCO
+    filters.  It never drops timeline rows or detector metadata: rejected rows
+    remain present, are marked ``ball_detected=False``, and retain their pixel,
+    box, score, projection, and original-source evidence.  The caller can also
+    persist the unmodified input payload as a raw audit artifact.
+
+    Human-confirmed per-recording static locations are deliberately excluded;
+    only the general long-window static-object rule and bounded short-excursion
+    rule are applied here.
+    """
+    frames = [dict(frame) for frame in ball_tracks.get("frames", [])]
+    detected_row_indices: List[int] = []
+    points: List[Tuple[float, float, int]] = []
+    unfilterable_frame_indices: List[int] = []
+
+    for row_index, frame in enumerate(frames):
+        if not bool(frame.get("ball_detected")):
+            continue
+        center = _product_track_center(frame)
+        frame_index = int(frame.get("frame_index", row_index))
+        if center is None:
+            unfilterable_frame_indices.append(frame_index)
+            continue
+        detected_row_indices.append(row_index)
+        points.append((center[0], center[1], frame_index))
+
+    static_point_indices, static_clusters = find_static_point_indices(points, static_config)
+    static_row_indices = {
+        detected_row_indices[point_index] for point_index in static_point_indices
+    }
+
+    remaining_point_indices = [
+        point_index
+        for point_index in range(len(points))
+        if point_index not in static_point_indices
+    ]
+    remaining_points = [points[point_index] for point_index in remaining_point_indices]
+    excursion_remaining_indices = find_short_excursion_indices(
+        remaining_points,
+        jump_px_per_frame=jump_px_per_frame,
+        max_excursion_detections=max_excursion_detections,
+    )
+    excursion_row_indices = {
+        detected_row_indices[remaining_point_indices[remaining_index]]
+        for remaining_index in excursion_remaining_indices
+    }
+
+    def reject(row_index: int, reason: str) -> None:
+        row = frames[row_index]
+        row["ball_detected_before_post_filter"] = bool(row.get("ball_detected"))
+        row["post_filter_original_source"] = row.get("source")
+        row["post_filter_rejection_reason"] = reason
+        row["ball_detected"] = False
+        row["source"] = f"rejected_{reason}"
+
+    for row_index in sorted(static_row_indices):
+        reject(row_index, "static_object")
+    for row_index in sorted(excursion_row_indices):
+        reject(row_index, "short_excursion")
+
+    removed_static_frames = sorted(
+        int(frames[row_index].get("frame_index", row_index))
+        for row_index in static_row_indices
+    )
+    removed_excursion_frames = sorted(
+        int(frames[row_index].get("frame_index", row_index))
+        for row_index in excursion_row_indices
+    )
+    input_detected_frames = sum(
+        1 for frame in ball_tracks.get("frames", []) if bool(frame.get("ball_detected"))
+    )
+    output_detected_frames = sum(1 for frame in frames if bool(frame.get("ball_detected")))
+    sample_limit = 25
+    report: Dict[str, Any] = {
+        "schema_version": 1,
+        "filter_order": ["static_object", "short_excursion"],
+        "confirmed_location_filter_applied": False,
+        "config": {
+            "static_object": asdict(static_config),
+            "short_excursion": {
+                "jump_px_per_frame": float(jump_px_per_frame),
+                "max_excursion_detections": int(max_excursion_detections),
+            },
+        },
+        "input_detected_frames": int(input_detected_frames),
+        "filterable_detected_frames": len(points),
+        "unfilterable_detected_frames": len(unfilterable_frame_indices),
+        "unfilterable_frame_index_sample": unfilterable_frame_indices[:sample_limit],
+        "removed_static_object_frames": len(static_row_indices),
+        "removed_short_excursion_frames": len(excursion_row_indices),
+        "removed_total_frames": len(static_row_indices) + len(excursion_row_indices),
+        "output_detected_frames": int(output_detected_frames),
+        "static_clusters": static_clusters,
+        "removed_static_frame_index_sample": removed_static_frames[:sample_limit],
+        "removed_short_excursion_frame_index_sample": removed_excursion_frames[:sample_limit],
+        "removed_frame_samples_truncated": (
+            len(removed_static_frames) > sample_limit
+            or len(removed_excursion_frames) > sample_limit
+        ),
+    }
+
+    filtered = dict(ball_tracks)
+    filtered["frames"] = frames
+    filtered["post_filter"] = report
+    return filtered, report

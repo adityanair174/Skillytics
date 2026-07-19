@@ -31,14 +31,25 @@ python -m pip install -U pip
 python -m pip install -r requirements.txt
 ```
 
-2. Create your local launch profile:
+2. Make the promoted Phase2i RF-DETR Base checkpoint available at the stable,
+ignored local product alias:
+
+```bash
+models/ball-rfdetr-base-phase2i.pth
+```
+
+Copying the checkpoint or creating a symlink is fine. The canonical local
+launcher fails before processing with an actionable error when this configured
+alias is missing; model weights remain untracked and machine-local.
+
+3. Create your local launch profile:
 
 ```bash
 cp /Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.example.yaml \
   /Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.yaml
 ```
 
-3. Edit `launch.local.yaml` with your current left/right video paths. If you want seeded Team A / Team B identification, also set `team_seeds:` to your seed JSON. Then run the canonical local launcher:
+4. Edit `launch.local.yaml` with your current left/right video paths. If you want seeded Team A / Team B identification, also set `team_seeds:` to your seed JSON. Then run the canonical local launcher:
 
 ```bash
 cd /Users/adityanair/Dev/skillytics
@@ -151,6 +162,17 @@ Optional additive flags:
 - `--identity-split-feature torso|cnn|osnet` (optional override; ReID default is `osnet`)
 - `--identity-split-change-threshold VALUE` (optional override; OSNet default is `0.20`)
 - `--no-identity-handoff-overlap-trim` (optional rollback; guarded refinement is enabled)
+
+The human-facing local launcher supplies the promoted Phase2i checkpoint alias
+and the `hybrid_moderate` 4x8 exit-gate tracker recipe by default. The low-level
+`run_game` entrypoint deliberately remains portable and player-only unless
+`--ball-weights` is supplied (or reusable per-camera ball tracks are present).
+When explicit ball weights are supplied without `--ball-config`, `run_game`
+uses the same promoted 4x8 exit-gate recipe.
+
+Camera overlays may also contain `BALL CANDIDATE` boxes from the generic COCO
+player detector. Those are raw 2D audit evidence; only the separate BallTrackV2
+timeline is fused, projected, and rendered on the minimap.
 
 The opt-in ReID path also suppresses short duplicate-box fragments when they coexist with a
 much longer track at the same image/field position. The thresholds deliberately preserve
@@ -677,6 +699,8 @@ Additional 2D map artifacts:
 Optional additive outputs when the right inputs are provided:
 - `ball_timeline.json`
 - `ball_timeline_display.json`
+- `ball_tracks_left.json` / `ball_tracks_right.json` (post-filter inputs used by fusion)
+- `ball_tracks_left_raw.json` / `ball_tracks_right_raw.json` (pre-filter audit/reuse inputs)
 - `game_analytics.json`
 - `team_identification.json`
 - `analytics_visuals/possession_summary.png`
@@ -692,6 +716,17 @@ the canonical launcher and direct `run_game` use it without an experiment flag.
 The raw sanitized timeline remains the analytics input and debug artifact. See
 [`docs/agent-playbooks/ball-minimap-stability-2026-07-18.md`](../docs/agent-playbooks/ball-minimap-stability-2026-07-18.md)
 for the validation contract and QF1/Game4 A/B evidence.
+
+Before fusion, product ball runs apply the general Phase2i long-window
+static-object filter and bounded short-excursion filter independently to each
+camera. Filtered rows remain in the canonical per-camera timelines with their
+original score, pixels, box, projection, and an explicit rejection reason. The
+separate raw artifacts preserve every pre-filter observation and are preferred
+when a later run reuses ball tracks, so thresholds can be replayed without
+rerunning the detector. Recording-specific confirmed-static-location lists are
+not applied by the general product path. Exact per-camera configs, counts,
+cluster evidence, and raw/filtered artifact paths are recorded under
+`run_manifest.json -> ball_tracking.post_filter`.
 
 Player trails likewise expire by aligned video-frame age rather than by the number of
 intermittent observations. A 30-frame trail therefore cannot draw a solid line across a long

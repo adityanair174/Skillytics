@@ -109,7 +109,9 @@ def _local_config_help_text(repo_root: Path | None = None) -> str:
     return (
         "Create a local launch profile before using the canonical launcher.\n"
         f"- Copy {example_config_path} to {local_config_path}\n"
-        "- Fill in left_video and right_video (and optional ball weights)\n"
+        "- Fill in left_video and right_video\n"
+        "- Put the promoted Phase2i checkpoint at the configured ball_weights "
+        "path (copy or symlink)\n"
         "Then rerun ./scripts/run_skillytics.sh."
     )
 
@@ -185,6 +187,29 @@ def load_launch_config(
 
 
 def validate_launch_inputs(config: LaunchConfig) -> None:
+    if config.ball_weights is not None and not config.ball_weights.is_file():
+        raise SystemExit(
+            "The canonical local launcher enables promoted Phase2i ball tracking, "
+            "but its checkpoint is missing or is not a file:\n"
+            f"- ball_weights={config.ball_weights}\n"
+            "Copy or symlink the promoted RF-DETR Base checkpoint to that "
+            "repo-relative alias, or override ball_weights in launch.local.yaml "
+            "with another compatible checkpoint. For an intentional player-only "
+            "diagnostic, invoke product_pipeline.run_game directly without "
+            "--ball-weights."
+        )
+    if (
+        config.ball_config is not None
+        and config.ball_weights is not None
+        and not config.ball_config.is_file()
+    ):
+        raise SystemExit(
+            "The configured ball tracker recipe is missing or is not a file:\n"
+            f"- ball_config={config.ball_config}\n"
+            "Restore the promoted 4x8 exit-gate config or set ball_config to a "
+            "compatible tracker JSON."
+        )
+
     checks = {
         "left_video": config.left_video,
         "right_video": config.right_video,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -28,8 +29,8 @@ right_video:
 calibration_points: product_pipeline/calibration/calibration_undistorted_8pt.yaml
 field_spec: product_pipeline/calibration/field_37_25x27_75.yaml
 right_offset_frames: 0
-ball_weights:
-ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.json
+ball_weights: models/ball-rfdetr-base-phase2i.pth
+ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json
 camera_intrinsics:
 undistort_mode:
 fisheye_balance:
@@ -59,7 +60,11 @@ run_name_prefix: local_match
         repo_root / "data" / "test_clips" / "right.mp4",
         repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml",
         repo_root / "product_pipeline" / "calibration" / "field_37_25x27_75.yaml",
-        repo_root / "product_pipeline" / "configs" / "ball_track_v2.hybrid_moderate.json",
+        repo_root
+        / "product_pipeline"
+        / "configs"
+        / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json",
+        repo_root / "models" / "ball-rfdetr-base-phase2i.pth",
         repo_root / "models" / "ball-small.pth",
     ):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -79,7 +84,10 @@ def test_load_launch_config_merges_defaults_and_local_overrides(tmp_path: Path) 
         repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml"
     ).resolve()
     assert config.ball_config == (
-        repo_root / "product_pipeline" / "configs" / "ball_track_v2.hybrid_moderate.json"
+        repo_root
+        / "product_pipeline"
+        / "configs"
+        / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
     ).resolve()
     assert config.ball_weights == (repo_root / "models" / "ball-small.pth").resolve()
     assert config.camera_intrinsics is None
@@ -87,6 +95,46 @@ def test_load_launch_config_merges_defaults_and_local_overrides(tmp_path: Path) 
     assert config.fisheye_balance is None
     assert config.skip_team_detection is True
     assert config.output_root == (repo_root / "output").resolve()
+
+
+def test_load_launch_config_defaults_to_portable_phase2i_alias(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    _write_yaml(
+        repo_root / "product_pipeline" / "configs" / "local" / "launch.local.yaml",
+        """left_video: data/test_clips/left.mp4
+right_video: data/test_clips/right.mp4
+""",
+    )
+
+    config = launch_local.load_launch_config(repo_root)
+
+    assert config.ball_weights == (
+        repo_root / "models" / "ball-rfdetr-base-phase2i.pth"
+    ).resolve()
+    assert config.ball_config == (
+        repo_root
+        / "product_pipeline"
+        / "configs"
+        / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
+    ).resolve()
+
+
+def test_validate_launch_inputs_fails_explicitly_for_missing_phase2i_alias(
+    tmp_path: Path,
+) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        ball_weights=(repo_root / "models" / "missing-phase2i.pth").resolve(),
+    )
+
+    with pytest.raises(SystemExit) as excinfo:
+        launch_local.validate_launch_inputs(config)
+
+    message = str(excinfo.value)
+    assert "promoted Phase2i ball tracking" in message
+    assert "missing-phase2i.pth" in message
+    assert "copy or symlink" in message.lower()
 
 
 def test_load_launch_config_requires_local_override_by_default(tmp_path: Path) -> None:
@@ -208,6 +256,13 @@ def test_canonical_launcher_inherits_promoted_ball_minimap_defaults(tmp_path: Pa
     assert "--config" not in argv
     args = launch_local.run_game.build_parser().parse_args(argv)
     assert args.config == launch_local.run_game._default_config_path()
+    assert args.ball_weights == (repo_root / "models" / "ball-small.pth").resolve()
+    assert args.ball_config == (
+        repo_root
+        / "product_pipeline"
+        / "configs"
+        / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
+    ).resolve()
 
     settings = launch_local.run_game._resolve_settings(
         args,

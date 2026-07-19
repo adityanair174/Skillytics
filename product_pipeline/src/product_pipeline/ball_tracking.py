@@ -22,9 +22,23 @@ from .metric_projection import (
 )
 
 
+PROMOTED_BALL_TRACK_CONFIG_NAME = (
+    "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
+)
+
+
+def default_product_ball_track_config_path() -> Path:
+    """Return the promoted integrated-product tracker configuration."""
+    return (
+        Path(__file__).resolve().parents[2]
+        / "configs"
+        / PROMOTED_BALL_TRACK_CONFIG_NAME
+    )
+
+
 def load_ball_track_config(config_json: Optional[Path] = None) -> BallTrackConfig:
     if config_json is None:
-        config_json = Path(__file__).resolve().parents[2] / "configs" / "ball_track_v2.hybrid_moderate.json"
+        config_json = default_product_ball_track_config_path()
     if not config_json.exists():
         return BallTrackConfig()
     with config_json.open("r", encoding="utf-8") as f:

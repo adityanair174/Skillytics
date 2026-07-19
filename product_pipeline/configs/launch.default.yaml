@@ -4,8 +4,10 @@ calibration_points: product_pipeline/calibration/calibration_undistorted_8pt.yam
 field_spec: product_pipeline/calibration/field_37_25x27_75.yaml
 right_offset_frames: 0
 team_seeds:
-ball_weights:
-ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.json
+# Product-facing checkpoints are local/ignored. Copy or symlink the promoted
+# Phase2i RF-DETR Base checkpoint to this stable repo-relative alias.
+ball_weights: models/ball-rfdetr-base-phase2i.pth
+ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json
 skip_team_detection: false
 run_name_prefix: skillytics_local
 output_root: output

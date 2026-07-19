@@ -10,12 +10,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from product_pipeline.ball_tracking import (
     annotate_ball_projection_metadata,
+    default_product_ball_track_config_path,
     fuse_ball_timelines,
     interpolate_ball_timeline,
+    load_ball_track_config,
     prepare_ball_timeline_for_display,
     sanitise_ball_timeline,
 )
 from product_pipeline.io_models import FieldSpec
+
+
+def test_integrated_ball_config_defaults_to_promoted_4x8_exit_gate() -> None:
+    config_path = default_product_ball_track_config_path()
+    config = load_ball_track_config()
+
+    assert config_path.name == (
+        "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
+    )
+    assert config_path.is_file()
+    assert config.tile_rows == 4
+    assert config.tile_cols == 8
+    assert config.full_frame_tile_rows == 4
+    assert config.full_frame_tile_cols == 4
+    assert config.exit_gate_enabled is True
 
 
 def test_fuse_picks_higher_confidence():

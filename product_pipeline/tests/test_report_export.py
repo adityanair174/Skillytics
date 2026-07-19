@@ -58,3 +58,49 @@ def test_export_output_bundle_writes_optional_ball_display_timeline(tmp_path: Pa
     assert json.loads(display_path.read_text(encoding="utf-8")) == display_timeline
     assert manifest["outputs"]["ball_timeline_display_json"] == str(display_path)
     assert outputs["ball_timeline_display.json"] == str(display_path)
+
+
+def test_export_output_bundle_writes_filtered_and_raw_ball_track_artifacts(tmp_path: Path) -> None:
+    raw_left = {
+        "camera_id": "left",
+        "frames": [{"frame_index": 0, "ball_detected": True, "source": "detection"}],
+    }
+    raw_right = {
+        "camera_id": "right",
+        "frames": [{"frame_index": 0, "ball_detected": True, "source": "detection"}],
+    }
+    filtered_left = {
+        "camera_id": "left",
+        "frames": [
+            {
+                "frame_index": 0,
+                "ball_detected": False,
+                "source": "rejected_static_object",
+            }
+        ],
+    }
+    filtered_right = dict(raw_right)
+    manifest: dict = {}
+
+    outputs = export_output_bundle(
+        output_dir=tmp_path,
+        left_detections={},
+        right_detections={},
+        global_track_map=[],
+        global_timeline={"frames": []},
+        player_metrics=[{"global_player_id": 1}],
+        field_map_timeline=None,
+        field_map_overlay_path=None,
+        manifest=manifest,
+        ball_camera_tracks={"left": filtered_left, "right": filtered_right},
+        ball_camera_tracks_raw={"left": raw_left, "right": raw_right},
+    )
+
+    assert json.loads((tmp_path / "ball_tracks_left.json").read_text()) == filtered_left
+    assert json.loads((tmp_path / "ball_tracks_left_raw.json").read_text()) == raw_left
+    assert manifest["outputs"]["ball_tracks_left_json"].endswith("ball_tracks_left.json")
+    assert manifest["outputs"]["ball_tracks_left_raw_json"].endswith(
+        "ball_tracks_left_raw.json"
+    )
+    assert outputs["ball_tracks_right.json"].endswith("ball_tracks_right.json")
+    assert outputs["ball_tracks_right_raw.json"].endswith("ball_tracks_right_raw.json")
