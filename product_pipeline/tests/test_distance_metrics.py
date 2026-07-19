@@ -370,6 +370,7 @@ def test_genuine_sprint_is_measured_not_suppressed() -> None:
     assert 2.0 < row["max_accel_mps2"] <= 10.0
     assert -10.0 <= row["max_decel_mps2"] < -2.0
     assert row["sprint_distance_m"] > 5.0
+    assert row["sustained_speed_valid_window_s"] > 3.0
     assert quality["top_speed_capped_players_total"] == 0
 
 

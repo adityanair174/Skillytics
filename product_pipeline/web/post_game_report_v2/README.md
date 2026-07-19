@@ -47,10 +47,18 @@ shows the contract's explanation.
 - **Directional**: useful for review, not an exact benchmark or causal claim.
 - **Unavailable**: suppressed until quality improves.
 
-For Game4 V3, movement, distance, and speed-zone patterns are directional.
-Sustained speed, touches, possession, and passing are suppressed. The prototype
-therefore does not publish a possession split, pass-completion rate, passing
-network, or raw maximum-speed claim.
+For Game4 V3, movement, distance, work-rate, sustained-speed, and speed-zone
+patterns are directional; touches, possession, and passing are suppressed. The
+prototype therefore does not publish a possession split, pass-completion rate,
+passing network, or raw maximum-speed claim.
+
+Since `post_game_report/0.2.0`, each player's metrics also carry per-player
+statuses and reason codes: coverage-gated metrics (heatmap 40%, distance and
+speed zones 70%, work rate and effort counts 60%, sustained speed 40% plus a
+minimum of fully-observed window time) are withheld for low-coverage players,
+and any value that hit a report cap is withheld with the cap event recorded.
+The metric strip shows tracking coverage, observed distance, work rate,
+sustained speed, and strong-acceleration counts with their own status chips.
 
 ## Files
 

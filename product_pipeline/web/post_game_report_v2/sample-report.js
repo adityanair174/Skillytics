@@ -27,6 +27,11 @@ window.SKILLYTICS_SAMPLE_REPORT = Object.freeze({
   },
   confidence: [
     {
+      label: "Player coverage",
+      status: "directional",
+      detail: "Tracker G:7 was observed for 81% of the analyzed period (2,186 of 2,700 aligned frames).",
+    },
+    {
       label: "Movement map",
       status: "directional",
       detail: "2,186 trusted positions show a broad movement footprint for tracker G:7, with incomplete continuity.",
@@ -45,9 +50,9 @@ window.SKILLYTICS_SAMPLE_REPORT = Object.freeze({
   yourGame: {
     metrics: [
       {
-        label: "Movement samples",
-        value: "2,186",
-        context: "trusted positions",
+        label: "Tracking coverage",
+        value: "81%",
+        context: "of the analyzed period",
         status: "directional",
       },
       {
@@ -57,9 +62,21 @@ window.SKILLYTICS_SAMPLE_REPORT = Object.freeze({
         status: "directional",
       },
       {
-        label: "Top speed",
+        label: "Work rate",
+        value: "75 m/min",
+        context: "distance per observed minute",
+        status: "directional",
+      },
+      {
+        label: "Sustained speed",
         value: "Held back",
-        context: "outlier checks needed",
+        context: "cap event recorded, value withheld",
+        status: "unavailable",
+      },
+      {
+        label: "Strong accelerations",
+        value: "Held back",
+        context: "needs trusted-window evidence",
         status: "unavailable",
       },
     ],

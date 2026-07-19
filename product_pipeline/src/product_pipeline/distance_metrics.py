@@ -217,6 +217,7 @@ def compute_player_metrics_with_quality(
         speeds: List[float] = []
         clamp_events = 0
         sustained_top_raw = 0.0
+        sustained_valid_windows = 0
         robust_accel_max = 0.0
         robust_decel_min = 0.0
         accel_raw_max = 0.0
@@ -294,6 +295,7 @@ def compute_player_metrics_with_quality(
                 window_speeds = disp * fps / sustained_win
                 trusted_counts = np.convolve(obs_arr, np.ones(sustained_win), mode="valid")
                 fully_trusted = trusted_counts >= sustained_win - 0.5
+                sustained_valid_windows += int(np.count_nonzero(fully_trusted))
                 if np.any(fully_trusted):
                     sustained_top_raw = max(sustained_top_raw, float(np.max(window_speeds[fully_trusted])))
 
@@ -367,6 +369,7 @@ def compute_player_metrics_with_quality(
                 "max_speed_mps": float(max(speeds)) if speeds else 0.0,
                 "sustained_top_speed_mps": float(sustained_top),
                 "sustained_top_speed_raw_mps": float(sustained_top_raw),
+                "sustained_speed_valid_window_s": float(sustained_valid_windows / fps),
                 "top_speed_capped": bool(top_speed_capped),
                 "max_accel_mps2": float(robust_accel_max),
                 "max_decel_mps2": float(robust_decel_min),

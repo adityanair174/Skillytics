@@ -299,7 +299,7 @@ Any explicit calibration-space mismatch is an immediate suppression regardless o
 
 | Evidence | `publish` | `directional` | Otherwise |
 |---|---:|---:|---|
-| Observed active interval | `>= 30 s` | `>= 15 s` | suppressed |
+| Observed coverage (share of analyzed period) | `>= 70%` | `>= 40%` | suppressed |
 | Presence ratio | `>= 0.90` | `>= 0.60` | suppressed |
 | Longest internal gap | `<= 1.0 s` | `<= 10.0 s` | suppressed |
 | Teleports `>= 8 m` in one accepted step | `0` | `0` | suppressed |
@@ -307,6 +307,14 @@ Any explicit calibration-space mismatch is an immediate suppression regardless o
 | Roster mapping | confirmed/operator-mapped | confirmed/operator-mapped | customer-suppressed |
 
 An unmapped but otherwise directional track may appear only in the operator preview under its match-local ID.
+
+Coverage gates are percentages of the analyzed period, never absolute seconds: a
+31-second fragment must not qualify in a 60-minute match. The implemented policy
+(`post_game_report_gates/0.2.0`) applies per-player, per-metric coverage gates —
+heatmap `>= 40%`, distance and speed zones `>= 70%`, work rate and effort counts
+`>= 60%`, sustained top speed `>= 40%` plus `>= 5 s` of fully-observed window
+time — and withholds any value that hit a report cap (the cap event is recorded
+in the player's quality block instead of displaying the capped number).
 
 ### Team-label gate
 

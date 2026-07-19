@@ -174,6 +174,7 @@ def export_output_bundle(
         "max_speed_mps",
         "sustained_top_speed_mps",
         "sustained_top_speed_raw_mps",
+        "sustained_speed_valid_window_s",
         "top_speed_capped",
         "max_accel_mps2",
         "max_decel_mps2",

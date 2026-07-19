@@ -54,6 +54,7 @@ from .pipeline_constants import (
     PROJECTION_QUALITY_DEGRADED,
     PROJECTION_QUALITY_EXACT,
 )
+from .post_game_report import build_post_game_report
 from .report_export import export_output_bundle
 from .team_detection import TEAM_A as TEAM_A_ROLE
 from .team_detection import TEAM_B as TEAM_B_ROLE
@@ -972,6 +973,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         player_metrics=player_metrics,
         game_analytics=game_analytics_result,
         ball_timeline=ball_timeline,
+        analyzed_duration_s=(alignment.aligned_frames / fps if fps > 0 else None),
     )
     timings["analytics_visuals_export"] = time.time() - t0
 
@@ -1082,6 +1084,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
 
     manifest = {
         "created_at_utc": now_utc_iso(),
+        "fps": fps,
         "inputs": {
             "left_video": str(args.left_video),
             "right_video": str(args.right_video),
@@ -1278,6 +1281,27 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         projection_support=manifest["projection_support"],
         analytics_quality=game_analytics_result.get("quality", {}) if game_analytics_result else None,
     )
+
+    # The consumer-facing report is part of every run: the same gate policy
+    # that curates the operator preview decides what any user surface may show.
+    t0 = time.time()
+    post_game_report = build_post_game_report(
+        run_manifest=manifest,
+        player_metrics=player_metrics,
+        game_analytics=game_analytics_result,
+        analytics_visuals_manifest=analytics_visuals_info,
+    )
+    post_game_report_path = args.output_dir / "post_game_report.json"
+    post_game_report_path.write_text(
+        json.dumps(post_game_report, indent=2) + "\n", encoding="utf-8"
+    )
+    timings["post_game_report"] = time.time() - t0
+    manifest["post_game_report"] = {
+        "path": post_game_report_path.name,
+        "schema_version": post_game_report["schema_version"],
+        "gate_policy_version": post_game_report["gate_policy_version"],
+        "status": post_game_report["data_quality"]["status"],
+    }
 
     export_output_bundle(
         output_dir=args.output_dir,

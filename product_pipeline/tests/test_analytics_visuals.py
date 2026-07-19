@@ -257,3 +257,81 @@ def test_leaderboards_exclude_untrusted_identities(tmp_path: Path) -> None:
         "unassigned": 1,
     }
     assert Path(result["files"]["work_rate_leaderboard_png"]).exists()
+
+
+def test_leaderboard_coverage_gates_scale_with_match_duration(tmp_path: Path) -> None:
+    timeline = _field_map_timeline()
+    player_metrics = [
+        {
+            "global_player_id": 1,
+            "team_id": "team_a",
+            "distance_m": 100.0,
+            "observed_time_s": 58.0,
+            "duration_s": 60.0,
+            "distance_per_min_m": 100.0,
+            "sustained_top_speed_mps": 6.5,
+            "top_speed_capped": False,
+            "max_speed_mps": 9.0,
+        },
+        {
+            # 50% coverage: enough for the speed board (40% gate) but not for
+            # distance (70%) or work rate (60%).
+            "global_player_id": 2,
+            "team_id": "team_b",
+            "distance_m": 90.0,
+            "observed_time_s": 30.0,
+            "duration_s": 40.0,
+            "distance_per_min_m": 120.0,
+            "sustained_top_speed_mps": 5.5,
+            "top_speed_capped": False,
+            "max_speed_mps": 8.0,
+        },
+        {
+            # Full coverage but the sustained value hit the report cap: the
+            # capped number must never chart as a performance.
+            "global_player_id": 3,
+            "team_id": "team_a",
+            "distance_m": 95.0,
+            "observed_time_s": 55.0,
+            "duration_s": 60.0,
+            "distance_per_min_m": 98.0,
+            "sustained_top_speed_mps": 9.5,
+            "top_speed_capped": True,
+            "max_speed_mps": 11.0,
+        },
+        {
+            # 31s observed in a long match would pass the legacy 30s gate but
+            # fails every coverage gate.
+            "global_player_id": 5,
+            "team_id": "team_a",
+            "distance_m": 60.0,
+            "observed_time_s": 20.0,
+            "duration_s": 22.0,
+            "distance_per_min_m": 163.0,
+            "sustained_top_speed_mps": 4.0,
+            "top_speed_capped": False,
+            "max_speed_mps": 9.0,
+        },
+    ]
+
+    result = export_analytics_visuals(
+        output_dir=tmp_path,
+        field_spec=FieldSpec(length_m=37.25, width_m=27.75),
+        field_map_timeline=timeline,
+        player_metrics=player_metrics,
+        game_analytics=None,
+        ball_timeline=None,
+        analyzed_duration_s=60.0,
+    )
+
+    summary = result["summary"]
+    distance_gids = [row["global_player_id"] for row in summary["distance_leaderboard"]]
+    speed_gids = [row["global_player_id"] for row in summary["max_speed_leaderboard"]]
+    rate_gids = [row["global_player_id"] for row in summary["work_rate_leaderboard"]]
+
+    assert distance_gids == [1, 3]
+    assert speed_gids == [1, 2]  # capped player 3 withheld, 50%-coverage 2 allowed
+    assert rate_gids == [1, 3]
+    assert summary["coverage_gates"]["analyzed_duration_s"] == 60.0
+    assert summary["coverage_gates"]["gates_pct"]["distance"] == 70.0
+    assert summary["coverage_gates"]["fallback_min_observed_s"] is None

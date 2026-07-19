@@ -138,6 +138,31 @@
       : fallback;
   }
 
+  // Player-level withholding codes emitted by post_game_report/0.2.0.
+  const PLAYER_REASON_MESSAGES = {
+    coverage_below_minimum:
+      "This player was observed for too small a share of the match for this metric's coverage gate.",
+    coverage_unknown:
+      "This player's observation coverage could not be computed, so coverage-gated metrics stay withheld.",
+    player_speed_cap_hit:
+      "The sustained top speed hit the report cap, so the capped value is withheld and only the cap event is recorded.",
+    sustained_windows_insufficient:
+      "Too little fully-observed window time exists for a reliable sustained top speed.",
+  };
+
+  function payloadStatus(payload, eligibilityEntry) {
+    if (payload && payload.status) {
+      return statusKey(payload.status);
+    }
+    return mapGeneratedStatus(eligibilityEntry);
+  }
+
+  function payloadExplanation(payload, fallback) {
+    const codes = payload && Array.isArray(payload.reason_codes) ? payload.reason_codes : [];
+    const messages = codes.map((code) => PLAYER_REASON_MESSAGES[code]).filter(Boolean);
+    return messages.length ? messages.join(" ") : fallback;
+  }
+
   function adaptGeneratedReport(source) {
     const players = Array.isArray(source.players) ? source.players : [];
     const player = players.find((entry) => Number(entry.global_player_id) === 7) || players[0];
@@ -154,31 +179,52 @@
     const reportScope = source.report_scope || {};
     const insightCards = Array.isArray(source.insight_cards) ? source.insight_cards : [];
     const movementInsight = insightCards.find((card) => card.type === "movement") || insightCards[0];
-    const movementStatus = mapGeneratedStatus(eligibility.movement_heatmap);
-    const distanceStatus = mapGeneratedStatus(eligibility.distance);
-    const speedStatus = mapGeneratedStatus(eligibility.sustained_speed);
+    const speedMetric = metrics.sustained_top_speed || metrics.sustained_speed_p95;
+    const workRateMetric = metrics.work_rate;
+    const effortsMetric = metrics.accel_efforts;
+    const movementStatus = payloadStatus(metrics.movement_heatmap, eligibility.movement_heatmap);
+    const distanceStatus = payloadStatus(metrics.distance, eligibility.distance);
+    const speedStatus = payloadStatus(speedMetric, eligibility.sustained_speed);
+    const workRateStatus = payloadStatus(workRateMetric, eligibility.work_rate);
+    const effortsStatus = payloadStatus(effortsMetric, eligibility.physical_efforts);
     const teamStatuses = ["touches", "possession", "passing"].map((key) =>
       mapGeneratedStatus(eligibility[key]),
     );
     const teamStatus = teamStatuses.every((value) => value === "publish") ? "publish" : "unavailable";
     const distanceValue = metrics.distance && metrics.distance.value;
-    const speedMetric = metrics.sustained_top_speed || metrics.sustained_speed_p95;
     const speedValue = speedMetric && speedMetric.value;
+    const workRateValue = workRateMetric && workRateMetric.value;
+    const effortsValue = effortsMetric && effortsMetric.value;
+    const coveragePct = Number.isFinite(Number(coverage.coverage_pct))
+      ? Number(coverage.coverage_pct)
+      : null;
+    const coverageStatus =
+      coveragePct === null ? "unavailable" : coveragePct >= 70 ? "publish" : coveragePct >= 40 ? "directional" : "unavailable";
     const framesSeen = coverage.frames_seen;
     const analyzedDuration = match.analyzed_duration_s;
     const playerId = Number(player.global_player_id);
     const teamName = player.team_id ? titleCaseIdentifier(player.team_id) : "Team unavailable";
     const overallStatus = statusKey(quality.status);
     const sharingDisabled = reportScope.sharing_allowed === false;
-    const movementExplanation = metricExplanation(
-      eligibility,
-      "movement_heatmap",
-      "Movement coverage is useful only as a broad pattern.",
+    const movementExplanation = payloadExplanation(
+      metrics.movement_heatmap,
+      metricExplanation(
+        eligibility,
+        "movement_heatmap",
+        "Movement coverage is useful only as a broad pattern.",
+      ),
     );
-    const distanceExplanation = metricExplanation(
-      eligibility,
-      "distance",
-      "Distance quality could not be verified.",
+    const distanceExplanation = payloadExplanation(
+      metrics.distance,
+      metricExplanation(eligibility, "distance", "Distance quality could not be verified."),
+    );
+    const speedExplanation = payloadExplanation(
+      speedMetric,
+      metricExplanation(
+        eligibility,
+        "sustained_speed",
+        "A robust sustained-speed statistic is unavailable.",
+      ),
     );
     const unavailableExplanations = ["touches", "possession", "passing"]
       .filter((key) => mapGeneratedStatus(eligibility[key]) === "unavailable")
@@ -228,6 +274,14 @@
             : "The run did not pass every production-readiness gate.",
       },
       confidence: [
+        {
+          label: "Player coverage",
+          status: coverageStatus,
+          detail:
+            coveragePct === null
+              ? "Observation coverage could not be computed for this player."
+              : `Observed for ${formatNumber(coveragePct, 0)}% of the analyzed period (${coverage.coverage_basis || "coverage"} basis).`,
+        },
         { label: "Movement map", status: movementStatus, detail: movementExplanation },
         { label: "Observed distance", status: distanceStatus, detail: distanceExplanation },
         {
@@ -240,10 +294,11 @@
       yourGame: {
         metrics: [
           {
-            label: "Tracked frames",
-            value: formatNumber(framesSeen) || "Unavailable",
-            context: "confirmed core track",
-            status: movementStatus,
+            label: "Tracking coverage",
+            value:
+              coveragePct === null ? formatNumber(framesSeen) || "Unavailable" : `${formatNumber(coveragePct, 0)}%`,
+            context: coveragePct === null ? "tracked frames" : "of the analyzed period",
+            status: coverageStatus,
           },
           {
             label: "Observed distance",
@@ -251,8 +306,18 @@
               distanceStatus === "unavailable" || distanceValue === null || distanceValue === undefined
                 ? "Held back"
                 : `${formatNumber(distanceValue, 0)} m`,
-            context: formatDuration(analyzedDuration),
+            context:
+              distanceStatus === "unavailable" ? distanceExplanation : formatDuration(analyzedDuration),
             status: distanceStatus,
+          },
+          {
+            label: "Work rate",
+            value:
+              workRateStatus === "unavailable" || workRateValue === null || workRateValue === undefined
+                ? "Held back"
+                : `${formatNumber(workRateValue, 0)} m/min`,
+            context: "distance per observed minute",
+            status: workRateStatus,
           },
           {
             label: "Sustained speed",
@@ -260,8 +325,17 @@
               speedStatus === "unavailable" || speedValue === null || speedValue === undefined
                 ? "Held back"
                 : `${formatNumber(speedValue, 1)} m/s`,
-            context: speedStatus === "unavailable" ? "robust statistic unavailable" : "best sustained 1s window",
+            context: speedStatus === "unavailable" ? speedExplanation : "best sustained 1s window",
             status: speedStatus,
+          },
+          {
+            label: "Strong accelerations",
+            value:
+              effortsStatus === "unavailable" || effortsValue === null || effortsValue === undefined
+                ? "Held back"
+                : formatNumber(effortsValue),
+            context: "sustained effort count, not raw peaks",
+            status: effortsStatus,
           },
         ],
         story: {
@@ -435,7 +509,9 @@
   function renderMovement(report) {
     setText(elements.movementHeading, report.heatmap.title);
     setText(elements.movementSubtitle, report.heatmap.subtitle);
-    setStatusChip(elements.movementStatus, report.confidence[0].status);
+    const movementRow =
+      report.confidence.find((row) => row.label === "Movement map") || report.confidence[0];
+    setStatusChip(elements.movementStatus, movementRow.status);
     setText(elements.mapOrientation, report.heatmap.orientation);
     const read = report.movementRead || {
       title: "Observed density through the middle, with a right-central bias.",

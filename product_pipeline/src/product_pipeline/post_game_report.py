@@ -8,13 +8,29 @@ from typing import Any, Dict, Mapping, Sequence
 
 
 REPORT_VERSION = "post_game_report_v2"
-SCHEMA_VERSION = "post_game_report/0.1.0"
-GATE_POLICY_VERSION = "post_game_report_gates/0.1.0"
+SCHEMA_VERSION = "post_game_report/0.2.0"
+GATE_POLICY_VERSION = "post_game_report_gates/0.2.0"
 INSIGHT_POLICY_VERSION = "post_game_report_insights/0.1.0"
 COMPETITIVE_TEAM_IDS = {"team_a", "team_b"}
 MIN_PUBLISH_EXACT_PROJECTION_PCT = 80.0
 MIN_TOUCH_TEAM_LABEL_COVERAGE_PCT = 80.0
 MIN_POSSESSION_BALL_COVERAGE_PCT = 50.0
+
+# Per-player coverage gates: a metric is withheld for a player who was
+# observed for too small a share of the analyzed period, regardless of how
+# long the video is. Percent-of-match gates replace fixed observed-seconds
+# thresholds so a 31-second fragment cannot qualify in a 60-minute match.
+COVERAGE_GATE_PCT = {
+    "movement_heatmap": 40.0,
+    "distance": 70.0,
+    "work_rate": 60.0,
+    "speed_zones": 70.0,
+    "sustained_speed": 40.0,
+    "physical_efforts": 60.0,
+}
+# Sustained top speed additionally needs enough fully-observed window time to
+# be evidence of real running rather than one lucky clean second.
+MIN_SUSTAINED_SPEED_VALID_WINDOW_S = 5.0
 
 
 REASON_MESSAGES = {
@@ -25,11 +41,24 @@ REASON_MESSAGES = {
     "analytics_unavailable": "Ball-derived analytics were not available for this run.",
     "calibration_gate_failed": "The field calibration quality gate did not pass.",
     "confirmed_players_unavailable": "No confirmed core outfield players were available.",
+    "coverage_below_minimum": (
+        "The player was observed for too small a share of the analyzed period to "
+        "pass this metric's coverage gate."
+    ),
+    "coverage_unknown": (
+        "The player's observation coverage could not be computed, so coverage-gated "
+        "metrics are withheld."
+    ),
     "distance_speed_clamps_present": "Some movement steps hit the configured speed clamp.",
     "distance_unavailable": "Confirmed players do not have distance estimates.",
+    "efforts_unavailable": "Confirmed players do not have acceleration-effort counts.",
     "heatmap_unavailable": "A trusted-position heatmap was not available.",
     "no_pass_events": "No verified pass attempts were available.",
     "no_touch_events": "No verified touch events were available.",
+    "player_speed_cap_hit": (
+        "This player's sustained top speed reached the report cap; the capped value "
+        "is withheld and the cap event is recorded instead."
+    ),
     "possession_coverage_insufficient": (
         "Too little ball time was assigned to confirmed teams for a representative "
         "possession split."
@@ -46,11 +75,15 @@ REASON_MESSAGES = {
         "A robust sustained-speed statistic cannot be derived from aggregate peak-speed "
         "values alone."
     ),
+    "sustained_windows_insufficient": (
+        "Too little fully-observed window time exists for a reliable sustained top speed."
+    ),
     "team_stats_suppressed": "The analytics pipeline suppressed team statistics for this run.",
     "team_stats_unavailable": "Two-team statistics were not available.",
     "touch_team_labels_incomplete": "Too many touch events are missing a confirmed team label.",
     "trusted_positions_unavailable": "No trusted field-position samples were available.",
     "unknown_team_passes": "Some pass candidates could not be assigned to confirmed teams.",
+    "work_rate_unavailable": "Confirmed players do not have work-rate estimates.",
 }
 
 
@@ -133,6 +166,33 @@ def _excluded_player_reasons(rows: Sequence[Mapping[str, Any]]) -> Dict[str, int
         elif row.get("is_core_player") is not True:
             counts["not_confirmed_core_player"] += 1
     return dict(sorted(counts.items()))
+
+
+def _player_coverage_pct(
+    row: Mapping[str, Any],
+    analyzed_duration_s: float | None,
+    aligned_frames: int | None,
+) -> tuple[float | None, str | None]:
+    """Share of the analyzed period during which this player was observed.
+
+    Prefers true observed seconds; falls back to observed-frame share for
+    artifacts that predate ``observed_time_s``. Returns (pct, basis).
+    """
+    observed_s = _number(row.get("observed_time_s"))
+    if observed_s is not None and analyzed_duration_s and analyzed_duration_s > 0:
+        return min(100.0, 100.0 * observed_s / analyzed_duration_s), "observed_time_s"
+    frames_seen = _number(row.get("frames_seen"))
+    if frames_seen is not None and aligned_frames and aligned_frames > 0:
+        return min(100.0, 100.0 * frames_seen / aligned_frames), "frames_seen"
+    return None, None
+
+
+def _coverage_gate_codes(coverage_pct: float | None, metric_key: str) -> list[str]:
+    if coverage_pct is None:
+        return ["coverage_unknown"]
+    if coverage_pct < COVERAGE_GATE_PCT[metric_key]:
+        return ["coverage_below_minimum"]
+    return []
 
 
 def _touch_label_coverage_pct(game_analytics: Mapping[str, Any] | None) -> float | None:
@@ -257,7 +317,12 @@ def _metric_eligibility(
         # The sustained statistic is built from fully-observed windows only
         # (clamped and interpolated steps are excluded upstream), so raw-peak
         # clamp saturation no longer poisons it; only its own report cap does.
-        cap_saturated = any(row.get("top_speed_capped") is True for row in confirmed_rows)
+        # A cap hit withholds that PLAYER's value; the run-level metric only
+        # dies when no confirmed player has an uncapped sustained value.
+        metric_rows = [row for row in confirmed_rows if "sustained_top_speed_mps" in row]
+        cap_saturated = bool(metric_rows) and all(
+            row.get("top_speed_capped") is True for row in metric_rows
+        )
     else:
         raw_peaks = [
             value
@@ -315,6 +380,47 @@ def _metric_eligibility(
         speed_zones = _eligibility("directional", *distance["reason_codes"])
     else:
         speed_zones = _eligibility("publish")
+
+    # Work rate (m/min of observed time) inherits the distance gates: it is
+    # the same displacement signal divided by observed duration.
+    work_rate_available = any(
+        _number(row.get("distance_per_min_m")) is not None for row in confirmed_rows
+    )
+    if not work_rate_available:
+        work_rate = _eligibility("suppressed", "work_rate_unavailable")
+    elif distance["status"] == "suppressed":
+        work_rate = _eligibility("suppressed", *distance["reason_codes"])
+    elif distance["status"] == "directional":
+        work_rate = _eligibility("directional", *distance["reason_codes"])
+    else:
+        work_rate = _eligibility("publish")
+
+    # Acceleration/deceleration effort counts come from trusted-window chord
+    # speeds only, so speed clamps do not taint them; calibration and
+    # projection support still must hold.
+    efforts_available = any(
+        _integer(row.get("accel_efforts_count")) is not None
+        or _integer(row.get("decel_efforts_count")) is not None
+        for row in confirmed_rows
+    )
+    efforts_reasons: list[str] = []
+    if not confirmed_rows:
+        efforts_reasons.append("confirmed_players_unavailable")
+    if not efforts_available:
+        efforts_reasons.append("efforts_unavailable")
+    if not calibration_passed:
+        efforts_reasons.append("calibration_gate_failed")
+    if efforts_reasons:
+        physical_efforts = _eligibility("suppressed", *efforts_reasons)
+    else:
+        directional_reasons = []
+        if not production_ready:
+            directional_reasons.append("production_readiness_failed")
+        if exact_pct is None or exact_pct < MIN_PUBLISH_EXACT_PROJECTION_PCT:
+            directional_reasons.append("projection_support_incomplete")
+        physical_efforts = _eligibility(
+            "directional" if directional_reasons else "publish", *directional_reasons
+        )
 
     if not game_analytics:
         possession = _eligibility("suppressed", "analytics_unavailable")
@@ -376,8 +482,10 @@ def _metric_eligibility(
     return {
         "movement_heatmap": movement,
         "distance": distance,
+        "work_rate": work_rate,
         "sustained_speed": sustained_speed,
         "speed_zones": speed_zones,
+        "physical_efforts": physical_efforts,
         "touches": touches,
         "possession": possession,
         "passing": passing,
@@ -388,11 +496,19 @@ def _metric_payload(
     value: float | None,
     unit: str,
     eligibility: Mapping[str, Any],
+    player_reason_codes: Sequence[str] = (),
 ) -> Dict[str, Any]:
+    codes = list(dict.fromkeys([*eligibility["reason_codes"], *player_reason_codes]))
+    status = (
+        "suppressed"
+        if eligibility["status"] == "suppressed" or player_reason_codes
+        else eligibility["status"]
+    )
     return {
-        "status": eligibility["status"],
-        "value": value if eligibility["status"] != "suppressed" else None,
+        "status": status,
+        "value": value if status != "suppressed" else None,
         "unit": unit,
+        "reason_codes": codes,
     }
 
 
@@ -400,8 +516,11 @@ def _player_summaries(
     rows: Sequence[Mapping[str, Any]],
     eligibility: Mapping[str, Mapping[str, Any]],
     analytics_visuals_manifest: Mapping[str, Any] | None,
+    match: Mapping[str, Any],
 ) -> list[Dict[str, Any]]:
     visual_files = (analytics_visuals_manifest or {}).get("files") or {}
+    analyzed_duration_s = _number(match.get("analyzed_duration_s"))
+    aligned_frames = _integer(match.get("aligned_frames"))
     summaries: list[Dict[str, Any]] = []
     for row in sorted(rows, key=lambda item: int(item["global_player_id"])):
         gid = int(row["global_player_id"])
@@ -421,6 +540,27 @@ def _player_summaries(
                 if accuracy_pct is None and completed is not None:
                     accuracy_pct = 100.0 * completed / attempts
 
+        coverage_pct, coverage_basis = _player_coverage_pct(
+            row, analyzed_duration_s, aligned_frames
+        )
+        movement_codes = _coverage_gate_codes(coverage_pct, "movement_heatmap")
+        distance_codes = _coverage_gate_codes(coverage_pct, "distance")
+        work_rate_codes = _coverage_gate_codes(coverage_pct, "work_rate")
+        zones_codes = _coverage_gate_codes(coverage_pct, "speed_zones")
+        efforts_codes = _coverage_gate_codes(coverage_pct, "physical_efforts")
+
+        # Cap policy: a capped value is never displayed as the player's
+        # performance. The cap event stays on record in the quality block.
+        speed_codes = _coverage_gate_codes(coverage_pct, "sustained_speed")
+        if row.get("top_speed_capped") is True:
+            speed_codes.append("player_speed_cap_hit")
+        valid_window_s = _number(row.get("sustained_speed_valid_window_s"))
+        if (
+            valid_window_s is not None
+            and valid_window_s < MIN_SUSTAINED_SPEED_VALID_WINDOW_S
+        ):
+            speed_codes.append("sustained_windows_insufficient")
+
         sustained_speed = _first_number(
             row.get("sustained_top_speed_mps"),
             row.get("sustained_speed_p95_mps"),
@@ -433,8 +573,23 @@ def _player_summaries(
             "run_m": _number(row.get("run_distance_m")),
             "sprint_m": _number(row.get("sprint_distance_m")),
         }
-        if eligibility["speed_zones"]["status"] == "suppressed":
+        zones_status = eligibility["speed_zones"]["status"]
+        zone_reason_codes = list(
+            dict.fromkeys([*eligibility["speed_zones"]["reason_codes"], *zones_codes])
+        )
+        if zones_status == "suppressed" or zones_codes:
+            zones_status = "suppressed"
             zones = {key: None for key in zones}
+
+        movement_status = eligibility["movement_heatmap"]["status"]
+        movement_reason_codes = list(
+            dict.fromkeys([*eligibility["movement_heatmap"]["reason_codes"], *movement_codes])
+        )
+        if movement_status != "suppressed" and movement_codes:
+            movement_status = "suppressed"
+        heatmap_ref = visual_files.get(f"player_{gid}_heatmap_png")
+        if movement_status == "suppressed":
+            heatmap_ref = None
 
         summaries.append(
             {
@@ -448,19 +603,55 @@ def _player_summaries(
                     "frames_seen": _integer(row.get("frames_seen")),
                     "tracked_duration_s": _number(row.get("duration_s")),
                     "observed_time_s": _number(row.get("observed_time_s")),
+                    "coverage_pct": coverage_pct,
+                    "coverage_basis": coverage_basis,
                     "camera_support": row.get("camera_support"),
                 },
+                "quality": {
+                    "top_speed_capped": row.get("top_speed_capped"),
+                    "accel_capped": row.get("accel_capped"),
+                    "sustained_speed_valid_window_s": valid_window_s,
+                },
                 "metrics": {
+                    "movement_heatmap": {
+                        "status": movement_status,
+                        "reason_codes": movement_reason_codes,
+                    },
                     "distance": _metric_payload(
-                        _number(row.get("distance_m")), "m", eligibility["distance"]
+                        _number(row.get("distance_m")),
+                        "m",
+                        eligibility["distance"],
+                        distance_codes,
+                    ),
+                    "work_rate": _metric_payload(
+                        _number(row.get("distance_per_min_m")),
+                        "m/min",
+                        eligibility["work_rate"],
+                        work_rate_codes,
                     ),
                     "sustained_top_speed": _metric_payload(
-                        sustained_speed, "m/s", eligibility["sustained_speed"]
+                        sustained_speed,
+                        "m/s",
+                        eligibility["sustained_speed"],
+                        speed_codes,
                     ),
                     "speed_zones": {
-                        "status": eligibility["speed_zones"]["status"],
+                        "status": zones_status,
+                        "reason_codes": zone_reason_codes,
                         **zones,
                     },
+                    "accel_efforts": _metric_payload(
+                        _integer(row.get("accel_efforts_count")),
+                        "count",
+                        eligibility["physical_efforts"],
+                        efforts_codes,
+                    ),
+                    "decel_efforts": _metric_payload(
+                        _integer(row.get("decel_efforts_count")),
+                        "count",
+                        eligibility["physical_efforts"],
+                        efforts_codes,
+                    ),
                     "touches": _metric_payload(
                         _number(row.get("touches")), "count", eligibility["touches"]
                     ),
@@ -469,13 +660,14 @@ def _player_summaries(
                     ),
                     "passing": {
                         "status": eligibility["passing"]["status"],
+                        "reason_codes": list(eligibility["passing"]["reason_codes"]),
                         "attempts": attempts_out,
                         "completed": completed_out,
                         "accuracy_pct": accuracy_pct,
                     },
                 },
                 "artifacts": {
-                    "heatmap": visual_files.get(f"player_{gid}_heatmap_png"),
+                    "heatmap": heatmap_ref,
                 },
             }
         )
@@ -489,13 +681,13 @@ def _insight_cards(
     game_analytics: Mapping[str, Any] | None,
 ) -> list[Dict[str, Any]]:
     cards: list[Dict[str, Any]] = []
-    distance_status = eligibility["distance"]["status"]
     distance_players = [
         player
         for player in player_summaries
-        if _number((player.get("metrics") or {}).get("distance", {}).get("value")) is not None
+        if (player.get("metrics") or {}).get("distance", {}).get("status") == "publish"
+        and _number((player.get("metrics") or {}).get("distance", {}).get("value")) is not None
     ]
-    if distance_players and distance_status == "publish":
+    if distance_players:
         leader = max(
             distance_players,
             key=lambda player: float(player["metrics"]["distance"]["value"]),
@@ -726,10 +918,18 @@ def build_post_game_report(
             "touch_team_label_coverage_pct": _touch_label_coverage_pct(game_analytics),
             "team_possession_coverage_of_ball_pct": _possession_ball_coverage_pct(game_analytics),
         },
+        "caps": {
+            "top_speed_capped_players": sum(
+                1 for row in confirmed_rows if row.get("top_speed_capped") is True
+            ),
+            "accel_capped_players": sum(
+                1 for row in confirmed_rows if row.get("accel_capped") is True
+            ),
+        },
     }
-    players = _player_summaries(confirmed_rows, eligibility, analytics_visuals_manifest)
-
     match = _match_metadata(run_manifest)
+    players = _player_summaries(confirmed_rows, eligibility, analytics_visuals_manifest, match)
+
     return {
         "version": REPORT_VERSION,
         "schema_version": SCHEMA_VERSION,
@@ -748,6 +948,19 @@ def build_post_game_report(
         },
         "match": match,
         "data_quality": data_quality,
+        "coverage_policy": {
+            "basis": (
+                "per-player share of the analyzed period with a real observation "
+                "(observed_time_s / analyzed_duration_s; frames_seen / aligned_frames "
+                "as fallback)"
+            ),
+            "gates_pct": dict(COVERAGE_GATE_PCT),
+            "sustained_speed_min_valid_window_s": MIN_SUSTAINED_SPEED_VALID_WINDOW_S,
+            "cap_policy": (
+                "values that hit a report cap are withheld from display and recorded "
+                "in the player's quality block"
+            ),
+        },
         "metric_eligibility": eligibility,
         "player_filter": {
             "policy": (

@@ -208,7 +208,9 @@ def test_publishable_ball_metrics_keep_zero_attempt_accuracy_unavailable() -> No
             "display_name": "Asha",
             "team_id": "team_a",
             "is_core_player": True,
+            "observed_time_s": 55.0,
             "distance_m": 900.0,
+            "distance_per_min_m": 982.0,
             "walk_distance_m": 200.0,
             "jog_distance_m": 400.0,
             "run_distance_m": 250.0,
@@ -224,7 +226,9 @@ def test_publishable_ball_metrics_keep_zero_attempt_accuracy_unavailable() -> No
             "display_name": "Bea",
             "team_id": "team_b",
             "is_core_player": True,
+            "observed_time_s": 52.0,
             "distance_m": 850.0,
+            "distance_per_min_m": 981.0,
             "walk_distance_m": 220.0,
             "jog_distance_m": 380.0,
             "run_distance_m": 220.0,
@@ -372,3 +376,170 @@ def test_sustained_speed_capped_players_still_suppress() -> None:
     eligibility = report["metric_eligibility"]["sustained_speed"]
     assert eligibility["status"] == "suppressed"
     assert "speed_cap_saturation" in eligibility["reason_codes"]
+
+
+def test_partial_speed_cap_withholds_only_the_capped_player() -> None:
+    payload = _game4_like_players()
+    for row in payload["players"]:
+        if str(row.get("team_id")) in {"team_a", "team_b"}:
+            row["sustained_top_speed_mps"] = 4.4
+            row["sustained_top_speed_raw_mps"] = 4.4
+            row["sustained_speed_valid_window_s"] = 12.0
+            row["top_speed_capped"] = False
+            row["observed_time_s"] = 72.9
+    payload["players"][0]["sustained_top_speed_mps"] = 9.5
+    payload["players"][0]["sustained_top_speed_raw_mps"] = 12.1
+    payload["players"][0]["top_speed_capped"] = True
+
+    report = build_post_game_report(
+        _game4_like_manifest(), payload, _game4_like_analytics(), _visuals()
+    )
+
+    # One clean player keeps the run-level metric alive.
+    assert report["metric_eligibility"]["sustained_speed"]["status"] == "directional"
+
+    capped = report["players"][0]["metrics"]["sustained_top_speed"]
+    assert capped["status"] == "suppressed"
+    assert capped["value"] is None
+    assert "player_speed_cap_hit" in capped["reason_codes"]
+    # The cap event stays on record even though the value is withheld.
+    assert report["players"][0]["quality"]["top_speed_capped"] is True
+    assert report["data_quality"]["caps"]["top_speed_capped_players"] == 1
+
+    clean = report["players"][1]["metrics"]["sustained_top_speed"]
+    assert clean["status"] == "directional"
+    assert clean["value"] == 4.4
+
+
+def test_coverage_gates_withhold_low_coverage_player_metrics() -> None:
+    # 60-minute match: 108000 aligned frames at 30 fps.
+    manifest = {
+        "alignment": {"aligned_frames": 108000},
+        "settings": {"max_speed_mps": 11.0, "identity": {"fps": 30.0}},
+        "distance_quality": {
+            "calibration_gate_passed": True,
+            "distance_clamp_events_total": 0,
+        },
+        "projection_support": {"exact_pct": 94.0},
+        "production_readiness": {
+            "passes": True,
+            "gates": {"presence": True, "max_gap": True, "teleports": True},
+        },
+    }
+    players = [
+        {
+            "global_player_id": 1,
+            "team_id": "team_a",
+            "is_core_player": True,
+            "observed_time_s": 3060.0,  # 85% of the hour
+            "distance_m": 8200.0,
+            "distance_per_min_m": 161.0,
+            "sustained_top_speed_mps": 7.1,
+            "sustained_speed_valid_window_s": 40.0,
+            "top_speed_capped": False,
+            "accel_efforts_count": 9,
+            "decel_efforts_count": 6,
+            "walk_distance_m": 3000.0,
+            "jog_distance_m": 3600.0,
+            "run_distance_m": 1200.0,
+            "sprint_distance_m": 400.0,
+        },
+        {
+            # Observed for 31 seconds of a 60-minute match: must not appear
+            # on any coverage-gated surface.
+            "global_player_id": 2,
+            "team_id": "team_b",
+            "is_core_player": True,
+            "observed_time_s": 31.0,
+            "distance_m": 95.0,
+            "distance_per_min_m": 183.0,
+            "sustained_top_speed_mps": 6.0,
+            "sustained_speed_valid_window_s": 8.0,
+            "top_speed_capped": False,
+            "accel_efforts_count": 2,
+            "decel_efforts_count": 1,
+            "walk_distance_m": 30.0,
+            "jog_distance_m": 40.0,
+            "run_distance_m": 20.0,
+            "sprint_distance_m": 5.0,
+        },
+    ]
+
+    report = build_post_game_report(manifest, players, None, _visuals())
+
+    assert report["coverage_policy"]["gates_pct"]["distance"] == 70.0
+
+    full = report["players"][0]
+    assert full["coverage"]["coverage_pct"] == 85.0
+    assert full["coverage"]["coverage_basis"] == "observed_time_s"
+    assert full["metrics"]["distance"]["status"] == "publish"
+    assert full["metrics"]["distance"]["value"] == 8200.0
+    assert full["metrics"]["work_rate"]["status"] == "publish"
+    assert full["metrics"]["work_rate"]["value"] == 161.0
+    assert full["metrics"]["sustained_top_speed"]["status"] == "publish"
+    assert full["metrics"]["accel_efforts"]["value"] == 9
+    assert full["metrics"]["decel_efforts"]["value"] == 6
+
+    fragment = report["players"][1]
+    assert fragment["coverage"]["coverage_pct"] < 1.0
+    for key in ("distance", "work_rate", "sustained_top_speed", "accel_efforts"):
+        payload = fragment["metrics"][key]
+        assert payload["status"] == "suppressed"
+        assert payload["value"] is None
+        assert "coverage_below_minimum" in payload["reason_codes"]
+    assert fragment["metrics"]["speed_zones"]["status"] == "suppressed"
+    assert fragment["metrics"]["speed_zones"]["walk_m"] is None
+    assert fragment["metrics"]["movement_heatmap"]["status"] == "suppressed"
+
+    # The distance insight card must come from the full-coverage player.
+    movement_cards = [card for card in report["insight_cards"] if card["type"] == "movement"]
+    assert movement_cards and movement_cards[0]["evidence"]["global_player_id"] == 1
+
+
+def test_unknown_coverage_withholds_gated_metrics() -> None:
+    manifest = {
+        "alignment": {"aligned_frames": 1800},
+        "settings": {"identity": {"fps": 30.0}},
+        "distance_quality": {"calibration_gate_passed": True},
+        "projection_support": {"exact_pct": 94.0},
+        "production_readiness": {"passes": True},
+    }
+    players = [
+        {
+            "global_player_id": 3,
+            "team_id": "team_a",
+            "is_core_player": True,
+            "distance_m": 500.0,
+        }
+    ]
+
+    report = build_post_game_report(manifest, players)
+
+    payload = report["players"][0]["metrics"]["distance"]
+    assert payload["status"] == "suppressed"
+    assert payload["value"] is None
+    assert "coverage_unknown" in payload["reason_codes"]
+    assert report["players"][0]["coverage"]["coverage_pct"] is None
+
+
+def test_insufficient_sustained_windows_withhold_player_speed() -> None:
+    payload = _game4_like_players()
+    for row in payload["players"]:
+        if str(row.get("team_id")) in {"team_a", "team_b"}:
+            row["sustained_top_speed_mps"] = 5.2
+            row["sustained_top_speed_raw_mps"] = 5.2
+            row["sustained_speed_valid_window_s"] = 12.0
+            row["top_speed_capped"] = False
+            row["observed_time_s"] = 72.9
+    payload["players"][0]["sustained_speed_valid_window_s"] = 2.0
+
+    report = build_post_game_report(
+        _game4_like_manifest(), payload, _game4_like_analytics(), _visuals()
+    )
+
+    thin = report["players"][0]["metrics"]["sustained_top_speed"]
+    assert thin["status"] == "suppressed"
+    assert "sustained_windows_insufficient" in thin["reason_codes"]
+    solid = report["players"][1]["metrics"]["sustained_top_speed"]
+    assert solid["status"] == "directional"
+    assert solid["value"] == 5.2

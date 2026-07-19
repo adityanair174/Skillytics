@@ -15,7 +15,15 @@ from .team_detection import TEAM_ANALYTICS_IDS, color_for_player_assignment
 
 # Leaderboards are a product surface for PLAYERS: rows must belong to a
 # trusted team identity and carry enough truly-observed time to rank fairly
-# against fully-tracked players.
+# against fully-tracked players. Gates are a share of the analyzed period so
+# a 31-second fragment cannot rank in a 60-minute match; the absolute-seconds
+# threshold survives only as a fallback when the analyzed duration is unknown.
+LEADERBOARD_COVERAGE_GATE_PCT = {
+    "distance": 70.0,
+    "work_rate": 60.0,
+    "speed": 40.0,
+    "speed_zones": 70.0,
+}
 MIN_RATE_DURATION_S = 30.0
 
 PITCH_BG = (30, 36, 32)
@@ -556,6 +564,26 @@ def _coverage_time_s(row: Dict[str, Any]) -> float:
     return float(row.get("duration_s", 0.0) or 0.0)
 
 
+def _rows_passing_coverage_gate(
+    rows: Sequence[Dict[str, Any]],
+    analyzed_duration_s: float | None,
+    gate_pct: float,
+) -> List[Dict[str, Any]]:
+    if analyzed_duration_s is not None and analyzed_duration_s > 0:
+        return [
+            row
+            for row in rows
+            if 100.0 * _coverage_time_s(row) / analyzed_duration_s >= gate_pct
+        ]
+    return [row for row in rows if _coverage_time_s(row) >= MIN_RATE_DURATION_S]
+
+
+def _coverage_gate_label(analyzed_duration_s: float | None, gate_pct: float) -> str:
+    if analyzed_duration_s is not None and analyzed_duration_s > 0:
+        return f">={gate_pct:.0f}% coverage"
+    return f">={MIN_RATE_DURATION_S:.0f}s observed"
+
+
 def _excluded_identity_counts(rows: Sequence[Dict[str, Any]]) -> Dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
@@ -587,6 +615,7 @@ def export_analytics_visuals(
     game_analytics: Dict[str, Any] | None = None,
     ball_timeline: Sequence[Dict[str, Any]] | None = None,
     max_player_heatmaps: int = 6,
+    analyzed_duration_s: float | None = None,
 ) -> Dict[str, Any]:
     out_dir = output_dir / "analytics_visuals"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -646,10 +675,15 @@ def export_analytics_visuals(
     trusted_rows = _trusted_metric_rows(metrics_rows)
     excluded_counts = _excluded_identity_counts(metrics_rows)
     excluded_total = sum(excluded_counts.values())
-    charted_rows = [row for row in trusted_rows if _coverage_time_s(row) >= MIN_RATE_DURATION_S]
-    low_coverage_total = len(trusted_rows) - len(charted_rows)
+    distance_rows = _rows_passing_coverage_gate(
+        trusted_rows, analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["distance"]
+    )
+    low_coverage_total = len(trusted_rows) - len(distance_rows)
+    distance_gate_label = _coverage_gate_label(
+        analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["distance"]
+    )
     trust_subtitle = (
-        f"Team players tracked >={MIN_RATE_DURATION_S:.0f}s - "
+        f"Team players {distance_gate_label} - "
         f"{excluded_total} untrusted identities hidden (refs/keepers/unassigned)"
         + (f", {low_coverage_total} low-coverage" if low_coverage_total else "")
     )
@@ -657,7 +691,7 @@ def export_analytics_visuals(
     distance_path = out_dir / "distance_leaderboard.png"
     _write_bar_chart(
         distance_path,
-        charted_rows,
+        distance_rows,
         title="Distance Leaderboard",
         value_key="distance_m",
         unit="m",
@@ -666,22 +700,44 @@ def export_analytics_visuals(
     )
     files["distance_leaderboard_png"] = str(distance_path)
 
-    has_sustained = any("sustained_top_speed_mps" in row for row in charted_rows)
+    speed_rows = _rows_passing_coverage_gate(
+        trusted_rows, analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["speed"]
+    )
+    has_sustained = any("sustained_top_speed_mps" in row for row in speed_rows)
+    if has_sustained:
+        # A capped sustained value is a recorded event, never a chartable
+        # performance number.
+        speed_rows = [row for row in speed_rows if row.get("top_speed_capped") is not True]
     speed_key = "sustained_top_speed_mps" if has_sustained else "max_speed_mps"
     speed_title = "Top Speed (1s sustained)" if has_sustained else "Max Speed Leaderboard"
+    speed_gate_label = _coverage_gate_label(
+        analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["speed"]
+    )
     speed_path = out_dir / "max_speed_leaderboard.png"
     _write_bar_chart(
         speed_path,
-        charted_rows,
+        speed_rows,
         title=speed_title,
         value_key=speed_key,
         unit="m/s",
         metrics_by_gid=metrics_by_gid,
-        subtitle=trust_subtitle,
+        subtitle=(
+            f"Team players {speed_gate_label}, capped values withheld - "
+            f"{excluded_total} untrusted identities hidden"
+        ),
     )
     files["max_speed_leaderboard_png"] = str(speed_path)
 
-    rate_rows = [row for row in charted_rows if row.get("distance_per_min_m") is not None]
+    rate_rows = [
+        row
+        for row in _rows_passing_coverage_gate(
+            trusted_rows, analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["work_rate"]
+        )
+        if row.get("distance_per_min_m") is not None
+    ]
+    rate_gate_label = _coverage_gate_label(
+        analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["work_rate"]
+    )
     work_rate_path = out_dir / "work_rate_leaderboard.png"
     _write_bar_chart(
         work_rate_path,
@@ -690,12 +746,15 @@ def export_analytics_visuals(
         value_key="distance_per_min_m",
         unit="m/min",
         metrics_by_gid=metrics_by_gid,
-        subtitle=f"Distance per observed minute - players tracked >={MIN_RATE_DURATION_S:.0f}s only",
+        subtitle=f"Distance per observed minute - players {rate_gate_label} only",
     )
     files["work_rate_leaderboard_png"] = str(work_rate_path)
 
+    zone_rows = _rows_passing_coverage_gate(
+        trusted_rows, analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["speed_zones"]
+    )
     zones_path = out_dir / "speed_zone_split.png"
-    _write_speed_zone_chart(zones_path, charted_rows, metrics_by_gid=metrics_by_gid)
+    _write_speed_zone_chart(zones_path, zone_rows, metrics_by_gid=metrics_by_gid)
     files["speed_zone_split_png"] = str(zones_path)
 
     possession_path = out_dir / "possession_summary.png"
@@ -748,12 +807,19 @@ def export_analytics_visuals(
     summary = {
         "player_count": int(len(metrics_rows)),
         "trusted_player_count": int(len(trusted_rows)),
-        "charted_player_count": int(len(charted_rows)),
+        "charted_player_count": int(len(distance_rows)),
+        "coverage_gates": {
+            "analyzed_duration_s": analyzed_duration_s,
+            "gates_pct": dict(LEADERBOARD_COVERAGE_GATE_PCT),
+            "fallback_min_observed_s": (
+                None if analyzed_duration_s else MIN_RATE_DURATION_S
+            ),
+        },
         "excluded_identity_counts": excluded_counts,
         "trusted_position_count": int(len(all_points)),
         "team_position_counts": {team: int(count) for team, count in sorted(team_counts.items())},
-        "distance_leaderboard": _leaderboard(charted_rows, "distance_m"),
-        "max_speed_leaderboard": _leaderboard(charted_rows, speed_key),
+        "distance_leaderboard": _leaderboard(distance_rows, "distance_m"),
+        "max_speed_leaderboard": _leaderboard(speed_rows, speed_key),
         "work_rate_leaderboard": _leaderboard(rate_rows, "distance_per_min_m"),
         "game_analytics_summary": dict((game_analytics or {}).get("summary") or {}),
         "game_analytics_quality": dict((game_analytics or {}).get("quality") or {}),
