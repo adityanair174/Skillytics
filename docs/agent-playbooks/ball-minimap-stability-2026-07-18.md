@@ -214,6 +214,24 @@ Metric reports:
   --output /Users/adityanair/Dev/skillytics/output/game4_90s_ball_minimap_stability_v1/ball_minimap_stability_metrics.json
 ```
 
+Attach a newly generated, display-ready ball timeline to an already validated
+product run without rerunning detection, ReID, projection, metrics, or analytics:
+
+```bash
+PYTHONPATH=product_pipeline/src \
+/Users/adityanair/Dev/skillytics/.vision/bin/python \
+  -m product_pipeline.attach_ball_display_to_run \
+  --run-dir /abs/path/output/validated_reid_run \
+  --ball-display-timeline /abs/path/output/ball_staging/ball_timeline_display.json \
+  --output-dir /abs/path/output/ball_staging/reid_attachment \
+  --suffix phase2i_ball
+```
+
+The command reconstructs the saved run's recorded player bridge and zero-lag
+render smoothing, then writes suffixed minimap, review-combo, and provenance
+manifest artifacts. It refuses to overwrite an existing attachment or the
+validated run's canonical videos.
+
 ## Review Artifacts
 
 QF1:
