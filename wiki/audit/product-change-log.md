@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-07-05
+updated: 2026-07-20
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -21,6 +21,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-07-20] post-game-report-trust-contract | Trustworthy player metrics and the post-game report contract 0.3.0
+
+- change_type: `product`
+- summary: Turned the post-game report from a manual CLI artifact into a per-run product contract with a full metric lifecycle: compute -> validate coverage -> apply metric-specific gate -> attach evidence/reason -> render or withhold. Player metrics gained trust-aware computation (1s chord-window sustained top speed, robust accel/decel effort counts from trusted windows only, work rate m/min, two-stage position smoothing). The report applies per-player, per-metric coverage gates as a share of the analyzed period (heatmap 40%, distance/speed-zones 70%, work rate/efforts 60%, sustained speed 40% plus >=5s fully-observed windows), replacing fixed 30-second thresholds so short fragments can never rank in a long match; leaderboard charts apply the same gates. Cap policy: a value that hits a report cap is withheld everywhere and recorded as an event, never displayed; acceleration magnitudes are never user-facing (test-enforced). The 0.3.0 contract separates metric status (`available`/`directional`/`withheld`) from report visibility (`report_scope.visibility`: operator_preview -> player_private -> shareable), adds plain-language `user_message` on withheld metrics alongside operator `reason_codes`, and gives effort counts their observation basis (observed time, per-10-min rate). `run_game` writes `post_game_report.json` every run, registers it in the manifest, and the e2e smoke asserts the contract; the report V2 web app renders the per-player states and accepts legacy 0.1-0.2 JSONs. Test hygiene: `tests/conftest.py` pins the package under test to the checkout (64 files previously depended on import order) and pretrain-weight resolution tests are hermetic. Validated on game4 (90s, metricsfix run) and the tiny-video e2e; full suite 303 passing. Range also carries the keeper-slot team continuity, zero-lag minimap smoothing, geometry-link identity recovery, and territory/player portrait exporters merged via the player-metrics line.
+- affected_areas: [[wiki/current-state]], [[wiki/core/outputs-and-data-contract]], [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [distance_metrics.py](../../product_pipeline/src/product_pipeline/distance_metrics.py), [analytics_visuals.py](../../product_pipeline/src/product_pipeline/analytics_visuals.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [test_post_game_report.py](../../product_pipeline/tests/test_post_game_report.py), [test_e2e_smoke.py](../../product_pipeline/tests/test_e2e_smoke.py), [conftest.py](../../product_pipeline/tests/conftest.py), [post-game-analytics-v2.md](../../docs/product/post-game-analytics-v2.md), [post_game_report_v2 web app](../../product_pipeline/web/post_game_report_v2/README.md), [game4_90s_metrics_trust_fix_v1](../../brain/sources/pipeline-runs/game4_90s_metrics_trust_fix_v1.md)
 
 ## [2026-07-05] team-aware-product-render | Seeded team IDs, ReID association, and production minimap contract
 
