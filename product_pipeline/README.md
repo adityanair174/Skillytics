@@ -66,6 +66,13 @@ Large non-runtime assets are intentionally split away from the repo workspace:
 
 The helper scripts that still need those heavier assets now auto-resolve them from that Desktop archive. Use `FOOTY_VIDEOS_ADI_ROOT`, `SKILLYTICS_TEST_VIDEO_ROOT`, or `SKILLYTICS_BALL_TRAINING_ROOT` only when you want to override the default external root.
 
+Known test-environment dependency: `tests/test_wiki_audit_verify.py::test_repo_wiki_audit_contract`
+verifies that wiki catalog pages' `artifact_paths` exist on disk. Those paths
+include untracked local artifacts (`models/*.pth`, `data/finetune/...`,
+`data_output/...`) that exist only in the main checkout, so this test fails
+inside isolated git worktrees by design — it is not a regression. It passes in
+the main checkout where the artifacts live.
+
 ## Seeded Team Identification
 
 The canonical team-identification path is now seeded and match-local.

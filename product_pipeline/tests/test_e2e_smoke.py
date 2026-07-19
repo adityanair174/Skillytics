@@ -108,6 +108,28 @@ def test_e2e_smoke(tmp_path: Path) -> None:
     assert (out_dir / "global_overlay.mp4").stat().st_size > 0
     assert (out_dir / "field_map_overlay.mp4").stat().st_size > 0
     assert (out_dir / "field_map_overlay_debug.mp4").stat().st_size > 0
+
+    # The consumer report is part of every run, and its trust contract holds:
+    # operator-preview visibility, availability vocabulary, capped values
+    # withheld, and every withheld player metric explained in plain language.
+    report_path = out_dir / "post_game_report.json"
+    assert report_path.exists()
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert manifest["post_game_report"]["path"] == "post_game_report.json"
+    assert manifest["post_game_report"]["schema_version"] == report["schema_version"]
+    assert report["report_scope"]["visibility"] == "operator_preview"
+    assert report["report_scope"]["sharing_allowed"] is False
+    for entry in report["metric_eligibility"].values():
+        assert entry["status"] in {"available", "directional", "withheld"}
+    for player in report["players"]:
+        speed = player["metrics"]["sustained_top_speed"]
+        if player["quality"]["top_speed_capped"]:
+            assert speed["value"] is None
+        for key in ("distance", "work_rate", "sustained_top_speed"):
+            payload = player["metrics"][key]
+            if payload["status"] == "withheld":
+                assert payload["value"] is None
+                assert payload["reason_codes"]
     assert manifest["outputs"]["field_map_timeline_json"].endswith("field_map_timeline.json")
     assert manifest["outputs"]["field_map_timeline_polished_json"].endswith("field_map_timeline_polished.json")
     assert manifest["outputs"]["field_map_overlay_mp4"].endswith("field_map_overlay.mp4")
