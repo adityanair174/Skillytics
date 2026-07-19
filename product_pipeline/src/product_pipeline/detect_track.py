@@ -82,8 +82,11 @@ class VideoDetectorTracker:
         self._class_ids = class_ids
 
     @staticmethod
-    def _resolve_local_pretrain_weights(model_key: str) -> Path | None:
-        repo_root = Path(__file__).resolve().parents[3]
+    def _resolve_local_pretrain_weights(
+        model_key: str, repo_root: Path | None = None
+    ) -> Path | None:
+        if repo_root is None:
+            repo_root = Path(__file__).resolve().parents[3]
         candidates_by_model = {
             "rfdetr-large": ["rf-detr-large-2026.pth", "rf-detr-large.pth"],
             "rfdetr-base": ["rf-detr-base-2026.pth", "rf-detr-base.pth"],
