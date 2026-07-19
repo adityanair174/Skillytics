@@ -1,0 +1,794 @@
+from __future__ import annotations
+
+import argparse
+import json
+from collections import Counter
+from pathlib import Path
+from typing import Any, Dict, Mapping, Sequence
+
+
+REPORT_VERSION = "post_game_report_v2"
+SCHEMA_VERSION = "post_game_report/0.1.0"
+GATE_POLICY_VERSION = "post_game_report_gates/0.1.0"
+INSIGHT_POLICY_VERSION = "post_game_report_insights/0.1.0"
+COMPETITIVE_TEAM_IDS = {"team_a", "team_b"}
+MIN_PUBLISH_EXACT_PROJECTION_PCT = 80.0
+MIN_TOUCH_TEAM_LABEL_COVERAGE_PCT = 80.0
+MIN_POSSESSION_BALL_COVERAGE_PCT = 50.0
+
+
+REASON_MESSAGES = {
+    "analytics_confidence_unverified": (
+        "The analytics confidence state was not explicitly verified."
+    ),
+    "analytics_low_confidence": "Ball-derived analytics were marked low confidence for this run.",
+    "analytics_unavailable": "Ball-derived analytics were not available for this run.",
+    "calibration_gate_failed": "The field calibration quality gate did not pass.",
+    "confirmed_players_unavailable": "No confirmed core outfield players were available.",
+    "distance_speed_clamps_present": "Some movement steps hit the configured speed clamp.",
+    "distance_unavailable": "Confirmed players do not have distance estimates.",
+    "heatmap_unavailable": "A trusted-position heatmap was not available.",
+    "no_pass_events": "No verified pass attempts were available.",
+    "no_touch_events": "No verified touch events were available.",
+    "possession_coverage_insufficient": (
+        "Too little ball time was assigned to confirmed teams for a representative "
+        "possession split."
+    ),
+    "production_readiness_failed": (
+        "Player continuity did not pass the run's production-readiness gate."
+    ),
+    "projection_support_incomplete": (
+        "Exact field projection coverage is below the consumer publishing threshold."
+    ),
+    "speed_cap_saturation": "At least one reported peak speed reached the configured hard cap.",
+    "speed_zones_unavailable": "Confirmed players do not have speed-zone distances.",
+    "sustained_speed_unavailable": (
+        "A robust sustained-speed statistic cannot be derived from aggregate peak-speed "
+        "values alone."
+    ),
+    "team_stats_suppressed": "The analytics pipeline suppressed team statistics for this run.",
+    "team_stats_unavailable": "Two-team statistics were not available.",
+    "touch_team_labels_incomplete": "Too many touch events are missing a confirmed team label.",
+    "trusted_positions_unavailable": "No trusted field-position samples were available.",
+    "unknown_team_passes": "Some pass candidates could not be assigned to confirmed teams.",
+}
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _integer(value: Any) -> int | None:
+    numeric = _number(value)
+    return int(numeric) if numeric is not None else None
+
+
+def _first_number(*values: Any) -> float | None:
+    for value in values:
+        numeric = _number(value)
+        if numeric is not None:
+            return numeric
+    return None
+
+
+def _eligibility(status: str, *reason_codes: str) -> Dict[str, Any]:
+    if status not in {"publish", "directional", "suppressed"}:
+        raise ValueError(f"Unsupported eligibility status: {status}")
+    codes = list(dict.fromkeys(reason_codes))
+    if codes:
+        explanation = " ".join(REASON_MESSAGES[code] for code in codes)
+    elif status == "publish":
+        explanation = "This metric passed the available consumer-quality gates."
+    elif status == "directional":
+        explanation = "This metric is useful as a directional estimate, not an exact claim."
+    else:
+        explanation = "This metric is unavailable for responsible consumer display."
+    return {
+        "status": status,
+        "reason_codes": codes,
+        "explanation": explanation,
+    }
+
+
+def _player_rows(player_metrics: Any) -> list[Dict[str, Any]]:
+    rows: Any = player_metrics
+    if isinstance(player_metrics, Mapping):
+        for key in ("players", "player_metrics", "rows"):
+            candidate = player_metrics.get(key)
+            if isinstance(candidate, Sequence) and not isinstance(candidate, (str, bytes)):
+                rows = candidate
+                break
+        else:
+            if player_metrics and all(
+                isinstance(value, Mapping) for value in player_metrics.values()
+            ):
+                rows = list(player_metrics.values())
+            else:
+                rows = []
+    if not isinstance(rows, Sequence) or isinstance(rows, (str, bytes)):
+        return []
+    return [dict(row) for row in rows if isinstance(row, Mapping)]
+
+
+def _confirmed_player(row: Mapping[str, Any]) -> bool:
+    return (
+        row.get("global_player_id") is not None
+        and row.get("is_core_player") is True
+        and str(row.get("team_id")) in COMPETITIVE_TEAM_IDS
+    )
+
+
+def _excluded_player_reasons(rows: Sequence[Mapping[str, Any]]) -> Dict[str, int]:
+    counts: Counter[str] = Counter()
+    for row in rows:
+        if row.get("global_player_id") is None:
+            counts["missing_player_id"] += 1
+        elif str(row.get("team_id")) not in COMPETITIVE_TEAM_IDS:
+            counts["non_competitive_or_unassigned_role"] += 1
+        elif row.get("is_core_player") is not True:
+            counts["not_confirmed_core_player"] += 1
+    return dict(sorted(counts.items()))
+
+
+def _touch_label_coverage_pct(game_analytics: Mapping[str, Any] | None) -> float | None:
+    if not game_analytics:
+        return None
+    quality = game_analytics.get("quality") or {}
+    touches = _number(quality.get("touch_events_count"))
+    labeled = _number(quality.get("labeled_touch_events_count"))
+    if touches is None or labeled is None or touches <= 0:
+        return None
+    return 100.0 * labeled / touches
+
+
+def _possession_ball_coverage_pct(game_analytics: Mapping[str, Any] | None) -> float | None:
+    if not game_analytics:
+        return None
+    summary = game_analytics.get("summary") or {}
+    ball_frames = _number(summary.get("ball_detected_frames"))
+    team_stats = game_analytics.get("team_stats") or game_analytics.get("team_stats_raw") or {}
+    team_frames = sum(
+        _number(stats.get("possession_frames")) or 0.0
+        for stats in team_stats.values()
+        if isinstance(stats, Mapping)
+    )
+    if ball_frames is None or ball_frames <= 0:
+        return None
+    return 100.0 * team_frames / ball_frames
+
+
+def _match_metadata(run_manifest: Mapping[str, Any]) -> Dict[str, Any]:
+    alignment = run_manifest.get("alignment") or {}
+    settings = run_manifest.get("settings") or {}
+    identity_settings = settings.get("identity") or {}
+    runtime_args = (run_manifest.get("runtime") or {}).get("args") or {}
+    aligned_frames = _integer(alignment.get("aligned_frames"))
+    fps = _first_number(
+        run_manifest.get("fps"),
+        settings.get("fps"),
+        identity_settings.get("fps"),
+        (run_manifest.get("overlay") or {}).get("fps"),
+    )
+    duration_s = aligned_frames / fps if aligned_frames is not None and fps and fps > 0 else None
+    match_id = run_manifest.get("match_id") or run_manifest.get("run_id")
+    output_dir = runtime_args.get("output_dir")
+    if match_id is None and output_dir:
+        match_id = str(output_dir).rstrip("/").rsplit("/", 1)[-1]
+    return {
+        "match_id": match_id,
+        "label": run_manifest.get("match_label") or match_id,
+        "created_at_utc": run_manifest.get("created_at_utc"),
+        "aligned_frames": aligned_frames,
+        "fps": fps,
+        "analyzed_duration_s": duration_s,
+        "field": dict(run_manifest.get("field") or {}),
+    }
+
+
+def _metric_eligibility(
+    run_manifest: Mapping[str, Any],
+    confirmed_rows: Sequence[Mapping[str, Any]],
+    game_analytics: Mapping[str, Any] | None,
+    analytics_visuals_manifest: Mapping[str, Any] | None,
+) -> Dict[str, Dict[str, Any]]:
+    production_ready = (run_manifest.get("production_readiness") or {}).get("passes") is True
+    distance_quality = run_manifest.get("distance_quality") or {}
+    calibration_passed = distance_quality.get("calibration_gate_passed") is True
+    projection = run_manifest.get("projection_support") or {}
+    exact_pct = _number(projection.get("exact_pct"))
+    clamp_events = _integer(distance_quality.get("distance_clamp_events_total")) or 0
+
+    visual_summary = (analytics_visuals_manifest or {}).get("summary") or {}
+    visual_files = (analytics_visuals_manifest or {}).get("files") or {}
+    trusted_positions = _integer(visual_summary.get("trusted_position_count")) or 0
+    heatmap_available = bool(visual_files.get("all_players_heatmap_png"))
+
+    movement_reasons: list[str] = []
+    if not confirmed_rows:
+        movement_reasons.append("confirmed_players_unavailable")
+    if not heatmap_available:
+        movement_reasons.append("heatmap_unavailable")
+    if trusted_positions <= 0:
+        movement_reasons.append("trusted_positions_unavailable")
+    if not calibration_passed:
+        movement_reasons.append("calibration_gate_failed")
+    if movement_reasons:
+        movement = _eligibility("suppressed", *movement_reasons)
+    else:
+        directional_reasons: list[str] = []
+        if not production_ready:
+            directional_reasons.append("production_readiness_failed")
+        if exact_pct is None or exact_pct < MIN_PUBLISH_EXACT_PROJECTION_PCT:
+            directional_reasons.append("projection_support_incomplete")
+        movement = _eligibility(
+            "directional" if directional_reasons else "publish", *directional_reasons
+        )
+
+    has_distance = any(_number(row.get("distance_m")) is not None for row in confirmed_rows)
+    distance_reasons: list[str] = []
+    if not confirmed_rows:
+        distance_reasons.append("confirmed_players_unavailable")
+    if not has_distance:
+        distance_reasons.append("distance_unavailable")
+    if not calibration_passed:
+        distance_reasons.append("calibration_gate_failed")
+    if distance_reasons:
+        distance = _eligibility("suppressed", *distance_reasons)
+    else:
+        directional_reasons = []
+        if not production_ready:
+            directional_reasons.append("production_readiness_failed")
+        if exact_pct is None or exact_pct < MIN_PUBLISH_EXACT_PROJECTION_PCT:
+            directional_reasons.append("projection_support_incomplete")
+        if clamp_events > 0:
+            directional_reasons.append("distance_speed_clamps_present")
+        distance = _eligibility(
+            "directional" if directional_reasons else "publish", *directional_reasons
+        )
+
+    cap_mps = _number((run_manifest.get("settings") or {}).get("max_speed_mps"))
+    raw_peaks = [
+        value
+        for value in (_number(row.get("max_speed_mps")) for row in confirmed_rows)
+        if value is not None
+    ]
+    cap_saturated = bool(
+        cap_mps is not None and any(value >= cap_mps - 1e-6 for value in raw_peaks)
+    )
+    robust_speed_available = any(
+        _first_number(
+            row.get("sustained_speed_p95_mps"),
+            row.get("speed_p95_mps"),
+            row.get("p95_speed_mps"),
+        )
+        is not None
+        for row in confirmed_rows
+    )
+    speed_reasons: list[str] = []
+    if not robust_speed_available:
+        speed_reasons.append("sustained_speed_unavailable")
+    if not calibration_passed:
+        speed_reasons.append("calibration_gate_failed")
+    if cap_saturated:
+        speed_reasons.append("speed_cap_saturation")
+    if clamp_events > 0:
+        speed_reasons.append("distance_speed_clamps_present")
+    if not confirmed_rows:
+        speed_reasons.append("confirmed_players_unavailable")
+    if speed_reasons:
+        sustained_speed = _eligibility("suppressed", *speed_reasons)
+    else:
+        directional_reasons = []
+        if not production_ready:
+            directional_reasons.append("production_readiness_failed")
+        if exact_pct is None or exact_pct < MIN_PUBLISH_EXACT_PROJECTION_PCT:
+            directional_reasons.append("projection_support_incomplete")
+        sustained_speed = _eligibility(
+            "directional" if directional_reasons else "publish", *directional_reasons
+        )
+
+    zone_keys = ("walk_distance_m", "jog_distance_m", "run_distance_m", "sprint_distance_m")
+    zones_available = any(
+        any(_number(row.get(key)) is not None for key in zone_keys)
+        for row in confirmed_rows
+    )
+    if not zones_available:
+        speed_zones = _eligibility("suppressed", "speed_zones_unavailable")
+    elif distance["status"] == "suppressed":
+        speed_zones = _eligibility("suppressed", *distance["reason_codes"])
+    elif distance["status"] == "directional":
+        speed_zones = _eligibility("directional", *distance["reason_codes"])
+    else:
+        speed_zones = _eligibility("publish")
+
+    if not game_analytics:
+        possession = _eligibility("suppressed", "analytics_unavailable")
+        touches = _eligibility("suppressed", "analytics_unavailable")
+        passing = _eligibility("suppressed", "analytics_unavailable")
+    else:
+        quality = game_analytics.get("quality") or {}
+        summary = game_analytics.get("summary") or {}
+        low_confidence = quality.get("low_confidence", summary.get("low_confidence"))
+        team_stats = game_analytics.get("team_stats") or {}
+        team_stats_suppressed = quality.get("team_stats_suppressed") is True
+        total_touches = _integer(summary.get("total_touches"))
+        total_passes = _integer(summary.get("total_passes"))
+        unknown_passes = _integer(summary.get("unknown_team_passes")) or 0
+        label_coverage = _touch_label_coverage_pct(game_analytics)
+        possession_coverage = _possession_ball_coverage_pct(game_analytics)
+
+        common_reasons: list[str] = []
+        if low_confidence is True:
+            common_reasons.append("analytics_low_confidence")
+        elif low_confidence is not False:
+            common_reasons.append("analytics_confidence_unverified")
+        if team_stats_suppressed:
+            common_reasons.append("team_stats_suppressed")
+        if total_touches is None or total_touches <= 0:
+            common_reasons.append("no_touch_events")
+        if label_coverage is None or label_coverage < MIN_TOUCH_TEAM_LABEL_COVERAGE_PCT:
+            common_reasons.append("touch_team_labels_incomplete")
+
+        touch_reasons = list(common_reasons)
+        touches = (
+            _eligibility("suppressed", *touch_reasons)
+            if touch_reasons
+            else _eligibility("publish")
+        )
+
+        possession_reasons = list(common_reasons)
+        if len(team_stats) < 2:
+            possession_reasons.append("team_stats_unavailable")
+        if possession_coverage is None or possession_coverage < MIN_POSSESSION_BALL_COVERAGE_PCT:
+            possession_reasons.append("possession_coverage_insufficient")
+        possession = (
+            _eligibility("suppressed", *possession_reasons)
+            if possession_reasons
+            else _eligibility("publish")
+        )
+
+        passing_reasons = list(common_reasons)
+        if total_passes is None or total_passes <= 0:
+            passing_reasons.append("no_pass_events")
+        if unknown_passes > 0:
+            passing_reasons.append("unknown_team_passes")
+        passing = (
+            _eligibility("suppressed", *passing_reasons)
+            if passing_reasons
+            else _eligibility("publish")
+        )
+
+    return {
+        "movement_heatmap": movement,
+        "distance": distance,
+        "sustained_speed": sustained_speed,
+        "speed_zones": speed_zones,
+        "touches": touches,
+        "possession": possession,
+        "passing": passing,
+    }
+
+
+def _metric_payload(
+    value: float | None,
+    unit: str,
+    eligibility: Mapping[str, Any],
+) -> Dict[str, Any]:
+    return {
+        "status": eligibility["status"],
+        "value": value if eligibility["status"] != "suppressed" else None,
+        "unit": unit,
+    }
+
+
+def _player_summaries(
+    rows: Sequence[Mapping[str, Any]],
+    eligibility: Mapping[str, Mapping[str, Any]],
+    analytics_visuals_manifest: Mapping[str, Any] | None,
+) -> list[Dict[str, Any]]:
+    visual_files = (analytics_visuals_manifest or {}).get("files") or {}
+    summaries: list[Dict[str, Any]] = []
+    for row in sorted(rows, key=lambda item: int(item["global_player_id"])):
+        gid = int(row["global_player_id"])
+        attempts = _integer(row.get("passes_attempted"))
+        completed = _integer(row.get("passes_completed"))
+        if eligibility["passing"]["status"] == "suppressed":
+            attempts_out = None
+            completed_out = None
+            accuracy_pct = None
+        else:
+            attempts_out = attempts
+            completed_out = completed
+            if attempts is None or attempts <= 0:
+                accuracy_pct = None
+            else:
+                accuracy_pct = _number(row.get("pass_accuracy_pct"))
+                if accuracy_pct is None and completed is not None:
+                    accuracy_pct = 100.0 * completed / attempts
+
+        sustained_speed = _first_number(
+            row.get("sustained_speed_p95_mps"),
+            row.get("speed_p95_mps"),
+            row.get("p95_speed_mps"),
+        )
+        zones = {
+            "walk_m": _number(row.get("walk_distance_m")),
+            "jog_m": _number(row.get("jog_distance_m")),
+            "run_m": _number(row.get("run_distance_m")),
+            "sprint_m": _number(row.get("sprint_distance_m")),
+        }
+        if eligibility["speed_zones"]["status"] == "suppressed":
+            zones = {key: None for key in zones}
+
+        summaries.append(
+            {
+                "global_player_id": gid,
+                "display_label": (
+                    row.get("display_name") or row.get("player_name") or f"Player G:{gid}"
+                ),
+                "team_id": row.get("team_id"),
+                "confirmed": True,
+                "coverage": {
+                    "frames_seen": _integer(row.get("frames_seen")),
+                    "tracked_duration_s": _number(row.get("duration_s")),
+                    "camera_support": row.get("camera_support"),
+                },
+                "metrics": {
+                    "distance": _metric_payload(
+                        _number(row.get("distance_m")), "m", eligibility["distance"]
+                    ),
+                    "sustained_speed_p95": _metric_payload(
+                        sustained_speed, "m/s", eligibility["sustained_speed"]
+                    ),
+                    "speed_zones": {
+                        "status": eligibility["speed_zones"]["status"],
+                        **zones,
+                    },
+                    "touches": _metric_payload(
+                        _number(row.get("touches")), "count", eligibility["touches"]
+                    ),
+                    "possession_time": _metric_payload(
+                        _number(row.get("possession_time_s")), "s", eligibility["possession"]
+                    ),
+                    "passing": {
+                        "status": eligibility["passing"]["status"],
+                        "attempts": attempts_out,
+                        "completed": completed_out,
+                        "accuracy_pct": accuracy_pct,
+                    },
+                },
+                "artifacts": {
+                    "heatmap": visual_files.get(f"player_{gid}_heatmap_png"),
+                },
+            }
+        )
+    return summaries
+
+
+def _insight_cards(
+    player_summaries: Sequence[Mapping[str, Any]],
+    eligibility: Mapping[str, Mapping[str, Any]],
+    data_quality: Mapping[str, Any],
+    game_analytics: Mapping[str, Any] | None,
+) -> list[Dict[str, Any]]:
+    cards: list[Dict[str, Any]] = []
+    distance_status = eligibility["distance"]["status"]
+    distance_players = [
+        player
+        for player in player_summaries
+        if _number((player.get("metrics") or {}).get("distance", {}).get("value")) is not None
+    ]
+    if distance_players and distance_status == "publish":
+        leader = max(
+            distance_players,
+            key=lambda player: float(player["metrics"]["distance"]["value"]),
+        )
+        cards.append(
+            {
+                "id": "tracked_movement_leader",
+                "type": "movement",
+                "status": "publish",
+                "title": "Highest tracked movement",
+                "summary": (
+                    f"{leader['display_label']} recorded "
+                    f"{leader['metrics']['distance']['value']:.1f} m of tracked movement."
+                ),
+                "observation": (
+                    f"{leader['display_label']} recorded the highest eligible tracked movement "
+                    "in this report."
+                ),
+                "why_it_matters": (
+                    "Movement load is useful only when interpreted against role, minutes observed, "
+                    "and the player's own comparable-match baseline."
+                ),
+                "recommendation": (
+                    "Compare this workload with the player's role and personal full-match baseline "
+                    "before changing training load."
+                ),
+                "action": (
+                    "Review the player's role and minutes observed before deciding whether this "
+                    "movement total needs any response."
+                ),
+                "confidence": {"status": "publish", "score": 1.0},
+                "evidence": {
+                    "global_player_id": leader["global_player_id"],
+                    "distance_m": leader["metrics"]["distance"]["value"],
+                },
+            }
+        )
+    elif eligibility["movement_heatmap"]["status"] == "directional":
+        trusted_positions = (data_quality.get("projection") or {}).get("trusted_position_count")
+        cards.append(
+            {
+                "id": "movement_patterns_directional",
+                "type": "movement",
+                "status": "directional",
+                "title": "Movement patterns are directional",
+                "summary": (
+                    "Trusted position samples can show broad movement zones, but continuity "
+                    "is incomplete."
+                ),
+                "observation": (
+                    "Broad movement zones are visible, but continuity is incomplete."
+                ),
+                "why_it_matters": (
+                    "A directional map can focus video review without proving that positioning was "
+                    "good, bad, intentional, or role-appropriate."
+                ),
+                "recommendation": (
+                    "Use the heatmap to discuss role positioning, then verify the pattern against "
+                    "video before changing tactics or workload."
+                ),
+                "action": (
+                    "Review the mapped movement pattern with the player and coach, then agree one "
+                    "next-match cue only if the video confirms the context."
+                ),
+                "confidence": {"status": "directional", "score": 0.65},
+                "evidence": {"trusted_position_count": trusted_positions},
+            }
+        )
+
+    if eligibility["possession"]["status"] == "publish" and game_analytics:
+        team_stats = game_analytics.get("team_stats") or {}
+        if len(team_stats) >= 2:
+            ordered = sorted(
+                team_stats.items(),
+                key=lambda item: _number((item[1] or {}).get("possession_pct")) or 0.0,
+                reverse=True,
+            )
+            leader_team, leader_stats = ordered[0]
+            pct = _number((leader_stats or {}).get("possession_pct"))
+            if pct is not None:
+                cards.append(
+                    {
+                        "id": "possession_balance",
+                        "type": "possession",
+                        "status": "publish",
+                        "title": "Possession balance",
+                        "summary": f"{leader_team} held {pct:.1f}% of verified team possession.",
+                        "observation": (
+                            f"{leader_team} held {pct:.1f}% of verified team possession."
+                        ),
+                        "why_it_matters": (
+                            "Possession balance identifies sequences worth reviewing, but does not "
+                            "explain why the balance occurred."
+                        ),
+                        "recommendation": (
+                            "Review two build-up sequences from each team before choosing a "
+                            "support-angle or pressure cue."
+                        ),
+                        "action": (
+                            "Review two build-up sequences from each team and record one recurring "
+                            "support or pressure pattern."
+                        ),
+                        "confidence": {"status": "publish", "score": 1.0},
+                        "evidence": {"team_id": leader_team, "possession_pct": pct},
+                    }
+                )
+
+    if eligibility["passing"]["status"] == "publish":
+        candidates = [
+            player
+            for player in player_summaries
+            if (_integer(player["metrics"]["passing"].get("attempts")) or 0) > 0
+            and _integer(player["metrics"]["passing"].get("completed")) is not None
+            and _number(player["metrics"]["passing"].get("accuracy_pct")) is not None
+        ]
+        if candidates:
+            passer = max(
+                candidates,
+                key=lambda player: (
+                    float(player["metrics"]["passing"]["accuracy_pct"]),
+                    int(player["metrics"]["passing"]["attempts"]),
+                ),
+            )
+            passing = passer["metrics"]["passing"]
+            cards.append(
+                {
+                    "id": "verified_passing_reference",
+                    "type": "passing",
+                    "status": "publish",
+                    "title": "Verified passing reference",
+                    "summary": (
+                        f"{passer['display_label']} completed {passing['completed']} of "
+                        f"{passing['attempts']} verified attempts ({passing['accuracy_pct']:.1f}%)."
+                    ),
+                    "observation": (
+                        f"{passer['display_label']} completed {passing['completed']} of "
+                        f"{passing['attempts']} verified attempts."
+                    ),
+                    "why_it_matters": (
+                        "Completion rate identifies passes to review, but does not by itself "
+                        "measure decision quality or difficulty."
+                    ),
+                    "recommendation": (
+                        "Review one completed and one incomplete attempt to identify the body "
+                        "shape and passing lane that can be repeated."
+                    ),
+                    "action": (
+                        "Review one completed and one incomplete attempt, then record one "
+                        "repeatable pre-receive or body-shape cue."
+                    ),
+                    "confidence": {"status": "publish", "score": 1.0},
+                    "evidence": {
+                        "global_player_id": passer["global_player_id"],
+                        "attempts": passing["attempts"],
+                        "completed": passing["completed"],
+                        "accuracy_pct": passing["accuracy_pct"],
+                    },
+                }
+            )
+    return cards[:3]
+
+
+def build_post_game_report(
+    run_manifest: Mapping[str, Any],
+    player_metrics: Any,
+    game_analytics: Mapping[str, Any] | None = None,
+    analytics_visuals_manifest: Mapping[str, Any] | None = None,
+) -> Dict[str, Any]:
+    """Build a conservative, versioned consumer contract from saved run artifacts."""
+
+    rows = _player_rows(player_metrics)
+    confirmed_rows = [row for row in rows if _confirmed_player(row)]
+    eligibility = _metric_eligibility(
+        run_manifest,
+        confirmed_rows,
+        game_analytics,
+        analytics_visuals_manifest,
+    )
+    visuals_summary = (analytics_visuals_manifest or {}).get("summary") or {}
+    production = run_manifest.get("production_readiness") or {}
+    projection = run_manifest.get("projection_support") or {}
+    distance_quality = run_manifest.get("distance_quality") or {}
+    analytics_quality = (
+        (game_analytics or {}).get("quality")
+        or run_manifest.get("analytics_quality")
+        or {}
+    )
+
+    statuses = {entry["status"] for entry in eligibility.values()}
+    if production.get("passes") is True and "publish" in statuses:
+        overall_status = "publish"
+    elif statuses.intersection({"publish", "directional"}):
+        overall_status = "directional"
+    else:
+        overall_status = "suppressed"
+
+    warning_sources = [
+        (run_manifest.get("bundle_quality") or {}).get("warnings") or [],
+        distance_quality.get("quality_warnings") or [],
+        analytics_quality.get("warnings") or [],
+        (run_manifest.get("team_identification") or {}).get("warning_flags") or [],
+    ]
+    warnings = list(dict.fromkeys(str(value) for source in warning_sources for value in source))
+    data_quality = {
+        "status": overall_status,
+        "production_ready": production.get("passes") is True,
+        "warnings": warnings,
+        "tracking": {
+            "presence_gate_passed": (production.get("gates") or {}).get("presence"),
+            "max_gap_gate_passed": (production.get("gates") or {}).get("max_gap"),
+            "teleport_gate_passed": (production.get("gates") or {}).get("teleports"),
+            "mean_presence_ratio": _number(production.get("mean_presence_ratio")),
+            "worst_presence_ratio": _number(production.get("worst_presence_ratio")),
+            "longest_gap_frames": _integer(production.get("longest_gap_frames")),
+        },
+        "projection": {
+            "calibration_gate_passed": distance_quality.get("calibration_gate_passed") is True,
+            "exact_pct": _number(projection.get("exact_pct")),
+            "degraded_pct": _number(projection.get("degraded_pct")),
+            "unsupported_pct": _number(projection.get("unsupported_pct")),
+            "low_support_pct": _number(projection.get("low_support_pct")),
+            "clamped_pct": _number(projection.get("clamped_projection_pct")),
+            "trusted_position_count": _integer(visuals_summary.get("trusted_position_count")),
+        },
+        "ball_analytics": {
+            "available": game_analytics is not None,
+            "low_confidence": analytics_quality.get("low_confidence"),
+            "touch_team_label_coverage_pct": _touch_label_coverage_pct(game_analytics),
+            "team_possession_coverage_of_ball_pct": _possession_ball_coverage_pct(game_analytics),
+        },
+    }
+    players = _player_summaries(confirmed_rows, eligibility, analytics_visuals_manifest)
+
+    match = _match_metadata(run_manifest)
+    return {
+        "version": REPORT_VERSION,
+        "schema_version": SCHEMA_VERSION,
+        "gate_policy_version": GATE_POLICY_VERSION,
+        "insight_policy_version": INSIGHT_POLICY_VERSION,
+        "run_id": match["match_id"],
+        "report_scope": {
+            "audience": "operator_preview",
+            "sharing_allowed": False,
+            "reason_codes": ["prototype_contract_not_customer_export"],
+            "explanation": (
+                "This additive contract is a local operator preview. Customer sharing stays "
+                "disabled until roster identity, privacy, and per-player quality gates are "
+                "implemented."
+            ),
+        },
+        "match": match,
+        "data_quality": data_quality,
+        "metric_eligibility": eligibility,
+        "player_filter": {
+            "policy": (
+                "operator-preview core outfield tracks with team_a/team_b assignment; "
+                "this is not roster identity confirmation"
+            ),
+            "input_player_count": len(rows),
+            "eligible_track_count": len(confirmed_rows),
+            "confirmed_player_count": len(confirmed_rows),
+            "excluded_player_count": len(rows) - len(confirmed_rows),
+            "excluded_by_reason": _excluded_player_reasons(rows),
+        },
+        "players": players,
+        "insight_cards": _insight_cards(players, eligibility, data_quality, game_analytics),
+    }
+
+
+def _read_json(path: Path) -> Any:
+    with path.open("r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Build a conservative post-game consumer report.")
+    parser.add_argument(
+        "--run-dir",
+        type=Path,
+        required=True,
+        help="Existing product run directory.",
+    )
+    parser.add_argument("--out", type=Path, required=True, help="Output JSON path.")
+    args = parser.parse_args(argv)
+
+    run_manifest_path = args.run_dir / "run_manifest.json"
+    player_metrics_path = args.run_dir / "player_metrics.json"
+    for required_path in (run_manifest_path, player_metrics_path):
+        if not required_path.is_file():
+            parser.error(f"required artifact not found: {required_path}")
+
+    game_analytics_path = args.run_dir / "game_analytics.json"
+    analytics_visuals_path = args.run_dir / "analytics_visuals" / "analytics_visuals_manifest.json"
+    report = build_post_game_report(
+        run_manifest=_read_json(run_manifest_path),
+        player_metrics=_read_json(player_metrics_path),
+        game_analytics=_read_json(game_analytics_path) if game_analytics_path.is_file() else None,
+        analytics_visuals_manifest=(
+            _read_json(analytics_visuals_path) if analytics_visuals_path.is_file() else None
+        ),
+    )
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -26,7 +26,7 @@ FRONTEND_DIR="${ROOT_DIR}/web/${APP}"
 
 if [[ ! -d "$FRONTEND_DIR" ]]; then
   echo "Frontend directory not found: $FRONTEND_DIR"
-  echo "Available apps: frontend_reference, calibration_tool"
+  echo "Available apps: frontend_reference, calibration_tool, post_game_report_v2"
   exit 1
 fi
 
