@@ -7,14 +7,14 @@ tags:
 - brain
 - index
 decision_page_count: 10
-run_count: 18
+run_count: 47
 wiki_mirror_count: 9
 ---
 
 # Skillytics Brain Index
 
 - `decision_pages`: `10`
-- `pipeline_run_pages`: `18`
+- `pipeline_run_pages`: `47`
 - `rollup_pages`: `3`
 - `wiki_mirror_pages`: `9`
 
@@ -40,6 +40,35 @@ wiki_mirror_count: 9
 
 ## Run Pages
 
+- [qf2_90s_reid_osnet_th030_cluster_guard_v1](sources/pipeline-runs/qf2_90s_reid_osnet_th030_cluster_guard_v1.md)
+- [qf2_90s_reid_torso_th035_cluster_guard_v1](sources/pipeline-runs/qf2_90s_reid_torso_th035_cluster_guard_v1.md)
+- [reid_osnet_th030_smoke_20s_cluster_guard_v2](sources/pipeline-runs/reid_osnet_th030_smoke_20s_cluster_guard_v2.md)
+- [reid_torso_th035_smoke_20s_cluster_guard_v1](sources/pipeline-runs/reid_torso_th035_smoke_20s_cluster_guard_v1.md)
+- [reid_osnet_th030_smoke_20s_cluster_guard_v1](sources/pipeline-runs/reid_osnet_th030_smoke_20s_cluster_guard_v1.md)
+- [qf2_90s_detector_anchor](sources/pipeline-runs/qf2_90s_detector_anchor.md)
+- [reid_osnet_th030_smoke_20s](sources/pipeline-runs/reid_osnet_th030_smoke_20s.md)
+- [reid_torso_th035_smoke_20s_v2](sources/pipeline-runs/reid_torso_th035_smoke_20s_v2.md)
+- [geometry_smoke_20s](sources/pipeline-runs/geometry_smoke_20s.md)
+- [game4_90s_ball_minimap_stability_v1](sources/pipeline-runs/game4_90s_ball_minimap_stability_v1.md)
+- [qf1_10s_ball_minimap_stability_v1](sources/pipeline-runs/qf1_10s_ball_minimap_stability_v1.md)
+- [game4_prokick_90s_reid_osnet_split_v5_th030_dedup](sources/pipeline-runs/game4_prokick_90s_reid_osnet_split_v5_th030_dedup.md)
+- [qf1_10s_reid_osnet_th030_dedup_seeded_v2](sources/pipeline-runs/qf1_10s_reid_osnet_th030_dedup_seeded_v2.md)
+- [qf1_10s_reid_osnet_th030_dedup_v1](sources/pipeline-runs/qf1_10s_reid_osnet_th030_dedup_v1.md)
+- [qf1_10s_reid_osnet_th030_seeded_v2](sources/pipeline-runs/qf1_10s_reid_osnet_th030_seeded_v2.md)
+- [qf1_10s_reid_osnet_th030_seeded](sources/pipeline-runs/qf1_10s_reid_osnet_th030_seeded.md)
+- [qf1_10s_reid_torso_default](sources/pipeline-runs/qf1_10s_reid_torso_default.md)
+- [qf1_10s_reid_osnet_th030](sources/pipeline-runs/qf1_10s_reid_osnet_th030.md)
+- [game4_prokick_90s_reid_osnet_split_v4_th028](sources/pipeline-runs/game4_prokick_90s_reid_osnet_split_v4_th028.md)
+- [game4_prokick_90s_reid_osnet_split_v3_th030](sources/pipeline-runs/game4_prokick_90s_reid_osnet_split_v3_th030.md)
+- [game4_prokick_90s_reid_osnet_split_v2](sources/pipeline-runs/game4_prokick_90s_reid_osnet_split_v2.md)
+- [game4_prokick_90s_reid_osnet_split_v1](sources/pipeline-runs/game4_prokick_90s_reid_osnet_split_v1.md)
+- [game4_prokick_90s_production_v4](sources/pipeline-runs/game4_prokick_90s_production_v4.md)
+- [game4_prokick_90s_production_v3](sources/pipeline-runs/game4_prokick_90s_production_v3.md)
+- [game4_prokick_90s_production_v2](sources/pipeline-runs/game4_prokick_90s_production_v2.md)
+- [game4_prokick_90s_production](sources/pipeline-runs/game4_prokick_90s_production.md)
+- [game4_prokick_90s_reid](sources/pipeline-runs/game4_prokick_90s_reid.md)
+- [game4_10s_reid_validation](sources/pipeline-runs/game4_10s_reid_validation.md)
+- [game4_prokick_90s_bridged_phase2i](sources/pipeline-runs/game4_prokick_90s_bridged_phase2i.md)
 - [qf1_calibrated_test](sources/pipeline-runs/qf1_calibrated_test.md)
 - [game4_calibration_validation](sources/pipeline-runs/game4_calibration_validation.md)
 - [qf1_20s_test](sources/pipeline-runs/qf1_20s_test.md)
@@ -73,6 +102,6 @@ wiki_mirror_count: 9
 
 ---
 
-## 2026-06-14T15:41:27.408901+00:00 | index-refresh
+## 2026-07-18T22:01:43.576215+00:00 | index-refresh
 
-- Indexed `10` decision pages, `18` run pages, and `9` wiki mirrors.
+- Indexed `10` decision pages, `47` run pages, and `9` wiki mirrors.

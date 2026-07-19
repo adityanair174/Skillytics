@@ -6,7 +6,7 @@ tags:
 - skillytics
 - brain
 - log
-run_count: 18
+run_count: 47
 ---
 
 # Brain Refresh Log
@@ -15,6 +15,151 @@ run_count: 18
 - The timeline below is deterministic and summarizes the currently known run set.
 
 ---
+
+## 2026-07-18T22:01:43.576215+00:00 | `qf2_90s_reid_osnet_th030_cluster_guard_v1`
+
+- Source: `output/qf2_reid_holdout_v1/qf2_90s_reid_osnet_th030_cluster_guard_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-18T21:54:26.696164+00:00 | `qf2_90s_reid_torso_th035_cluster_guard_v1`
+
+- Source: `output/qf2_reid_holdout_v1/qf2_90s_reid_torso_th035_cluster_guard_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-18T21:38:23.484858+00:00 | `reid_osnet_th030_smoke_20s_cluster_guard_v2`
+
+- Source: `output/qf2_reid_holdout_v1/reid_osnet_th030_smoke_20s_cluster_guard_v2/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-18T21:26:35.762505+00:00 | `reid_torso_th035_smoke_20s_cluster_guard_v1`
+
+- Source: `output/qf2_reid_holdout_v1/reid_torso_th035_smoke_20s_cluster_guard_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-18T21:23:11.290883+00:00 | `reid_osnet_th030_smoke_20s_cluster_guard_v1`
+
+- Source: `output/qf2_reid_holdout_v1/reid_osnet_th030_smoke_20s_cluster_guard_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-18T21:15:54.066782+00:00 | `qf2_90s_detector_anchor`
+
+- Source: `output/qf2_reid_holdout_v1/qf2_90s_detector_anchor/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-18T16:35:29.401262+00:00 | `reid_osnet_th030_smoke_20s`
+
+- Source: `output/qf2_reid_holdout_v1/reid_osnet_th030_smoke_20s/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-18T16:33:44.158446+00:00 | `reid_torso_th035_smoke_20s_v2`
+
+- Source: `output/qf2_reid_holdout_v1/reid_torso_th035_smoke_20s_v2/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-18T16:27:03.638199+00:00 | `geometry_smoke_20s`
+
+- Source: `output/qf2_reid_holdout_v1/geometry_smoke_20s/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-18T13:36:57.312704+00:00 | `game4_90s_ball_minimap_stability_v1`
+
+- Source: `output/game4_90s_ball_minimap_stability_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-18T13:28:46.914863+00:00 | `qf1_10s_ball_minimap_stability_v1`
+
+- Source: `output/qf1_10s_ball_minimap_stability_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-12T19:13:13.555286+00:00 | `game4_prokick_90s_reid_osnet_split_v5_th030_dedup`
+
+- Source: `output/game4_prokick_90s_reid_osnet_split_v5_th030_dedup/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-12T19:05:45.011256+00:00 | `qf1_10s_reid_osnet_th030_dedup_seeded_v2`
+
+- Source: `output/qf1_10s_reid_osnet_th030_dedup_seeded_v2/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-12T19:03:08.154951+00:00 | `qf1_10s_reid_osnet_th030_dedup_v1`
+
+- Source: `output/qf1_10s_reid_osnet_th030_dedup_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-12T18:58:52.856552+00:00 | `qf1_10s_reid_osnet_th030_seeded_v2`
+
+- Source: `output/qf1_10s_reid_osnet_th030_seeded_v2/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-12T18:57:00.758609+00:00 | `qf1_10s_reid_osnet_th030_seeded`
+
+- Source: `output/qf1_10s_reid_osnet_th030_seeded/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-12T18:54:25.939171+00:00 | `qf1_10s_reid_torso_default`
+
+- Source: `output/qf1_10s_reid_torso_default/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-12T18:37:41.509912+00:00 | `qf1_10s_reid_osnet_th030`
+
+- Source: `output/qf1_10s_reid_osnet_th030/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-12T18:35:31.258964+00:00 | `game4_prokick_90s_reid_osnet_split_v4_th028`
+
+- Source: `output/game4_prokick_90s_reid_osnet_split_v4_th028/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-12T18:26:56.662680+00:00 | `game4_prokick_90s_reid_osnet_split_v3_th030`
+
+- Source: `output/game4_prokick_90s_reid_osnet_split_v3_th030/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-12T18:12:08.696694+00:00 | `game4_prokick_90s_reid_osnet_split_v2`
+
+- Source: `output/game4_prokick_90s_reid_osnet_split_v2/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-12T17:22:36.897206+00:00 | `game4_prokick_90s_reid_osnet_split_v1`
+
+- Source: `output/game4_prokick_90s_reid_osnet_split_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-07T18:48:16.665531+00:00 | `game4_prokick_90s_production_v4`
+
+- Source: `output/game4_prokick_90s_production_v4/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-05T13:57:21.764787+00:00 | `game4_prokick_90s_production_v3`
+
+- Source: `output/game4_prokick_90s_production_v3/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-05T12:18:15.292775+00:00 | `game4_prokick_90s_production_v2`
+
+- Source: `output/game4_prokick_90s_production_v2/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-04T22:53:12.221615+00:00 | `game4_prokick_90s_production`
+
+- Source: `output/game4_prokick_90s_production/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-04T20:30:20.570424+00:00 | `game4_prokick_90s_reid`
+
+- Source: `output/game4_prokick_90s_reid/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-04T20:19:49.822927+00:00 | `game4_10s_reid_validation`
+
+- Source: `output/game4_10s_reid_validation/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-04T13:31:01.102035+00:00 | `game4_prokick_90s_bridged_phase2i`
+
+- Source: `output/game4_prokick_90s_bridged_phase2i/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
 
 ## 2026-06-14T15:41:27.408901+00:00 | `qf1_calibrated_test`
 
