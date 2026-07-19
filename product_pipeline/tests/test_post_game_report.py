@@ -168,12 +168,12 @@ def test_game4_like_report_filters_players_and_suppresses_fragile_claims() -> No
     eligibility = report["metric_eligibility"]
     assert eligibility["movement_heatmap"]["status"] == "directional"
     assert eligibility["distance"]["status"] == "directional"
-    assert eligibility["sustained_speed"]["status"] == "suppressed"
+    assert eligibility["sustained_speed"]["status"] == "withheld"
     assert "speed_cap_saturation" in eligibility["sustained_speed"]["reason_codes"]
     assert "sustained_speed_unavailable" in eligibility["sustained_speed"]["reason_codes"]
-    assert eligibility["possession"]["status"] == "suppressed"
+    assert eligibility["possession"]["status"] == "withheld"
     assert "possession_coverage_insufficient" in eligibility["possession"]["reason_codes"]
-    assert eligibility["passing"]["status"] == "suppressed"
+    assert eligibility["passing"]["status"] == "withheld"
     assert "unknown_team_passes" in eligibility["passing"]["reason_codes"]
 
     player_14 = report["players"][1]
@@ -262,10 +262,10 @@ def test_publishable_ball_metrics_keep_zero_attempt_accuracy_unavailable() -> No
 
     report = build_post_game_report(manifest, players, analytics, _visuals())
 
-    assert report["metric_eligibility"]["distance"]["status"] == "publish"
-    assert report["metric_eligibility"]["possession"]["status"] == "publish"
-    assert report["metric_eligibility"]["passing"]["status"] == "publish"
-    assert report["metric_eligibility"]["sustained_speed"]["status"] == "suppressed"
+    assert report["metric_eligibility"]["distance"]["status"] == "available"
+    assert report["metric_eligibility"]["possession"]["status"] == "available"
+    assert report["metric_eligibility"]["passing"]["status"] == "available"
+    assert report["metric_eligibility"]["sustained_speed"]["status"] == "withheld"
     assert report["players"][0]["metrics"]["passing"]["accuracy_pct"] == 75.0
     assert report["players"][1]["metrics"]["passing"]["attempts"] == 0
     assert report["players"][1]["metrics"]["passing"]["accuracy_pct"] is None
@@ -297,7 +297,7 @@ def test_optional_analytics_and_visuals_are_safely_suppressed() -> None:
     report = build_post_game_report(manifest, players)
 
     assert report["match"]["analyzed_duration_s"] == 10.0
-    assert report["metric_eligibility"]["movement_heatmap"]["status"] == "suppressed"
+    assert report["metric_eligibility"]["movement_heatmap"]["status"] == "withheld"
     assert report["metric_eligibility"]["touches"]["reason_codes"] == ["analytics_unavailable"]
     assert report["metric_eligibility"]["possession"]["reason_codes"] == ["analytics_unavailable"]
     assert report["metric_eligibility"]["passing"]["reason_codes"] == ["analytics_unavailable"]
@@ -329,7 +329,7 @@ def test_cli_reads_available_artifacts_and_writes_report(tmp_path: Path) -> None
     report = json.loads(out_path.read_text(encoding="utf-8"))
     assert report["version"] == REPORT_VERSION
     assert report["player_filter"]["confirmed_player_count"] == 2
-    assert report["metric_eligibility"]["passing"]["status"] == "suppressed"
+    assert report["metric_eligibility"]["passing"]["status"] == "withheld"
 
 
 def _players_with_sustained_metrics(capped: bool = False) -> dict:
@@ -374,7 +374,7 @@ def test_sustained_speed_capped_players_still_suppress() -> None:
     )
 
     eligibility = report["metric_eligibility"]["sustained_speed"]
-    assert eligibility["status"] == "suppressed"
+    assert eligibility["status"] == "withheld"
     assert "speed_cap_saturation" in eligibility["reason_codes"]
 
 
@@ -399,7 +399,7 @@ def test_partial_speed_cap_withholds_only_the_capped_player() -> None:
     assert report["metric_eligibility"]["sustained_speed"]["status"] == "directional"
 
     capped = report["players"][0]["metrics"]["sustained_top_speed"]
-    assert capped["status"] == "suppressed"
+    assert capped["status"] == "withheld"
     assert capped["value"] is None
     assert "player_speed_cap_hit" in capped["reason_codes"]
     # The cap event stays on record even though the value is withheld.
@@ -472,11 +472,11 @@ def test_coverage_gates_withhold_low_coverage_player_metrics() -> None:
     full = report["players"][0]
     assert full["coverage"]["coverage_pct"] == 85.0
     assert full["coverage"]["coverage_basis"] == "observed_time_s"
-    assert full["metrics"]["distance"]["status"] == "publish"
+    assert full["metrics"]["distance"]["status"] == "available"
     assert full["metrics"]["distance"]["value"] == 8200.0
-    assert full["metrics"]["work_rate"]["status"] == "publish"
+    assert full["metrics"]["work_rate"]["status"] == "available"
     assert full["metrics"]["work_rate"]["value"] == 161.0
-    assert full["metrics"]["sustained_top_speed"]["status"] == "publish"
+    assert full["metrics"]["sustained_top_speed"]["status"] == "available"
     assert full["metrics"]["accel_efforts"]["value"] == 9
     assert full["metrics"]["decel_efforts"]["value"] == 6
 
@@ -484,12 +484,12 @@ def test_coverage_gates_withhold_low_coverage_player_metrics() -> None:
     assert fragment["coverage"]["coverage_pct"] < 1.0
     for key in ("distance", "work_rate", "sustained_top_speed", "accel_efforts"):
         payload = fragment["metrics"][key]
-        assert payload["status"] == "suppressed"
+        assert payload["status"] == "withheld"
         assert payload["value"] is None
         assert "coverage_below_minimum" in payload["reason_codes"]
-    assert fragment["metrics"]["speed_zones"]["status"] == "suppressed"
+    assert fragment["metrics"]["speed_zones"]["status"] == "withheld"
     assert fragment["metrics"]["speed_zones"]["walk_m"] is None
-    assert fragment["metrics"]["movement_heatmap"]["status"] == "suppressed"
+    assert fragment["metrics"]["movement_heatmap"]["status"] == "withheld"
 
     # The distance insight card must come from the full-coverage player.
     movement_cards = [card for card in report["insight_cards"] if card["type"] == "movement"]
@@ -516,7 +516,7 @@ def test_unknown_coverage_withholds_gated_metrics() -> None:
     report = build_post_game_report(manifest, players)
 
     payload = report["players"][0]["metrics"]["distance"]
-    assert payload["status"] == "suppressed"
+    assert payload["status"] == "withheld"
     assert payload["value"] is None
     assert "coverage_unknown" in payload["reason_codes"]
     assert report["players"][0]["coverage"]["coverage_pct"] is None
@@ -538,8 +538,124 @@ def test_insufficient_sustained_windows_withhold_player_speed() -> None:
     )
 
     thin = report["players"][0]["metrics"]["sustained_top_speed"]
-    assert thin["status"] == "suppressed"
+    assert thin["status"] == "withheld"
     assert "sustained_windows_insufficient" in thin["reason_codes"]
     solid = report["players"][1]["metrics"]["sustained_top_speed"]
     assert solid["status"] == "directional"
     assert solid["value"] == 5.2
+
+
+def test_visibility_is_independent_of_metric_statuses() -> None:
+    report = build_post_game_report(
+        _game4_like_manifest(),
+        _game4_like_players(),
+        _game4_like_analytics(),
+        _visuals(),
+    )
+
+    scope = report["report_scope"]
+    assert scope["visibility"] == "operator_preview"
+    assert scope["sharing_allowed"] is False
+    # Metric statuses use the availability vocabulary, never a sharing verb.
+    for entry in report["metric_eligibility"].values():
+        assert entry["status"] in {"available", "directional", "withheld"}
+
+
+def test_withheld_metrics_carry_plain_language_user_message() -> None:
+    manifest = {
+        "alignment": {"aligned_frames": 108000},
+        "settings": {"max_speed_mps": 11.0, "identity": {"fps": 30.0}},
+        "distance_quality": {
+            "calibration_gate_passed": True,
+            "distance_clamp_events_total": 0,
+        },
+        "projection_support": {"exact_pct": 94.0},
+        "production_readiness": {
+            "passes": True,
+            "gates": {"presence": True, "max_gap": True, "teleports": True},
+        },
+    }
+    players = [
+        {
+            "global_player_id": 2,
+            "team_id": "team_b",
+            "is_core_player": True,
+            "observed_time_s": 2232.0,  # 62% of the hour
+            "distance_m": 5100.0,
+            "distance_per_min_m": 137.0,
+            "sustained_top_speed_mps": 9.5,
+            "sustained_speed_valid_window_s": 30.0,
+            "top_speed_capped": True,
+            "accel_efforts_count": 6,
+            "decel_efforts_count": 4,
+        }
+    ]
+
+    report = build_post_game_report(manifest, players, None, _visuals())
+    metrics = report["players"][0]["metrics"]
+
+    distance = metrics["distance"]
+    assert distance["status"] == "withheld"
+    assert "only 62%" in distance["user_message"]
+    assert "at least 70%" in distance["user_message"]
+
+    speed = metrics["sustained_top_speed"]
+    assert speed["status"] == "withheld"
+    assert "reliability cap" in speed["user_message"]
+
+    # 62% passes the work-rate gate, so no message and the value shows.
+    work_rate = metrics["work_rate"]
+    assert work_rate["status"] == "available"
+    assert work_rate["user_message"] is None
+
+
+def test_effort_counts_carry_observation_basis() -> None:
+    manifest = {
+        "alignment": {"aligned_frames": 108000},
+        "settings": {"identity": {"fps": 30.0}},
+        "distance_quality": {"calibration_gate_passed": True},
+        "projection_support": {"exact_pct": 94.0},
+        "production_readiness": {"passes": True},
+    }
+    players = [
+        {
+            "global_player_id": 1,
+            "team_id": "team_a",
+            "is_core_player": True,
+            "observed_time_s": 3000.0,  # 50 observed minutes
+            "distance_m": 8000.0,
+            "distance_per_min_m": 160.0,
+            "accel_efforts_count": 10,
+            "decel_efforts_count": 5,
+        }
+    ]
+
+    report = build_post_game_report(manifest, players, None, _visuals())
+    accel = report["players"][0]["metrics"]["accel_efforts"]
+    assert accel["value"] == 10
+    assert accel["observed_time_s"] == 3000.0
+    assert abs(accel["rate_per_10min_observed"] - 2.0) < 1e-9
+
+    definitions = report["metric_definitions"]
+    assert definitions["strong_efforts"]["accel_threshold_mps2"] == 2.5
+    assert definitions["strong_efforts"]["min_duration_s"] == 0.4
+
+
+def test_acceleration_magnitude_is_never_exposed() -> None:
+    payload = _game4_like_players()
+    for row in payload["players"]:
+        row["max_accel_mps2"] = 8.7
+        row["max_decel_mps2"] = -9.9
+        row["accel_capped"] = False
+
+    report = build_post_game_report(
+        _game4_like_manifest(), payload, _game4_like_analytics(), _visuals()
+    )
+
+    dumped = json.dumps(report["players"])
+    assert "max_accel_mps2" not in dumped
+    assert "max_decel_mps2" not in dumped
+    assert "8.7" not in dumped
+    assert (
+        "never displayed" in report["metric_definitions"]["acceleration_magnitude_policy"]
+    )

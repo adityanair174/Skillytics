@@ -3,9 +3,9 @@
 (function postGameReportApp() {
   const SAMPLE_REPORT = window.SKILLYTICS_SAMPLE_REPORT;
   const STATUS_LABELS = {
-    publish: "Publish",
+    available: "Available",
     directional: "Directional",
-    unavailable: "Unavailable",
+    withheld: "Withheld",
   };
   const MAX_JSON_BYTES = 3 * 1024 * 1024;
 
@@ -62,13 +62,15 @@
   };
 
   function statusKey(value) {
-    if (value === "publish") {
-      return "publish";
+    // Accepts both the 0.3.0 vocabulary (available/withheld) and the legacy
+    // 0.1-0.2 vocabulary (publish/suppressed/unavailable) from older JSONs.
+    if (value === "available" || value === "publish") {
+      return "available";
     }
     if (value === "directional") {
       return "directional";
     }
-    return "unavailable";
+    return "withheld";
   }
 
   function statusLabel(value) {
@@ -158,6 +160,11 @@
   }
 
   function payloadExplanation(payload, fallback) {
+    // The generator's plain-language message is authoritative for users; raw
+    // reason codes stay operator/diagnostic material.
+    if (payload && payload.user_message) {
+      return payload.user_message;
+    }
     const codes = payload && Array.isArray(payload.reason_codes) ? payload.reason_codes : [];
     const messages = codes.map((code) => PLAYER_REASON_MESSAGES[code]).filter(Boolean);
     return messages.length ? messages.join(" ") : fallback;
@@ -190,7 +197,7 @@
     const teamStatuses = ["touches", "possession", "passing"].map((key) =>
       mapGeneratedStatus(eligibility[key]),
     );
-    const teamStatus = teamStatuses.every((value) => value === "publish") ? "publish" : "unavailable";
+    const teamStatus = teamStatuses.every((value) => value === "available") ? "available" : "withheld";
     const distanceValue = metrics.distance && metrics.distance.value;
     const speedValue = speedMetric && speedMetric.value;
     const workRateValue = workRateMetric && workRateMetric.value;
@@ -199,7 +206,7 @@
       ? Number(coverage.coverage_pct)
       : null;
     const coverageStatus =
-      coveragePct === null ? "unavailable" : coveragePct >= 70 ? "publish" : coveragePct >= 40 ? "directional" : "unavailable";
+      coveragePct === null ? "withheld" : coveragePct >= 70 ? "available" : coveragePct >= 40 ? "directional" : "withheld";
     const framesSeen = coverage.frames_seen;
     const analyzedDuration = match.analyzed_duration_s;
     const playerId = Number(player.global_player_id);
@@ -227,7 +234,7 @@
       ),
     );
     const unavailableExplanations = ["touches", "possession", "passing"]
-      .filter((key) => mapGeneratedStatus(eligibility[key]) === "unavailable")
+      .filter((key) => mapGeneratedStatus(eligibility[key]) === "withheld")
       .map((key) => metricExplanation(eligibility, key, `${titleCaseIdentifier(key)} is unavailable.`));
     const heatmapArtifact = player.artifacts && player.artifacts.heatmap;
     const trustedPositions = quality.projection && quality.projection.trusted_position_count;
@@ -247,7 +254,7 @@
           : `${statusLabel(overallStatus)} report`,
         summary: sharingDisabled
           ? "This local operator preview keeps customer sharing disabled."
-          : overallStatus === "publish"
+          : overallStatus === "available"
             ? "This report passed the available release checks."
             : "Movement patterns are shown carefully. Fragile claims stay hidden.",
       },
@@ -261,10 +268,10 @@
           "The tracker and team assignment are confirmed; the real-world player identity is not encoded in this JSON.",
       },
       releaseSummary: {
-        status: sharingDisabled ? "unavailable" : overallStatus,
+        status: sharingDisabled ? "withheld" : overallStatus,
         label: sharingDisabled
           ? "Operator preview · sharing disabled"
-          : overallStatus === "publish"
+          : overallStatus === "available"
             ? "Release checks passed"
             : "Directional report · fragile metrics suppressed",
         detail: sharingDisabled
@@ -303,17 +310,17 @@
           {
             label: "Observed distance",
             value:
-              distanceStatus === "unavailable" || distanceValue === null || distanceValue === undefined
+              distanceStatus === "withheld" || distanceValue === null || distanceValue === undefined
                 ? "Held back"
                 : `${formatNumber(distanceValue, 0)} m`,
             context:
-              distanceStatus === "unavailable" ? distanceExplanation : formatDuration(analyzedDuration),
+              distanceStatus === "withheld" ? distanceExplanation : formatDuration(analyzedDuration),
             status: distanceStatus,
           },
           {
             label: "Work rate",
             value:
-              workRateStatus === "unavailable" || workRateValue === null || workRateValue === undefined
+              workRateStatus === "withheld" || workRateValue === null || workRateValue === undefined
                 ? "Held back"
                 : `${formatNumber(workRateValue, 0)} m/min`,
             context: "distance per observed minute",
@@ -322,19 +329,24 @@
           {
             label: "Sustained speed",
             value:
-              speedStatus === "unavailable" || speedValue === null || speedValue === undefined
+              speedStatus === "withheld" || speedValue === null || speedValue === undefined
                 ? "Held back"
                 : `${formatNumber(speedValue, 1)} m/s`,
-            context: speedStatus === "unavailable" ? speedExplanation : "best sustained 1s window",
+            context: speedStatus === "withheld" ? speedExplanation : "best sustained 1s window",
             status: speedStatus,
           },
           {
             label: "Strong accelerations",
             value:
-              effortsStatus === "unavailable" || effortsValue === null || effortsValue === undefined
+              effortsStatus === "withheld" || effortsValue === null || effortsValue === undefined
                 ? "Held back"
                 : formatNumber(effortsValue),
-            context: "sustained effort count, not raw peaks",
+            context:
+              effortsStatus !== "withheld" &&
+              effortsMetric &&
+              Number.isFinite(Number(effortsMetric.rate_per_10min_observed))
+                ? `${formatNumber(effortsMetric.rate_per_10min_observed, 1)} per 10 min observed`
+                : "sustained effort count, not raw peaks",
             status: effortsStatus,
           },
         ],
@@ -394,9 +406,9 @@
       },
       team: {
         status: teamStatus,
-        title: teamStatus === "publish" ? "Team release checks passed" : "Team insights are held back",
+        title: teamStatus === "available" ? "Team release checks passed" : "Team insights are held back",
         body:
-          teamStatus === "publish"
+          teamStatus === "available"
             ? "This contract marks the team metrics publishable; a full team view is outside this player-first prototype."
             : "We would rather show no number than a confident-looking guess.",
         qualityFacts: [
@@ -443,7 +455,7 @@
   function renderHero(report) {
     setStatusChip(
       elements.headerReportState,
-      report.releaseSummary.status || "unavailable",
+      report.releaseSummary.status || "withheld",
       report.match.reportState,
     );
     setText(elements.matchContext, `${report.match.competition} · ${report.match.label}`);
@@ -599,7 +611,7 @@
   }
 
   function renderTeam(team) {
-    const isLocked = statusKey(team.status) !== "publish";
+    const isLocked = statusKey(team.status) !== "available";
     setText(elements.teamTabState, isLocked ? "Locked" : "Ready");
     setText(elements.teamHeading, team.title);
     setText(elements.teamBody, team.body);

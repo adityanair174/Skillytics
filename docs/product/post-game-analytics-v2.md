@@ -310,11 +310,27 @@ An unmapped but otherwise directional track may appear only in the operator prev
 
 Coverage gates are percentages of the analyzed period, never absolute seconds: a
 31-second fragment must not qualify in a 60-minute match. The implemented policy
-(`post_game_report_gates/0.2.0`) applies per-player, per-metric coverage gates —
+(`post_game_report_gates/0.3.0`) applies per-player, per-metric coverage gates —
 heatmap `>= 40%`, distance and speed zones `>= 70%`, work rate and effort counts
 `>= 60%`, sustained top speed `>= 40%` plus `>= 5 s` of fully-observed window
 time — and withholds any value that hit a report cap (the cap event is recorded
 in the player's quality block instead of displaying the capped number).
+
+The implemented contract separates two concepts this spec previously conflated
+under `publish`:
+
+- **Metric status** (`available` / `directional` / `withheld`): statistical
+  trust in one number. Withheld metrics carry machine-readable `reason_codes`
+  for operators plus a plain-language `user_message` for players.
+- **Report visibility** (`report_scope.visibility`:
+  `operator_preview` -> `player_private` -> `shareable`): whether the report as
+  a whole may leave the operator surface. A metric can be `available` while the
+  report stays `operator_preview` because roster identity is unconfirmed.
+
+Where this spec's gate tables say `publish`, read the implemented status
+`available`; `suppressed` maps to `withheld`. Maximum acceleration and
+deceleration magnitudes are never user-facing — only sustained effort counts,
+each carrying its observation basis (observed time and per-10-minute rate).
 
 ### Team-label gate
 

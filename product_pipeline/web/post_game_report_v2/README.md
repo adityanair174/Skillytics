@@ -43,9 +43,14 @@ shows the contract's explanation.
 
 ## Confidence language
 
-- **Publish**: passed the available release checks.
+- **Available**: passed the available release checks (statistical trust only —
+  report visibility is governed separately by `report_scope.visibility`).
 - **Directional**: useful for review, not an exact benchmark or causal claim.
-- **Unavailable**: suppressed until quality improves.
+- **Withheld**: hidden until quality improves; the JSON carries operator
+  `reason_codes` plus a plain-language `user_message` for players.
+
+The loader accepts both this vocabulary (`post_game_report/0.3.0`) and the
+legacy `publish`/`suppressed` statuses from 0.1-0.2 JSONs.
 
 For Game4 V3, movement, distance, work-rate, sustained-speed, and speed-zone
 patterns are directional; touches, possession, and passing are suppressed. The

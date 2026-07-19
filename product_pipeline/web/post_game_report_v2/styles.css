@@ -417,7 +417,8 @@ dd {
   white-space: nowrap;
 }
 
-.status-publish {
+.status-publish,
+.status-available {
   color: var(--publish);
   background: rgba(143, 229, 167, 0.08);
 }
@@ -427,7 +428,8 @@ dd {
   background: rgba(242, 199, 109, 0.08);
 }
 
-.status-unavailable {
+.status-unavailable,
+.status-withheld {
   color: var(--unavailable);
   background: rgba(161, 172, 168, 0.07);
 }

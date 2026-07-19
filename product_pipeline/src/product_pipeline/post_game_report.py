@@ -6,10 +6,17 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, Mapping, Sequence
 
+from .distance_metrics import (
+    ACCEL_EFFORT_MIN_DURATION_S,
+    ACCEL_EFFORT_THRESHOLD_MPS2,
+    REPORT_SPEED_CAP_MPS,
+    SUSTAINED_SPEED_WINDOW_S,
+)
+
 
 REPORT_VERSION = "post_game_report_v2"
-SCHEMA_VERSION = "post_game_report/0.2.0"
-GATE_POLICY_VERSION = "post_game_report_gates/0.2.0"
+SCHEMA_VERSION = "post_game_report/0.3.0"
+GATE_POLICY_VERSION = "post_game_report_gates/0.3.0"
 INSIGHT_POLICY_VERSION = "post_game_report_insights/0.1.0"
 COMPETITIVE_TEAM_IDS = {"team_a", "team_b"}
 MIN_PUBLISH_EXACT_PROJECTION_PCT = 80.0
@@ -110,17 +117,17 @@ def _first_number(*values: Any) -> float | None:
 
 
 def _eligibility(status: str, *reason_codes: str) -> Dict[str, Any]:
-    if status not in {"publish", "directional", "suppressed"}:
+    if status not in {"available", "directional", "withheld"}:
         raise ValueError(f"Unsupported eligibility status: {status}")
     codes = list(dict.fromkeys(reason_codes))
     if codes:
         explanation = " ".join(REASON_MESSAGES[code] for code in codes)
-    elif status == "publish":
+    elif status == "available":
         explanation = "This metric passed the available consumer-quality gates."
     elif status == "directional":
         explanation = "This metric is useful as a directional estimate, not an exact claim."
     else:
-        explanation = "This metric is unavailable for responsible consumer display."
+        explanation = "This metric is withheld from responsible consumer display."
     return {
         "status": status,
         "reason_codes": codes,
@@ -278,7 +285,7 @@ def _metric_eligibility(
     if not calibration_passed:
         movement_reasons.append("calibration_gate_failed")
     if movement_reasons:
-        movement = _eligibility("suppressed", *movement_reasons)
+        movement = _eligibility("withheld", *movement_reasons)
     else:
         directional_reasons: list[str] = []
         if not production_ready:
@@ -286,7 +293,7 @@ def _metric_eligibility(
         if exact_pct is None or exact_pct < MIN_PUBLISH_EXACT_PROJECTION_PCT:
             directional_reasons.append("projection_support_incomplete")
         movement = _eligibility(
-            "directional" if directional_reasons else "publish", *directional_reasons
+            "directional" if directional_reasons else "available", *directional_reasons
         )
 
     has_distance = any(_number(row.get("distance_m")) is not None for row in confirmed_rows)
@@ -298,7 +305,7 @@ def _metric_eligibility(
     if not calibration_passed:
         distance_reasons.append("calibration_gate_failed")
     if distance_reasons:
-        distance = _eligibility("suppressed", *distance_reasons)
+        distance = _eligibility("withheld", *distance_reasons)
     else:
         directional_reasons = []
         if not production_ready:
@@ -308,7 +315,7 @@ def _metric_eligibility(
         if clamp_events > 0:
             directional_reasons.append("distance_speed_clamps_present")
         distance = _eligibility(
-            "directional" if directional_reasons else "publish", *directional_reasons
+            "directional" if directional_reasons else "available", *directional_reasons
         )
 
     cap_mps = _number((run_manifest.get("settings") or {}).get("max_speed_mps"))
@@ -354,7 +361,7 @@ def _metric_eligibility(
     if not confirmed_rows:
         speed_reasons.append("confirmed_players_unavailable")
     if speed_reasons:
-        sustained_speed = _eligibility("suppressed", *speed_reasons)
+        sustained_speed = _eligibility("withheld", *speed_reasons)
     else:
         directional_reasons = []
         if not production_ready:
@@ -364,7 +371,7 @@ def _metric_eligibility(
         if clamp_events > 0:
             directional_reasons.append("distance_speed_clamps_present")
         sustained_speed = _eligibility(
-            "directional" if directional_reasons else "publish", *directional_reasons
+            "directional" if directional_reasons else "available", *directional_reasons
         )
 
     zone_keys = ("walk_distance_m", "jog_distance_m", "run_distance_m", "sprint_distance_m")
@@ -373,13 +380,13 @@ def _metric_eligibility(
         for row in confirmed_rows
     )
     if not zones_available:
-        speed_zones = _eligibility("suppressed", "speed_zones_unavailable")
-    elif distance["status"] == "suppressed":
-        speed_zones = _eligibility("suppressed", *distance["reason_codes"])
+        speed_zones = _eligibility("withheld", "speed_zones_unavailable")
+    elif distance["status"] == "withheld":
+        speed_zones = _eligibility("withheld", *distance["reason_codes"])
     elif distance["status"] == "directional":
         speed_zones = _eligibility("directional", *distance["reason_codes"])
     else:
-        speed_zones = _eligibility("publish")
+        speed_zones = _eligibility("available")
 
     # Work rate (m/min of observed time) inherits the distance gates: it is
     # the same displacement signal divided by observed duration.
@@ -387,13 +394,13 @@ def _metric_eligibility(
         _number(row.get("distance_per_min_m")) is not None for row in confirmed_rows
     )
     if not work_rate_available:
-        work_rate = _eligibility("suppressed", "work_rate_unavailable")
-    elif distance["status"] == "suppressed":
-        work_rate = _eligibility("suppressed", *distance["reason_codes"])
+        work_rate = _eligibility("withheld", "work_rate_unavailable")
+    elif distance["status"] == "withheld":
+        work_rate = _eligibility("withheld", *distance["reason_codes"])
     elif distance["status"] == "directional":
         work_rate = _eligibility("directional", *distance["reason_codes"])
     else:
-        work_rate = _eligibility("publish")
+        work_rate = _eligibility("available")
 
     # Acceleration/deceleration effort counts come from trusted-window chord
     # speeds only, so speed clamps do not taint them; calibration and
@@ -411,7 +418,7 @@ def _metric_eligibility(
     if not calibration_passed:
         efforts_reasons.append("calibration_gate_failed")
     if efforts_reasons:
-        physical_efforts = _eligibility("suppressed", *efforts_reasons)
+        physical_efforts = _eligibility("withheld", *efforts_reasons)
     else:
         directional_reasons = []
         if not production_ready:
@@ -419,13 +426,13 @@ def _metric_eligibility(
         if exact_pct is None or exact_pct < MIN_PUBLISH_EXACT_PROJECTION_PCT:
             directional_reasons.append("projection_support_incomplete")
         physical_efforts = _eligibility(
-            "directional" if directional_reasons else "publish", *directional_reasons
+            "directional" if directional_reasons else "available", *directional_reasons
         )
 
     if not game_analytics:
-        possession = _eligibility("suppressed", "analytics_unavailable")
-        touches = _eligibility("suppressed", "analytics_unavailable")
-        passing = _eligibility("suppressed", "analytics_unavailable")
+        possession = _eligibility("withheld", "analytics_unavailable")
+        touches = _eligibility("withheld", "analytics_unavailable")
+        passing = _eligibility("withheld", "analytics_unavailable")
     else:
         quality = game_analytics.get("quality") or {}
         summary = game_analytics.get("summary") or {}
@@ -452,9 +459,9 @@ def _metric_eligibility(
 
         touch_reasons = list(common_reasons)
         touches = (
-            _eligibility("suppressed", *touch_reasons)
+            _eligibility("withheld", *touch_reasons)
             if touch_reasons
-            else _eligibility("publish")
+            else _eligibility("available")
         )
 
         possession_reasons = list(common_reasons)
@@ -463,9 +470,9 @@ def _metric_eligibility(
         if possession_coverage is None or possession_coverage < MIN_POSSESSION_BALL_COVERAGE_PCT:
             possession_reasons.append("possession_coverage_insufficient")
         possession = (
-            _eligibility("suppressed", *possession_reasons)
+            _eligibility("withheld", *possession_reasons)
             if possession_reasons
-            else _eligibility("publish")
+            else _eligibility("available")
         )
 
         passing_reasons = list(common_reasons)
@@ -474,9 +481,9 @@ def _metric_eligibility(
         if unknown_passes > 0:
             passing_reasons.append("unknown_team_passes")
         passing = (
-            _eligibility("suppressed", *passing_reasons)
+            _eligibility("withheld", *passing_reasons)
             if passing_reasons
-            else _eligibility("publish")
+            else _eligibility("available")
         )
 
     return {
@@ -492,24 +499,76 @@ def _metric_eligibility(
     }
 
 
+def _withhold_user_message(
+    codes: Sequence[str],
+    coverage_pct: float | None,
+    gate_pct: float | None,
+) -> str | None:
+    """Plain-language explanation for a withheld player metric.
+
+    Reason codes stay machine-readable for operators and logs; this string is
+    what a normal user should read instead of raw codes.
+    """
+    if "coverage_unknown" in codes:
+        return "Withheld because tracking coverage could not be measured for this player."
+    if "coverage_below_minimum" in codes and coverage_pct is not None and gate_pct is not None:
+        return (
+            f"Withheld because this player was visible for only {coverage_pct:.0f}% of the "
+            f"analysed period; this metric needs at least {gate_pct:.0f}%."
+        )
+    if "player_speed_cap_hit" in codes:
+        return (
+            "Withheld because the estimate hit the reliability cap; a capped value is not "
+            "shown as real performance."
+        )
+    if "sustained_windows_insufficient" in codes:
+        return (
+            "Withheld because there was not enough uninterrupted tracking to estimate a "
+            "reliable top speed."
+        )
+    return None
+
+
 def _metric_payload(
     value: float | None,
     unit: str,
     eligibility: Mapping[str, Any],
     player_reason_codes: Sequence[str] = (),
+    user_message: str | None = None,
 ) -> Dict[str, Any]:
     codes = list(dict.fromkeys([*eligibility["reason_codes"], *player_reason_codes]))
     status = (
-        "suppressed"
-        if eligibility["status"] == "suppressed" or player_reason_codes
+        "withheld"
+        if eligibility["status"] == "withheld" or player_reason_codes
         else eligibility["status"]
     )
     return {
         "status": status,
-        "value": value if status != "suppressed" else None,
+        "value": value if status != "withheld" else None,
         "unit": unit,
         "reason_codes": codes,
+        "user_message": user_message if status == "withheld" else None,
     }
+
+
+def _effort_payload(
+    count: int | None,
+    eligibility: Mapping[str, Any],
+    player_reason_codes: Sequence[str],
+    user_message: str | None,
+    observed_time_s: float | None,
+) -> Dict[str, Any]:
+    """Effort counts carry their observation basis: a raw count is meaningless
+    without knowing how much play it was drawn from."""
+    payload = _metric_payload(
+        count, "count", eligibility, player_reason_codes, user_message
+    )
+    rate = None
+    if payload["value"] is not None and observed_time_s and observed_time_s > 0:
+        rate = float(payload["value"]) * 600.0 / float(observed_time_s)
+    payload["rate_per_10min_observed"] = rate
+    payload["observed_time_s"] = observed_time_s
+    return payload
 
 
 def _player_summaries(
@@ -526,7 +585,7 @@ def _player_summaries(
         gid = int(row["global_player_id"])
         attempts = _integer(row.get("passes_attempted"))
         completed = _integer(row.get("passes_completed"))
-        if eligibility["passing"]["status"] == "suppressed":
+        if eligibility["passing"]["status"] == "withheld":
             attempts_out = None
             completed_out = None
             accuracy_pct = None
@@ -577,19 +636,24 @@ def _player_summaries(
         zone_reason_codes = list(
             dict.fromkeys([*eligibility["speed_zones"]["reason_codes"], *zones_codes])
         )
-        if zones_status == "suppressed" or zones_codes:
-            zones_status = "suppressed"
+        if zones_status == "withheld" or zones_codes:
+            zones_status = "withheld"
             zones = {key: None for key in zones}
 
         movement_status = eligibility["movement_heatmap"]["status"]
         movement_reason_codes = list(
             dict.fromkeys([*eligibility["movement_heatmap"]["reason_codes"], *movement_codes])
         )
-        if movement_status != "suppressed" and movement_codes:
-            movement_status = "suppressed"
+        if movement_status != "withheld" and movement_codes:
+            movement_status = "withheld"
         heatmap_ref = visual_files.get(f"player_{gid}_heatmap_png")
-        if movement_status == "suppressed":
+        if movement_status == "withheld":
             heatmap_ref = None
+
+        def gate_message(codes: Sequence[str], metric_key: str) -> str | None:
+            return _withhold_user_message(
+                codes, coverage_pct, COVERAGE_GATE_PCT.get(metric_key)
+            )
 
         summaries.append(
             {
@@ -616,41 +680,56 @@ def _player_summaries(
                     "movement_heatmap": {
                         "status": movement_status,
                         "reason_codes": movement_reason_codes,
+                        "user_message": (
+                            gate_message(movement_codes, "movement_heatmap")
+                            if movement_status == "withheld"
+                            else None
+                        ),
                     },
                     "distance": _metric_payload(
                         _number(row.get("distance_m")),
                         "m",
                         eligibility["distance"],
                         distance_codes,
+                        gate_message(distance_codes, "distance"),
                     ),
                     "work_rate": _metric_payload(
                         _number(row.get("distance_per_min_m")),
                         "m/min",
                         eligibility["work_rate"],
                         work_rate_codes,
+                        gate_message(work_rate_codes, "work_rate"),
                     ),
                     "sustained_top_speed": _metric_payload(
                         sustained_speed,
                         "m/s",
                         eligibility["sustained_speed"],
                         speed_codes,
+                        gate_message(speed_codes, "sustained_speed"),
                     ),
                     "speed_zones": {
                         "status": zones_status,
                         "reason_codes": zone_reason_codes,
+                        "user_message": (
+                            gate_message(zones_codes, "speed_zones")
+                            if zones_status == "withheld"
+                            else None
+                        ),
                         **zones,
                     },
-                    "accel_efforts": _metric_payload(
+                    "accel_efforts": _effort_payload(
                         _integer(row.get("accel_efforts_count")),
-                        "count",
                         eligibility["physical_efforts"],
                         efforts_codes,
+                        gate_message(efforts_codes, "physical_efforts"),
+                        _number(row.get("observed_time_s")),
                     ),
-                    "decel_efforts": _metric_payload(
+                    "decel_efforts": _effort_payload(
                         _integer(row.get("decel_efforts_count")),
-                        "count",
                         eligibility["physical_efforts"],
                         efforts_codes,
+                        gate_message(efforts_codes, "physical_efforts"),
+                        _number(row.get("observed_time_s")),
                     ),
                     "touches": _metric_payload(
                         _number(row.get("touches")), "count", eligibility["touches"]
@@ -684,7 +763,7 @@ def _insight_cards(
     distance_players = [
         player
         for player in player_summaries
-        if (player.get("metrics") or {}).get("distance", {}).get("status") == "publish"
+        if (player.get("metrics") or {}).get("distance", {}).get("status") == "available"
         and _number((player.get("metrics") or {}).get("distance", {}).get("value")) is not None
     ]
     if distance_players:
@@ -696,7 +775,7 @@ def _insight_cards(
             {
                 "id": "tracked_movement_leader",
                 "type": "movement",
-                "status": "publish",
+                "status": "available",
                 "title": "Highest tracked movement",
                 "summary": (
                     f"{leader['display_label']} recorded "
@@ -718,7 +797,7 @@ def _insight_cards(
                     "Review the player's role and minutes observed before deciding whether this "
                     "movement total needs any response."
                 ),
-                "confidence": {"status": "publish", "score": 1.0},
+                "confidence": {"status": "available", "score": 1.0},
                 "evidence": {
                     "global_player_id": leader["global_player_id"],
                     "distance_m": leader["metrics"]["distance"]["value"],
@@ -757,7 +836,7 @@ def _insight_cards(
             }
         )
 
-    if eligibility["possession"]["status"] == "publish" and game_analytics:
+    if eligibility["possession"]["status"] == "available" and game_analytics:
         team_stats = game_analytics.get("team_stats") or {}
         if len(team_stats) >= 2:
             ordered = sorted(
@@ -772,7 +851,7 @@ def _insight_cards(
                     {
                         "id": "possession_balance",
                         "type": "possession",
-                        "status": "publish",
+                        "status": "available",
                         "title": "Possession balance",
                         "summary": f"{leader_team} held {pct:.1f}% of verified team possession.",
                         "observation": (
@@ -790,12 +869,12 @@ def _insight_cards(
                             "Review two build-up sequences from each team and record one recurring "
                             "support or pressure pattern."
                         ),
-                        "confidence": {"status": "publish", "score": 1.0},
+                        "confidence": {"status": "available", "score": 1.0},
                         "evidence": {"team_id": leader_team, "possession_pct": pct},
                     }
                 )
 
-    if eligibility["passing"]["status"] == "publish":
+    if eligibility["passing"]["status"] == "available":
         candidates = [
             player
             for player in player_summaries
@@ -816,7 +895,7 @@ def _insight_cards(
                 {
                     "id": "verified_passing_reference",
                     "type": "passing",
-                    "status": "publish",
+                    "status": "available",
                     "title": "Verified passing reference",
                     "summary": (
                         f"{passer['display_label']} completed {passing['completed']} of "
@@ -838,7 +917,7 @@ def _insight_cards(
                         "Review one completed and one incomplete attempt, then record one "
                         "repeatable pre-receive or body-shape cue."
                     ),
-                    "confidence": {"status": "publish", "score": 1.0},
+                    "confidence": {"status": "available", "score": 1.0},
                     "evidence": {
                         "global_player_id": passer["global_player_id"],
                         "attempts": passing["attempts"],
@@ -877,12 +956,12 @@ def build_post_game_report(
     )
 
     statuses = {entry["status"] for entry in eligibility.values()}
-    if production.get("passes") is True and "publish" in statuses:
-        overall_status = "publish"
-    elif statuses.intersection({"publish", "directional"}):
+    if production.get("passes") is True and "available" in statuses:
+        overall_status = "available"
+    elif statuses.intersection({"available", "directional"}):
         overall_status = "directional"
     else:
-        overall_status = "suppressed"
+        overall_status = "withheld"
 
     warning_sources = [
         (run_manifest.get("bundle_quality") or {}).get("warnings") or [],
@@ -938,6 +1017,11 @@ def build_post_game_report(
         "run_id": match["match_id"],
         "report_scope": {
             "audience": "operator_preview",
+            # Report visibility is independent of per-metric statuses: a
+            # metric can be statistically "available" while the report as a
+            # whole stays an operator preview because roster identity is
+            # unconfirmed. Ladder: operator_preview -> player_private -> shareable.
+            "visibility": "operator_preview",
             "sharing_allowed": False,
             "reason_codes": ["prototype_contract_not_customer_export"],
             "explanation": (
@@ -959,6 +1043,22 @@ def build_post_game_report(
             "cap_policy": (
                 "values that hit a report cap are withheld from display and recorded "
                 "in the player's quality block"
+            ),
+        },
+        "metric_definitions": {
+            "sustained_top_speed": {
+                "window_s": SUSTAINED_SPEED_WINDOW_S,
+                "report_cap_mps": REPORT_SPEED_CAP_MPS,
+            },
+            "strong_efforts": {
+                "accel_threshold_mps2": ACCEL_EFFORT_THRESHOLD_MPS2,
+                "min_duration_s": ACCEL_EFFORT_MIN_DURATION_S,
+                "rate_basis": "per 10 minutes of observed time",
+            },
+            "speed_zones_mps": {"walk": "< 2", "jog": "2-4", "run": "4-6", "sprint": "> 6"},
+            "acceleration_magnitude_policy": (
+                "maximum acceleration and deceleration values are never displayed; "
+                "only sustained effort counts are user-facing"
             ),
         },
         "metric_eligibility": eligibility,

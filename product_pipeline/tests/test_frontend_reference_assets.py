@@ -50,5 +50,8 @@ def test_post_game_report_v2_assets_and_local_loader_exist() -> None:
     assert "nothing is uploaded" in html
     assert 'source.version === "post_game_report_v2"' in app
     assert "innerHTML" not in app
+    # The bundled demo must never present a metric as released, in either the
+    # legacy (publish) or current (available) status vocabulary.
     assert 'status: "publish"' not in sample
+    assert 'status: "available"' not in sample
     assert "attacking direction unavailable" in sample

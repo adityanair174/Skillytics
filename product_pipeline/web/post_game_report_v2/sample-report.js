@@ -21,7 +21,7 @@ window.SKILLYTICS_SAMPLE_REPORT = Object.freeze({
     identityNote: "Demo label only — confirm this player before sharing the report.",
   },
   releaseSummary: {
-    status: "unavailable",
+    status: "withheld",
     label: "Operator preview · sharing disabled",
     detail: "Confirm Player 7's real-world identity before this report can leave the operator review surface.",
   },
@@ -43,7 +43,7 @@ window.SKILLYTICS_SAMPLE_REPORT = Object.freeze({
     },
     {
       label: "Team and ball events",
-      status: "unavailable",
+      status: "withheld",
       detail: "Only 14 of 29 touches are team-labeled and 15 of 17 passes have an unknown team.",
     },
   ],
@@ -71,13 +71,13 @@ window.SKILLYTICS_SAMPLE_REPORT = Object.freeze({
         label: "Sustained speed",
         value: "Held back",
         context: "cap event recorded, value withheld",
-        status: "unavailable",
+        status: "withheld",
       },
       {
         label: "Strong accelerations",
         value: "Held back",
         context: "needs trusted-window evidence",
-        status: "unavailable",
+        status: "withheld",
       },
     ],
     story: {
@@ -182,7 +182,7 @@ window.SKILLYTICS_SAMPLE_REPORT = Object.freeze({
     ],
   },
   team: {
-    status: "unavailable",
+    status: "withheld",
     title: "Team insights are held back",
     body: "We would rather show no number than a confident-looking guess.",
     qualityFacts: [
