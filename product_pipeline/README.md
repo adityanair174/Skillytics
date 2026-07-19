@@ -49,7 +49,11 @@ cp /Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.
   /Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.yaml
 ```
 
-4. Edit `launch.local.yaml` with your current left/right video paths. If you want seeded Team A / Team B identification, also set `team_seeds:` to your seed JSON. Then run the canonical local launcher:
+4. Edit `launch.local.yaml` with your current left/right video paths and the
+   match-local `team_seeds:` JSON. A normal product launch requires these seeds
+   and verifies that both jersey teams reach the exported minimap and review
+   video. For the initial identity-discovery pass only, leave seeds empty and
+   set `skip_team_detection: true`. Then run the canonical local launcher:
 
 ```bash
 cd /Users/adityanair/Dev/skillytics
@@ -83,7 +87,8 @@ The canonical team-identification path is now seeded and match-local.
 
 Recommended workflow:
 
-1. run the canonical pipeline once to produce a normal output bundle with `global_player_id`s
+1. run an explicit identity-discovery pass with `skip_team_detection: true` to
+   produce an output bundle with `global_player_id`s
 2. generate a seed contact sheet:
 
 ```bash
@@ -98,13 +103,27 @@ python -m product_pipeline.seed_thumbnails \
    - optional `goalkeeper_global_ids`
    - optional `non_player_global_ids`
    - optional `holdout_labels`
-4. rerun the canonical pipeline with `--team-seeds /abs/path/team_seeds.json`
+4. set `reuse_detections_from:` to the discovery output directory and rerun
+   with the match-local seed JSON; the launcher reuses detections, recomputes
+   deterministic identity/team surfaces, and verifies the resulting identity map
+5. accept the product output only when `team_identification.status == ok`, both
+   team counts are non-zero, all sustained core players have a trusted team,
+   any supplied holdout labels score at least `0.90`, and both team roles occur
+   in the field-map timeline
+
+Seed IDs belong to the identity run that produced the contact sheet. If a
+launcher profile is used for both passes, keep `identity_mode` unchanged
+(`geometry` or `reid`); never apply ReID-derived seed IDs to a geometry run or
+vice versa.
 
 Minimal seed JSON:
 
 ```json
 {
   "match_label": "game4_prokick_90s",
+  "source_run": "/abs/path/output/game4_identity_discovery",
+  "source_identity_mode": "reid",
+  "source_global_track_map_sha256": "<sha256-of-discovery-global_track_map.csv>",
   "team_a_global_ids": [1, 7, 14],
   "team_b_global_ids": [3, 12, 19],
   "goalkeeper_global_ids": [22, 30],
@@ -128,7 +147,18 @@ Current behavior:
 - `team_a` and `team_b` seeds are required for the seeded path to run
 - goalkeeper and non-player IDs are excluded from team prototypes and team analytics
 - low-margin inferred labels can still render visually while being excluded from possession/pass rollups
-- no seed JSON means no team-identification artifact and no trusted team analytics surface
+- the human-facing launcher requires a seed JSON unless
+  `skip_team_detection: true` explicitly marks an identity-discovery/player-only
+  pass
+- the low-level `run_game` engine remains team-optional for calibration,
+  diagnostics, AWS, and other programmatic callers
+- seeded product launches require `source_run`, `source_identity_mode`, and
+  `source_global_track_map_sha256`; the launcher rejects stale discovery maps
+  before processing, then checks the regenerated map hash before acceptance
+- the product gate verifies both rendered team roles and their canonical colors
+  and labels in an explicitly product-style field-map legend
+- goalkeeper roles are reapplied after display bridging, and seeded outputs fail
+  if more than two keeper slots or identities are active at once
 
 Detailed canonical docs now live here:
 
@@ -198,7 +228,12 @@ different same-kit fragment into the identity.
 Candidate-union rejection count, tail-only rejection count, distinct tail-member-pair count,
 and rejected-distance/run diagnostics are recorded under `run_manifest.json -> identity`.
 
-If `--team-seeds` is not provided, the canonical run skips team identification entirely. It does not silently fall back to the older unsupervised jersey-color clustering path.
+If `--team-seeds` is not provided, low-level `run_game` skips team
+identification entirely. It does not silently fall back to the older
+unsupervised jersey-color clustering path. The human-facing launcher is
+stricter: with `skip_team_detection: false`, missing seeds are a preflight
+error, and a seeded run is only successful when both teams reach the exported
+team artifact, field timeline, minimap, and review video.
 
 ## Skillytics Brain V1
 
@@ -737,6 +772,11 @@ When seeded team identification succeeds, these extra fields now appear in `play
 - `team_assignment_source`
 - `team_assignment_margin`
 - `is_core_player`
+
+The product minimap also draws a compact legend for the team roles actually
+present in the render. Team A, Team B, goalkeeper, and any neutral unassigned
+role use the same fixed colors as their dots and trails. Teamless legacy and
+debug maps remain legend-free.
 
 `run_manifest.json` now also records a `team_identification` section so the difference between `ok`, `skipped_no_team_seeds`, and `skipped_by_flag` is explicit.
 

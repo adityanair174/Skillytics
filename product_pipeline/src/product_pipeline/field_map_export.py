@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter, deque
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Tuple
 
 import cv2
 import numpy as np
@@ -25,11 +25,175 @@ from .pipeline_constants import (
     camera_only_fusion_decision,
     classify_field_map_trust_state,
 )
-from .team_detection import color_for_player_assignment
+from .team_detection import (
+    GOALKEEPER,
+    TEAM_A,
+    TEAM_B,
+    UNASSIGNED,
+    color_for_player_assignment,
+)
+
+
+_TEAM_LEGEND_LABELS = (
+    (TEAM_A, "Team A"),
+    (TEAM_B, "Team B"),
+    (GOALKEEPER, "Goalkeeper"),
+    (UNASSIGNED, "Unassigned"),
+)
+
+
+def validate_product_team_render_info(info: Mapping[str, Any]) -> None:
+    if str(info.get("render_style")) != "product":
+        raise RuntimeError("Seeded team render did not use render_style='product'")
+    legend = info.get("team_legend")
+    if (
+        not isinstance(legend, Mapping)
+        or not bool(legend.get("requested"))
+        or not bool(legend.get("enabled"))
+    ):
+        raise RuntimeError("Seeded team render did not emit an enabled product team legend")
+    roles = legend.get("roles")
+    if not isinstance(roles, list):
+        raise RuntimeError("Seeded team render returned invalid team legend metadata")
+    role_map = {
+        str(row.get("team_id")): row
+        for row in roles
+        if isinstance(row, Mapping) and row.get("team_id") is not None
+    }
+    expected_labels = {team_id: label for team_id, label in _TEAM_LEGEND_LABELS}
+    missing = {TEAM_A, TEAM_B} - set(role_map)
+    if missing:
+        raise RuntimeError(
+            "Seeded team render legend is missing: " + ", ".join(sorted(missing))
+        )
+    for team_id in (TEAM_A, TEAM_B):
+        actual_label = str(role_map[team_id].get("label"))
+        if actual_label != expected_labels[team_id]:
+            raise RuntimeError(
+                f"Seeded team render legend has the wrong {team_id} label: "
+                f"{actual_label!r} != {expected_labels[team_id]!r}"
+            )
+        actual_color = [
+            int(value) for value in role_map[team_id].get("color_bgr", [])
+        ]
+        expected_color = list(color_for_player_assignment(0, team_id))
+        if actual_color != expected_color:
+            raise RuntimeError(
+                f"Seeded team render legend has the wrong {team_id} color: "
+                f"{actual_color!r} != {expected_color!r}"
+            )
 
 
 def _color_for_player(global_id: int, team_id: str | None) -> Tuple[int, int, int]:
     return color_for_player_assignment(int(global_id), str(team_id) if team_id is not None else None)
+
+
+def _team_legend_entries(
+    frames: Iterable[Dict[str, Any]],
+    *,
+    allowed_projection_qualities: set[str],
+    allowed_trust_states: set[str] | None,
+) -> List[Dict[str, Any]]:
+    """Return canonical legend entries for roles that can appear in the render."""
+    present_roles: set[str] = set()
+    supported_roles = {team_id for team_id, _label in _TEAM_LEGEND_LABELS}
+    for frame in frames:
+        for player in frame.get("players", []):
+            projection_quality = str(player.get("projection_quality") or PROJECTION_QUALITY_EXACT)
+            if projection_quality not in allowed_projection_qualities:
+                continue
+            trust_state = str(
+                player.get("trust_state")
+                or classify_field_map_trust_state(
+                    player.get("projection_quality"),
+                    player.get("fusion_decision"),
+                )
+            )
+            if allowed_trust_states is not None and trust_state not in allowed_trust_states:
+                continue
+            team_id = str(player.get("team_id") or "")
+            if team_id in supported_roles:
+                present_roles.add(team_id)
+
+    return [
+        {
+            "team_id": team_id,
+            "label": label,
+            "color_bgr": color_for_player_assignment(0, team_id),
+        }
+        for team_id, label in _TEAM_LEGEND_LABELS
+        if team_id in present_roles
+    ]
+
+
+def _draw_team_legend(canvas: np.ndarray, entries: List[Dict[str, Any]]) -> None:
+    """Draw a compact, wrapping role legend inside the bottom field margin."""
+    if not entries:
+        return
+
+    height_px, width_px = canvas.shape[:2]
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = 0.42
+    text_thickness = 1
+    dot_radius = 4
+    dot_text_gap = 5
+    item_gap = 12
+    side_padding = 8
+    row_step = 17
+    max_row_width = max(1, width_px - (2 * side_padding))
+
+    measured: List[Tuple[Dict[str, Any], int, int]] = []
+    for entry in entries:
+        (text_width, text_height), _baseline = cv2.getTextSize(
+            str(entry["label"]),
+            font,
+            font_scale,
+            text_thickness,
+        )
+        item_width = (2 * dot_radius) + dot_text_gap + int(text_width)
+        measured.append((entry, item_width, int(text_height)))
+
+    rows: List[List[Tuple[Dict[str, Any], int, int]]] = [[]]
+    row_widths = [0]
+    for item in measured:
+        proposed_width = row_widths[-1] + (item_gap if rows[-1] else 0) + item[1]
+        if rows[-1] and proposed_width > max_row_width:
+            rows.append([item])
+            row_widths.append(item[1])
+        else:
+            rows[-1].append(item)
+            row_widths[-1] = proposed_width
+
+    final_baseline_y = height_px - 12
+    first_baseline_y = final_baseline_y - (len(rows) - 1) * row_step
+    panel_left = width_px - side_padding - max(row_widths) - 6
+    panel_top = first_baseline_y - max(item[2] for item in measured) - 5
+    cv2.rectangle(
+        canvas,
+        (max(2, panel_left), max(2, panel_top)),
+        (width_px - 2, min(height_px - 2, final_baseline_y + 5)),
+        (28, 31, 29),
+        -1,
+    )
+
+    for row_index, (row, row_width) in enumerate(zip(rows, row_widths)):
+        baseline_y = first_baseline_y + row_index * row_step
+        x = max(side_padding, width_px - side_padding - row_width)
+        for entry, item_width, text_height in row:
+            dot_center = (x + dot_radius, baseline_y - max(2, text_height // 2))
+            color = tuple(int(channel) for channel in entry["color_bgr"])
+            cv2.circle(canvas, dot_center, dot_radius, color, -1)
+            cv2.putText(
+                canvas,
+                str(entry["label"]),
+                (x + (2 * dot_radius) + dot_text_gap, baseline_y),
+                font,
+                font_scale,
+                (245, 245, 245),
+                text_thickness,
+                cv2.LINE_AA,
+            )
+            x += item_width + item_gap
 
 
 def _camera_weight(camera_id: str, camera_rmse_m: Dict[str, float] | None) -> float:
@@ -819,12 +983,23 @@ def export_field_map_overlay(
     display_fade_frames = max(0, int(display_fade_frames))
     max_persist_gap_frames = display_hold_frames + display_fade_frames
 
+    team_legend_entries = (
+        _team_legend_entries(
+            frames,
+            allowed_projection_qualities=allowed,
+            allowed_trust_states=allowed_trust,
+        )
+        if product_style
+        else []
+    )
+
     base = _build_field_canvas(
         field_spec=field_spec,
         pixels_per_meter=float(pixels_per_meter),
         margin_px=int(margin_px),
         pitch_style=pitch_style,
     )
+    _draw_team_legend(base, team_legend_entries)
     h, w = base.shape[:2]
 
     writer = cv2.VideoWriter(
@@ -1182,6 +1357,19 @@ def export_field_map_overlay(
         "ball_trail_frames": resolved_ball_trail_frames,
         "pixels_per_meter": float(pixels_per_meter),
         "pitch_style": str(pitch_style),
+        "render_style": str(render_style),
+        "team_legend": {
+            "requested": bool(product_style),
+            "enabled": bool(team_legend_entries),
+            "roles": [
+                {
+                    "team_id": str(entry["team_id"]),
+                    "label": str(entry["label"]),
+                    "color_bgr": [int(channel) for channel in entry["color_bgr"]],
+                }
+                for entry in team_legend_entries
+            ],
+        },
         "allowed_projection_qualities": sorted(allowed),
         "allowed_trust_states": sorted(allowed_trust) if allowed_trust is not None else None,
         "display_smoothing": {

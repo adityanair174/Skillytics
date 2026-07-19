@@ -93,6 +93,8 @@ def test_load_launch_config_merges_defaults_and_local_overrides(tmp_path: Path) 
     assert config.camera_intrinsics is None
     assert config.undistort_mode is None
     assert config.fisheye_balance is None
+    assert config.identity_mode == "geometry"
+    assert config.reuse_detections_from is None
     assert config.skip_team_detection is True
     assert config.output_root == (repo_root / "output").resolve()
 
@@ -135,6 +137,249 @@ def test_validate_launch_inputs_fails_explicitly_for_missing_phase2i_alias(
     assert "promoted Phase2i ball tracking" in message
     assert "missing-phase2i.pth" in message
     assert "copy or symlink" in message.lower()
+
+
+def test_validate_launch_inputs_requires_team_seeds_unless_explicitly_skipped(
+    tmp_path: Path,
+) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        team_seeds=None,
+        skip_team_detection=False,
+    )
+
+    with pytest.raises(SystemExit) as excinfo:
+        launch_local.validate_launch_inputs(config)
+
+    message = str(excinfo.value)
+    assert "requires match-local team_seeds" in message
+    assert "skip_team_detection: true" in message
+
+
+def test_validate_launch_inputs_rejects_team_seeds_plus_skip_flag(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    seed_path = repo_root / "team_seeds.json"
+    seed_path.write_text(
+        json.dumps({"team_a_global_ids": [1], "team_b_global_ids": [2]}),
+        encoding="utf-8",
+    )
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        team_seeds=seed_path,
+        skip_team_detection=True,
+    )
+
+    with pytest.raises(SystemExit, match="Conflicting team settings"):
+        launch_local.validate_launch_inputs(config)
+
+
+def test_validate_launch_inputs_rejects_reuse_for_discovery_pass(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        reuse_detections_from=repo_root / "output" / "old-run",
+        skip_team_detection=True,
+    )
+
+    with pytest.raises(SystemExit, match="identity-discovery pass must produce fresh"):
+        launch_local.validate_launch_inputs(config)
+
+
+def test_validate_launch_inputs_preflights_team_seed_shape(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    seed_path = repo_root / "team_seeds.json"
+    seed_path.write_text(json.dumps({"team_a_global_ids": [1]}), encoding="utf-8")
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        team_seeds=seed_path,
+        skip_team_detection=False,
+    )
+
+    with pytest.raises(SystemExit, match="non-empty team_b_global_ids"):
+        launch_local.validate_launch_inputs(config)
+
+
+def test_validate_launch_inputs_rejects_seed_role_conflicts(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    seed_path = repo_root / "team_seeds.json"
+    seed_path.write_text(
+        json.dumps(
+            {
+                "team_a_global_ids": [1],
+                "team_b_global_ids": [2],
+                "goalkeeper_global_ids": [1],
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        team_seeds=seed_path,
+        skip_team_detection=False,
+    )
+
+    with pytest.raises(SystemExit, match="both team_a and goalkeeper"):
+        launch_local.validate_launch_inputs(config)
+
+
+def test_validate_launch_inputs_rejects_seed_identity_mode_mismatch(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    seed_path = repo_root / "team_seeds.json"
+    seed_path.write_text(
+        json.dumps(
+            {
+                "source_identity_mode": "reid",
+                "team_a_global_ids": [1],
+                "team_b_global_ids": [2],
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        identity_mode="geometry",
+        team_seeds=seed_path,
+        skip_team_detection=False,
+    )
+
+    with pytest.raises(SystemExit, match="authored for identity_mode"):
+        launch_local.validate_launch_inputs(config)
+
+
+def test_validate_launch_inputs_requires_cached_discovery_for_seeded_pass(
+    tmp_path: Path,
+) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    seed_path = repo_root / "team_seeds.json"
+    seed_path.write_text(
+        json.dumps(
+            {
+                "source_run": str(repo_root / "output" / "discovery"),
+                "source_identity_mode": "geometry",
+                "source_global_track_map_sha256": "0" * 64,
+                "team_a_global_ids": [1],
+                "team_b_global_ids": [2],
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        team_seeds=seed_path,
+        reuse_detections_from=None,
+        skip_team_detection=False,
+    )
+
+    with pytest.raises(SystemExit, match="must configure reuse_detections_from"):
+        launch_local.validate_launch_inputs(config)
+
+
+def test_seeded_launch_reuses_and_verifies_discovery_run(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    reuse_dir = repo_root / "output" / "discovery"
+    reuse_dir.mkdir(parents=True)
+    (reuse_dir / "detections_left_tracks.json").write_text("{}", encoding="utf-8")
+    (reuse_dir / "detections_right_tracks.json").write_text("{}", encoding="utf-8")
+    (reuse_dir / "global_track_map.csv").write_text(
+        "global_player_id,left_track_id,right_track_id\n1,10,20\n2,11,21\n",
+        encoding="utf-8",
+    )
+    (reuse_dir / "run_manifest.json").write_text(
+        json.dumps(
+            {
+                "identity": {"mode": "reid"},
+                "inputs": {
+                    "left_video": str(
+                        (repo_root / "data" / "test_clips" / "left.mp4").resolve()
+                    ),
+                    "right_video": str(
+                        (repo_root / "data" / "test_clips" / "right.mp4").resolve()
+                    ),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    seed_path = repo_root / "team_seeds.json"
+    seed_path.write_text(
+        json.dumps(
+            {
+                "source_run": str(reuse_dir),
+                "source_identity_mode": "reid",
+                "source_global_track_map_sha256": launch_local._sha256(
+                    reuse_dir / "global_track_map.csv"
+                ),
+                "team_a_global_ids": [1],
+                "team_b_global_ids": [2],
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        identity_mode="reid",
+        team_seeds=seed_path,
+        reuse_detections_from=reuse_dir,
+        skip_team_detection=False,
+    )
+
+    launch_local.validate_launch_inputs(config)
+    argv = launch_local.build_run_game_argv(
+        config, repo_root / "output" / "seeded"
+    )
+
+    assert argv[argv.index("--reuse-detections-from") + 1] == str(reuse_dir)
+
+
+def test_seeded_launch_rejects_stale_discovery_track_map(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    reuse_dir = repo_root / "output" / "discovery"
+    reuse_dir.mkdir(parents=True)
+    for name in ("detections_left_tracks.json", "detections_right_tracks.json"):
+        (reuse_dir / name).write_text("{}", encoding="utf-8")
+    (reuse_dir / "global_track_map.csv").write_text(
+        "global_player_id\n1\n2\n", encoding="utf-8"
+    )
+    (reuse_dir / "run_manifest.json").write_text(
+        json.dumps(
+            {
+                "identity": {"mode": "reid"},
+                "inputs": {
+                    "left_video": str(
+                        (repo_root / "data" / "test_clips" / "left.mp4").resolve()
+                    ),
+                    "right_video": str(
+                        (repo_root / "data" / "test_clips" / "right.mp4").resolve()
+                    ),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    seed_path = repo_root / "team_seeds.json"
+    seed_path.write_text(
+        json.dumps(
+            {
+                "source_run": str(reuse_dir),
+                "source_identity_mode": "reid",
+                "source_global_track_map_sha256": "0" * 64,
+                "team_a_global_ids": [1],
+                "team_b_global_ids": [2],
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        identity_mode="reid",
+        team_seeds=seed_path,
+        reuse_detections_from=reuse_dir,
+        skip_team_detection=False,
+    )
+
+    with pytest.raises(SystemExit, match="does not match source_global_track_map"):
+        launch_local.validate_launch_inputs(config)
 
 
 def test_load_launch_config_requires_local_override_by_default(tmp_path: Path) -> None:
@@ -220,7 +465,9 @@ def test_build_run_game_argv_adds_team_seeds_when_configured(tmp_path: Path) -> 
         calibration_points=(repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml").resolve(),
         field_spec=(repo_root / "product_pipeline" / "calibration" / "field_37_25x27_75.yaml").resolve(),
         right_offset_frames=0,
+        identity_mode="reid",
         team_seeds=team_seeds.resolve(),
+        reuse_detections_from=None,
         ball_weights=None,
         ball_config=None,
         camera_intrinsics=camera_intrinsics.resolve(),
@@ -236,12 +483,249 @@ def test_build_run_game_argv_adds_team_seeds_when_configured(tmp_path: Path) -> 
 
     assert "--team-seeds" in argv
     assert str(team_seeds.resolve()) in argv
+    assert argv[argv.index("--identity-mode") + 1] == "reid"
     assert "--camera-intrinsics" in argv
     assert str(camera_intrinsics.resolve()) in argv
     assert "--undistort-mode" in argv
     assert "fisheye" in argv
     assert "--fisheye-balance" in argv
     assert "0.0" in argv
+
+
+def test_seeded_launcher_output_contract_requires_team_render_surfaces(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    seed_path = repo_root / "team_seeds.json"
+    seed_path.write_text(
+        json.dumps({"team_a_global_ids": [1], "team_b_global_ids": [2]}),
+        encoding="utf-8",
+    )
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        team_seeds=seed_path,
+        skip_team_detection=False,
+    )
+    output_dir = repo_root / "output" / "seeded"
+    output_dir.mkdir(parents=True)
+    (output_dir / "team_identification.json").write_text(
+        json.dumps(
+            {
+                "status": "ok",
+                "team_map": {"1": "team_a", "2": "team_b", "3": "goalkeeper"},
+                "player_reports": {
+                    "1": {"team_id": "team_a", "is_core_player": True},
+                    "2": {"team_id": "team_b", "is_core_player": True},
+                    "3": {
+                        "team_id": "goalkeeper",
+                        "base_team_id": "team_a",
+                        "is_core_player": True,
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (output_dir / "field_map_timeline.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {
+                        "players": [
+                            {"global_player_id": 1, "team_id": "team_a"},
+                            {"global_player_id": 2, "team_id": "team_b"},
+                            {"global_player_id": 3, "team_id": "goalkeeper"},
+                        ]
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (output_dir / "global_track_map.csv").write_text(
+        "global_player_id\n1\n2\n3\n", encoding="utf-8"
+    )
+    (output_dir / "field_map_overlay.mp4").write_bytes(b"field-map")
+    (output_dir / "review_combo_overlay.mp4").write_bytes(b"review")
+    manifest = {
+        "team_identification": {
+            "status": "ok",
+            "assigned_team_a_count": 1,
+            "assigned_team_b_count": 1,
+        },
+        "field_map": {
+            "render_style": "product",
+            "team_legend": {
+                "requested": True,
+                "enabled": True,
+                "roles": [
+                    {
+                        "team_id": "team_a",
+                        "label": "Team A",
+                        "color_bgr": [255, 120, 60],
+                    },
+                    {
+                        "team_id": "team_b",
+                        "label": "Team B",
+                        "color_bgr": [60, 90, 255],
+                    },
+                ],
+            }
+        },
+    }
+
+    launch_local._validate_team_output_contract(config, output_dir, manifest)
+
+
+def test_seeded_launcher_output_contract_rejects_disconnected_field_timeline(
+    tmp_path: Path,
+) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    seed_path = repo_root / "team_seeds.json"
+    seed_path.write_text(
+        json.dumps({"team_a_global_ids": [1], "team_b_global_ids": [2]}),
+        encoding="utf-8",
+    )
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        team_seeds=seed_path,
+        skip_team_detection=False,
+    )
+    output_dir = repo_root / "output" / "seeded"
+    output_dir.mkdir(parents=True)
+    (output_dir / "team_identification.json").write_text(
+        json.dumps(
+            {
+                "status": "ok",
+                "team_map": {"1": "team_a", "2": "team_b"},
+                "player_reports": {
+                    "1": {"team_id": "team_a", "is_core_player": True},
+                    "2": {"team_id": "team_b", "is_core_player": True},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (output_dir / "field_map_timeline.json").write_text(
+        json.dumps({"frames": [{"players": [{"global_player_id": 1, "team_id": "team_a"}]}]}),
+        encoding="utf-8",
+    )
+    (output_dir / "global_track_map.csv").write_text("global_player_id\n1\n2\n", encoding="utf-8")
+    (output_dir / "field_map_overlay.mp4").write_bytes(b"field-map")
+    (output_dir / "review_combo_overlay.mp4").write_bytes(b"review")
+    manifest = {
+        "team_identification": {
+            "status": "ok",
+            "assigned_team_a_count": 1,
+            "assigned_team_b_count": 1,
+        }
+    }
+
+    with pytest.raises(RuntimeError, match="field_map_timeline.json does not carry"):
+        launch_local._validate_team_output_contract(config, output_dir, manifest)
+
+
+def test_seeded_launcher_output_contract_rejects_unassigned_core_player(
+    tmp_path: Path,
+) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    seed_path = repo_root / "team_seeds.json"
+    seed_path.write_text(
+        json.dumps({"team_a_global_ids": [1], "team_b_global_ids": [2]}),
+        encoding="utf-8",
+    )
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        team_seeds=seed_path,
+        skip_team_detection=False,
+    )
+    output_dir = repo_root / "output" / "unassigned-core"
+    output_dir.mkdir(parents=True)
+    (output_dir / "team_identification.json").write_text(
+        json.dumps(
+            {
+                "team_map": {"1": "team_a", "2": "team_b"},
+                "player_reports": {
+                    "1": {"team_id": "team_a", "is_core_player": True},
+                    "2": {"team_id": "team_b", "is_core_player": True},
+                    "3": {"team_id": None, "is_core_player": True},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (output_dir / "global_track_map.csv").write_text("global_player_id\n1\n2\n3\n", encoding="utf-8")
+    (output_dir / "field_map_timeline.json").write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {
+                        "players": [
+                            {"global_player_id": 1, "team_id": "team_a"},
+                            {"global_player_id": 2, "team_id": "team_b"},
+                        ]
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (output_dir / "field_map_overlay.mp4").write_bytes(b"field-map")
+    (output_dir / "review_combo_overlay.mp4").write_bytes(b"review")
+    manifest = {
+        "team_identification": {
+            "status": "ok",
+            "assigned_team_a_count": 2,
+            "assigned_team_b_count": 1,
+            "core_player_count": 3,
+        }
+    }
+
+    with pytest.raises(RuntimeError, match="left sustained core players"):
+        launch_local._validate_team_output_contract(config, output_dir, manifest)
+
+
+def test_seeded_launcher_output_contract_rejects_weak_holdout(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        team_seeds=repo_root / "team_seeds.json",
+        skip_team_detection=False,
+    )
+    manifest = {
+        "team_identification": {
+            "status": "ok",
+            "assigned_team_a_count": 5,
+            "assigned_team_b_count": 5,
+            "core_player_count": 10,
+            "holdout_accuracy": 0.75,
+        }
+    }
+
+    with pytest.raises(RuntimeError, match="below the 0.90 product gate"):
+        launch_local._validate_team_output_contract(config, repo_root / "output", manifest)
+
+
+def test_seeded_launcher_output_contract_rejects_goalkeeper_slot_overflow(
+    tmp_path: Path,
+) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        team_seeds=repo_root / "team_seeds.json",
+        skip_team_detection=False,
+    )
+    manifest = {
+        "team_identification": {
+            "status": "ok",
+            "assigned_team_a_count": 5,
+            "assigned_team_b_count": 5,
+            "active_goalkeeper_slot_count_max": 3,
+        }
+    }
+
+    with pytest.raises(RuntimeError, match="two-goalkeeper product limit"):
+        launch_local._validate_team_output_contract(
+            config, repo_root / "output", manifest
+        )
 
 
 def test_canonical_launcher_inherits_promoted_ball_minimap_defaults(tmp_path: Path) -> None:

@@ -232,6 +232,33 @@ render smoothing, then writes suffixed minimap, review-combo, and provenance
 manifest artifacts. It refuses to overwrite an existing attachment or the
 validated run's canonical videos.
 
+To classify jerseys and render Team A / Team B colors at the same time, add a
+match-local seed file:
+
+```bash
+PYTHONPATH=product_pipeline/src \
+/Users/adityanair/Dev/skillytics/.vision/bin/python \
+  -m product_pipeline.attach_ball_display_to_run \
+  --run-dir /abs/path/output/validated_reid_run \
+  --ball-display-timeline /abs/path/output/ball_staging/ball_timeline_display.json \
+  --team-seeds /abs/path/team_seeds.json \
+  --output-dir /abs/path/output/ball_staging/reid_team_attachment \
+  --suffix phase2i_ball_team
+```
+
+This opt-in mode reads the saved ReID detections, global track map, player
+metrics, polished/full field timelines, and original camera videos. It runs the
+existing seeded jersey classifier in memory, applies the goalkeeper schedule,
+and labels only the copies passed to the renderers. It requires a successful
+classification containing both outfield teams, no unassigned sustained core
+player, and at least `0.90` holdout accuracy when holdouts are supplied. It
+writes an additive suffixed `team_identification` JSON. Detection, ReID,
+projection, metrics, and analytics remain untouched. The before/after SHA-256
+guard covers the seed file and every saved team-classification input as well as
+the original ball-attachment inputs. Optional `source_identity_mode` and
+`source_global_track_map_sha256` seed fields are checked before classification.
+Omitting `--team-seeds` preserves the original ball-only attachment behavior.
+
 ## Review Artifacts
 
 QF1:

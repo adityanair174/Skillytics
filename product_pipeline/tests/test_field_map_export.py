@@ -87,6 +87,114 @@ def test_export_field_map_overlay_writes_mp4(tmp_path: Path) -> None:
     assert info["fps"] == 5.0
 
 
+def test_product_field_map_draws_present_team_role_legend_with_canonical_colors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 1},
+        "frames": [
+            {
+                "aligned_frame_index": 0,
+                "left_frame_index": 0,
+                "right_frame_index": 0,
+                "players": [
+                    {"global_player_id": 1, "x_m": 1.0, "y_m": 1.0, "team_id": "team_a"},
+                    {"global_player_id": 2, "x_m": 2.0, "y_m": 1.0, "team_id": "team_b"},
+                    {"global_player_id": 3, "x_m": 3.0, "y_m": 1.0, "team_id": "goalkeeper"},
+                    {"global_player_id": 4, "x_m": 4.0, "y_m": 1.0, "team_id": "unassigned"},
+                    {"global_player_id": 5, "x_m": 5.0, "y_m": 1.0, "team_id": "non_player"},
+                ],
+            }
+        ],
+    }
+    text_calls: list[str] = []
+    circle_calls: list[tuple[int, tuple[int, int, int]]] = []
+    original_put_text = field_map_export_module.cv2.putText
+    original_circle = field_map_export_module.cv2.circle
+
+    def _record_put_text(image, text, *args, **kwargs):
+        text_calls.append(str(text))
+        return original_put_text(image, text, *args, **kwargs)
+
+    def _record_circle(image, center, radius, color, thickness, *args, **kwargs):
+        circle_calls.append((int(radius), tuple(int(channel) for channel in color)))
+        return original_circle(image, center, radius, color, thickness, *args, **kwargs)
+
+    monkeypatch.setattr(field_map_export_module.cv2, "putText", _record_put_text)
+    monkeypatch.setattr(field_map_export_module.cv2, "circle", _record_circle)
+
+    info = export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=12.0, width_m=6.0),
+        out_path=tmp_path / "field_map_team_legend.mp4",
+        fps=5.0,
+        pixels_per_meter=28.0,
+        render_style="product",
+    )
+
+    expected_roles = [
+        {"team_id": "team_a", "label": "Team A", "color_bgr": [255, 120, 60]},
+        {"team_id": "team_b", "label": "Team B", "color_bgr": [60, 90, 255]},
+        {"team_id": "goalkeeper", "label": "Goalkeeper", "color_bgr": [0, 215, 255]},
+        {"team_id": "unassigned", "label": "Unassigned", "color_bgr": [110, 110, 110]},
+    ]
+    assert info["render_style"] == "product"
+    assert info["team_legend"] == {
+        "requested": True,
+        "enabled": True,
+        "roles": expected_roles,
+    }
+    assert [text for text in text_calls if text in {role["label"] for role in expected_roles}] == [
+        role["label"] for role in expected_roles
+    ]
+    assert [(4, tuple(role["color_bgr"])) for role in expected_roles] == [
+        call for call in circle_calls if call[0] == 4
+    ]
+    assert "non_player" not in {role["team_id"] for role in info["team_legend"]["roles"]}
+
+
+def test_product_field_map_omits_legend_for_teamless_legacy_timeline(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timeline = {
+        "alignment": {"aligned_frames": 1},
+        "frames": [
+            {
+                "aligned_frame_index": 0,
+                "left_frame_index": 0,
+                "right_frame_index": 0,
+                "players": [{"global_player_id": 1, "x_m": 1.0, "y_m": 1.0}],
+            }
+        ],
+    }
+    text_calls: list[str] = []
+    original_put_text = field_map_export_module.cv2.putText
+
+    def _record_put_text(image, text, *args, **kwargs):
+        text_calls.append(str(text))
+        return original_put_text(image, text, *args, **kwargs)
+
+    monkeypatch.setattr(field_map_export_module.cv2, "putText", _record_put_text)
+
+    info = export_field_map_overlay(
+        field_map_timeline=timeline,
+        field_spec=FieldSpec(length_m=10.0, width_m=5.0),
+        out_path=tmp_path / "field_map_teamless.mp4",
+        fps=5.0,
+        pixels_per_meter=20.0,
+        render_style="product",
+    )
+
+    assert info["team_legend"] == {
+        "requested": True,
+        "enabled": False,
+        "roles": [],
+    }
+    assert not ({"Team A", "Team B", "Goalkeeper", "Unassigned"} & set(text_calls))
+
+
 def test_build_field_map_timeline_prefers_exact_and_drops_unsupported() -> None:
     timeline = {
         "alignment": {"aligned_frames": 2},

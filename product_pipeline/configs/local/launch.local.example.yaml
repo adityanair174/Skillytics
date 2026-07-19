@@ -6,11 +6,22 @@ right_video: /abs/path/to/right.mp4
 calibration_points: product_pipeline/calibration/calibration_undistorted_8pt.yaml
 field_spec: product_pipeline/calibration/field_37_25x27_75.yaml
 right_offset_frames: 0
+# Seeds are identity-run-local. Use reid here only when the discovery pass that
+# produced the IDs also used reid; keep the same mode for the seeded product run.
+identity_mode: geometry
+# Match-local global IDs chosen from seed_thumbnails. Required for the normal
+# team-coloured product run; never reuse this file for a different match.
 team_seeds:
+# For the seeded pass, point at the exact discovery run that produced those
+# IDs. Its detection artifacts are reused and its global-track-map hash is
+# checked before and after the deterministic identity pass.
+reuse_detections_from:
 # Copy or symlink the promoted Phase2i checkpoint here, or replace this with a
 # different repo-relative/absolute compatible RF-DETR Base checkpoint path.
 ball_weights: models/ball-rfdetr-base-phase2i.pth
 ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json
+# Set true only for the first identity-discovery/player-only pass used to make
+# the seed contact sheet. false requires team_seeds and is the product default.
 skip_team_detection: false
 run_name_prefix: match_local
 output_root: output

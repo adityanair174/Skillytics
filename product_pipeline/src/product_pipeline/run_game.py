@@ -1151,6 +1151,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     }
     team_map: Dict[int, str] = {}
     analytics_team_map: Dict[int, str] = {}
+    player_reports: Dict[int, Dict[str, Any]] = {}
+    keeper_intervals: Dict[int, list] = {}
     if not getattr(args, "skip_team_detection", False):
         t0 = time.time()
         goalkeeper_schedule = compute_goalkeeper_schedule(
@@ -1286,6 +1288,15 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         alpha=float(settings["field_map_display_smoothing_alpha"]),
         zero_lag=bool(settings["field_map_display_smoothing_zero_lag"]),
     )
+    if player_reports:
+        # Bridging copies the anchor observation wholesale. Reapply the
+        # time-windowed goalkeeper role so a synthetic row cannot carry a stale
+        # gold keeper label beyond its scheduled interval.
+        _apply_team_labels_to_field_map_timeline(
+            render_field_map_timeline,
+            player_reports,
+            keeper_intervals,
+        )
     # Gates judge the product surface: outfield team players. Refs, spectators
     # and rotating keepers legitimately leave the pitch; team analytics do not.
     product_identity_ids = [
