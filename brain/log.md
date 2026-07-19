@@ -6,7 +6,7 @@ tags:
 - skillytics
 - brain
 - log
-run_count: 47
+run_count: 55
 ---
 
 # Brain Refresh Log
@@ -15,6 +15,41 @@ run_count: 47
 - The timeline below is deterministic and summarizes the currently known run set.
 
 ---
+
+## 2026-07-19T10:07:56.714701+00:00 | `qf2_90s_reid_phase2i_ball_teams_v1`
+
+- Source: `output/qf2_reid_holdout_v1/qf2_90s_reid_phase2i_ball_teams_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-19T09:36:20.119880+00:00 | `qf2_90s_phase2i_ball_filtered_v2`
+
+- Source: `output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v2/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-19T08:46:53.231969+00:00 | `qf2_90s_phase2i_ball_filtered_v1`
+
+- Source: `output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-19T07:37:41.176506+00:00 | `qf2_90s_phase2i_ball_staging_v1`
+
+- Source: `output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_staging_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-19T06:10:40.931140+00:00 | `qf2_90s_reid_default_osnet_th020_handoff_v1`
+
+- Source: `output/qf2_reid_holdout_v1/qf2_90s_reid_default_osnet_th020_handoff_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-18T23:18:18.064355+00:00 | `qf2_90s_reid_torso_th035_tail_handoff_guard_v1`
+
+- Source: `output/qf2_reid_holdout_v1/qf2_90s_reid_torso_th035_tail_handoff_guard_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-18T23:08:21.559921+00:00 | `qf2_90s_reid_osnet_th030_tail_handoff_guard_v1`
+
+- Source: `output/qf2_reid_holdout_v1/qf2_90s_reid_osnet_th030_tail_handoff_guard_v1/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
 
 ## 2026-07-18T22:01:43.576215+00:00 | `qf2_90s_reid_osnet_th030_cluster_guard_v1`
 
@@ -129,6 +164,11 @@ run_count: 47
 ## 2026-07-07T18:48:16.665531+00:00 | `game4_prokick_90s_production_v4`
 
 - Source: `output/game4_prokick_90s_production_v4/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-05T13:57:21.764787+00:00 | `game4_prokick_90s_production_v3_metricsfix`
+
+- Source: `output/game4_prokick_90s_production_v3_metricsfix/run_manifest.json`
 - Calibration RMSE: left `0.000m`, right `0.000m`.
 
 ## 2026-07-05T13:57:21.764787+00:00 | `game4_prokick_90s_production_v3`

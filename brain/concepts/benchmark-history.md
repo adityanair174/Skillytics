@@ -6,13 +6,20 @@ tags:
 - skillytics
 - brain
 - benchmark-history
-run_count: 47
+run_count: 55
 ---
 
 # Benchmark Run Table
 
 | Run | Created | Calibration | Left RMSE | Right RMSE | Global Players | Metrics Rows | Passes | Touches |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `qf2_90s_reid_phase2i_ball_teams_v1` | `2026-07-19T10:07:56.714701+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 46 | 33 | 6 | 15 |
+| `qf2_90s_phase2i_ball_filtered_v2` | `2026-07-19T09:36:20.119880+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 61 | 47 | 4 | 17 |
+| `qf2_90s_phase2i_ball_filtered_v1` | `2026-07-19T08:46:53.231969+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 61 | 47 | 4 | 17 |
+| `qf2_90s_phase2i_ball_staging_v1` | `2026-07-19T07:37:41.176506+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 61 | 47 | 3 | 16 |
+| `qf2_90s_reid_default_osnet_th020_handoff_v1` | `2026-07-19T06:10:40.931140+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 46 | 33 | n/a | n/a |
+| `qf2_90s_reid_torso_th035_tail_handoff_guard_v1` | `2026-07-18T23:18:18.064355+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 34 | 27 | n/a | n/a |
+| `qf2_90s_reid_osnet_th030_tail_handoff_guard_v1` | `2026-07-18T23:08:21.559921+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 30 | 23 | n/a | n/a |
 | `qf2_90s_reid_osnet_th030_cluster_guard_v1` | `2026-07-18T22:01:43.576215+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 31 | 24 | n/a | n/a |
 | `qf2_90s_reid_torso_th035_cluster_guard_v1` | `2026-07-18T21:54:26.696164+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 30 | 23 | n/a | n/a |
 | `reid_osnet_th030_smoke_20s_cluster_guard_v2` | `2026-07-18T21:38:23.484858+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 18 | 16 | n/a | n/a |
@@ -36,6 +43,7 @@ run_count: 47
 | `game4_prokick_90s_reid_osnet_split_v2` | `2026-07-12T18:12:08.696694+00:00` | `calibration_game4_bridged.yaml` | 0.000m | 0.000m | 25 | 18 | 11 | 24 |
 | `game4_prokick_90s_reid_osnet_split_v1` | `2026-07-12T17:22:36.897206+00:00` | `calibration_game4_bridged.yaml` | 0.000m | 0.000m | 24 | 17 | 11 | 24 |
 | `game4_prokick_90s_production_v4` | `2026-07-07T18:48:16.665531+00:00` | `calibration_game4_bridged.yaml` | 0.000m | 0.000m | 27 | 20 | 16 | 27 |
+| `game4_prokick_90s_production_v3_metricsfix` | `2026-07-05T13:57:21.764787+00:00` | `calibration_game4_bridged.yaml` | 0.000m | 0.000m | 26 | 20 | 17 | 29 |
 | `game4_prokick_90s_production_v3` | `2026-07-05T13:57:21.764787+00:00` | `calibration_game4_bridged.yaml` | 0.000m | 0.000m | 26 | 20 | 17 | 29 |
 | `game4_prokick_90s_production_v2` | `2026-07-05T12:18:15.292775+00:00` | `calibration_game4_bridged.yaml` | 0.000m | 0.000m | 27 | 19 | 17 | 29 |
 | `game4_prokick_90s_production` | `2026-07-04T22:53:12.221615+00:00` | `calibration_game4_bridged.yaml` | 0.000m | 0.000m | 23 | 18 | 16 | 27 |
@@ -63,14 +71,14 @@ run_count: 47
 
 ## Quality Warning Totals
 
-- `limited_length_coverage`: `31` runs
+- `limited_length_coverage`: `39` runs
 - `limited_width_coverage`: `5` runs
 - `rmse_near_gate_threshold`: `2` runs
 - `warning-free`: `9` runs
 
 ---
 
-## 2026-07-18T22:01:43.576215+00:00 | benchmark-rollup
+## 2026-07-19T10:07:56.714701+00:00 | benchmark-rollup
 
-- Aggregated `47` run manifests into the benchmark history page.
+- Aggregated `55` run manifests into the benchmark history page.
 - Warning categories tracked: `4`.

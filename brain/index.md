@@ -7,14 +7,14 @@ tags:
 - brain
 - index
 decision_page_count: 10
-run_count: 47
+run_count: 55
 wiki_mirror_count: 9
 ---
 
 # Skillytics Brain Index
 
 - `decision_pages`: `10`
-- `pipeline_run_pages`: `47`
+- `pipeline_run_pages`: `55`
 - `rollup_pages`: `3`
 - `wiki_mirror_pages`: `9`
 
@@ -40,6 +40,13 @@ wiki_mirror_count: 9
 
 ## Run Pages
 
+- [qf2_90s_reid_phase2i_ball_teams_v1](sources/pipeline-runs/qf2_90s_reid_phase2i_ball_teams_v1.md)
+- [qf2_90s_phase2i_ball_filtered_v2](sources/pipeline-runs/qf2_90s_phase2i_ball_filtered_v2.md)
+- [qf2_90s_phase2i_ball_filtered_v1](sources/pipeline-runs/qf2_90s_phase2i_ball_filtered_v1.md)
+- [qf2_90s_phase2i_ball_staging_v1](sources/pipeline-runs/qf2_90s_phase2i_ball_staging_v1.md)
+- [qf2_90s_reid_default_osnet_th020_handoff_v1](sources/pipeline-runs/qf2_90s_reid_default_osnet_th020_handoff_v1.md)
+- [qf2_90s_reid_torso_th035_tail_handoff_guard_v1](sources/pipeline-runs/qf2_90s_reid_torso_th035_tail_handoff_guard_v1.md)
+- [qf2_90s_reid_osnet_th030_tail_handoff_guard_v1](sources/pipeline-runs/qf2_90s_reid_osnet_th030_tail_handoff_guard_v1.md)
 - [qf2_90s_reid_osnet_th030_cluster_guard_v1](sources/pipeline-runs/qf2_90s_reid_osnet_th030_cluster_guard_v1.md)
 - [qf2_90s_reid_torso_th035_cluster_guard_v1](sources/pipeline-runs/qf2_90s_reid_torso_th035_cluster_guard_v1.md)
 - [reid_osnet_th030_smoke_20s_cluster_guard_v2](sources/pipeline-runs/reid_osnet_th030_smoke_20s_cluster_guard_v2.md)
@@ -63,6 +70,7 @@ wiki_mirror_count: 9
 - [game4_prokick_90s_reid_osnet_split_v2](sources/pipeline-runs/game4_prokick_90s_reid_osnet_split_v2.md)
 - [game4_prokick_90s_reid_osnet_split_v1](sources/pipeline-runs/game4_prokick_90s_reid_osnet_split_v1.md)
 - [game4_prokick_90s_production_v4](sources/pipeline-runs/game4_prokick_90s_production_v4.md)
+- [game4_prokick_90s_production_v3_metricsfix](sources/pipeline-runs/game4_prokick_90s_production_v3_metricsfix.md)
 - [game4_prokick_90s_production_v3](sources/pipeline-runs/game4_prokick_90s_production_v3.md)
 - [game4_prokick_90s_production_v2](sources/pipeline-runs/game4_prokick_90s_production_v2.md)
 - [game4_prokick_90s_production](sources/pipeline-runs/game4_prokick_90s_production.md)
@@ -102,6 +110,6 @@ wiki_mirror_count: 9
 
 ---
 
-## 2026-07-18T22:01:43.576215+00:00 | index-refresh
+## 2026-07-19T10:07:56.714701+00:00 | index-refresh
 
-- Indexed `10` decision pages, `47` run pages, and `9` wiki mirrors.
+- Indexed `10` decision pages, `55` run pages, and `9` wiki mirrors.
