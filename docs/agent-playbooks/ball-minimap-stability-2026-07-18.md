@@ -254,6 +254,43 @@ Game4:
 
 In every A/B artifact, baseline is left and candidate is right.
 
+## QF2 Dedicated Ball Follow-up — 2026-07-19
+
+The original accepted QF2 ReID review showed generic-detector `sports ball`
+boxes in the two camera panes but had no dedicated ball tracker, ball timeline,
+or minimap ball trail. Generic detections are now labeled `BALL CANDIDATE` in
+camera overlays to make that distinction explicit.
+
+QF2 was rerun with the Phase2i RF-DETR Base ball checkpoint and the promoted
+4x8 exit-gate tracker configuration. The raw per-camera artifacts were then
+passed through the product static-object and short-excursion filters before
+fusion. This removed all 1,851 detections from a fixed right-camera object near
+pixel `(270, 618)`; 1,091 of those detections sat across a coarse-grid boundary
+and required the conservative 4 px seed expansion. The final filtered run was
+rendered from clean commit `c8e86a02ca507ea5dd2d4ee603a3bacff7fbd10e`.
+
+The accepted 2,700-frame display contains 1,649 visible ball measurements,
+1,641 trusted trail measurements, and eight hollow uncertainty-only points.
+There are zero trail-integrity violations. On the same trusted samples,
+display smoothing reduces p95 acceleration by 65.03% while moving the ball by
+only 0.040 m at p95. Visual review found no long fabricated arcs, no surviving
+off-field static dot, and no trail attached to an uncertainty marker.
+
+The new ball display was attached additively to the accepted QF2 ReID run. The
+attachment did not recompute identity or analytics and verified that the source
+identity artifacts were unchanged. Its camera panes retain the saved generic
+`BALL CANDIDATE` boxes for review; only the minimap dot and trail are driven by
+the dedicated Phase2i display timeline. Review artifacts:
+
+- `/Users/adityanair/Dev/skillytics/output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v2/reid_attachment/review_combo_overlay_qf2_phase2i_ball_v2.mp4`
+- `/Users/adityanair/Dev/skillytics/output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v2/reid_attachment/field_map_overlay_qf2_phase2i_ball_v2.mp4`
+- `/Users/adityanair/Dev/skillytics/output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v2/reid_attachment/ball_attachment_manifest_qf2_phase2i_ball_v2.json`
+- `evidence/benchmarks/qf2-phase2i-ball-minimap-2026-07-19.json`
+
+QF2 has no labeled ball ground truth. This result validates product wiring,
+continuity, display trust, and visual stability, but it does not establish ball
+detector precision/recall or absolute metric localization accuracy.
+
 ## Remaining Limitation and Next Experiment
 
 The ball is projected through a 2D ground-plane homography. An airborne ball
