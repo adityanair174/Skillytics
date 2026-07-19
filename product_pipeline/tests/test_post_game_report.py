@@ -326,3 +326,49 @@ def test_cli_reads_available_artifacts_and_writes_report(tmp_path: Path) -> None
     assert report["version"] == REPORT_VERSION
     assert report["player_filter"]["confirmed_player_count"] == 2
     assert report["metric_eligibility"]["passing"]["status"] == "suppressed"
+
+
+def _players_with_sustained_metrics(capped: bool = False) -> dict:
+    payload = _game4_like_players()
+    for row in payload["players"]:
+        if str(row.get("team_id")) in {"team_a", "team_b"}:
+            row["sustained_top_speed_mps"] = 4.4 if not capped else 9.5
+            row["sustained_top_speed_raw_mps"] = 4.4 if not capped else 12.1
+            row["top_speed_capped"] = capped
+            row["observed_time_s"] = 72.9
+    return payload
+
+
+def test_sustained_speed_goes_directional_with_robust_metric() -> None:
+    report = build_post_game_report(
+        _game4_like_manifest(),
+        _players_with_sustained_metrics(),
+        _game4_like_analytics(),
+        _visuals(),
+    )
+
+    eligibility = report["metric_eligibility"]["sustained_speed"]
+    # Raw peaks still saturate the 11.0 clamp, but the sustained statistic is
+    # built from observed-only windows, so the metric is directional now.
+    assert eligibility["status"] == "directional"
+    assert "speed_cap_saturation" not in eligibility["reason_codes"]
+    assert "distance_speed_clamps_present" in eligibility["reason_codes"]
+
+    player_7 = report["players"][0]
+    speed = player_7["metrics"]["sustained_top_speed"]
+    assert speed["status"] == "directional"
+    assert speed["value"] == 4.4
+    assert player_7["coverage"]["observed_time_s"] == 72.9
+
+
+def test_sustained_speed_capped_players_still_suppress() -> None:
+    report = build_post_game_report(
+        _game4_like_manifest(),
+        _players_with_sustained_metrics(capped=True),
+        _game4_like_analytics(),
+        _visuals(),
+    )
+
+    eligibility = report["metric_eligibility"]["sustained_speed"]
+    assert eligibility["status"] == "suppressed"
+    assert "speed_cap_saturation" in eligibility["reason_codes"]

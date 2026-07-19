@@ -162,7 +162,8 @@
     );
     const teamStatus = teamStatuses.every((value) => value === "publish") ? "publish" : "unavailable";
     const distanceValue = metrics.distance && metrics.distance.value;
-    const speedValue = metrics.sustained_speed_p95 && metrics.sustained_speed_p95.value;
+    const speedMetric = metrics.sustained_top_speed || metrics.sustained_speed_p95;
+    const speedValue = speedMetric && speedMetric.value;
     const framesSeen = coverage.frames_seen;
     const analyzedDuration = match.analyzed_duration_s;
     const playerId = Number(player.global_player_id);
@@ -259,7 +260,7 @@
               speedStatus === "unavailable" || speedValue === null || speedValue === undefined
                 ? "Held back"
                 : `${formatNumber(speedValue, 1)} m/s`,
-            context: speedStatus === "unavailable" ? "robust statistic unavailable" : "95th percentile",
+            context: speedStatus === "unavailable" ? "robust statistic unavailable" : "best sustained 1s window",
             status: speedStatus,
           },
         ],

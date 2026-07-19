@@ -252,16 +252,24 @@ def _metric_eligibility(
         )
 
     cap_mps = _number((run_manifest.get("settings") or {}).get("max_speed_mps"))
-    raw_peaks = [
-        value
-        for value in (_number(row.get("max_speed_mps")) for row in confirmed_rows)
-        if value is not None
-    ]
-    cap_saturated = bool(
-        cap_mps is not None and any(value >= cap_mps - 1e-6 for value in raw_peaks)
-    )
+    has_sustained_metric = any("sustained_top_speed_mps" in row for row in confirmed_rows)
+    if has_sustained_metric:
+        # The sustained statistic is built from fully-observed windows only
+        # (clamped and interpolated steps are excluded upstream), so raw-peak
+        # clamp saturation no longer poisons it; only its own report cap does.
+        cap_saturated = any(row.get("top_speed_capped") is True for row in confirmed_rows)
+    else:
+        raw_peaks = [
+            value
+            for value in (_number(row.get("max_speed_mps")) for row in confirmed_rows)
+            if value is not None
+        ]
+        cap_saturated = bool(
+            cap_mps is not None and any(value >= cap_mps - 1e-6 for value in raw_peaks)
+        )
     robust_speed_available = any(
         _first_number(
+            row.get("sustained_top_speed_mps"),
             row.get("sustained_speed_p95_mps"),
             row.get("speed_p95_mps"),
             row.get("p95_speed_mps"),
@@ -276,7 +284,7 @@ def _metric_eligibility(
         speed_reasons.append("calibration_gate_failed")
     if cap_saturated:
         speed_reasons.append("speed_cap_saturation")
-    if clamp_events > 0:
+    if clamp_events > 0 and not has_sustained_metric:
         speed_reasons.append("distance_speed_clamps_present")
     if not confirmed_rows:
         speed_reasons.append("confirmed_players_unavailable")
@@ -288,6 +296,8 @@ def _metric_eligibility(
             directional_reasons.append("production_readiness_failed")
         if exact_pct is None or exact_pct < MIN_PUBLISH_EXACT_PROJECTION_PCT:
             directional_reasons.append("projection_support_incomplete")
+        if clamp_events > 0:
+            directional_reasons.append("distance_speed_clamps_present")
         sustained_speed = _eligibility(
             "directional" if directional_reasons else "publish", *directional_reasons
         )
@@ -412,6 +422,7 @@ def _player_summaries(
                     accuracy_pct = 100.0 * completed / attempts
 
         sustained_speed = _first_number(
+            row.get("sustained_top_speed_mps"),
             row.get("sustained_speed_p95_mps"),
             row.get("speed_p95_mps"),
             row.get("p95_speed_mps"),
@@ -436,13 +447,14 @@ def _player_summaries(
                 "coverage": {
                     "frames_seen": _integer(row.get("frames_seen")),
                     "tracked_duration_s": _number(row.get("duration_s")),
+                    "observed_time_s": _number(row.get("observed_time_s")),
                     "camera_support": row.get("camera_support"),
                 },
                 "metrics": {
                     "distance": _metric_payload(
                         _number(row.get("distance_m")), "m", eligibility["distance"]
                     ),
-                    "sustained_speed_p95": _metric_payload(
+                    "sustained_top_speed": _metric_payload(
                         sustained_speed, "m/s", eligibility["sustained_speed"]
                     ),
                     "speed_zones": {
