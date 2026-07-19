@@ -9,22 +9,21 @@ ceiling (0.36) exempts confident detections, and a real dead ball scores
 
 This module implements the validated post-hoc rule (2026-07-02, full
 paired_benchmark_v2 pack): cluster detection centers on a coarse pixel grid,
-then kill any cluster that
+then use qualifying clusters as conservative spatial seeds. A seed must:
 
-  * has at least ``min_hits`` detections,
-  * spans at least ``min_frame_span`` frames first-to-last, and
-  * stays within ``max_position_span_px`` of total positional wander.
+  * have at least ``min_hits`` detections,
+  * span at least ``min_frame_span`` frames first-to-last, and
+  * stay within ``max_position_span_px`` of total positional wander.
+
+After a seed qualifies, a single non-recursive pass also removes detections
+within ``seed_expansion_radius_px`` of its centroid. This closes coarse-grid
+boundary leaks without allowing recovered points to seed a chain along a real
+moving-ball trajectory.
 
 On the benchmark pack this removed 2,583 stationary detections (one dead ball
 per ground plus several unreviewed static objects), halved non-visible
 false-positive frames (246 -> 123), and exposed ~0.2 of position-agnostic
 recall inflation (dead balls were counted as hits on visible frames).
-
-Known caveat: clustering is per grid cell, so a static object sitting on a
-cell boundary splits into adjacent clusters. In practice each half still
-clears the thresholds (observed on prokick_game1_cam1), but a leak is
-possible if one half falls below ``min_hits``; lower ``cell_px``/``min_hits``
-if that is ever observed.
 
 CLI usage (writes a filtered copy, never mutates the input):
 
@@ -59,6 +58,10 @@ class StaticObjectFilterConfig:
     min_frame_span: int = 300
     min_frame_span_fraction: float = 0.5
     max_position_span_px: float = 8.0
+    # One-pass Chebyshev radius around a proven seed centroid. Four pixels is
+    # deliberately tighter than the eight-pixel seed wander ceiling: it
+    # recovers quantization-boundary members without discovering new objects.
+    seed_expansion_radius_px: float = 4.0
 
 
 def find_static_point_indices(
@@ -83,7 +86,7 @@ def find_static_point_indices(
     )
 
     static_indices: Set[int] = set()
-    clusters: List[Dict[str, Any]] = []
+    seed_clusters: List[Dict[str, Any]] = []
     for members in cells.values():
         if len(members) < config.min_hits:
             continue
@@ -94,17 +97,73 @@ def find_static_point_indices(
         frame_span = frames[-1] - frames[0]
         if position_span <= config.max_position_span_px and frame_span >= required_span:
             static_indices.update(members)
-            clusters.append(
+            center_x = sum(xs) / len(xs)
+            center_y = sum(ys) / len(ys)
+            seed_clusters.append(
                 {
-                    "center_xy": [round(sum(xs) / len(xs), 1), round(sum(ys) / len(ys), 1)],
-                    "hits": len(members),
-                    "frame_span": int(frame_span),
-                    "first_frame": int(frames[0]),
-                    "median_frame": int(frames[len(frames) // 2]),
-                    "last_frame": int(frames[-1]),
-                    "position_span_px": round(float(position_span), 2),
+                    "members": list(members),
+                    "center_x": float(center_x),
+                    "center_y": float(center_y),
+                    "seed_summary": {
+                        "center_xy": [round(center_x, 1), round(center_y, 1)],
+                        "hits": len(members),
+                        "frame_span": int(frame_span),
+                        "first_frame": int(frames[0]),
+                        "median_frame": int(frames[len(frames) // 2]),
+                        "last_frame": int(frames[-1]),
+                        "position_span_px": round(float(position_span), 2),
+                    },
                 }
             )
+
+    # Expand only from proven seed centroids. Expanded points are never added
+    # to the seed list, so this cannot recursively walk across nearby points.
+    expansion_radius = max(0.0, float(config.seed_expansion_radius_px))
+    expanded_by_cluster: List[List[int]] = [[] for _ in seed_clusters]
+    if expansion_radius > 0.0:
+        for point_index, (cx, cy, _frame) in enumerate(points):
+            if point_index in static_indices:
+                continue
+            candidates: List[Tuple[float, int]] = []
+            for cluster_index, seed in enumerate(seed_clusters):
+                distance = max(
+                    abs(float(cx) - seed["center_x"]),
+                    abs(float(cy) - seed["center_y"]),
+                )
+                if distance <= expansion_radius:
+                    candidates.append((distance, cluster_index))
+            if not candidates:
+                continue
+            _, cluster_index = min(candidates)
+            static_indices.add(point_index)
+            expanded_by_cluster[cluster_index].append(point_index)
+
+    clusters: List[Dict[str, Any]] = []
+    for seed, expanded_members in zip(seed_clusters, expanded_by_cluster):
+        seed_members = seed["members"]
+        members = seed_members + expanded_members
+        xs = [points[i][0] for i in members]
+        ys = [points[i][1] for i in members]
+        frames = sorted(points[i][2] for i in members)
+        position_span = max(max(xs) - min(xs), max(ys) - min(ys))
+        seed_summary = seed["seed_summary"]
+        clusters.append(
+            {
+                "center_xy": [round(sum(xs) / len(xs), 1), round(sum(ys) / len(ys), 1)],
+                "hits": len(members),
+                "frame_span": int(frames[-1] - frames[0]),
+                "first_frame": int(frames[0]),
+                "median_frame": int(frames[len(frames) // 2]),
+                "last_frame": int(frames[-1]),
+                "position_span_px": round(float(position_span), 2),
+                "seed_center_xy": seed_summary["center_xy"],
+                "seed_hits": len(seed_members),
+                "seed_frame_span": seed_summary["frame_span"],
+                "seed_position_span_px": seed_summary["position_span_px"],
+                "expanded_hits": len(expanded_members),
+                "expansion_radius_px": expansion_radius,
+            }
+        )
     clusters.sort(key=lambda c: -c["hits"])
     return static_indices, clusters
 
@@ -130,6 +189,8 @@ def filter_coco_detections(
         "config": asdict(config),
         "input_annotations": len(annotations),
         "removed_annotations": len(annotations) - len(kept),
+        "removed_seed_annotations": sum(cluster["seed_hits"] for cluster in clusters),
+        "removed_expanded_annotations": sum(cluster["expanded_hits"] for cluster in clusters),
         "static_clusters": clusters,
     }
     return filtered, report
@@ -153,6 +214,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--max-position-span-px", type=float, default=StaticObjectFilterConfig.max_position_span_px
     )
+    parser.add_argument(
+        "--seed-expansion-radius-px",
+        type=float,
+        default=StaticObjectFilterConfig.seed_expansion_radius_px,
+    )
     return parser
 
 
@@ -163,6 +229,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         min_hits=int(args.min_hits),
         min_frame_span=int(args.min_frame_span),
         max_position_span_px=float(args.max_position_span_px),
+        seed_expansion_radius_px=float(args.seed_expansion_radius_px),
     )
     coco = json.loads(args.coco_json.read_text())
     filtered, report = filter_coco_detections(coco, config)
@@ -401,6 +468,12 @@ def filter_product_ball_tracks(
         "unfilterable_detected_frames": len(unfilterable_frame_indices),
         "unfilterable_frame_index_sample": unfilterable_frame_indices[:sample_limit],
         "removed_static_object_frames": len(static_row_indices),
+        "removed_static_seed_frames": sum(
+            int(cluster["seed_hits"]) for cluster in static_clusters
+        ),
+        "removed_static_expanded_frames": sum(
+            int(cluster["expanded_hits"]) for cluster in static_clusters
+        ),
         "removed_short_excursion_frames": len(excursion_row_indices),
         "removed_total_frames": len(static_row_indices) + len(excursion_row_indices),
         "output_detected_frames": int(output_detected_frames),

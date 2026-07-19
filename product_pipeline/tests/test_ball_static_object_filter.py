@@ -54,6 +54,30 @@ def test_cluster_info_includes_frame_window():
     assert 0 < clusters[0]["median_frame"] < 885
 
 
+def test_static_seed_recovers_contaminated_neighbor_cell_without_chaining():
+    # QF2 regression shape: a fixed object straddles both x/y round-to-grid
+    # boundaries. One neighboring cell also contains a box-jitter outlier, so
+    # its total wander exceeds the seed ceiling and the old whole-cell rule
+    # leaked every otherwise-identical detection in that cell.
+    seed = [(269.9, 618.1, i * 100) for i in range(10)]
+    boundary_members = [(270.2, 617.8, 10 + i * 80) for i in range(12)]
+    # This point is within 4px of a recovered boundary member but not within
+    # 4px of the proven seed centroid. It must not create a recursive chain.
+    chained_neighbor = (274.1, 617.8, 456)
+    contaminating_outlier = (278.9, 611.1, 455)
+    points = seed + boundary_members + [chained_neighbor, contaminating_outlier]
+
+    static_idx, clusters = find_static_point_indices(points)
+
+    assert static_idx == set(range(len(seed) + len(boundary_members)))
+    assert len(clusters) == 1
+    assert clusters[0]["seed_hits"] == len(seed)
+    assert clusters[0]["expanded_hits"] == len(boundary_members)
+    assert clusters[0]["hits"] == len(seed) + len(boundary_members)
+    assert clusters[0]["expansion_radius_px"] == 4.0
+    assert sum(cluster["hits"] for cluster in clusters) == len(static_idx)
+
+
 def test_sparse_static_below_min_hits_kept():
     sparse = [(300.0, 300.0, i * 200) for i in range(5)]  # long span, only 5 hits
     static_idx, _ = find_static_point_indices(sparse)
@@ -180,6 +204,12 @@ def test_product_ball_tracks_filter_removes_static_and_preserves_raw_evidence():
     assert sum(frame["ball_detected"] for frame in raw["frames"]) == 80
     assert sum(frame["ball_detected"] for frame in filtered["frames"]) == 50
     assert report["removed_static_object_frames"] == 30
+    assert report["removed_static_seed_frames"] == 30
+    assert report["removed_static_expanded_frames"] == 0
+    assert (
+        report["removed_static_seed_frames"] + report["removed_static_expanded_frames"]
+        == report["removed_static_object_frames"]
+    )
     assert report["removed_short_excursion_frames"] == 0
     assert report["confirmed_location_filter_applied"] is False
     assert len(report["static_clusters"]) == 1
