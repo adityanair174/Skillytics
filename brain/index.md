@@ -6,14 +6,14 @@ tags:
 - skillytics
 - brain
 - index
-decision_page_count: 10
+decision_page_count: 12
 run_count: 55
 wiki_mirror_count: 9
 ---
 
 # Skillytics Brain Index
 
-- `decision_pages`: `10`
+- `decision_pages`: `12`
 - `pipeline_run_pages`: `55`
 - `rollup_pages`: `3`
 - `wiki_mirror_pages`: `9`
@@ -114,4 +114,4 @@ wiki_mirror_count: 9
 
 ## 2026-07-19T10:07:56.714701+00:00 | index-refresh
 
-- Indexed `10` decision pages, `55` run pages, and `9` wiki mirrors.
+- Indexed `12` decision pages, `55` run pages, and `9` wiki mirrors.
