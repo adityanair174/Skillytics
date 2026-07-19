@@ -678,6 +678,42 @@ def _build_field_canvas(
     return canvas
 
 
+def _ema_positions(
+    frames: List[Dict[str, Any]],
+    *,
+    fps: float,
+    max_speed_mps: float,
+    alpha: float,
+    reset_gap_frames: int,
+) -> Dict[Tuple[int, int], Tuple[float, float]]:
+    """One velocity-limited EMA pass; keyed by (aligned_frame_index, gid)."""
+    state: Dict[int, Tuple[float, float, int]] = {}
+    out: Dict[Tuple[int, int], Tuple[float, float]] = {}
+    for frame in frames:
+        idx = int(frame.get("aligned_frame_index", -1))
+        for player in frame.get("players", []):
+            gid = int(player["global_player_id"])
+            x, y = float(player["x_m"]), float(player["y_m"])
+            prev = state.get(gid)
+            if prev is None or abs(idx - prev[2]) > reset_gap_frames:
+                sx, sy = x, y
+            else:
+                dt_s = max(1, abs(idx - prev[2])) / float(fps)
+                max_step = float(max_speed_mps) * dt_s
+                dx, dy = x - prev[0], y - prev[1]
+                dist = (dx * dx + dy * dy) ** 0.5
+                if dist > max_step > 0.0 and dist > 1e-9:
+                    scale = max_step / dist
+                    x_lim, y_lim = prev[0] + dx * scale, prev[1] + dy * scale
+                else:
+                    x_lim, y_lim = x, y
+                sx = alpha * x_lim + (1.0 - alpha) * prev[0]
+                sy = alpha * y_lim + (1.0 - alpha) * prev[1]
+            state[gid] = (sx, sy, idx)
+            out[(idx, gid)] = (sx, sy)
+    return out
+
+
 def smooth_field_map_timeline(
     field_map_timeline: Dict[str, Any],
     *,
@@ -685,6 +721,7 @@ def smooth_field_map_timeline(
     max_speed_mps: float = 10.0,
     alpha: float = 0.5,
     reset_gap_frames: int = 8,
+    zero_lag: bool = False,
 ) -> Dict[str, Any]:
     """Velocity-limited EMA smoothing of rendered player positions, per global id.
 
@@ -699,31 +736,33 @@ def smooth_field_map_timeline(
     Intended for the RENDER path only. Distance/speed metrics keep their own raw,
     separately-validated smoothing, so this does not double-smooth analytics.
     Original positions are preserved as ``x_m_raw`` / ``y_m_raw``.
+
+    ``zero_lag`` runs the EMA forward AND backward over the (offline) timeline
+    and averages the two passes — a zero-phase low-pass. Motion calms without
+    dots trailing behind the play, which a stronger causal EMA would cause.
     """
-    state: Dict[int, Tuple[float, float, int]] = {}
+    frames = list(field_map_timeline.get("frames", []))
+    forward = _ema_positions(
+        frames, fps=fps, max_speed_mps=max_speed_mps, alpha=alpha, reset_gap_frames=reset_gap_frames
+    )
+    backward = (
+        _ema_positions(
+            list(reversed(frames)), fps=fps, max_speed_mps=max_speed_mps, alpha=alpha, reset_gap_frames=reset_gap_frames
+        )
+        if zero_lag
+        else None
+    )
     out_frames: List[Dict[str, Any]] = []
-    for frame in field_map_timeline.get("frames", []):
+    for frame in frames:
         idx = int(frame.get("aligned_frame_index", -1))
         new_players: List[Dict[str, Any]] = []
         for player in frame.get("players", []):
             gid = int(player["global_player_id"])
             x, y = float(player["x_m"]), float(player["y_m"])
-            prev = state.get(gid)
-            if prev is None or (idx - prev[2]) > reset_gap_frames:
-                sx, sy = x, y
-            else:
-                dt_s = max(1, idx - prev[2]) / float(fps)
-                max_step = float(max_speed_mps) * dt_s
-                dx, dy = x - prev[0], y - prev[1]
-                dist = (dx * dx + dy * dy) ** 0.5
-                if dist > max_step > 0.0 and dist > 1e-9:
-                    scale = max_step / dist
-                    x_lim, y_lim = prev[0] + dx * scale, prev[1] + dy * scale
-                else:
-                    x_lim, y_lim = x, y
-                sx = alpha * x_lim + (1.0 - alpha) * prev[0]
-                sy = alpha * y_lim + (1.0 - alpha) * prev[1]
-            state[gid] = (sx, sy, idx)
+            sx, sy = forward[(idx, gid)]
+            if backward is not None:
+                bx, by = backward[(idx, gid)]
+                sx, sy = (sx + bx) / 2.0, (sy + by) / 2.0
             new_players.append({**player, "x_m": sx, "y_m": sy, "x_m_raw": x, "y_m_raw": y})
         out_frames.append({**frame, "players": new_players})
     return {**field_map_timeline, "frames": out_frames}

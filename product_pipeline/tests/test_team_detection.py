@@ -563,3 +563,56 @@ def test_schedule_based_gk_inference_ignores_unelected_loiterer(
     assert result["summary"]["goalkeeper_identity_count"] == 1
     assert result["summary"]["scheduled_goalkeeper_identity_count"] == 1
     assert result["summary"]["active_goalkeeper_slot_count_max"] == 1
+
+
+def test_auto_goalkeeper_carries_appearance_base_team(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    feature_a = np.asarray([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    feature_a2 = np.asarray([0.92, 0.08, 0.0, 0.0], dtype=np.float32)
+    feature_b = np.asarray([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
+
+    def _fake_collect(*args, **kwargs):
+        del args, kwargs
+        obs = lambda f: [{"feature": f, "weight": 1.0, "bbox_area_px2": 2400.0, "valid_mask_fraction": 0.9, "camera_id": "left"}]
+        return {1: obs(feature_a), 3: obs(feature_b), 9: obs(feature_a2)}
+
+    monkeypatch.setattr(team_detection_module, "_collect_player_observations", _fake_collect)
+    team_seeds_path = tmp_path / "team_seeds.json"
+    team_seeds_path.write_text(json.dumps({"team_a_global_ids": [1], "team_b_global_ids": [3]}), encoding="utf-8")
+    global_track_map = [{"global_player_id": g, "left_track_id": g, "right_track_id": g} for g in (1, 3, 9)]
+    player_metrics = [{"global_player_id": g, "frames_seen": 60} for g in (1, 3, 9)]
+    # gid 9 (blue-kitted) keeps the left goal.
+    timeline = {
+        "frames": [
+            {
+                "aligned_frame_index": i,
+                "players": [
+                    {"global_player_id": 1, "x_m": 18.0, "y_m": 10.0},
+                    {"global_player_id": 3, "x_m": 20.0, "y_m": 12.0},
+                    {"global_player_id": 9, "x_m": 1.5, "y_m": 14.0},
+                ],
+            }
+            for i in range(20)
+        ]
+    }
+    result = detect_teams(
+        left_detections={"camera_id": "left", "frames": []},
+        right_detections={"camera_id": "right", "frames": []},
+        left_video=tmp_path / "left.mp4",
+        right_video=tmp_path / "right.mp4",
+        global_track_map=global_track_map,
+        team_seeds_path=team_seeds_path,
+        player_metrics=player_metrics,
+        polished_field_map_timeline=timeline,
+        config={"goal_zone_min_frames": 10},
+        field_length_m=37.25,
+        full_field_map_timeline=timeline,
+    )
+    report = result["player_reports"][9]
+    assert report["team_id"] == GOALKEEPER
+    assert report["assignment_source"] == "gk_zone_inferred"
+    # Appearance says blue: the keeper belongs to team_a between stints.
+    assert report["base_team_id"] == TEAM_A
+    # Keeper stays out of team analytics regardless.
+    assert 9 not in result["analytics_team_map"]

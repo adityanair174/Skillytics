@@ -5,6 +5,33 @@ from typing import Any, Dict, List, Tuple
 
 import numpy as np
 
+# Consumer-facing speed/acceleration policy. Instantaneous per-step maxima are
+# dominated by projection jitter and identity switches, so the reported top
+# speed is the best fully-observed rolling-window average, capped at a
+# physically plausible amateur ceiling. Acceleration is derived from a
+# rolling-mean speed signal and bounded the same way.
+SUSTAINED_SPEED_WINDOW_S = 1.0
+REPORT_SPEED_CAP_MPS = 9.5
+ACCEL_SIGNAL_WINDOW_S = 0.5
+REPORT_ACCEL_CAP_MPS2 = 10.0
+ACCEL_EFFORT_THRESHOLD_MPS2 = 2.5
+ACCEL_EFFORT_MIN_DURATION_S = 0.4
+
+
+def _count_effort_runs(mask: np.ndarray, min_len: int) -> int:
+    runs = 0
+    current = 0
+    for hit in mask:
+        if hit:
+            current += 1
+            continue
+        if current >= min_len:
+            runs += 1
+        current = 0
+    if current >= min_len:
+        runs += 1
+    return runs
+
 
 def _median_filter_xy(points: List[np.ndarray]) -> List[np.ndarray]:
     if len(points) < 3:
@@ -40,21 +67,6 @@ def _smooth_positions(points: List[np.ndarray], window: int = 5) -> List[np.ndar
     smoothed_x = np.convolve(padded[:, 0], kernel, mode="valid")
     smoothed_y = np.convolve(padded[:, 1], kernel, mode="valid")
     return [np.array([smoothed_x[i], smoothed_y[i]]) for i in range(len(points))]
-
-
-def _smooth_speeds(speeds: List[float], window: int = 5) -> List[float]:
-    """Apply moving-average smoothing to speed signal before acceleration."""
-    if len(speeds) < window:
-        return speeds
-    arr = np.array(speeds)
-    half = window // 2
-    padded = np.concatenate([
-        np.repeat(arr[0], half).reshape(-1),
-        arr,
-        np.repeat(arr[-1], half).reshape(-1),
-    ])
-    kernel = np.ones(window) / window
-    return list(np.convolve(padded, kernel, mode="valid"))
 
 
 def _fuse_observations_by_frame(
@@ -153,7 +165,9 @@ def compute_player_metrics_with_quality(
     gap_fill_max_frames: int = 45,
     fusion_mode: str = "confidence_weighted",
     camera_rmse_m: Dict[str, float] | None = None,
-) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    report_speed_cap_mps: float = REPORT_SPEED_CAP_MPS,
+    report_accel_cap_mps2: float = REPORT_ACCEL_CAP_MPS2,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     if fps <= 0:
         raise ValueError("fps must be positive for distance metrics")
     if gap_fill_max_frames < 0:
@@ -172,11 +186,21 @@ def compute_player_metrics_with_quality(
     )
 
     rows: List[Dict[str, Any]] = []
-    quality = {
+    quality: Dict[str, Any] = {
         "interpolated_points_total": 0,
         "segments_split_count": 0,
         "distance_clamp_events_total": 0,
+        "sustained_speed_window_s": float(SUSTAINED_SPEED_WINDOW_S),
+        "accel_signal_window_s": float(ACCEL_SIGNAL_WINDOW_S),
+        "report_speed_cap_mps": float(report_speed_cap_mps),
+        "report_accel_cap_mps2": float(report_accel_cap_mps2),
+        "top_speed_capped_players_total": 0,
+        "accel_capped_players_total": 0,
     }
+
+    sustained_win = max(1, int(round(fps * SUSTAINED_SPEED_WINDOW_S)))
+    accel_win = max(1, int(round(fps * ACCEL_SIGNAL_WINDOW_S)))
+    effort_min_samples = max(1, int(round(fps * ACCEL_EFFORT_MIN_DURATION_S)))
 
     for gid in sorted(fused.keys()):
         observed_seq = fused[gid]
@@ -191,8 +215,15 @@ def compute_player_metrics_with_quality(
 
         distance_m = 0.0
         speeds: List[float] = []
-        accelerations: List[float] = []
         clamp_events = 0
+        sustained_top_raw = 0.0
+        sustained_valid_windows = 0
+        robust_accel_max = 0.0
+        robust_decel_min = 0.0
+        accel_raw_max = 0.0
+        decel_raw_min = 0.0
+        accel_efforts = 0
+        decel_efforts = 0
 
         # Speed zone accumulators (distance in each zone)
         walk_m = 0.0    # < 2 m/s
@@ -213,11 +244,11 @@ def compute_player_metrics_with_quality(
 
             seg_speeds: List[float] = []
             seg_steps: List[float] = []
-            seg_dts: List[float] = []
+            seg_observed: List[bool] = []
 
             for i in range(1, len(smoothed_segment)):
-                prev_frame, prev_xy, _ = smoothed_segment[i - 1]
-                curr_frame, curr_xy, _ = smoothed_segment[i]
+                prev_frame, prev_xy, prev_observed = smoothed_segment[i - 1]
+                curr_frame, curr_xy, curr_observed = smoothed_segment[i]
 
                 frame_delta = curr_frame - prev_frame
                 if frame_delta <= 0:
@@ -229,29 +260,76 @@ def compute_player_metrics_with_quality(
                     step = 0.0
 
                 speed = step / dt if dt > 0 else 0.0
+                # A step is "trusted" when both endpoints were truly observed
+                # (not gap-fill interpolation) and the motion was physically
+                # possible; clamped steps are identity switches, not running.
+                step_trusted = bool(prev_observed and curr_observed)
                 if speed > max_speed_mps and dt > 0:
                     speed = float(max_speed_mps)
                     step = speed * dt
                     clamp_events += 1
+                    step_trusted = False
 
                 distance_m += step
                 seg_speeds.append(speed)
                 seg_steps.append(step)
-                seg_dts.append(dt)
+                seg_observed.append(step_trusted)
 
             speeds.extend(seg_speeds)
 
-            # Smooth the speed signal before computing acceleration to
-            # prevent single-frame jitter from producing 300+ m/s² spikes.
-            smooth_spd = _smooth_speeds(seg_speeds, window=5)
-            for j in range(1, len(smooth_spd)):
-                dt_j = seg_dts[j] if j < len(seg_dts) else seg_dts[-1]
-                if dt_j > 0:
-                    accel = (smooth_spd[j] - smooth_spd[j - 1]) / dt_j
-                    accelerations.append(accel)
+            n_steps = len(seg_steps)
+            if n_steps == 0:
+                continue
+            pts_arr = np.stack(smoothed, axis=0)
+            n_pts = pts_arr.shape[0]
+            obs_arr = np.asarray(seg_observed, dtype=np.float64)
 
-            # Speed zone classification from per-step data
-            for spd, stp in zip(seg_speeds, seg_steps):
+            # Sustained top speed = best net-displacement rate over a full
+            # window of trusted steps. Chord displacement is immune to jitter
+            # (a stationary player's window displacement is ~0 no matter how
+            # noisy the per-frame steps are), and windows touching
+            # interpolated or clamped steps are excluded so identity-switch
+            # teleports cannot register as sprints.
+            if n_steps >= sustained_win:
+                disp = np.linalg.norm(pts_arr[sustained_win:] - pts_arr[:-sustained_win], axis=1)
+                window_speeds = disp * fps / sustained_win
+                trusted_counts = np.convolve(obs_arr, np.ones(sustained_win), mode="valid")
+                fully_trusted = trusted_counts >= sustained_win - 0.5
+                sustained_valid_windows += int(np.count_nonzero(fully_trusted))
+                if np.any(fully_trusted):
+                    sustained_top_raw = max(sustained_top_raw, float(np.max(window_speeds[fully_trusted])))
+
+            # Acceleration from the chord-speed signal: the derivative of a
+            # windowed displacement rate reflects real speed change, not
+            # frame-to-frame jitter.
+            if n_steps >= accel_win + 1:
+                chord = np.linalg.norm(pts_arr[accel_win:] - pts_arr[:-accel_win], axis=1)
+                chord_speed = chord * fps / accel_win
+                chord_counts = np.convolve(obs_arr, np.ones(accel_win), mode="valid")
+                chord_trusted = chord_counts >= accel_win - 0.5
+                accel_sig = np.diff(chord_speed) * fps
+                accel_valid = chord_trusted[:-1] & chord_trusted[1:]
+                if np.any(accel_valid):
+                    valid_accels = accel_sig[accel_valid]
+                    accel_raw_max = max(accel_raw_max, float(np.max(valid_accels)))
+                    decel_raw_min = min(decel_raw_min, float(np.min(valid_accels)))
+                accel_efforts += _count_effort_runs(
+                    accel_valid & (accel_sig >= ACCEL_EFFORT_THRESHOLD_MPS2), effort_min_samples
+                )
+                decel_efforts += _count_effort_runs(
+                    accel_valid & (accel_sig <= -ACCEL_EFFORT_THRESHOLD_MPS2), effort_min_samples
+                )
+
+            # Speed zones classified by centered chord speed so a one-frame
+            # spike cannot bank distance into the sprint band; the banked
+            # distance itself is unchanged (bands still sum to distance_m).
+            half = max(1, accel_win // 2)
+            idx = np.arange(n_steps)
+            lo = np.maximum(0, idx - half)
+            hi = np.minimum(n_pts - 1, idx + 1 + half)
+            zone_disp = np.linalg.norm(pts_arr[hi] - pts_arr[lo], axis=1)
+            zone_speeds = zone_disp * fps / (hi - lo)
+            for spd, stp in zip(zone_speeds, seg_steps):
                 if spd < 2.0:
                     walk_m += stp
                 elif spd < 4.0:
@@ -261,7 +339,15 @@ def compute_player_metrics_with_quality(
                 else:
                     sprint_m += stp
 
+        robust_accel_max = min(accel_raw_max, float(report_accel_cap_mps2))
+        robust_decel_min = max(decel_raw_min, -float(report_accel_cap_mps2))
+        accel_capped = accel_raw_max > report_accel_cap_mps2 or decel_raw_min < -report_accel_cap_mps2
+        sustained_top = min(sustained_top_raw, float(report_speed_cap_mps))
+        top_speed_capped = sustained_top_raw > report_speed_cap_mps
+
         quality["distance_clamp_events_total"] += int(clamp_events)
+        quality["top_speed_capped_players_total"] += int(top_speed_capped)
+        quality["accel_capped_players_total"] += int(accel_capped)
 
         observed_frames = [int(frame_idx) for frame_idx, _xy, is_observed in observed_seq if is_observed]
         if observed_frames:
@@ -276,11 +362,20 @@ def compute_player_metrics_with_quality(
                 "global_player_id": int(gid),
                 "frames_seen": int(len(observed_frames)),
                 "duration_s": float(duration_s),
+                "observed_time_s": float(len(observed_frames) / fps),
                 "distance_m": float(distance_m),
+                "distance_per_min_m": float(distance_m / duration_s * 60.0) if duration_s > 0 else 0.0,
                 "avg_speed_mps": float(distance_m / duration_s) if duration_s > 0 else 0.0,
                 "max_speed_mps": float(max(speeds)) if speeds else 0.0,
-                "max_accel_mps2": float(max(accelerations)) if accelerations else 0.0,
-                "max_decel_mps2": float(min(accelerations)) if accelerations else 0.0,
+                "sustained_top_speed_mps": float(sustained_top),
+                "sustained_top_speed_raw_mps": float(sustained_top_raw),
+                "sustained_speed_valid_window_s": float(sustained_valid_windows / fps),
+                "top_speed_capped": bool(top_speed_capped),
+                "max_accel_mps2": float(robust_accel_max),
+                "max_decel_mps2": float(robust_decel_min),
+                "accel_capped": bool(accel_capped),
+                "accel_efforts_count": int(accel_efforts),
+                "decel_efforts_count": int(decel_efforts),
                 "walk_distance_m": float(walk_m),
                 "jog_distance_m": float(jog_m),
                 "run_distance_m": float(run_m),

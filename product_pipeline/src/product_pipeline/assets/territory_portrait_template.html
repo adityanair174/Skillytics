@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Territory Portrait</title>
+<style>
+  :root {
+    --bg: #07090f;
+    --panel: rgba(255, 255, 255, 0.045);
+    --panel-border: rgba(255, 255, 255, 0.09);
+    --text: #e8ecf4;
+    --text-dim: #8b93a7;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(1200px 700px at 50% -10%, #101624 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: -apple-system, "SF Pro Display", "Segoe UI", Inter, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 28px 16px 40px;
+  }
+  .glass {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 18px;
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+  header {
+    width: min(1060px, 96vw);
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 18px 24px;
+    margin-bottom: 14px;
+  }
+  h1 { font-size: 21px; font-weight: 650; letter-spacing: 0.2px; }
+  h1 span { color: var(--text-dim); font-weight: 450; }
+  .tagline { font-size: 12.5px; color: var(--text-dim); }
+  .legend { display: flex; gap: 16px; align-items: center; font-size: 13px; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; }
+  .chip i {
+    width: 11px; height: 11px; border-radius: 50%;
+    display: inline-block;
+    box-shadow: 0 0 10px currentColor;
+  }
+  #stage { width: min(1060px, 96vw); padding: 20px; }
+  canvas { display: block; width: 100%; }
+  #pulseWrap { margin-top: 6px; cursor: crosshair; }
+  .controls {
+    display: flex; align-items: center; gap: 14px;
+    margin-top: 14px; font-size: 13px; color: var(--text-dim);
+  }
+  button {
+    font: inherit; color: var(--text);
+    background: rgba(255,255,255,0.07);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 7px 16px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button:hover { background: rgba(255,255,255,0.13); }
+  .spacer { flex: 1; }
+  #clock { font-variant-numeric: tabular-nums; }
+  #liveRow {
+    margin-top: 12px; font-size: 12.5px; color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  #liveRow b { color: var(--text); font-weight: 620; }
+  #terr { display: block; text-align: center; font-size: 15px; letter-spacing: 0.3px; }
+  #terr b { font-size: 19px; }
+  #shapeRow { display: flex; justify-content: space-between; gap: 12px; margin-top: 7px; }
+  footer { margin-top: 12px; font-size: 11.5px; color: var(--text-dim); }
+</style>
+</head>
+<body>
+<header class="glass">
+  <div>
+    <h1>Territory Portrait <span id="runName"></span></h1>
+    <div class="tagline" id="tagline"></div>
+  </div>
+  <div class="legend" id="legend"></div>
+</header>
+
+<div id="stage" class="glass">
+  <canvas id="pitch"></canvas>
+  <div id="liveRow">
+    <span id="terr"></span>
+    <div id="shapeRow">
+      <span id="shapeA"></span>
+      <span id="shapeB"></span>
+    </div>
+  </div>
+  <div id="pulseWrap"><canvas id="pulse"></canvas></div>
+  <div class="controls">
+    <button id="playBtn">Pause</button>
+    <button id="speedBtn">1&times;</button>
+    <span id="clock">0:00 / 0:00</span>
+    <div class="spacer"></div>
+    <span>momentum pulse &mdash; click to seek &middot; space to pause</span>
+  </div>
+</div>
+<footer>Territory computed from fused dual-camera player tracking &mdash; every player, every frame. No event proxies.</footer>
+
+<script>
+const DATA = /*__PORTRAIT_DATA__*/;
+
+const meta = DATA.meta;
+const NX = meta.grid.nx, NY = meta.grid.ny, CELL = meta.grid.cell_m;
+const L = meta.field.length_m, W = meta.field.width_m;
+const NKF = meta.n_kf, KFHZ = meta.kf_hz, DUR = meta.duration_s;
+
+function hexToRgb(hex) {
+  return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+}
+const COL_A = hexToRgb(meta.teams.team_a.color);
+const COL_B = hexToRgb(meta.teams.team_b.color);
+const COL_GK = hexToRgb(meta.teams.goalkeeper.color);
+const TEAM_RGB = [COL_A, COL_B, COL_GK];
+
+function decodeGrids(list) {
+  return list.map(b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
+}
+const controlKF = decodeGrids(DATA.control_b64);
+const densityKF = decodeGrids(DATA.density_b64);
+
+document.getElementById('runName').textContent = '· ' + meta.run;
+document.getElementById('tagline').textContent =
+  DUR.toFixed(0) + 's clip · ' + NKF + ' keyframes · ' + meta.source;
+const DIR_ARROWS = meta.team_a_attacks_right
+  ? { team_a: ' →', team_b: ' ←', goalkeeper: '' }
+  : { team_a: ' ←', team_b: ' →', goalkeeper: '' };
+document.getElementById('legend').innerHTML =
+  ['team_a', 'team_b', 'goalkeeper'].map(k =>
+    '<span class="chip" style="color:' + meta.teams[k].color + '"><i></i><span style="color:var(--text)">'
+    + meta.teams[k].label + DIR_ARROWS[k] + '</span></span>').join('');
+
+// ---- layout ----------------------------------------------------------------
+const pitchCanvas = document.getElementById('pitch');
+const pulseCanvas = document.getElementById('pulse');
+const ctx = pitchCanvas.getContext('2d');
+const pctx = pulseCanvas.getContext('2d');
+const DPR = Math.min(2, window.devicePixelRatio || 1);
+const PAD = 26;
+let cssW, cssH, pxPerM, pulseH = 110;
+const BAND_H = 14, BAND_GAP = 8;
+
+function layout() {
+  cssW = pitchCanvas.parentElement.clientWidth - 40;
+  pxPerM = (cssW - 2 * PAD) / L;
+  cssH = W * pxPerM + 2 * PAD;
+  for (const [cv, h] of [[pitchCanvas, cssH], [pulseCanvas, pulseH]]) {
+    cv.width = cssW * DPR; cv.height = h * DPR;
+    cv.style.width = cssW + 'px'; cv.style.height = h + 'px';
+  }
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  pctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+const fx = xm => PAD + xm * pxPerM;
+const fy = ym => PAD + ym * pxPerM;
+
+// offscreen blanket canvas at grid resolution
+const gridCanvas = document.createElement('canvas');
+gridCanvas.width = NX; gridCanvas.height = NY;
+const gctx = gridCanvas.getContext('2d');
+const gridImage = gctx.createImageData(NX, NY);
+
+// ---- playback state --------------------------------------------------------
+let playing = true;
+let speed = 1;
+const SPEEDS = [1, 2, 4];
+let tPortrait = 0;
+let lastTs = null;
+
+const smoothstep = u => u * u * (3 - 2 * u);
+const lerp = (a, b, u) => a + (b - a) * u;
+
+// interpolated field buffers
+const ctrl = new Float32Array(NX * NY);
+const dens = new Float32Array(NX * NY);
+
+function sampleGrids(t) {
+  const f = Math.min(t * KFHZ, NKF - 1.001);
+  const i0 = Math.floor(f), i1 = Math.min(i0 + 1, NKF - 1);
+  const u = smoothstep(f - i0);
+  const c0 = controlKF[i0], c1 = controlKF[i1];
+  const d0 = densityKF[i0], d1 = densityKF[i1];
+  for (let i = 0; i < NX * NY; i++) {
+    ctrl[i] = lerp(c0[i], c1[i], u) / 127.5 - 1.0;
+    dens[i] = lerp(d0[i], d1[i], u) / 255.0;
+  }
+  return { i0, i1, u };
+}
+
+// ---- blanket ---------------------------------------------------------------
+function renderBlanket(breath) {
+  const px = gridImage.data;
+  for (let i = 0; i < NX * NY; i++) {
+    const c = ctrl[i], d = dens[i];
+    const team = c >= 0 ? COL_A : COL_B;
+    const s = Math.min(1, Math.abs(c));
+    const alpha = d * (0.22 + 0.78 * Math.pow(s, 0.75)) * 0.88 * breath;
+    const o = i * 4;
+    px[o] = team[0]; px[o + 1] = team[1]; px[o + 2] = team[2];
+    px[o + 3] = Math.round(255 * Math.min(1, alpha));
+  }
+  gctx.putImageData(gridImage, 0, 0);
+
+  const x0 = fx(0), y0 = fy(0), w = L * pxPerM, h = W * pxPerM;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  // soft under-layer, then a sharper pass: the cloth
+  ctx.filter = 'blur(14px)';
+  ctx.globalAlpha = 0.85;
+  ctx.drawImage(gridCanvas, x0, y0, w, h);
+  ctx.filter = 'blur(4px)';
+  ctx.globalAlpha = 0.75;
+  ctx.drawImage(gridCanvas, x0, y0, w, h);
+  ctx.filter = 'none';
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+// ---- possession seam (marching squares on control = 0) ----------------------
+function renderSeam() {
+  const segs = [];
+  const at = (ix, iy) => ctrl[iy * NX + ix];
+  const dAt = (ix, iy) => dens[iy * NX + ix];
+  const X = ix => fx((ix + 0.5) * CELL), Y = iy => fy((iy + 0.5) * CELL);
+  for (let iy = 0; iy < NY - 1; iy++) {
+    for (let ix = 0; ix < NX - 1; ix++) {
+      const v00 = at(ix, iy), v10 = at(ix + 1, iy);
+      const v01 = at(ix, iy + 1), v11 = at(ix + 1, iy + 1);
+      const dAvg = (dAt(ix, iy) + dAt(ix + 1, iy) + dAt(ix, iy + 1) + dAt(ix + 1, iy + 1)) / 4;
+      if (dAvg < 0.13) continue;
+      const pts = [];
+      const cross = (a, b, xa, ya, xb, yb) => {
+        if ((a >= 0) !== (b >= 0)) {
+          const u = a / (a - b);
+          pts.push([lerp(xa, xb, u), lerp(ya, yb, u)]);
+        }
+      };
+      cross(v00, v10, X(ix), Y(iy), X(ix + 1), Y(iy));
+      cross(v10, v11, X(ix + 1), Y(iy), X(ix + 1), Y(iy + 1));
+      cross(v01, v11, X(ix), Y(iy + 1), X(ix + 1), Y(iy + 1));
+      cross(v00, v01, X(ix), Y(iy), X(ix), Y(iy + 1));
+      if (pts.length >= 2) segs.push([pts[0], pts[1]]);
+    }
+  }
+  ctx.save();
+  ctx.strokeStyle = 'rgba(240, 245, 255, 0.75)';
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.shadowColor = 'rgba(255,255,255,0.9)';
+  ctx.shadowBlur = 9;
+  ctx.beginPath();
+  for (const [[ax, ay], [bx, by]] of segs) { ctx.moveTo(ax, ay); ctx.lineTo(bx, by); }
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ---- pitch lines -------------------------------------------------------------
+function renderPitchLines() {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1.2;
+  const x0 = fx(0), y0 = fy(0), w = L * pxPerM, h = W * pxPerM;
+  ctx.strokeRect(x0, y0, w, h);
+  ctx.beginPath();
+  ctx.moveTo(fx(L / 2), y0); ctx.lineTo(fx(L / 2), y0 + h);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(fx(L / 2), fy(W / 2), 4 * pxPerM, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ---- players and ball --------------------------------------------------------
+function playersAt(t) {
+  const f = Math.min(t * KFHZ, NKF - 1.001);
+  const i0 = Math.floor(f), i1 = Math.min(i0 + 1, NKF - 1);
+  const u = smoothstep(f - i0);
+  const next = new Map(DATA.players[i1].map(p => [p[0], p]));
+  const out = [];
+  for (const p of DATA.players[i0]) {
+    const q = next.get(p[0]);
+    out.push(q
+      ? [p[0], p[1], lerp(p[2], q[2], u), lerp(p[3], q[3], u)]
+      : [p[0], p[1], p[2], p[3]]);
+  }
+  return out;
+}
+
+const trails = new Map(); // gid -> [[x,y],...]
+function renderPlayers(t) {
+  const seen = new Set();
+  for (const [gid, team, xm, ym] of playersAt(t)) {
+    seen.add(gid);
+    const x = fx(xm), y = fy(ym);
+    let tr = trails.get(gid);
+    if (!tr) { tr = []; trails.set(gid, tr); }
+    tr.push([x, y]);
+    if (tr.length > 26) tr.shift();
+    const [r, g, b] = TEAM_RGB[team];
+    ctx.save();
+    for (let i = 1; i < tr.length; i++) {
+      ctx.strokeStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + (0.28 * i / tr.length) + ')';
+      ctx.lineWidth = 2.2 * i / tr.length;
+      ctx.beginPath();
+      ctx.moveTo(tr[i - 1][0], tr[i - 1][1]);
+      ctx.lineTo(tr[i][0], tr[i][1]);
+      ctx.stroke();
+    }
+    ctx.shadowColor = 'rgba(' + r + ',' + g + ',' + b + ',0.95)';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+    ctx.beginPath();
+    ctx.arc(x, y, team === 2 ? 3.4 : 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  for (const gid of trails.keys()) if (!seen.has(gid)) trails.delete(gid);
+}
+
+function renderBall(t) {
+  const f = Math.min(t * KFHZ, NKF - 1.001);
+  const i0 = Math.floor(f), i1 = Math.min(i0 + 1, NKF - 1);
+  const b0 = DATA.ball[i0], b1 = DATA.ball[i1];
+  if (!b0 && !b1) return;
+  const u = smoothstep(f - i0);
+  const b = (b0 && b1) ? [lerp(b0[0], b1[0], u), lerp(b0[1], b1[1], u)] : (b0 || b1);
+  ctx.save();
+  ctx.shadowColor = 'rgba(255,255,255,0.95)';
+  ctx.shadowBlur = 16;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(fx(b[0]), fy(b[1]), 3.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// ---- momentum pulse + territory band -----------------------------------------
+function renderPulse(t) {
+  const w = cssW, h = pulseH;
+  const seisH = h - BAND_H - BAND_GAP;
+  const mid = seisH / 2;
+  pctx.clearRect(0, 0, w, h);
+  pctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  pctx.beginPath(); pctx.moveTo(PAD, mid); pctx.lineTo(w - PAD, mid); pctx.stroke();
+  const span = w - 2 * PAD;
+  const barW = Math.max(1.5, span / NKF - 0.5);
+  for (let i = 0; i < NKF; i++) {
+    const m = DATA.momentum[i];
+    const x = PAD + (i / (NKF - 1)) * span;
+    const col = m >= 0 ? COL_A : COL_B;
+    pctx.fillStyle = 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',0.55)';
+    const bh = Math.abs(m) * (mid - 6);
+    pctx.fillRect(x, m >= 0 ? mid - bh : mid, barW, Math.max(1, bh));
+  }
+  // territory share band: blue from the top, orange fills the rest
+  const bandY = seisH + BAND_GAP;
+  for (let i = 0; i < NKF; i++) {
+    const share = DATA.territory_a[i];
+    const x = PAD + (i / (NKF - 1)) * span;
+    pctx.fillStyle = 'rgba(' + COL_A.join(',') + ',0.6)';
+    pctx.fillRect(x, bandY, barW, BAND_H * share);
+    pctx.fillStyle = 'rgba(' + COL_B.join(',') + ',0.6)';
+    pctx.fillRect(x, bandY + BAND_H * share, barW, BAND_H * (1 - share));
+  }
+  const xph = PAD + (t / DUR) * span;
+  pctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  pctx.lineWidth = 1.5;
+  pctx.beginPath(); pctx.moveTo(xph, 4); pctx.lineTo(xph, h - 2); pctx.stroke();
+  pctx.font = '10px -apple-system, sans-serif';
+  pctx.fillStyle = 'rgba(' + COL_A.join(',') + ',0.9)';
+  pctx.fillText(meta.teams.team_a.label, PAD + 2, 11);
+  pctx.fillStyle = 'rgba(' + COL_B.join(',') + ',0.9)';
+  pctx.fillText(meta.teams.team_b.label, PAD + 2, seisH - 4);
+  pctx.fillStyle = 'rgba(232,236,244,0.55)';
+  pctx.fillText('territory', PAD + 2, bandY + BAND_H - 3.5);
+}
+
+// ---- live territory / shape readouts -------------------------------------------
+const terrEl = document.getElementById('terr');
+const shapeAEl = document.getElementById('shapeA');
+const shapeBEl = document.getElementById('shapeB');
+let lastLiveKf = -1;
+function renderLiveRow(t) {
+  const kf = Math.min(Math.round(t * KFHZ), NKF - 1);
+  if (kf === lastLiveKf) return;
+  lastLiveKf = kf;
+  const share = DATA.territory_a[kf];
+  const sa = DATA.shape.team_a[kf], sb = DATA.shape.team_b[kf];
+  const gap = Math.hypot(sa[2] - sb[2], sa[3] - sb[3]);
+  terrEl.innerHTML =
+    '<b style="color:' + meta.teams.team_a.color + '">' + Math.round(share * 100) + '%</b>'
+    + ' territory <b style="color:' + meta.teams.team_b.color + '">' + Math.round((1 - share) * 100) + '%</b>'
+    + ' &nbsp;·&nbsp; team gap <b>' + gap.toFixed(1) + 'm</b>';
+  shapeAEl.innerHTML = '<b style="color:' + meta.teams.team_a.color + '">'
+    + meta.teams.team_a.label + '</b> shape <b>' + sa[0].toFixed(0) + '&times;' + sa[1].toFixed(0)
+    + 'm</b> · spread <b>' + sa[4].toFixed(1) + 'm</b>';
+  shapeBEl.innerHTML = 'shape <b>' + sb[0].toFixed(0) + '&times;' + sb[1].toFixed(0)
+    + 'm</b> · spread <b>' + sb[4].toFixed(1) + 'm</b> <b style="color:' + meta.teams.team_b.color + '">'
+    + meta.teams.team_b.label + '</b>';
+}
+
+// ---- main loop -----------------------------------------------------------------
+function fmtTime(s) {
+  return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+}
+
+function frame(ts) {
+  if (lastTs !== null && playing) {
+    tPortrait = (tPortrait + (ts - lastTs) / 1000 * speed) % DUR;
+  }
+  lastTs = ts;
+  ctx.clearRect(0, 0, cssW, cssH);
+  sampleGrids(tPortrait);
+  const breath = 1 + 0.035 * Math.sin(tPortrait * 2 * Math.PI / 7);
+  renderBlanket(breath);
+  renderSeam();
+  renderPitchLines();
+  renderPlayers(tPortrait);
+  renderBall(tPortrait);
+  renderPulse(tPortrait);
+  renderLiveRow(tPortrait);
+  document.getElementById('clock').textContent = fmtTime(tPortrait) + ' / ' + fmtTime(DUR);
+  requestAnimationFrame(frame);
+}
+
+// ---- controls -------------------------------------------------------------------
+const playBtn = document.getElementById('playBtn');
+const speedBtn = document.getElementById('speedBtn');
+function togglePlay() {
+  playing = !playing;
+  playBtn.textContent = playing ? 'Pause' : 'Play';
+}
+playBtn.addEventListener('click', togglePlay);
+speedBtn.addEventListener('click', () => {
+  speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+  speedBtn.innerHTML = speed + '&times;';
+});
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+});
+function seek(e) {
+  const rect = pulseCanvas.getBoundingClientRect();
+  const u = (e.clientX - rect.left - PAD) / (rect.width - 2 * PAD);
+  tPortrait = Math.max(0, Math.min(1, u)) * DUR;
+  trails.clear();
+}
+pulseCanvas.addEventListener('mousedown', e => {
+  seek(e);
+  const move = ev => seek(ev);
+  const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+});
+window.addEventListener('resize', () => { layout(); trails.clear(); });
+
+layout();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
