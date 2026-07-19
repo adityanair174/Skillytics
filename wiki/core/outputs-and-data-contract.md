@@ -90,7 +90,7 @@ player-trail points so stale-line behavior can be audited.
 
 For opt-in ReID runs, the `identity` section also records cluster-consistency
 candidate rejections, tail-only rejections, distinct violating member pairs,
-worst rejected distance/fraction/run evidence, and any explicitly enabled
+worst rejected distance/fraction/run evidence, and the default-on guarded
 overlap-handoff refinement. Divergent handoff tails are reported as reassigned
 local fragments rather than silently deleted.
 

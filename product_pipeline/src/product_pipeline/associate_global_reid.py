@@ -50,6 +50,12 @@ from .split_player_impure_tracklets import (
     split_tracklets,
 )
 
+DEFAULT_SPLIT_CHANGE_THRESHOLDS: Dict[str, float] = {
+    "torso": 0.35,
+    "cnn": 0.35,
+    "osnet": 0.20,
+}
+
 DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     # RF-DETR occasionally emits a short, contained second box on one player.
     # ByteTrack then gives that duplicate its own short-lived id. Remove only
@@ -69,7 +75,7 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     # immediately, and the incoming id then persists. This converts a proven
     # handoff into two non-overlapping fragments without relaxing the general
     # same-camera overlap constraint used by the merger.
-    "handoff_overlap_trim_enabled": False,
+    "handoff_overlap_trim_enabled": True,
     "handoff_overlap_trim_max_old_tail_frames": 15,
     "handoff_overlap_trim_min_old_history_frames": 15,
     "handoff_overlap_trim_min_new_continuation_frames": 15,
@@ -77,8 +83,12 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     "handoff_overlap_trim_bbox_ioa_min": 0.50,
     "handoff_overlap_trim_field_distance_max_m": 1.50,
     "split_enabled": True,
-    "split_feature": "torso",
-    "split_change_threshold": 0.35,
+    # OSNet at 0.20 plus guarded handoff refinement passed the global identity
+    # gate on both labeled Game4 and candidate-blind high-confidence QF2 GT.
+    # Geometry remains run_game's overall identity-mode default; these are the
+    # defaults only after a caller explicitly selects --identity-mode reid.
+    "split_feature": "osnet",
+    "split_change_threshold": 0.20,
     "split_persistence": 2,
     "split_window": 8,
     "merge_feature": "osnet",
@@ -128,9 +138,17 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
 
 def merge_identity_config(config: Dict[str, Any] | None) -> Dict[str, Any]:
     merged = dict(DEFAULT_IDENTITY_CONFIG)
-    for key, value in (config or {}).items():
+    overrides = config or {}
+    for key, value in overrides.items():
         if value is not None:
             merged[key] = value
+    if (
+        overrides.get("split_feature") is not None
+        and overrides.get("split_change_threshold") is None
+    ):
+        feature = str(merged["split_feature"])
+        if feature in DEFAULT_SPLIT_CHANGE_THRESHOLDS:
+            merged["split_change_threshold"] = DEFAULT_SPLIT_CHANGE_THRESHOLDS[feature]
     return merged
 
 

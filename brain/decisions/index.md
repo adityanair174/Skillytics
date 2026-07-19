@@ -7,7 +7,7 @@ tags:
 - brain
 - decisions
 - index
-decision_page_count: 13
+decision_page_count: 14
 ---
 
 # Skillytics Decision Memory
@@ -18,12 +18,12 @@ decision_page_count: 13
 
 ## Counts
 
-- `decision_pages`: `13`
-- `status:accepted`: `11`
+- `decision_pages`: `14`
+- `status:accepted`: `12`
 - `status:proposed`: `2`
 - `type:benchmark`: `1`
 - `type:infra`: `1`
-- `type:model`: `2`
+- `type:model`: `3`
 - `type:process`: `4`
 - `type:product`: `5`
 
@@ -37,6 +37,7 @@ decision_page_count: 13
 | `ADR-0004` | [Paired Benchmark V2 As Benchmark Of Record](ADR-0004-paired-benchmark-v2-benchmark-of-record.md) | `benchmark` | `accepted` | `2026-04-20` | Ball-tracker promotion decisions are judged on paired_benchmark_v2, not on isolated wins or intuition. |
 | `ADR-0005` | [Seeded Guidance Calibration Workflow](ADR-0005-seeded-guidance-calibration-workflow.md) | `process` | `accepted` | `2026-04-20` | Calibration uses seeded guidance and validation instead of broad unguided clicking. |
 | `ADR-0006` | [Review-Gated Auto Audit Drafts](ADR-0006-review-gated-auto-audit-drafts.md) | `process` | `accepted` | `2026-04-20` | Automation can draft audit notes, but authoritative knowledge remains review-gated. |
+| `ADR-0007` | [Validated Opt-In ReID Recipe](ADR-0007-validated-opt-in-reid-recipe.md) | `model` | `accepted` | `2026-07-19` | Explicit ReID runs use OSNet de-crossing at 0.20 with guarded handoff refinement; geometry remains the overall identity default. |
 | `DEC-2026-04-17-TEAM-ID-V1` | [Seeded Team Identification V1](DEC-2026-04-17-seeded-team-identification-v1.md) | `product` | `accepted` | `2026-04-20` | Team identification moved from unsupervised jersey-color clustering to seeded Team A / Team B assignment with goalkeeper and non-player exclusions. |
 | `DEC-2026-04-20-BRAIN-FIRST` | [Brain-First Decision Memory Contract](DEC-2026-04-20-brain-first-decision-memory.md) | `process` | `accepted` | `2026-04-20` | Brain plus gBrain is now the main decision-memory system, while wiki remains backup and explainer documentation. |
 | `DEC-2026-06-13-CHECKERBOARD-INTRINSICS` | [Checkerboard Fisheye Intrinsics And Near-Touchline Capture Gap](DEC-2026-06-13-checkerboard-intrinsics-and-touchline-capture-gap.md) | `process` | `accepted` | `2026-06-13` | Adopt full-frame checkerboard-derived fisheye intrinsics as the lens foundation, and recognize the near-touchline minimap error as a cone-capture gap (no ground truth at the touchline), not a lens-model or re-click problem. |
@@ -65,3 +66,11 @@ decision_page_count: 13
 - Indexed `13` canonical decision pages.
 - Promoted the trust-aware ball display timeline as the normal product minimap
   path without changing the frozen detector baseline.
+
+---
+
+## 2026-07-19 | validated-opt-in-reid-recipe
+
+- Indexed `14` canonical decision pages.
+- Promoted OSNet `0.20` plus guarded handoff refinement inside explicit ReID
+  mode while retaining geometry as the overall identity default.

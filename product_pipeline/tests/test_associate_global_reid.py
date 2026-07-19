@@ -6,6 +6,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -17,7 +18,7 @@ from product_pipeline.associate_global_reid import (
 from product_pipeline.io_models import AlignmentPlan
 
 
-def test_run_game_cli_can_opt_into_osnet_splitter() -> None:
+def test_run_game_cli_can_override_reid_recipe() -> None:
     from product_pipeline.run_game import _resolve_settings, build_parser
 
     args = build_parser().parse_args(
@@ -39,6 +40,61 @@ def test_run_game_cli_can_opt_into_osnet_splitter() -> None:
     assert settings["identity"]["split_feature"] == "osnet"
     assert settings["identity"]["split_change_threshold"] == 0.30
     assert settings["identity"]["handoff_overlap_trim_enabled"] is True
+
+
+def test_run_game_reid_uses_validated_default_recipe() -> None:
+    from product_pipeline.run_game import _resolve_settings, build_parser
+
+    args = build_parser().parse_args(
+        [
+            "--left-video", "left.mp4",
+            "--right-video", "right.mp4",
+            "--calibration-points", "calibration.yaml",
+            "--field-spec", "field.yaml",
+            "--output-dir", "output",
+            "--identity-mode", "reid",
+        ]
+    )
+    settings = _resolve_settings(args, {})
+
+    assert settings["identity_mode"] == "reid"
+    assert settings["identity"]["split_feature"] == "osnet"
+    assert settings["identity"]["split_change_threshold"] == 0.20
+    assert settings["identity"]["handoff_overlap_trim_enabled"] is True
+
+
+def test_run_game_feature_override_selects_compatible_threshold() -> None:
+    from product_pipeline.run_game import _resolve_settings, build_parser
+
+    args = build_parser().parse_args(
+        [
+            "--left-video", "left.mp4",
+            "--right-video", "right.mp4",
+            "--calibration-points", "calibration.yaml",
+            "--field-spec", "field.yaml",
+            "--output-dir", "output",
+            "--identity-mode", "reid",
+            "--identity-split-feature", "torso",
+        ]
+    )
+    settings = _resolve_settings(
+        args,
+        {"identity": {"split_feature": "osnet", "split_change_threshold": 0.20}},
+    )
+
+    assert settings["identity"]["split_feature"] == "torso"
+    assert settings["identity"]["split_change_threshold"] == 0.35
+
+
+def test_pipeline_default_yaml_uses_validated_reid_recipe() -> None:
+    config_path = Path(__file__).resolve().parents[1] / "configs" / "pipeline.default.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    identity = merge_identity_config(config["identity"])
+
+    assert identity["split_feature"] == "osnet"
+    assert identity["split_change_threshold"] == 0.20
+    assert identity["handoff_overlap_trim_enabled"] is True
+
 
 RED_BBOX = [10.0, 50.0, 60.0, 170.0]
 BLUE_BBOX = [200.0, 50.0, 250.0, 170.0]
@@ -121,17 +177,29 @@ def test_merge_identity_config_defaults_and_overrides() -> None:
     assert cfg["field_distance_max_m"] == 9.0
     assert cfg["stride"] == DEFAULT_IDENTITY_CONFIG["stride"]
     assert cfg["merge_feature"] == "osnet"
+    assert cfg["split_feature"] == "osnet"
+    assert cfg["split_change_threshold"] == 0.20
     assert cfg["cluster_cross_camera_distance_max_m"] == 2.5
     assert cfg["cluster_cross_camera_min_cooccurrence_frames"] == 3
     assert cfg["cluster_cross_camera_tail_bad_fraction_min"] == 0.05
     assert cfg["cluster_cross_camera_tail_min_consecutive_bad_frames"] == 15
-    assert cfg["handoff_overlap_trim_enabled"] is False
+    assert cfg["handoff_overlap_trim_enabled"] is True
     assert cfg["handoff_overlap_trim_max_old_tail_frames"] == 15
     assert cfg["handoff_overlap_trim_min_old_history_frames"] == 15
     assert cfg["handoff_overlap_trim_min_new_continuation_frames"] == 15
     assert cfg["handoff_overlap_trim_min_start_close_frames"] == 2
     assert cfg["handoff_overlap_trim_bbox_ioa_min"] == 0.50
     assert cfg["handoff_overlap_trim_field_distance_max_m"] == 1.50
+
+    assert merge_identity_config({"split_feature": "torso"})[
+        "split_change_threshold"
+    ] == 0.35
+    assert merge_identity_config({"split_feature": "cnn"})[
+        "split_change_threshold"
+    ] == 0.35
+    assert merge_identity_config(
+        {"split_feature": "torso", "split_change_threshold": 0.27}
+    )["split_change_threshold"] == 0.27
 
 
 def test_duplicate_fragment_suppression_removes_contained_short_track() -> None:
@@ -389,7 +457,12 @@ def test_reid_association_merges_fragments_and_cross_camera(tmp_path: Path) -> N
         alignment,
         left_video=left_video,
         right_video=right_video,
-        config={"merge_feature": "torso", "stride": 1, "min_track_frames": 5},
+        config={
+            "split_feature": "torso",
+            "merge_feature": "torso",
+            "stride": 1,
+            "min_track_frames": 5,
+        },
     )
 
     left_gids = _gids_by_source(left_detections)

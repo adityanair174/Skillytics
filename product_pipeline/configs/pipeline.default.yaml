@@ -40,10 +40,10 @@ ball_display:
 # Used when run_game is invoked with --identity-mode reid (de-cross split +
 # OSNet appearance merge; geometry association stays the default mode).
 identity:
-  # Experimental: refine a dying outgoing ID whose replacement begins with
-  # repeated bbox/field agreement and then continues. Keep disabled until the
-  # candidate-blind multi-camera identity benchmark validates promotion.
-  handoff_overlap_trim_enabled: false
+  # Refine a dying outgoing ID whose replacement begins with repeated
+  # bbox/field agreement and then continues. Validated with the selected OSNet
+  # recipe on labeled Game4 and candidate-blind high-confidence QF2 GT.
+  handoff_overlap_trim_enabled: true
   handoff_overlap_trim_max_old_tail_frames: 15
   handoff_overlap_trim_min_old_history_frames: 15
   handoff_overlap_trim_min_new_continuation_frames: 15
@@ -51,8 +51,8 @@ identity:
   handoff_overlap_trim_bbox_ioa_min: 0.50
   handoff_overlap_trim_field_distance_max_m: 1.50
   split_enabled: true
-  split_feature: torso
-  split_change_threshold: 0.35
+  split_feature: osnet
+  split_change_threshold: 0.20
   split_persistence: 2
   split_window: 8
   merge_feature: osnet

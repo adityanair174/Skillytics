@@ -148,21 +148,22 @@ Optional additive flags:
 - `--team-seeds`
 - `--skip-team-detection`
 - `--identity-mode reid`
-- `--identity-split-feature osnet` (experimental; keeps `torso` as the default)
-- `--identity-split-change-threshold 0.30` (experimental; configured default is `0.35`)
-- `--identity-handoff-overlap-trim` (experimental; disabled until identity-GT promotion)
+- `--identity-split-feature torso|cnn|osnet` (optional override; ReID default is `osnet`)
+- `--identity-split-change-threshold VALUE` (optional override; OSNet default is `0.20`)
+- `--no-identity-handoff-overlap-trim` (optional rollback; guarded refinement is enabled)
 
 The opt-in ReID path also suppresses short duplicate-box fragments when they coexist with a
 much longer track at the same image/field position. The thresholds deliberately preserve
 sustained overlapping tracks during real player crossings. Suppressed track IDs, frame
 counts, and evidence are recorded under `run_manifest.json -> identity.duplicate_suppression`.
 
-After de-crossing, an experimental handoff refinement can remove duplicate overlap samples
+After de-crossing, guarded handoff refinement removes duplicate overlap samples
 from a dying outgoing ID when an incoming ID starts with repeated image/field agreement and
 then continues. A divergent outgoing tail is preserved under a fresh local ID rather than
-dropped. Mutual-unique matching and continuation checks limit ambiguity, but the setting
-remains disabled by default pending candidate-blind identity GT. When enabled, per-camera
-evidence is recorded under `run_manifest.json -> identity.handoff_overlap_trim`.
+dropped. Mutual-unique matching and continuation checks limit ambiguity. It is enabled by
+default inside explicit ReID mode after a labeled Game4 plus candidate-blind QF2 A/B; use
+the negative CLI flag above for rollback. Per-camera evidence is recorded under
+`run_manifest.json -> identity.handoff_overlap_trim`.
 
 Before accepting each greedy ReID union, the pipeline also rechecks every simultaneously
 observed cross-camera member pair in the proposed cluster. A union is rejected when either

@@ -7,6 +7,9 @@ These decisions are intentionally explicit and should be treated as default prod
 1. Canonical path is two-camera batch (`left` + `right`) with no stitching.
 2. Detection/tracking stack is RF-DETR + ByteTrack per camera.
 3. Global identity is cross-camera association in shared metric field space.
+   Geometry remains the default mode. When ReID is explicitly selected, the
+   validated recipe is OSNet de-crossing at `0.20` with guarded handoff overlap
+   refinement enabled.
 4. Player distance is computed in meters on field-plane coordinates.
 5. Output contract is JSON + CSV + overlay MP4 (+ field positions timeline).
 6. Team identification is seeded and match-local when a seed JSON is supplied; no-seed runs skip team ID instead of silently falling back to unsupervised clustering.

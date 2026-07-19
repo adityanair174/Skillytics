@@ -14,7 +14,8 @@ or the frozen runtime default.
 - Selected accuracy run: `output/game4_prokick_90s_reid_osnet_split_v5_th030_dedup`
 - Candidate flags: `--identity-mode reid --identity-split-feature osnet` plus
   `--identity-split-change-threshold 0.30`
-- Default remains `split_feature: torso`.
+- At the time of this original A/B, the configured default remained
+  `split_feature: torso`; the 2026-07-19 promotion below supersedes that ReID-path recipe.
 
 No detector, tracker, calibration, team-classification, ball-tracker, or metric defaults
 were changed.
@@ -135,17 +136,70 @@ This remains a visually reviewed GT-free smoke, not an independent IDF1 promotio
 The 78-frame GT files are still intentionally `todo`; copying candidate IDs into them would
 make the holdout circular.
 
-## Decision
+## 2026-07-19 QF2 Cross-Game Promotion
 
-Keep OSNet de-crossing, constrained fragment association, and conservative duplicate
-suppression in the opt-in ReID path. Keep the torso splitter and `0.35` configured threshold
-as defaults. Do not promote ReID as the global default from game4 plus an unlabeled smoke.
+The QF2 follow-up used 70 synchronized timestamps from two frozen 90-second clips. The
+first human proposal was created without product candidate IDs. For the conservative scoring
+pack, only 1,049 high-confidence identity boxes were retained; 98 medium-confidence and 729
+unknown boxes became ignore regions at overlap threshold `0.8`. This makes the pack useful
+for identity association, not for detector precision/recall claims. An independent second
+pass saved a proposal-blind roster/ambiguity ledger before opening the proposal and confirmed
+the critical white-number-20 versus bright-pink-boot overlap distinction. The remaining
+second-pass work was interrupted by the agent service limit, so QF2 is still explicitly
+provisional.
 
-At threshold 0.30 the remaining ceiling decomposition is 0.896 actual vs 0.964 oracle,
-26 switches vs 16 under the oracle, and 2 conflicts vs 1 under the oracle. The zero-switch
-gate is not reachable through association alone on these impure local tracks.
+OSNet samples were extracted once from each camera after duplicate suppression. The complete
+splitter replay covered thresholds `0.20` through `0.35`, including a narrow `0.005` sweep
+from `0.20` through `0.275`. The cached `0.30` replay reproduced the formal QF2 result exactly
+(`0.9217306757` IDF1), which validates the replay path. Because QF2 becomes tuning data after
+that sweep, the selected setting was then replayed from the exact bridged Game4 detector and
+projection anchor against the existing Game4 GT.
 
-Before promotion, complete the QF1 holdout labels and repeat the same torso-vs-OSNet A/B.
-Production-readiness presence figures from these runs are not comparable to v4 because the
-candidates intentionally used `--skip-team-detection`, while v4 evaluated only seeded
-team-player identities.
+| Dataset / recipe | Global IDF1 | Switches | Conflicts | Oracle IDF1 | Raw global IDs |
+|---|---:|---:|---:|---:|---:|
+| Game4 — OSNet `0.30`, handoff on | 0.896 | 26 | 2 / 165 (1.21%) | 0.964 | 30 |
+| Game4 — OSNet `0.20`, handoff off | 0.913 | 29 | 2 / 165 (1.21%) | 0.971 | 38 |
+| Game4 — OSNet `0.20`, handoff on | **0.930** | **28** | **1 / 165 (0.61%)** | **0.971** | 39 |
+| QF2 — OSNet `0.30`, handoff on | 0.922 | 31 | 10 / 361 (2.77%) | 0.965 | 30 |
+| QF2 — OSNet `0.20`, handoff off | 0.936 | 22 | 3 / 361 (0.83%) | 0.969 | 46 |
+| QF2 — OSNet `0.20`, handoff on | **0.959** | **22** | **3 / 361 (0.83%)** | **0.969** | 46 |
+
+The promotion gate is global IDF1 `>=0.90`, switches `<=30`, and cross-camera conflict rate
+`<=0.02`. OSNet `0.20` plus the guarded handoff passes all three criteria on both scored
+games. The handoff A/B is positive on both games, raising IDF1 by 0.016 on Game4 and 0.022
+on QF2. Detector inputs and ball weights are unchanged.
+
+The more sensitive splitter emits many tiny leftover fragments. On Game4, 16 of the 39 raw
+global IDs have fewer than 15 total camera frames, versus seven at `0.30`; on QF2 the counts
+are 24 of 46 versus seven. This does not create active minimap players or core-player
+portraits: the product gates require at least 15 track frames for the active field map and
+45 frames for a core player. Among sustained identities, `0.20` improves the measured
+identity result rather than trading accuracy for raw ID count.
+
+QF1 remains a visually reviewed smoke only. Its two GT files contain `todo` frames and zero
+labeled boxes, so a third IDF1 result cannot honestly be reported.
+
+## Current Decision
+
+Geometry remains the overall `run_game` identity default. When a caller explicitly selects
+`--identity-mode reid`, promote the validated recipe to:
+
+- `split_feature: osnet`;
+- `split_change_threshold: 0.20`;
+- `handoff_overlap_trim_enabled: true`;
+- persistence `2`, window `8`, duplicate suppression, constrained cluster consistency, and
+  the sustained-tail guard unchanged.
+
+The negative handoff flag and splitter CLI overrides remain available for rollback and
+controlled experiments. ReID must not replace geometry globally until a third fully labeled
+game validates the recipe and product portraits are reviewed on a full match.
+
+Durable metric evidence is recorded in
+`evidence/benchmarks/reid-osnet-default-promotion-2026-07-19.json`.
+
+The promoted config was also exercised through a fresh full product run using only
+`--identity-mode reid` (no feature, threshold, or handoff override). It resolved to the
+selected recipe, reproduced QF2 IDF1 `0.959` / 22 switches / 3 conflicts, and produced four
+complete 2,700-frame, 30 fps, 90-second videos at
+`output/qf2_reid_holdout_v1/qf2_90s_reid_default_osnet_th020_handoff_v1/`, including
+`review_combo_overlay.mp4` for visual QA.

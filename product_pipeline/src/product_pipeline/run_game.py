@@ -255,8 +255,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Optional de-crossing feature override for --identity-mode reid. "
-            "The measured production default remains torso; osnet is an experimental "
-            "same-team crossing improvement."
+            "The validated ReID-path default is osnet."
         ),
     )
     parser.add_argument(
@@ -265,7 +264,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Optional ReID de-crossing change threshold override. Lower values split "
-            "more aggressively; the configured default remains 0.35."
+            "more aggressively; the validated OSNet default is 0.20."
         ),
     )
     parser.add_argument(
@@ -273,8 +272,8 @@ def build_parser() -> argparse.ArgumentParser:
         action=argparse.BooleanOptionalAction,
         default=None,
         help=(
-            "Experimental ReID handoff refinement. Disabled by default pending "
-            "candidate-blind identity GT."
+            "Guarded ReID handoff refinement. Enabled by default in ReID mode; "
+            "use --no-identity-handoff-overlap-trim to disable it."
         ),
     )
     parser.add_argument("--team-seeds", type=Path, default=None, help="Seed JSON for Team A / Team B identification.")
@@ -301,16 +300,20 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         if args.max_speed_mps is not None
         else float(dist_cfg.get("max_speed_mps", 11.0))
     )
-    identity_cfg = merge_identity_config(cfg.get("identity", {}))
+    identity_overrides = dict(cfg.get("identity", {}))
     identity_split_feature = getattr(args, "identity_split_feature", None)
     if identity_split_feature is not None:
-        identity_cfg["split_feature"] = str(identity_split_feature)
+        identity_overrides["split_feature"] = str(identity_split_feature)
+        # Let merge_identity_config select the validated threshold for this
+        # feature unless the CLI explicitly supplies one below.
+        identity_overrides.pop("split_change_threshold", None)
     identity_split_threshold = getattr(args, "identity_split_change_threshold", None)
     if identity_split_threshold is not None:
-        identity_cfg["split_change_threshold"] = float(identity_split_threshold)
+        identity_overrides["split_change_threshold"] = float(identity_split_threshold)
     identity_handoff_trim = getattr(args, "identity_handoff_overlap_trim", None)
     if identity_handoff_trim is not None:
-        identity_cfg["handoff_overlap_trim_enabled"] = bool(identity_handoff_trim)
+        identity_overrides["handoff_overlap_trim_enabled"] = bool(identity_handoff_trim)
+    identity_cfg = merge_identity_config(identity_overrides)
 
     return {
         "model_name": args.model_name or cfg.get("model_name", "rfdetr-large"),

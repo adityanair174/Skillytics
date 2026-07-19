@@ -64,7 +64,8 @@ Common runtime controls:
 - `--right-offset-frames`
 - detection model and threshold settings
 - association thresholds
-- `--identity-mode reid` with optional OSNet de-crossing overrides
+- `--identity-mode reid` with optional de-crossing overrides; its validated recipe is
+  OSNet at `0.20` with guarded handoff refinement
 - distance cleanup thresholds
 - calibration hard-fail threshold
 
@@ -85,7 +86,7 @@ Optional additive inputs:
 4. Run RF-DETR plus ByteTrack independently on left and right videos.
 5. Project detections to metric field coordinates.
 6. Compute the aligned frame window between the two cameras.
-7. Associate left and right player tracks into global player IDs. Geometry association is the default. The opt-in ReID path de-crosses local tracklets, merges them with OSNet appearance plus field evidence, and rejects a proposed cluster union if any newly combined simultaneous cross-camera member pair either violates the 2.5 m median field gate or sustains 15 consecutive bad frames above it. Only verified goal-zone links may use the relaxed 9 m keeper ceiling. Experimental overlap-handoff refinement must be enabled explicitly until candidate-blind identity GT supports promotion.
+7. Associate left and right player tracks into global player IDs. Geometry association is the overall default. When ReID is explicitly selected, the validated recipe uses OSNet de-crossing at `0.20`, guarded handoff refinement, and OSNet appearance plus field evidence. It rejects a proposed cluster union if any newly combined simultaneous cross-camera member pair either violates the 2.5 m median field gate or sustains 15 consecutive bad frames above it. Only verified goal-zone links may use the relaxed 9 m keeper ceiling.
 8. Smooth and segment player trajectories, interpolate short gaps, and clamp implausible motion before accumulating distance.
 9. Optionally run per-camera ball tracking, fuse the aligned ball timeline, run seeded team identification when `--team-seeds` is provided, and compute possession/pass analytics from the filtered competitive team map.
 10. Export the artifact bundle and the run manifest.

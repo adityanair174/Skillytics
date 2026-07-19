@@ -2,20 +2,22 @@
 title: Benchmarks And GT
 page_type: catalog
 status: mixed
-updated: 2026-04-06
-summary: Inventory of the ball-tracker benchmark workspaces, GT packs, and benchmark decisions currently visible in this workspace.
+updated: 2026-07-19
+summary: Inventory of ball and player-identity benchmark workspaces, GT packs, and benchmark decisions currently visible in this workspace.
 source_paths:
   - product_pipeline/BALL_TRACKER_HYBRID_MODERATE.md
   - data_output/ball_track_v2_runs/README.md
   - data_output/ball_track_v2_gt/paired_benchmark_v2/README.md
   - data_output/ball_track_v2_gt/paired_benchmark_v2_phase2d_anchor_pair_tinyfar_v1/README.md
   - data_output/ball_track_v2_gt/validated_set_v1/README.md
+  - docs/agent-playbooks/global-reid-v2-2026-07-12.md
 artifact_paths:
   - data_output/ball_track_v2_gt/validated_set_v1/gt_pack_summary.json
   - data_output/ball_track_v2_gt/paired_benchmark_v2/gt_pack_summary.json
   - data_output/ball_track_v2_gt/paired_benchmark_v2_phase2d_anchor_pair_tinyfar_v1/gt_pack_summary.compare_vs_baseline.json
   - data_output/ball_track_v2_gt/paired_benchmark_v2_reuse_smoke/gt_pack_summary.compare_vs_baseline.json
   - data_output/ball_track_v2_runs/comparisons/cam0_vs_cam1_2026-01-19_105_150/summary.json
+  - evidence/benchmarks/reid-osnet-default-promotion-2026-07-19.json
 ---
 
 # Benchmarks And GT
@@ -92,6 +94,35 @@ High-value subtrees:
 - both cameras, not only cam1
 
 That is far stronger than choosing a detector from one favorite clip.
+
+## Player Identity Evaluation
+
+### Game4 global-identity GT
+
+- status: `labeled regression set`
+- role: mature identity association regression anchor
+- selected ReID recipe result: global IDF1 `0.930`, 28 switches, and 1/165
+  cross-camera conflicts
+
+### QF2 90-second identity pack
+
+- status: `candidate-blind high-confidence provisional identity GT`
+- role: second-game identity diagnostic and ReID recipe tuning set
+- scored surface: 1,049 high-confidence identity boxes at 70 synchronized timestamps;
+  827 medium-confidence or unknown boxes are ignore regions at overlap `0.8`
+- selected ReID recipe result: global IDF1 `0.959`, 22 switches, and 3/361
+  cross-camera conflicts
+- restriction: identity-only evidence; it is not frozen detector GT and cannot support a
+  detector precision/recall claim
+
+### QF1 10-second identity templates
+
+- status: `unlabeled`
+- both GT files contain only `todo` frames and zero labeled boxes
+- visually reviewed smoke results must not be described as an IDF1 holdout
+
+The durable cross-game comparison and checksums live in
+`evidence/benchmarks/reid-osnet-default-promotion-2026-07-19.json`.
 
 ## Read Next
 

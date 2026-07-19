@@ -9,10 +9,12 @@ source_paths:
   - product_pipeline/README.md
   - product_pipeline/src/product_pipeline/run_game.py
   - product_pipeline/src/product_pipeline/calibration_guidance.py
+  - product_pipeline/src/product_pipeline/associate_global_reid.py
   - product_pipeline/tests/test_e2e_smoke.py
 artifact_paths:
   - product_pipeline/calibration/calibration_guidance.json
   - product_pipeline/calibration/calibration_points.yaml
+  - evidence/benchmarks/reid-osnet-default-promotion-2026-07-19.json
 
 ---
 
@@ -21,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-07-19] validated-opt-in-reid-recipe | Promote OSNet 0.20 and guarded handoff inside ReID mode
+
+- change_type: `model`
+- summary: Promoted the evidence-backed recipe used when `--identity-mode reid` is explicitly selected: OSNet de-crossing at threshold 0.20 plus guarded handoff overlap refinement. Geometry remains the overall identity default. On the exact bridged Game4 anchor, the recipe reaches 0.930 global IDF1, 28 switches, and 1/165 cross-camera conflicts versus 0.896/26/2 at OSNet 0.30. On candidate-blind high-confidence provisional QF2 identity GT, it reaches 0.959/22/3 of 361 versus 0.922/31/10. The handoff-on result beats handoff-off on both games. The extra raw identities are dominated by sub-15-frame leftovers filtered out of active minimap players and core-player portraits. QF1 remains unscored because its GT files are empty todo templates. Detector and ball weights are unchanged; a third labeled game is still required before ReID can replace geometry globally.
+- affected_areas: [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/outputs-and-data-contract]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0007-validated-opt-in-reid-recipe]]
+- evidence: [promotion metrics](../../evidence/benchmarks/reid-osnet-default-promotion-2026-07-19.json), [global ReID v2 A/B](../../docs/agent-playbooks/global-reid-v2-2026-07-12.md), [associate_global_reid.py](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [pipeline.default.yaml](../../product_pipeline/configs/pipeline.default.yaml), [test_associate_global_reid.py](../../product_pipeline/tests/test_associate_global_reid.py)
 
 ## [2026-07-19] qf2-reid-and-trail-hardening | Close sustained-swap and stale-trail gaps
 
