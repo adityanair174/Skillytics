@@ -35,7 +35,7 @@ export function initGlass() {
   document.querySelectorAll('[data-tilt]').forEach((el) => {
     let raf = null;
     el.addEventListener('pointermove', (event) => {
-      if (raf) return;
+      if (raf !== null) return;
       raf = requestAnimationFrame(() => {
         raf = null;
         const rect = el.getBoundingClientRect();
@@ -45,6 +45,10 @@ export function initGlass() {
       });
     });
     el.addEventListener('pointerleave', () => {
+      if (raf !== null) {
+        cancelAnimationFrame(raf);
+        raf = null;
+      }
       el.style.transform = '';
     });
   });
