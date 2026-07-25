@@ -6,14 +6,14 @@ tags:
 - skillytics
 - brain
 - index
-decision_page_count: 12
+decision_page_count: 14
 run_count: 55
 wiki_mirror_count: 9
 ---
 
 # Skillytics Brain Index
 
-- `decision_pages`: `12`
+- `decision_pages`: `14`
 - `pipeline_run_pages`: `55`
 - `rollup_pages`: `3`
 - `wiki_mirror_pages`: `9`
@@ -27,12 +27,14 @@ wiki_mirror_count: 9
 - [ADR-0004 Paired Benchmark V2 As Benchmark Of Record](decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record.md)
 - [ADR-0005 Seeded Guidance Calibration Workflow](decisions/ADR-0005-seeded-guidance-calibration-workflow.md)
 - [ADR-0006 Review-Gated Auto Audit Drafts](decisions/ADR-0006-review-gated-auto-audit-drafts.md)
+- [ADR-0007 Validated Opt-In ReID Recipe](decisions/ADR-0007-validated-opt-in-reid-recipe.md)
 - [DEC-2026-04-17-TEAM-ID-V1 Seeded Team Identification V1](decisions/DEC-2026-04-17-seeded-team-identification-v1.md)
 - [DEC-2026-04-20-BRAIN-FIRST Brain-First Decision Memory Contract](decisions/DEC-2026-04-20-brain-first-decision-memory.md)
 - [DEC-2026-06-13-CHECKERBOARD-INTRINSICS Checkerboard Fisheye Intrinsics And Near-Touchline Capture Gap](decisions/DEC-2026-06-13-checkerboard-intrinsics-and-touchline-capture-gap.md)
 - [DEC-2026-06-14-MINIMAP-REVIEW-OUTPUT Minimap Review Output And Promotion Gates](decisions/DEC-2026-06-14-minimap-review-output-and-promotion-gates.md)
 - [DEC-2026-06-20-FIXED-MOUNT-ARCH Fixed-Mount Deployment Architecture And Per-Game Drift Gate](decisions/DEC-2026-06-20-fixed-mount-architecture.md)
 - [DEC-2026-06-26-BALL-RES-TILING Ball Resolution And Finer-Tiling Audit](decisions/DEC-2026-06-26-ball-resolution-tiling-audit.md)
+- [DEC-2026-07-18-BALL-MINIMAP-DISPLAY Trust-Aware Ball Minimap Display Default](decisions/DEC-2026-07-18-ball-minimap-display-default.md)
 
 ## Rollups
 
@@ -114,4 +116,4 @@ wiki_mirror_count: 9
 
 ## 2026-07-19T10:07:56.714701+00:00 | index-refresh
 
-- Indexed `12` decision pages, `55` run pages, and `9` wiki mirrors.
+- Indexed `14` decision pages, `55` run pages, and `9` wiki mirrors.

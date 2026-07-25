@@ -73,6 +73,7 @@ created_at_utc: '2026-07-18T13:36:57.312704+00:00'
 - [output/game4_90s_ball_minimap_stability_v1/field_map_timeline.json](../../../output/game4_90s_ball_minimap_stability_v1/field_map_timeline.json)
 - [output/game4_90s_ball_minimap_stability_v1/field_map_overlay.mp4](../../../output/game4_90s_ball_minimap_stability_v1/field_map_overlay.mp4)
 - [output/game4_90s_ball_minimap_stability_v1/ball_timeline.json](../../../output/game4_90s_ball_minimap_stability_v1/ball_timeline.json)
+- [output/game4_90s_ball_minimap_stability_v1/ball_timeline_display.json](../../../output/game4_90s_ball_minimap_stability_v1/ball_timeline_display.json)
 - [output/game4_90s_ball_minimap_stability_v1/game_analytics.json](../../../output/game4_90s_ball_minimap_stability_v1/game_analytics.json)
 
 ---

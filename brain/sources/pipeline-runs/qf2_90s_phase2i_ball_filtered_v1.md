@@ -73,6 +73,7 @@ created_at_utc: '2026-07-19T08:46:53.231969+00:00'
 - [output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v1/field_map_timeline.json](../../../output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v1/field_map_timeline.json)
 - [output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v1/field_map_overlay.mp4](../../../output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v1/field_map_overlay.mp4)
 - [output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v1/ball_timeline.json](../../../output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v1/ball_timeline.json)
+- [output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v1/ball_timeline_display.json](../../../output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v1/ball_timeline_display.json)
 - [output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v1/game_analytics.json](../../../output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v1/game_analytics.json)
 
 ---

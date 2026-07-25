@@ -45,7 +45,13 @@ The canonical team-identification path is now **seeded** and **match-local**.
 - the pipeline propagates those labels across the core player set
 - possession and pass analytics only use the filtered competitive labels, not every assigned label
 
-The old unsupervised jersey-color clustering path is no longer the canonical behavior. If no seed JSON is provided, the canonical run **skips team identification entirely** instead of silently falling back to a weak heuristic.
+The old unsupervised jersey-color clustering path is no longer the canonical
+behavior. Low-level `run_game` skips team identification when no seed JSON is
+provided instead of silently falling back to a weak heuristic. The
+human-facing launcher is stricter: a normal product run requires match-local
+seeds; missing seeds are allowed only when
+`skip_team_detection: true` explicitly marks an identity-discovery/player-only
+pass.
 
 The four possible team-role values are:
 
@@ -60,7 +66,8 @@ These are product-internal labels. The pipeline does not infer home/away, side o
 
 The intended operator flow is:
 
-1. run the canonical pipeline once to produce a normal output bundle with global player IDs
+1. run an explicit identity-discovery pass with
+   `skip_team_detection: true` to produce global player IDs
 2. generate a seed contact sheet from that bundle with:
    - `python -m product_pipeline.seed_thumbnails --run <output_dir> --out <helper_dir>`
 3. inspect the contact sheet and choose:
@@ -69,8 +76,14 @@ The intended operator flow is:
    - optional goalkeeper IDs
    - optional referee / coach / non-player IDs
    - optional holdout labels for audit only
-4. save the JSON and rerun the canonical pipeline with `--team-seeds`
+4. save the JSON, set `reuse_detections_from` to the discovery run, and launch
+   the seeded pass; detections are reused and the deterministic identity map is
+   verified against the seed provenance
 5. inspect `team_identification.json`, the manifest `team_identification` section, and rendered overlays before trusting downstream team analytics
+
+The discovery and seeded passes must use the same identity result. When using
+the local launcher, keep `identity_mode` unchanged between passes. A seed file
+created from ReID global IDs must not be used with a geometry-association run.
 
 The helper script writes a contact sheet where each row is one `global_player_id` with representative crops. This is the expected seed-picking interface for now.
 
@@ -79,6 +92,8 @@ The helper script writes a contact sheet where each row is one `global_player_id
 ### Runtime inputs
 
 - `--team-seeds <path>`: enables seeded team identification
+- `--reuse-detections-from <discovery-run>`: reuses the exact discovery
+  detections for a provenance-checked seeded pass
 - `--skip-team-detection`: skips the stage entirely even if a seed path exists
 
 The local launcher also exposes `team_seeds:` in:
@@ -93,6 +108,9 @@ Minimal example:
 ```json
 {
   "match_label": "game4_prokick_90s",
+  "source_run": "/abs/path/output/game4_identity_discovery",
+  "source_identity_mode": "reid",
+  "source_global_track_map_sha256": "<sha256-of-discovery-global_track_map.csv>",
   "team_a_global_ids": [1, 7, 14],
   "team_b_global_ids": [3, 12, 19],
   "goalkeeper_global_ids": [22, 30],
@@ -117,14 +135,28 @@ Validation rules:
 - every listed ID must exist in `global_track_map`
 - no ID may appear in more than one seed list or holdout list
 - every seeded or holdout ID must have a usable appearance profile
+- seeded launcher runs require `source_run`, `source_identity_mode`, and
+  `source_global_track_map_sha256`; the identity mode and map hash must match
+  before the product output is accepted
+- a seed file with a source map hash requires `reuse_detections_from`; its
+  discovery manifest, videos, identity mode, and map hash are checked before
+  processing
 
-If no seed path is passed at all, the stage returns `skipped_no_team_seeds` and the run proceeds without team labels.
+If no seed path is passed to low-level `run_game`, the stage returns
+`skipped_no_team_seeds` and the run proceeds without team labels. The local
+product launcher instead fails preflight unless the operator explicitly sets
+`skip_team_detection: true` for the discovery pass. A seeded launcher run also
+checks that both roles occur in `team_identification.json` and
+`field_map_timeline.json`, all sustained core players have a team or a
+team-backed goalkeeper role, any supplied holdout labels score at least `0.90`,
+and the renderer reports a canonical Team A/Team B legend.
 
 ## Assignment Method
 
 ### Appearance profile
 
-For each global player, the pipeline samples torso crops from both cameras and builds one aggregated appearance profile.
+For each global player, the pipeline samples torso crops from every ReID member
+track fragment in both cameras and builds one aggregated appearance profile.
 
 Current defaults:
 
@@ -238,6 +270,11 @@ When `team_id` exists, overlays and minimap rendering use stable role-aware colo
 - `goalkeeper`: goalkeeper color
 - `non_player`: neutral grey
 
+The product minimap includes a compact legend for the roles actually present:
+Team A, Team B, goalkeeper, and unassigned. Non-player identities remain
+visually neutral but are omitted from the product legend. Teamless legacy and
+debug maps do not show a team legend.
+
 If no team label exists, the older deterministic fallback color remains in place for backwards compatibility.
 
 Goalkeeper rendering is time-windowed when the keeper-slot schedule is available. The schedule can include multiple identities over a match because of track fragmentation or keeper rotations, but it permits at most one active keeper per goal at a frame. Team A, Team B, and non-player seed labels always win over the schedule; the schedule only decides when an identity already classified as `goalkeeper` should render in the goalkeeper color.
@@ -248,6 +285,10 @@ For validation, prefer the active-slot fields in `team_identification.summary` a
 - `scheduled_goalkeeper_identity_count`: identities that ever held a scheduled keeper slot
 - `active_goalkeeper_slot_count_max`: maximum active keeper slots in any frame; should be `<= 2`
 - `active_goalkeeper_identity_count_max`: maximum unique goalkeeper identities rendered in any frame; should be `<= 2`
+
+Seeded product runs enforce both `<= 2` limits. Keeper roles are also reapplied
+after field-map gap bridging so a synthetic row cannot retain a goalkeeper
+color outside that identity's scheduled interval.
 
 ## What To Inspect When Labels Look Wrong
 
@@ -273,7 +314,9 @@ If holdout accuracy is weak or margins are low across the board, fix the seeds f
 
 ## Key Constraints
 
-- this is a two-team, per-match workflow
+- this is a two-team, per-match, currently two-pass workflow
+- seed IDs are match-local and identity-run-local; never reuse them on another
+  match or a differently associated identity run
 - there is no silent fallback to old unsupervised clustering
 - goalkeeper and non-player IDs are explicit exclusions, not team prototypes
 - low-margin inferred labels can render visually while still being excluded from team analytics

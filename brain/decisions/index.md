@@ -54,23 +54,7 @@ decision_page_count: 14
 
 ---
 
-## 2026-06-28 | decision-index-refresh
-
-- Indexed `12` canonical decision pages.
-- Decision types tracked: `5`.
-
----
-
-## 2026-07-18 | ball-minimap-display-default
-
-- Indexed `13` canonical decision pages.
-- Promoted the trust-aware ball display timeline as the normal product minimap
-  path without changing the frozen detector baseline.
-
----
-
-## 2026-07-19 | validated-opt-in-reid-recipe
+## 2026-07-19 | decision-index-refresh
 
 - Indexed `14` canonical decision pages.
-- Promoted OSNet `0.20` plus guarded handoff refinement inside explicit ReID
-  mode while retaining geometry as the overall identity default.
+- Decision types tracked: `5`.

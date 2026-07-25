@@ -73,6 +73,7 @@ created_at_utc: '2026-07-18T13:28:46.914863+00:00'
 - [output/qf1_10s_ball_minimap_stability_v1/field_map_timeline.json](../../../output/qf1_10s_ball_minimap_stability_v1/field_map_timeline.json)
 - [output/qf1_10s_ball_minimap_stability_v1/field_map_overlay.mp4](../../../output/qf1_10s_ball_minimap_stability_v1/field_map_overlay.mp4)
 - [output/qf1_10s_ball_minimap_stability_v1/ball_timeline.json](../../../output/qf1_10s_ball_minimap_stability_v1/ball_timeline.json)
+- [output/qf1_10s_ball_minimap_stability_v1/ball_timeline_display.json](../../../output/qf1_10s_ball_minimap_stability_v1/ball_timeline_display.json)
 - [output/qf1_10s_ball_minimap_stability_v1/game_analytics.json](../../../output/qf1_10s_ball_minimap_stability_v1/game_analytics.json)
 
 ---
