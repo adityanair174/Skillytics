@@ -25,6 +25,7 @@
   "tile_rows": 4,
   "tile_cols": 8,
   "idle_global_sweep_interval": 5,
+  "idle_global_sweep_burst_frames": 5,
   "exit_gate_enabled": true,
   "exit_edge_margin_px": 42.0,
   "exit_min_outward_speed_px": 5.0,
