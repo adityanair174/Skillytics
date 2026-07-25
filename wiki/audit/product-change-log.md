@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-07-25
+updated: 2026-07-26
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-07-26] full-pipeline-readiness-hardening | Close runtime, provisioning, calibration-trust, and UI race gaps
+
+- change_type: `product`
+- summary: Hardened the integrated two-camera product path after an end-to-end readiness audit. The promoted ball preset now bounds prolonged idle RF-DETR tile sweeps to one in five frames while retaining a five-frame acquisition/reacquisition burst; a matched 30-frame real-video control confirmed 100% coverage and zero net resets after the initial throttle-only candidate exposed and fixed a four-frame recall regression. A candidate first seen after that burst is searched again immediately so its probation hit can confirm. ReID mode now resolves a pinned OSNet-IBN/MSMT17 local alias, verifies its SHA-256, and fails before creating output or loading expensive models when the checkpoint is missing or corrupt, while explicit research repo/file overrides bypass the product alias. QF1 point-and-line calibration now preserves all 75 genuine manual clicks as support-only points, increasing trusted render coverage from 61.6% to 97.4% on a like-for-like three-second replay without changing the homography correspondences; invalid non-empty support sets now fail fast. The website glass-card tilt now cancels a pending animation frame on pointer exit. A fresh synchronized one-second run exercised left/right person detection and tracking, fresh per-camera ball tracking, calibration, global association, team assignment, fusion, metrics, post-game gates, 17 analytics images, CSV/JSON outputs, and four valid 30-frame videos; the 436-test repository gate, launcher dry-run, website test/build, and OSNet instantiation all pass. The one-second report correctly withholds production claims below the 45-frame identity threshold, while the three-second validation passes the production-readiness continuity gate.
+- affected_areas: [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/outputs-and-data-contract]], [[wiki/core/calibration]]
+- decision_refs: none
+- evidence: [ball tracker](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [promoted ball preset](../../product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json), [ReID checkpoint preflight](../../product_pipeline/src/product_pipeline/merge_player_tracklets_reid.py), [run_game](../../product_pipeline/src/product_pipeline/run_game.py), [projection support](../../product_pipeline/src/product_pipeline/metric_projection.py), [QF1 calibration solver](../../scripts/solve_qf1_calibration.py), [analytics visuals](../../product_pipeline/src/product_pipeline/analytics_visuals.py), [post-game report](../../product_pipeline/src/product_pipeline/post_game_report.py), [pipeline health gate](../../scripts/validate_pipeline_health.sh), [ball tests](../../product_pipeline/tests/test_ball_track_manager_v2.py), [pipeline smoke tests](../../product_pipeline/tests/test_e2e_smoke.py), [website regression test](../../website/tests/glass.test.js)
 
 ## [2026-07-25] pilot-release-candidate | Consolidated validated work and established a hermetic repository gate
 

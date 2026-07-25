@@ -2,7 +2,7 @@
 title: Canonical Two-Camera Pipeline
 page_type: workflow
 status: canonical
-updated: 2026-07-19
+updated: 2026-07-26
 summary: End-to-end explanation of the canonical `run_game` product flow.
 source_paths:
   - product_pipeline/README.md
@@ -80,16 +80,22 @@ Optional additive inputs:
 
 ## Current Run Flow
 
-1. Validate input paths and resolve effective configuration.
+1. Validate input paths and resolve effective configuration. ReID mode also
+   preflights the pinned OSNet checkpoint and checksum before creating output
+   artifacts or starting expensive model work.
 2. Solve per-camera image-to-field homographies from the calibration points.
 3. Enforce the calibration RMSE hard-fail gate.
 4. Run RF-DETR plus ByteTrack independently on left and right videos.
-5. Project detections to metric field coordinates.
+5. Project detections to metric field coordinates. For point-and-line
+   calibrations, `support_image_points` preserve the full manually observed
+   field-line coverage for trust classification without changing the
+   homography solve.
 6. Compute the aligned frame window between the two cameras.
 7. Associate left and right player tracks into global player IDs. Geometry association is the overall default. When ReID is explicitly selected, the validated recipe uses OSNet de-crossing at `0.20`, guarded handoff refinement, and OSNet appearance plus field evidence. It rejects a proposed cluster union if any newly combined simultaneous cross-camera member pair either violates the 2.5 m median field gate or sustains 15 consecutive bad frames above it. Only verified goal-zone links may use the relaxed 9 m keeper ceiling.
 8. Smooth and segment player trajectories, interpolate short gaps, and clamp implausible motion before accumulating distance.
-9. Optionally run per-camera ball tracking, fuse the aligned ball timeline, run seeded team identification when `--team-seeds` is provided, and compute possession/pass analytics from the filtered competitive team map.
-10. Export the artifact bundle and the run manifest.
+9. Optionally run per-camera ball tracking, fuse the aligned ball timeline, run seeded team identification when `--team-seeds` is provided, and compute possession/pass analytics from the filtered competitive team map. The promoted ball preset searches every frame during a short acquisition/reacquisition burst, then bounds prolonged idle global sweeps to one in five frames.
+10. Export the artifact bundle, trust-gated post-game report, analytics visuals,
+    and run manifest.
 
 The field-map exporter expires both player and ball trail points by aligned video-frame age.
 An intermittent identity therefore cannot connect observations separated by more than the
@@ -120,6 +126,11 @@ Optional integrated outputs:
 - `ball_timeline_display.json`
 - `game_analytics.json`
 - `team_identification.json`
+- `post_game_report.json`
+- `analytics_visuals/` heatmaps, leaderboards, possession/passing charts, and
+  touch/pass CSVs
+- `field_map_overlay_debug.mp4`
+- `review_combo_overlay.mp4`
 
 The trust-aware display timeline is the default ball input for the product
 minimap. The raw sanitized timeline remains the analytics and debug input.

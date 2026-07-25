@@ -6,13 +6,15 @@ tags:
 - skillytics
 - brain
 - benchmark-history
-run_count: 55
+run_count: 57
 ---
 
 # Benchmark Run Table
 
 | Run | Created | Calibration | Left RMSE | Right RMSE | Global Players | Metrics Rows | Passes | Touches |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ce_full_pipeline_qf1_10s_20260725` | `2026-07-25T10:05:51.139698+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 16 | 13 | 0 | 1 |
+| `run` | `2026-07-25T09:45:50.768706+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 18 | 12 | 0 | 0 |
 | `qf2_90s_reid_phase2i_ball_teams_v1` | `2026-07-19T10:07:56.714701+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 46 | 33 | 6 | 15 |
 | `qf2_90s_phase2i_ball_filtered_v2` | `2026-07-19T09:36:20.119880+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 61 | 47 | 4 | 17 |
 | `qf2_90s_phase2i_ball_filtered_v1` | `2026-07-19T08:46:53.231969+00:00` | `calibration_qf1_fisheye.yaml` | 0.000m | 0.000m | 61 | 47 | 4 | 17 |
@@ -71,14 +73,14 @@ run_count: 55
 
 ## Quality Warning Totals
 
-- `limited_length_coverage`: `39` runs
+- `limited_length_coverage`: `41` runs
 - `limited_width_coverage`: `5` runs
 - `rmse_near_gate_threshold`: `2` runs
 - `warning-free`: `9` runs
 
 ---
 
-## 2026-07-19T10:07:56.714701+00:00 | benchmark-rollup
+## 2026-07-25T10:05:51.139698+00:00 | benchmark-rollup
 
-- Aggregated `55` run manifests into the benchmark history page.
+- Aggregated `57` run manifests into the benchmark history page.
 - Warning categories tracked: `4`.

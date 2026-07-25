@@ -7,14 +7,14 @@ tags:
 - brain
 - index
 decision_page_count: 14
-run_count: 55
+run_count: 57
 wiki_mirror_count: 9
 ---
 
 # Skillytics Brain Index
 
 - `decision_pages`: `14`
-- `pipeline_run_pages`: `55`
+- `pipeline_run_pages`: `57`
 - `rollup_pages`: `3`
 - `wiki_mirror_pages`: `9`
 
@@ -44,6 +44,8 @@ wiki_mirror_count: 9
 
 ## Run Pages
 
+- [ce_full_pipeline_qf1_10s_20260725](sources/pipeline-runs/ce_full_pipeline_qf1_10s_20260725.md)
+- [run](sources/pipeline-runs/run.md)
 - [qf2_90s_reid_phase2i_ball_teams_v1](sources/pipeline-runs/qf2_90s_reid_phase2i_ball_teams_v1.md)
 - [qf2_90s_phase2i_ball_filtered_v2](sources/pipeline-runs/qf2_90s_phase2i_ball_filtered_v2.md)
 - [qf2_90s_phase2i_ball_filtered_v1](sources/pipeline-runs/qf2_90s_phase2i_ball_filtered_v1.md)
@@ -114,6 +116,6 @@ wiki_mirror_count: 9
 
 ---
 
-## 2026-07-19T10:07:56.714701+00:00 | index-refresh
+## 2026-07-25T10:05:51.139698+00:00 | index-refresh
 
-- Indexed `14` decision pages, `55` run pages, and `9` wiki mirrors.
+- Indexed `14` decision pages, `57` run pages, and `9` wiki mirrors.

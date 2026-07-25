@@ -2,7 +2,7 @@
 title: Outputs And Data Contract
 page_type: workflow
 status: canonical
-updated: 2026-04-17
+updated: 2026-07-26
 summary: Stable meaning of the main artifacts produced by the canonical product run and how manifests feed the repo-local experiment brain.
 source_paths:
   - product_pipeline/README.md
@@ -62,6 +62,18 @@ Optional additive outputs:
 - `ball_timeline_display.json`
 - `game_analytics.json`
 - `team_identification.json`
+- `post_game_report.json`
+- `analytics_visuals/analytics_visuals_manifest.json`
+- heatmaps, distance/speed/work-rate charts, possession/passing charts, and
+  touch/pass CSVs under `analytics_visuals/`
+- `field_map_overlay_debug.mp4`
+- `review_combo_overlay.mp4`
+
+The files may exist even when a short or weak evidence window cannot support a
+customer-facing claim. `post_game_report.json` and the analytics-visuals
+manifest record metric-specific availability or withholding; consumers must
+honor those gates instead of treating file presence as proof of reliable
+statistics.
 
 When ball tracking is available, `ball_timeline.json` remains the sanitized raw
 analytics record while `ball_timeline_display.json` is the promoted trust-aware
@@ -87,6 +99,8 @@ player-trail points so stale-line behavior can be audited.
 - hardware info
 - output paths
 - optional ball, team-identification, and game-analytics summaries
+- projection-support/trusted-render summaries
+- post-game report status and analytics-visual output paths
 
 For opt-in ReID runs, the `identity` section also records cluster-consistency
 candidate rejections, tail-only rejections, distinct violating member pairs,

@@ -6,7 +6,7 @@ tags:
 - skillytics
 - brain
 - log
-run_count: 55
+run_count: 57
 ---
 
 # Brain Refresh Log
@@ -15,6 +15,16 @@ run_count: 55
 - The timeline below is deterministic and summarizes the currently known run set.
 
 ---
+
+## 2026-07-25T10:05:51.139698+00:00 | `ce_full_pipeline_qf1_10s_20260725`
+
+- Source: `output/ce_full_pipeline_qf1_10s_20260725/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
+
+## 2026-07-25T09:45:50.768706+00:00 | `run`
+
+- Source: `output/ce_full_pipeline_qf1_3s_20260725/run/run_manifest.json`
+- Calibration RMSE: left `0.000m`, right `0.000m`.
 
 ## 2026-07-19T10:07:56.714701+00:00 | `qf2_90s_reid_phase2i_ball_teams_v1`
 

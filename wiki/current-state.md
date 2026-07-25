@@ -2,7 +2,7 @@
 title: Current State
 page_type: overview
 status: mixed
-updated: 2026-07-25
+updated: 2026-07-26
 summary: Snapshot of the current Skillytics project state, notable workspace signals, and the repo-local experiment brain workflow.
 source_paths:
   - product_pipeline/README.md
@@ -42,6 +42,8 @@ Skillytics is currently centered on a canonical two-camera football analytics pi
 - tracking stack: ByteTrack
 - calibration hard fail threshold: `0.5m` RMSE
 - ball-tracker baseline: frozen `hybrid_moderate`
+- promoted ball-search preset: five-frame acquisition burst, then one idle
+  global sweep every five frames
 - ball comparison preset: `continuity`
 - benchmark of record for ball-tracker decisions: `paired_benchmark_v2`
 
@@ -89,6 +91,17 @@ These are current workspace facts, not timeless product rules:
 - the paired benchmark and hard-mining helper scripts now auto-resolve externalized assets from `~/Desktop/Footy-videos-Adi` when the old in-repo trees are absent
 - `product_pipeline/src/product_pipeline/field_map_export.py`, `product_pipeline/src/product_pipeline/ball_tracking.py`, and `product_pipeline/src/product_pipeline/brain_writer.py` are active implementation surfaces in this workspace, so re-read them before assuming older docs match code
 - integrated runs now persist exact ball checkpoint provenance in `run_manifest.json`, which is also the source record for brain run pages
+- ReID runs now fail before output creation when the pinned OSNet checkpoint is
+  absent or has the wrong SHA-256; the ignored local alias is
+  `models/osnet-ibn-x1-0-msmt17.pth`
+- point-and-line calibrations may preserve their manually observed line-click
+  coverage as `support_image_points`; this changes the projection trust hull,
+  not the homography correspondences
+- a fresh synchronized 30-frame QF1 run exercised both detectors, per-camera
+  tracking, metric projection, identity fusion, team assignment, ball fusion,
+  player metrics, post-game gating, 17 analytics PNGs, CSV/JSON outputs, and
+  four rendered videos; short evidence is correctly withheld from
+  production-ready report claims
 - gBrain is now the intended query surface for repo memory because it indexes `brain/`, while `brain/decisions/` is the canonical source of truth for major decisions
 - gBrain embeddings read `OPENAI_API_KEY` from `~/.config/skillytics/gbrain.env` or repo-local `.env.gbrain.local`; the MCP server itself does not require the key just to run
 

@@ -6,7 +6,7 @@ tags:
 - skillytics
 - brain
 - calibration-history
-run_count: 55
+run_count: 57
 calibration_count: 11
 ---
 
@@ -22,7 +22,7 @@ calibration_count: 11
 | `calibration_b_fisheye_10pt.yaml` | 2 | 0.273m | 0.151m | 2 | `game4_30s_ball_b_v2` |
 | `calibration_game4_bridged.yaml` | 9 | 0.000m | 0.000m | 0 | `game4_prokick_90s_production_v4` |
 | `calibration_points.yaml` | 5 | 0.249m | 0.342m | 0 | `10pt` |
-| `calibration_qf1_fisheye.yaml` | 13 | 0.000m | 0.000m | 0 | `qf2_90s_reid_phase2i_ball_teams_v1` |
+| `calibration_qf1_fisheye.yaml` | 15 | 0.000m | 0.000m | 0 | `ce_full_pipeline_qf1_10s_20260725` |
 | `calibration_undistorted_8pt.yaml` | 7 | 0.313m | 0.141m | 7 | `qf1_20s_test` |
 | `shared9_fisheye_candidate_calibration.yaml` | 2 | 1.070m | 1.054m | 0 | `candidate_fisheye_runtime_support_shared9_20260601_011730` |
 
@@ -85,6 +85,8 @@ calibration_count: 11
 
 ## `calibration_qf1_fisheye.yaml`
 
+- `ce_full_pipeline_qf1_10s_20260725` | left `0.000m` | right `0.000m` | warnings `limited_length_coverage`
+- `run` | left `0.000m` | right `0.000m` | warnings `limited_length_coverage`
 - `qf2_90s_reid_phase2i_ball_teams_v1` | left `0.000m` | right `0.000m` | warnings `limited_length_coverage`
 - `qf2_90s_reid_torso_th035_tail_handoff_guard_v1` | left `0.000m` | right `0.000m` | warnings `limited_length_coverage`
 - `qf2_90s_reid_osnet_th030_tail_handoff_guard_v1` | left `0.000m` | right `0.000m` | warnings `limited_length_coverage`
@@ -116,7 +118,7 @@ calibration_count: 11
 
 ---
 
-## 2026-07-19T10:07:56.714701+00:00 | calibration-rollup
+## 2026-07-25T10:05:51.139698+00:00 | calibration-rollup
 
-- Aggregated `55` run manifests into calibration history.
+- Aggregated `57` run manifests into calibration history.
 - Unique calibration inputs tracked: `11`.

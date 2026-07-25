@@ -2,13 +2,15 @@
 title: Calibration
 page_type: workflow
 status: canonical
-updated: 2026-04-06
+updated: 2026-07-26
 summary: Purpose, current workflow, and practical constraints of field-plane calibration in Skillytics.
 source_paths:
   - product_pipeline/calibration/README.md
   - product_pipeline/src/product_pipeline/calibrate_field.py
   - product_pipeline/src/product_pipeline/calibration_builder.py
   - product_pipeline/src/product_pipeline/calibration_guidance.py
+  - product_pipeline/src/product_pipeline/metric_projection.py
+  - scripts/solve_qf1_calibration.py
   - product_pipeline/web/calibration_tool/index.html
   - product_pipeline/tests/test_calibration.py
   - product_pipeline/tests/test_calibration_gate.py
@@ -75,6 +77,17 @@ The workspace currently contains a strong calibration narrative:
 
 The current active path uses undistortion plus a tighter 8-point markings solve. The older 10-point set remains useful comparison evidence, but it is no longer the live default.
 
+Per-game point-and-line solves such as QF1 may use synthetic bridge
+correspondences to serialize an already solved homography. They now also
+preserve every genuine manual line click as `support_image_points` in the same
+fisheye-undistorted coordinate space. Runtime projection support uses that
+observed coverage as the complete trust hull, while the homography still uses
+only the declared `image_points`/`field_points_m` pairs. A non-empty support set
+must contain at least three finite, non-collinear `[x, y]` points; invalid sets
+fail fast instead of silently falling back to the exact anchors. This prevents
+a bridged calibration from appearing less supported merely because its line
+constraints were omitted from the runtime quality reference.
+
 ## Evidence From The Current Workspace
 
 The current active calibration story is no longer just about lowering one aggregate RMSE number. The undistorted 8-point path materially improved the right-camera solve and widened usable field-map coverage compared with the older 10-point baseline.
@@ -87,6 +100,8 @@ This is exactly why the wiki treats calibration as an evolving workflow rather t
 - [../../product_pipeline/src/product_pipeline/calibrate_field.py](../../product_pipeline/src/product_pipeline/calibrate_field.py)
 - [../../product_pipeline/src/product_pipeline/calibration_builder.py](../../product_pipeline/src/product_pipeline/calibration_builder.py)
 - [../../product_pipeline/src/product_pipeline/calibration_guidance.py](../../product_pipeline/src/product_pipeline/calibration_guidance.py)
+- [../../product_pipeline/src/product_pipeline/metric_projection.py](../../product_pipeline/src/product_pipeline/metric_projection.py)
+- [../../scripts/solve_qf1_calibration.py](../../scripts/solve_qf1_calibration.py)
 - [../../product_pipeline/web/calibration_tool/index.html](../../product_pipeline/web/calibration_tool/index.html)
 
 ## Key Constraints
