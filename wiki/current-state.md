@@ -2,7 +2,7 @@
 title: Current State
 page_type: overview
 status: mixed
-updated: 2026-07-19
+updated: 2026-07-25
 summary: Snapshot of the current Skillytics project state, notable workspace signals, and the repo-local experiment brain workflow.
 source_paths:
   - product_pipeline/README.md
@@ -10,6 +10,8 @@ source_paths:
   - product_pipeline/src/product_pipeline/ball_tracking.py
   - product_pipeline/src/product_pipeline/associate_global_reid.py
   - product_pipeline/src/product_pipeline/distance_metrics.py
+  - scripts/validate_pipeline_health.sh
+  - ruff.toml
   - docs/agent-playbooks/global-reid-v2-2026-07-12.md
   - brain/decisions/ADR-0007-validated-opt-in-reid-recipe.md
   - wiki/audit/index.md
@@ -64,6 +66,11 @@ These are current workspace facts, not timeless product rules:
 - `data_output/` remains the local research and benchmark surface for the ball program
 - large raw videos, calibration captures, merged ball-training datasets, and archived legacy code have been externalized to `~/Desktop/Footy-videos-Adi`
 - local git hooks are now installed to auto-generate review-gated audit drafts after major commits and to verify the wiki/audit contract before push
+- `./scripts/validate_pipeline_health.sh` is the canonical repository gate: it runs
+  the scoped Ruff lint/format contract, all `product_pipeline/tests`, launcher
+  dry-run resolution, and patch-whitespace validation
+- the tiny left/right MP4 fixtures are tracked repository assets, so the complete
+  product-pipeline suite and wiki audit are hermetic on a clean checkout
 - `product_pipeline/calibration/calibration_undistorted_8pt.yaml` is currently the live runtime calibration for the fused field-map path
 - `product_pipeline/calibration/calibration_points.yaml` remains the older validated 10-point baseline for comparison and fallback
 - the older 5-point calibration is still preserved in `product_pipeline/calibration/calibration_points_5pt_backup.yaml`
@@ -99,6 +106,9 @@ This matters because it confirms the current workspace is not just theory; it al
 
 ## Important Risks
 
+- repository engineering gates passing does not mean a match is pilot-ready; the
+  latest Game4 90-second evidence still fails the production presence/max-gap
+  gates and exceeds the 2% per-camera projection-clamp target
 - the repo still has many historical paths that can distract new agents if they do not start in `product_pipeline/`
 - the ball program has strong local artifact evidence, but candidate detector experiments should not be treated as promoted just because their evaluation traces exist
 - the workspace contains local-only artifacts and untracked data that are useful for context but not stable product interfaces

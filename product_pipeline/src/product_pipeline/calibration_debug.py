@@ -96,20 +96,28 @@ def _resolve_images(args: argparse.Namespace) -> Tuple[np.ndarray, np.ndarray, D
     if args.left_image and args.right_image:
         left = _load_image(args.left_image)
         right = _load_image(args.right_image)
-        return left, right, {
-            "source": "images",
-            "left_image": str(args.left_image),
-            "right_image": str(args.right_image),
-        }
+        return (
+            left,
+            right,
+            {
+                "source": "images",
+                "left_image": str(args.left_image),
+                "right_image": str(args.right_image),
+            },
+        )
     if args.left_video and args.right_video:
         left = _load_frame(args.left_video, int(args.frame_index))
         right = _load_frame(args.right_video, int(args.frame_index))
-        return left, right, {
-            "source": "videos",
-            "left_video": str(args.left_video),
-            "right_video": str(args.right_video),
-            "frame_index": int(args.frame_index),
-        }
+        return (
+            left,
+            right,
+            {
+                "source": "videos",
+                "left_video": str(args.left_video),
+                "right_video": str(args.right_video),
+                "frame_index": int(args.frame_index),
+            },
+        )
     raise ValueError("Provide either both --left-image/--right-image or both --left-video/--right-video")
 
 
@@ -178,7 +186,7 @@ def _draw_reprojection_overlay(
             err = float("nan")
         cv2.putText(
             canvas,
-            f'{row["cone_id"]} err={err:.1f}px' if np.isfinite(err) else str(row["cone_id"]),
+            f"{row['cone_id']} err={err:.1f}px" if np.isfinite(err) else str(row["cone_id"]),
             (u + 10, max(22, v - 12)),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.45,
@@ -238,7 +246,9 @@ def _build_field_canvas(field_spec: FieldSpec, pixels_per_meter: float = 28.0, m
     return canvas
 
 
-def _field_to_pixel(x_m: float, y_m: float, field_spec: FieldSpec, pixels_per_meter: float = 28.0, margin_px: int = 42) -> Tuple[int, int]:
+def _field_to_pixel(
+    x_m: float, y_m: float, field_spec: FieldSpec, pixels_per_meter: float = 28.0, margin_px: int = 42
+) -> Tuple[int, int]:
     x_clamped = min(max(float(x_m), 0.0), field_spec.length_m)
     y_clamped = min(max(float(y_m), 0.0), field_spec.width_m)
     px = int(round(margin_px + x_clamped * pixels_per_meter))
@@ -473,7 +483,9 @@ def main(argv: List[str] | None = None) -> int:
                 "out_dir": str(args.out_dir),
                 "matched_point_count": int(report["solve_summary"]["quality"]["matched_point_count"]),
                 "quality_warnings": report["solve_summary"]["quality"]["warnings"],
-                "guidance_quality_vs_seed": None if report["guidance_validation"] is None else report["guidance_validation"]["quality_vs_seed"],
+                "guidance_quality_vs_seed": None
+                if report["guidance_validation"] is None
+                else report["guidance_validation"]["quality_vs_seed"],
             },
             indent=2,
         )

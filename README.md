@@ -47,6 +47,24 @@ cd /Users/adityanair/Dev/skillytics
 
 If you return to this repo later, begin with [product_pipeline/README.md](/Users/adityanair/Dev/skillytics/product_pipeline/README.md).
 
+## Validate Before a Pilot Run
+
+Install the development quality tools once:
+
+```bash
+python -m pip install -r requirements-dev.txt
+```
+
+Then run the canonical read-only health gate:
+
+```bash
+./scripts/validate_pipeline_health.sh
+```
+
+The gate checks Ruff lint and formatting, the complete product-pipeline test
+suite, and canonical launcher resolution. It does not run model inference or
+overwrite prior outputs.
+
 Seeded Team A / Team B identification is required by the human-facing product
 launcher unless an identity-discovery/player-only pass is explicitly selected.
 The low-level engine remains team-optional. The operator workflow and artifact

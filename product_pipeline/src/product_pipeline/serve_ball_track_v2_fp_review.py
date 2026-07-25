@@ -20,6 +20,7 @@ Usage:
       --manifest-json data_output/ball_track_v2_gt/paired_benchmark_v2/fp_review_pack/manifest.json
     # then open http://127.0.0.1:8791
 """
+
 from __future__ import annotations
 
 import argparse
@@ -53,11 +54,16 @@ class ReviewStore:
         return f"{row['clip']}:{row['frame_index']}"
 
     def _persist(self) -> None:
-        self.decisions_path.write_text(json.dumps({
-            "manifest": str(self.manifest_path),
-            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "decisions": self.decisions,
-        }, indent=2))
+        self.decisions_path.write_text(
+            json.dumps(
+                {
+                    "manifest": str(self.manifest_path),
+                    "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "decisions": self.decisions,
+                },
+                indent=2,
+            )
+        )
 
     def _backup_gt(self, clip: str) -> None:
         if clip in self._backed_up:
@@ -108,11 +114,16 @@ class ReviewStore:
     def state(self) -> Dict[str, Any]:
         rows = []
         for i, r in enumerate(self.rows):
-            rows.append({
-                "index": i, "clip": r["clip"], "frame_index": r["frame_index"],
-                "gt_label": r["gt_label"], "det_score": round(float(r["det_score"]), 3),
-                "verdict": self.decisions.get(self.key(r)),
-            })
+            rows.append(
+                {
+                    "index": i,
+                    "clip": r["clip"],
+                    "frame_index": r["frame_index"],
+                    "gt_label": r["gt_label"],
+                    "det_score": round(float(r["det_score"]), 3),
+                    "verdict": self.decisions.get(self.key(r)),
+                }
+            )
         return {"rows": rows, "progress": self.progress()}
 
 
@@ -202,7 +213,8 @@ def make_handler(store: ReviewStore):
 
         def do_POST(self):
             if urlparse(self.path).path != "/api/verdict":
-                self._send(404, b"not found", "text/plain"); return
+                self._send(404, b"not found", "text/plain")
+                return
             length = int(self.headers.get("Content-Length", 0))
             payload = json.loads(self.rfile.read(length) or b"{}")
             try:
@@ -216,12 +228,16 @@ def make_handler(store: ReviewStore):
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Serve the ball FP-review click-to-label tool.")
-    p.add_argument("--manifest-json", type=Path, required=True,
-                   help="fp_review_pack/manifest.json from export_ball_track_v2_gt_fp_review_pack.")
-    p.add_argument("--gt-dir", type=Path, default=None,
-                   help="GT labels dir (default: <manifest>/../../gt_labels).")
-    p.add_argument("--decisions-json", type=Path, default=None,
-                   help="Where to persist verdicts (default: alongside manifest).")
+    p.add_argument(
+        "--manifest-json",
+        type=Path,
+        required=True,
+        help="fp_review_pack/manifest.json from export_ball_track_v2_gt_fp_review_pack.",
+    )
+    p.add_argument("--gt-dir", type=Path, default=None, help="GT labels dir (default: <manifest>/../../gt_labels).")
+    p.add_argument(
+        "--decisions-json", type=Path, default=None, help="Where to persist verdicts (default: alongside manifest)."
+    )
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8791)
     return p

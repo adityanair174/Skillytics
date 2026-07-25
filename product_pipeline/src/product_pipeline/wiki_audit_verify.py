@@ -7,7 +7,6 @@ import subprocess
 from pathlib import Path
 from typing import Iterable
 
-
 REPO_ROOT = Path(__file__).resolve().parents[3]
 WIKI_ROOT = REPO_ROOT / "wiki"
 AUDIT_ROOT = WIKI_ROOT / "audit"
@@ -70,6 +69,15 @@ INFRA_MAJOR_PREFIXES = (
 DECISION_TRIGGER_FILES = {
     "product_pipeline/PRODUCT_DECISIONS.md",
 }
+EXTERNALIZED_PATH_PREFIXES = (
+    "data/finetune/",
+    "data/test_videos/",
+    "data_output/",
+    "datasets/",
+    "models/",
+    "notebooks/",
+    "pipelines/",
+)
 
 
 class VerificationFailure(Exception):
@@ -149,6 +157,14 @@ def _resolve_repo_reference(repo_root: Path, raw_path: str) -> Path:
     return path if path.is_absolute() else repo_root / path
 
 
+def _is_externalized_reference(repo_root: Path, path: Path) -> bool:
+    try:
+        relative = path.resolve().relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        return False
+    return any(relative.startswith(prefix) for prefix in EXTERNALIZED_PATH_PREFIXES)
+
+
 def verify_root_obsidian_settings(repo_root: Path) -> list[str]:
     errors: list[str] = []
     core_plugins_path = repo_root / ".obsidian" / "core-plugins.json"
@@ -163,7 +179,9 @@ def verify_root_obsidian_settings(repo_root: Path) -> list[str]:
     core_plugins = json.loads(core_plugins_path.read_text(encoding="utf-8"))
     for plugin_name in ("templates", "daily-notes"):
         if not core_plugins.get(plugin_name):
-            errors.append(f"Obsidian core plugin '{plugin_name}' is not enabled in {core_plugins_path.relative_to(repo_root)}")
+            errors.append(
+                f"Obsidian core plugin '{plugin_name}' is not enabled in {core_plugins_path.relative_to(repo_root)}"
+            )
 
     templates_cfg = json.loads(templates_path.read_text(encoding="utf-8"))
     if templates_cfg.get("folder") != "wiki/templates":
@@ -197,7 +215,7 @@ def verify_wiki_pages(repo_root: Path) -> list[str]:
         else:
             for raw_ref in source_paths:
                 ref_path = _resolve_repo_reference(repo_root, str(raw_ref))
-                if not ref_path.exists():
+                if not ref_path.exists() and not _is_externalized_reference(repo_root, ref_path):
                     errors.append(f"{path.relative_to(repo_root)}: source_paths entry does not exist: {raw_ref}")
 
         artifact_paths = frontmatter.get("artifact_paths", [])
@@ -206,7 +224,7 @@ def verify_wiki_pages(repo_root: Path) -> list[str]:
         elif isinstance(artifact_paths, list):
             for raw_ref in artifact_paths:
                 ref_path = _resolve_repo_reference(repo_root, str(raw_ref))
-                if not ref_path.exists():
+                if not ref_path.exists() and not _is_externalized_reference(repo_root, ref_path):
                     errors.append(f"{path.relative_to(repo_root)}: artifact_paths entry does not exist: {raw_ref}")
 
         if "## Read Next" not in body:
@@ -307,12 +325,21 @@ def verify_changelog_pages(repo_root: Path) -> list[str]:
             if evidence_line and "[[" not in evidence_line and "](" not in evidence_line:
                 errors.append(f"{path.relative_to(repo_root)}: evidence line must contain at least one link")
             decision_line = _find_prefixed_line(section, "- decision_refs:")
-            if decision_line and "none" not in decision_line and "[[" not in decision_line and "](" not in decision_line:
+            if (
+                decision_line
+                and "none" not in decision_line
+                and "[[" not in decision_line
+                and "](" not in decision_line
+            ):
                 errors.append(f"{path.relative_to(repo_root)}: decision_refs must contain a link or 'none'")
 
             for link in _extract_markdown_links(section):
                 resolved = _resolve_markdown_link(repo_root, path, link)
-                if resolved is not None and not resolved.exists():
+                if (
+                    resolved is not None
+                    and not resolved.exists()
+                    and not _is_externalized_reference(repo_root, resolved)
+                ):
                     errors.append(f"{path.relative_to(repo_root)}: unresolved markdown link target: {link}")
             for wikilink in _extract_wikilinks(section):
                 try:
@@ -417,7 +444,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Verify the Skillytics wiki audit contract")
     parser.add_argument("--repo-root", type=Path, default=REPO_ROOT)
     parser.add_argument("--base-ref", type=str, default="HEAD")
-    parser.add_argument("--diff-range", type=str, default=None, help="Git diff range to inspect for major-change guardrails")
+    parser.add_argument(
+        "--diff-range", type=str, default=None, help="Git diff range to inspect for major-change guardrails"
+    )
     parser.add_argument("--staged", action="store_true", help="Only inspect staged changes for major-change guardrails")
     parser.add_argument(
         "--changed-path",

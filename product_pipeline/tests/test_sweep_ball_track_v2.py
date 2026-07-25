@@ -1,5 +1,4 @@
 import pytest
-
 from product_pipeline.sweep_ball_track_v2 import build_leaderboard, resolve_preset_names
 
 

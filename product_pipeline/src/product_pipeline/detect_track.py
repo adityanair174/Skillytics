@@ -53,9 +53,7 @@ class VideoDetectorTracker:
         elif model_key == "rfdetr-base":
             model = RFDETRBase(**init_kwargs)
         else:
-            raise ValueError(
-                f"Unsupported model '{self.model_name}'. Use rfdetr-nano, rfdetr-base, or rfdetr-large"
-            )
+            raise ValueError(f"Unsupported model '{self.model_name}'. Use rfdetr-nano, rfdetr-base, or rfdetr-large")
 
         # COCO_CLASSES is a dict {int_id: name_str} in newer rfdetr versions
         if isinstance(COCO_CLASSES, dict):
@@ -82,9 +80,7 @@ class VideoDetectorTracker:
         self._class_ids = class_ids
 
     @staticmethod
-    def _resolve_local_pretrain_weights(
-        model_key: str, repo_root: Path | None = None
-    ) -> Path | None:
+    def _resolve_local_pretrain_weights(model_key: str, repo_root: Path | None = None) -> Path | None:
         if repo_root is None:
             repo_root = Path(__file__).resolve().parents[3]
         candidates_by_model = {

@@ -3,7 +3,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
 from product_pipeline.cache_player_detection_candidates import cache_player_detection_candidates
 
 

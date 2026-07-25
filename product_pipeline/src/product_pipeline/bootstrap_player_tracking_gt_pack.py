@@ -8,7 +8,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-
 DEFAULT_BENCHMARK_SET = "player_tracking_v1"
 DEFAULT_CAMERAS = ("left", "right")
 
@@ -498,8 +497,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     for clip in manifest["clips"]:
         print(
-            f"{clip['clip_id']}: seeded_frames={clip['seeded_frame_entries']} "
-            f"focus_events={len(clip['focus_events'])}"
+            f"{clip['clip_id']}: seeded_frames={clip['seeded_frame_entries']} focus_events={len(clip['focus_events'])}"
         )
     print(f"Saved manifest: {Path(manifest['workspace_dir']) / 'manifest.json'}")
     return 0

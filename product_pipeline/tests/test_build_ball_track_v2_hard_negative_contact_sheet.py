@@ -3,7 +3,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
 from product_pipeline.build_ball_track_v2_hard_negative_contact_sheet import build_contact_sheets
 
 

@@ -147,9 +147,7 @@ PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python \\
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Reuse player GT labels with a different two-camera product run."
-    )
+    parser = argparse.ArgumentParser(description="Reuse player GT labels with a different two-camera product run.")
     parser.add_argument("--source-manifest-json", type=Path, required=True, help="Existing player GT pack manifest.")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output workspace for the reused manifest.")
     parser.add_argument(
@@ -185,9 +183,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     print("== Reuse Player Tracking GT Pack Labels ==")
     print(
-        f"workspace={manifest['workspace_dir']} "
-        f"clips={len(manifest['clips'])} "
-        f"candidate_id={manifest['candidate_id']}"
+        f"workspace={manifest['workspace_dir']} clips={len(manifest['clips'])} candidate_id={manifest['candidate_id']}"
     )
     if manifest["missing_detections"]:
         print(f"missing_detections={len(manifest['missing_detections'])}")

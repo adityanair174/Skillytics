@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-
 from product_pipeline.calibration_builder import (
     build_calibration_points_payload,
     load_click_points,

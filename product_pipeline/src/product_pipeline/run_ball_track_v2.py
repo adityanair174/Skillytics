@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import fields
 import json
+from dataclasses import fields
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -238,8 +238,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
                     annotated = _draw_polyline(annotated, observation.trace_xy, color)
 
                 label = (
-                    f"B#{observation.track_id} {observation.mode.value} "
-                    f"{observation.source} {observation.score:.2f}"
+                    f"B#{observation.track_id} {observation.mode.value} {observation.source} {observation.score:.2f}"
                 )
                 cv2.putText(
                     annotated,
@@ -287,8 +286,12 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         json.dump(coco_data, f, indent=2)
 
     frames_with_ball = len({ann["image_id"] for ann in coco_data["annotations"]})
-    frames_with_detection = len({ann["image_id"] for ann in coco_data["annotations"] if ann.get("source") == "detection"})
-    frames_with_prediction = len({ann["image_id"] for ann in coco_data["annotations"] if ann.get("source") == "prediction"})
+    frames_with_detection = len(
+        {ann["image_id"] for ann in coco_data["annotations"] if ann.get("source") == "detection"}
+    )
+    frames_with_prediction = len(
+        {ann["image_id"] for ann in coco_data["annotations"] if ann.get("source") == "prediction"}
+    )
 
     meta = {
         "input_video": str(args.input_video),

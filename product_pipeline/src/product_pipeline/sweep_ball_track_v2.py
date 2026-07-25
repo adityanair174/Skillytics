@@ -3,9 +3,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any, Dict, List, Sequence
 
 from .benchmark_ball_track_v2 import compare_summaries, summarize_run
@@ -161,8 +161,12 @@ def build_leaderboard(run_reports: Dict[str, Dict[str, Any]]) -> List[Dict[str, 
                 "preset": preset_name,
                 "coverage_ratio": float(summary["frame_metrics"]["coverage_ratio"]),
                 "longest_no_ball_gap_frames": int(summary["gap_metrics"]["longest_no_ball_gap_frames"]),
-                "track_resets": int(summary["manager_stats"].get("net_track_resets", summary["manager_stats"].get("track_resets", 0))),
-                "raw_track_resets": int(summary["manager_stats"].get("raw_track_resets", summary["manager_stats"].get("track_resets", 0))),
+                "track_resets": int(
+                    summary["manager_stats"].get("net_track_resets", summary["manager_stats"].get("track_resets", 0))
+                ),
+                "raw_track_resets": int(
+                    summary["manager_stats"].get("raw_track_resets", summary["manager_stats"].get("track_resets", 0))
+                ),
                 "track_rejoins": int(summary["manager_stats"].get("track_rejoins", 0)),
                 "longest_track_frames": int(summary["track_metrics"]["longest_track_frames"]),
                 "reacquire_successes": int(summary["manager_stats"].get("reacquire_successes", 0)),
@@ -187,11 +191,7 @@ def _run_single_preset(args: argparse.Namespace, preset_name: str) -> Dict[str, 
     preset_overrides = list(PRESET_OVERRIDES[preset_name])
     effective_overrides = shared_overrides + preset_overrides
 
-    should_reuse = (
-        args.reuse_existing
-        and paths["meta_json"].exists()
-        and paths["coco_json"].exists()
-    )
+    should_reuse = args.reuse_existing and paths["meta_json"].exists() and paths["coco_json"].exists()
     if not should_reuse:
         cmd = [
             sys.executable,

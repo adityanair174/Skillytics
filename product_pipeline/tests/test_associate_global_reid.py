@@ -23,14 +23,22 @@ def test_run_game_cli_can_override_reid_recipe() -> None:
 
     args = build_parser().parse_args(
         [
-            "--left-video", "left.mp4",
-            "--right-video", "right.mp4",
-            "--calibration-points", "calibration.yaml",
-            "--field-spec", "field.yaml",
-            "--output-dir", "output",
-            "--identity-mode", "reid",
-            "--identity-split-feature", "osnet",
-            "--identity-split-change-threshold", "0.30",
+            "--left-video",
+            "left.mp4",
+            "--right-video",
+            "right.mp4",
+            "--calibration-points",
+            "calibration.yaml",
+            "--field-spec",
+            "field.yaml",
+            "--output-dir",
+            "output",
+            "--identity-mode",
+            "reid",
+            "--identity-split-feature",
+            "osnet",
+            "--identity-split-change-threshold",
+            "0.30",
             "--identity-handoff-overlap-trim",
         ]
     )
@@ -47,12 +55,18 @@ def test_run_game_reid_uses_validated_default_recipe() -> None:
 
     args = build_parser().parse_args(
         [
-            "--left-video", "left.mp4",
-            "--right-video", "right.mp4",
-            "--calibration-points", "calibration.yaml",
-            "--field-spec", "field.yaml",
-            "--output-dir", "output",
-            "--identity-mode", "reid",
+            "--left-video",
+            "left.mp4",
+            "--right-video",
+            "right.mp4",
+            "--calibration-points",
+            "calibration.yaml",
+            "--field-spec",
+            "field.yaml",
+            "--output-dir",
+            "output",
+            "--identity-mode",
+            "reid",
         ]
     )
     settings = _resolve_settings(args, {})
@@ -68,13 +82,20 @@ def test_run_game_feature_override_selects_compatible_threshold() -> None:
 
     args = build_parser().parse_args(
         [
-            "--left-video", "left.mp4",
-            "--right-video", "right.mp4",
-            "--calibration-points", "calibration.yaml",
-            "--field-spec", "field.yaml",
-            "--output-dir", "output",
-            "--identity-mode", "reid",
-            "--identity-split-feature", "torso",
+            "--left-video",
+            "left.mp4",
+            "--right-video",
+            "right.mp4",
+            "--calibration-points",
+            "calibration.yaml",
+            "--field-spec",
+            "field.yaml",
+            "--output-dir",
+            "output",
+            "--identity-mode",
+            "reid",
+            "--identity-split-feature",
+            "torso",
         ]
     )
     settings = _resolve_settings(
@@ -191,15 +212,12 @@ def test_merge_identity_config_defaults_and_overrides() -> None:
     assert cfg["handoff_overlap_trim_bbox_ioa_min"] == 0.50
     assert cfg["handoff_overlap_trim_field_distance_max_m"] == 1.50
 
-    assert merge_identity_config({"split_feature": "torso"})[
-        "split_change_threshold"
-    ] == 0.35
-    assert merge_identity_config({"split_feature": "cnn"})[
-        "split_change_threshold"
-    ] == 0.35
-    assert merge_identity_config(
-        {"split_feature": "torso", "split_change_threshold": 0.27}
-    )["split_change_threshold"] == 0.27
+    assert merge_identity_config({"split_feature": "torso"})["split_change_threshold"] == 0.35
+    assert merge_identity_config({"split_feature": "cnn"})["split_change_threshold"] == 0.35
+    assert (
+        merge_identity_config({"split_feature": "torso", "split_change_threshold": 0.27})["split_change_threshold"]
+        == 0.27
+    )
 
 
 def test_duplicate_fragment_suppression_removes_contained_short_track() -> None:
@@ -227,11 +245,7 @@ def test_duplicate_fragment_suppression_removes_contained_short_track() -> None:
     assert report["suppressed_track_count"] == 1
     assert report["suppressed_detection_count"] == 8
     assert report["pairs"][0]["suppressed_local_track_id"] == 9
-    assert all(
-        track["local_track_id"] != 9
-        for frame in payload["frames"]
-        for track in frame["tracks"]
-    )
+    assert all(track["local_track_id"] != 9 for frame in payload["frames"] for track in frame["tracks"])
 
 
 def test_duplicate_fragment_suppression_preserves_two_sustained_crossing_tracks() -> None:
@@ -321,10 +335,7 @@ def test_handoff_overlap_trim_handles_two_and_six_close_frame_handoffs() -> None
     assert report["trimmed_detection_count"] == 8
     assert report["reassigned_detection_count"] == 13
     assert report["split_tail_track_count"] == 1
-    pairs = {
-        (row["old_local_track_id"], row["new_local_track_id"]): row
-        for row in report["pairs"]
-    }
+    pairs = {(row["old_local_track_id"], row["new_local_track_id"]): row for row in report["pairs"]}
     assert pairs[(41, 40)]["old_tail_span_frames"] == 15
     assert pairs[(41, 40)]["trimmed_detection_count"] == 2
     assert pairs[(41, 40)]["reassigned_detection_count"] == 13
@@ -333,10 +344,7 @@ def test_handoff_overlap_trim_handles_two_and_six_close_frame_handoffs() -> None
     assert pairs[(4, 62)]["reassigned_detection_count"] == 0
     assert pairs[(4, 62)]["split_tail_local_track_id"] is None
     assert all(
-        not (
-            frame["frame_index"] >= 15
-            and any(track["local_track_id"] == 41 for track in frame["tracks"])
-        )
+        not (frame["frame_index"] >= 15 and any(track["local_track_id"] == 41 for track in frame["tracks"]))
         for frame in payload["frames"]
     )
 
@@ -351,18 +359,10 @@ def test_handoff_overlap_trim_handles_two_and_six_close_frame_handoffs() -> None
         for track in frame["tracks"]
         if track["local_track_id"] == split_tail_id
     ]
-    assert [frame_index for frame_index, _track_row in retained_divergent_tail] == list(
-        range(17, 30)
-    )
+    assert [frame_index for frame_index, _track_row in retained_divergent_tail] == list(range(17, 30))
+    assert all(track["source_local_track_id"] == 41 for _frame_index, track in retained_divergent_tail)
     assert all(
-        track["source_local_track_id"] == 41
-        for _frame_index, track in retained_divergent_tail
-    )
-    assert all(
-        not (
-            frame["frame_index"] >= 114
-            and any(track["local_track_id"] == 4 for track in frame["tracks"])
-        )
+        not (frame["frame_index"] >= 114 and any(track["local_track_id"] == 4 for track in frame["tracks"]))
         for frame in payload["frames"]
     )
 
@@ -389,13 +389,9 @@ def test_handoff_overlap_trim_preserves_genuine_crossing_when_both_continue() ->
     for frame_index in range(100):
         tracks = []
         if frame_index <= 79:
-            tracks.append(
-                _post_split_track(1, [10.0, 20.0, 60.0, 160.0], (8.2, 6.1))
-            )
+            tracks.append(_post_split_track(1, [10.0, 20.0, 60.0, 160.0], (8.2, 6.1)))
         if frame_index >= 20:
-            tracks.append(
-                _post_split_track(2, [12.0, 22.0, 62.0, 160.0], (8.0, 6.0))
-            )
+            tracks.append(_post_split_track(2, [12.0, 22.0, 62.0, 160.0], (8.0, 6.0)))
         frames.append({"frame_index": frame_index, "tracks": tracks})
     payload = {"frames": frames}
 
@@ -413,11 +409,7 @@ def test_handoff_overlap_trim_preserves_genuine_crossing_when_both_continue() ->
     assert report["trimmed_detection_count"] == 0
     assert report["reassigned_detection_count"] == 0
     assert report["split_tail_track_count"] == 0
-    assert sum(
-        track["local_track_id"] == 1
-        for frame in payload["frames"]
-        for track in frame["tracks"]
-    ) == 80
+    assert sum(track["local_track_id"] == 1 for frame in payload["frames"] for track in frame["tracks"]) == 80
 
 
 @pytest.mark.parametrize(
@@ -504,10 +496,7 @@ def test_reid_association_merges_fragments_and_cross_camera(tmp_path: Path) -> N
     assert summary["cluster_consistency_rejected_pair_count"] == 0
     assert summary["cluster_consistency_tail_rejected_pair_count"] == 0
     assert summary["cluster_consistency_tail_only_rejected_candidate_count"] == 0
-    assert (
-        summary["cluster_consistency_distinct_tail_violating_member_pair_count"]
-        == 0
-    )
+    assert summary["cluster_consistency_distinct_tail_violating_member_pair_count"] == 0
     assert summary["max_rejected_cross_camera_median_distance_m"] is None
     assert summary["max_rejected_cross_camera_distance_m"] is None
     assert summary["max_rejected_cross_camera_bad_fraction"] is None
@@ -538,9 +527,7 @@ def test_reid_association_applies_nondefault_sustained_tail_gate(
             }
         )
         left_video_frames.append(_frame_with_boxes([(RED_BBOX, (20, 20, 220))]))
-        right_video_frames.append(
-            _frame_with_boxes([(RIGHT_RED_BBOX, (20, 20, 220))])
-        )
+        right_video_frames.append(_frame_with_boxes([(RIGHT_RED_BBOX, (20, 20, 220))]))
     left_video = tmp_path / "left_tail.mp4"
     right_video = tmp_path / "right_tail.mp4"
     _write_video(left_video, left_video_frames)
@@ -576,10 +563,7 @@ def test_reid_association_applies_nondefault_sustained_tail_gate(
     assert summary["cluster_consistency_rejected_pair_count"] == 1
     assert summary["cluster_consistency_tail_rejected_pair_count"] == 1
     assert summary["cluster_consistency_tail_only_rejected_candidate_count"] == 1
-    assert (
-        summary["cluster_consistency_distinct_tail_violating_member_pair_count"]
-        == 1
-    )
+    assert summary["cluster_consistency_distinct_tail_violating_member_pair_count"] == 1
 
 
 def test_load_reused_detections_strips_stale_fields(tmp_path: Path) -> None:
@@ -628,9 +612,14 @@ def test_physics_filter_rejects_long_gap_same_camera_merge(tmp_path: Path) -> No
 
     def _record(local_id, frames, xy):
         return TrackRecord(
-            key=("left", local_id), clip_id="left", camera="left",
-            frames=set(frames), start_frame=min(frames), end_frame=max(frames),
-            embedding=None, field_xy_by_frame={f: xy for f in frames},
+            key=("left", local_id),
+            clip_id="left",
+            camera="left",
+            frames=set(frames),
+            start_frame=min(frames),
+            end_frame=max(frames),
+            embedding=None,
+            field_xy_by_frame={f: xy for f in frames},
             detection_count=len(frames),
         )
 
@@ -649,9 +638,14 @@ def test_goal_zone_link_pairs_bridges_cross_camera_keeper(tmp_path: Path) -> Non
 
     def _record(camera, local_id, frames, xy, embedding):
         return TrackRecord(
-            key=(camera, local_id), clip_id=camera, camera=camera,
-            frames=set(frames), start_frame=min(frames), end_frame=max(frames),
-            embedding=embedding, field_xy_by_frame={f: xy for f in frames},
+            key=(camera, local_id),
+            clip_id=camera,
+            camera=camera,
+            frames=set(frames),
+            start_frame=min(frames),
+            end_frame=max(frames),
+            embedding=embedding,
+            field_xy_by_frame={f: xy for f in frames},
             detection_count=len(frames),
         )
 
@@ -668,14 +662,20 @@ def test_goal_zone_link_pairs_bridges_cross_camera_keeper(tmp_path: Path) -> Non
 
     records = [left_keeper, right_keeper, right_other, mid]
     pairs = _goal_zone_link_pairs(
-        records, 37.25,
-        depth_m=6.0, min_dwell=0.5, appearance_distance_max=0.5,
-        relaxed_field_max_m=9.0, min_cooccurrence_frames=3,
+        records,
+        37.25,
+        depth_m=6.0,
+        min_dwell=0.5,
+        appearance_distance_max=0.5,
+        relaxed_field_max_m=9.0,
+        min_cooccurrence_frames=3,
     )
     linked = {(records[i].key, records[j].key) for _c, i, j in pairs}
     assert (("left", 0), ("right", 7)) in linked
-    assert all(records[j].key != ("right", 8) or records[i].key != ("left", 0) for _c, i, j in pairs) or \
-        (("left", 0), ("right", 8)) not in linked
+    assert (
+        all(records[j].key != ("right", 8) or records[i].key != ("left", 0) for _c, i, j in pairs)
+        or (("left", 0), ("right", 8)) not in linked
+    )
     assert all(("left", 3) not in (records[i].key, records[j].key) for _c, i, j in pairs)
 
 
@@ -686,9 +686,14 @@ def test_geometry_strong_pairs_link_cross_view_twins() -> None:
     def _record(camera, local_id, xy, embedding):
         frames = range(0, 100)
         return TrackRecord(
-            key=(camera, local_id), clip_id=camera, camera=camera,
-            frames=set(frames), start_frame=0, end_frame=99,
-            embedding=embedding, field_xy_by_frame={f: xy for f in frames},
+            key=(camera, local_id),
+            clip_id=camera,
+            camera=camera,
+            frames=set(frames),
+            start_frame=0,
+            end_frame=99,
+            embedding=embedding,
+            field_xy_by_frame={f: xy for f in frames},
             detection_count=100,
         )
 
@@ -697,12 +702,14 @@ def test_geometry_strong_pairs_link_cross_view_twins() -> None:
     contradictory = np.asarray([0.0, 0.0, 1.0], dtype=np.float32)
 
     left_player = _record("left", 0, (12.0, 10.0), view_a)
-    right_same = _record("right", 7, (12.5, 10.3), view_b)      # 0.58 m away, mutual best
+    right_same = _record("right", 7, (12.5, 10.3), view_b)  # 0.58 m away, mutual best
     right_opponent = _record("right", 8, (14.5, 10.0), contradictory)  # 2.5 m away
     records = [left_player, right_same, right_opponent]
 
     pairs = _geometry_strong_pairs(
-        records, min_cooccurrence_frames=50, field_distance_max_m=1.0,
+        records,
+        min_cooccurrence_frames=50,
+        field_distance_max_m=1.0,
         appearance_veto_distance=0.75,
     )
     linked = {(records[i].key, records[j].key) for _c, i, j in pairs}
@@ -712,8 +719,10 @@ def test_geometry_strong_pairs_link_cross_view_twins() -> None:
     # Strong appearance contradiction vetoes even perfect geometry.
     right_contradicts = _record("right", 9, (12.4, 10.2), contradictory)
     pairs = _geometry_strong_pairs(
-        [left_player, right_contradicts], min_cooccurrence_frames=50,
-        field_distance_max_m=1.0, appearance_veto_distance=0.75,
+        [left_player, right_contradicts],
+        min_cooccurrence_frames=50,
+        field_distance_max_m=1.0,
+        appearance_veto_distance=0.75,
     )
     assert pairs == []
 
@@ -727,9 +736,14 @@ def test_geometry_strong_pairs_recovers_near_best_sequential_fragments() -> None
     def _record(camera, local_id, frames, xy):
         frames = set(frames)
         return TrackRecord(
-            key=(camera, local_id), clip_id=camera, camera=camera,
-            frames=frames, start_frame=min(frames), end_frame=max(frames),
-            embedding=embedding, field_xy_by_frame={f: xy for f in frames},
+            key=(camera, local_id),
+            clip_id=camera,
+            camera=camera,
+            frames=frames,
+            start_frame=min(frames),
+            end_frame=max(frames),
+            embedding=embedding,
+            field_xy_by_frame={f: xy for f in frames},
             detection_count=len(frames),
         )
 
@@ -791,8 +805,13 @@ def test_count_unlinked_twins_flags_sustained_colocated_pairs() -> None:
                 {
                     "frame_index": i,
                     "tracks": [
-                        {"class_name": "person", "local_track_id": 1, "global_player_id": gid,
-                         "bbox_xyxy": [0, 0, 10, 10], "field_xy_m": list(xy)}
+                        {
+                            "class_name": "person",
+                            "local_track_id": 1,
+                            "global_player_id": gid,
+                            "bbox_xyxy": [0, 0, 10, 10],
+                            "field_xy_m": list(xy),
+                        }
                     ],
                 }
                 for i in range(n)
@@ -833,9 +852,7 @@ def test_count_unlinked_twins_ignores_incidental_repeated_proximity() -> None:
                     {
                         "class_name": "person",
                         "global_player_id": 9,
-                        "field_xy_m": (
-                            [10.4, 8.2] if frame_index % 10 == 0 else [20.0, 18.0]
-                        ),
+                        "field_xy_m": ([10.4, 8.2] if frame_index % 10 == 0 else [20.0, 18.0]),
                     }
                 ],
             }
@@ -884,11 +901,7 @@ def test_count_unlinked_twins_flags_sustained_partial_lifetime_interval() -> Non
                     {
                         "class_name": "person",
                         "global_player_id": 9,
-                        "field_xy_m": (
-                            [10.4, 8.2]
-                            if 100 <= frame_index < 250
-                            else [20.0, 18.0]
-                        ),
+                        "field_xy_m": ([10.4, 8.2] if 100 <= frame_index < 250 else [20.0, 18.0]),
                     }
                 ],
             }

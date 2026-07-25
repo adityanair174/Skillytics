@@ -24,9 +24,7 @@ def test_integrated_ball_config_defaults_to_promoted_4x8_exit_gate() -> None:
     config_path = default_product_ball_track_config_path()
     config = load_ball_track_config()
 
-    assert config_path.name == (
-        "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
-    )
+    assert config_path.name == ("ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json")
     assert config_path.is_file()
     assert config.tile_rows == 4
     assert config.tile_cols == 8
@@ -38,14 +36,38 @@ def test_integrated_ball_config_defaults_to_promoted_4x8_exit_gate() -> None:
 def test_fuse_picks_higher_confidence():
     left = {
         "frames": [
-            {"frame_index": 0, "camera_id": "left", "ball_detected": True, "ball_xy_m": [10, 10], "score": 0.8, "source": "detection", "mode": "visible"},
+            {
+                "frame_index": 0,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [10, 10],
+                "score": 0.8,
+                "source": "detection",
+                "mode": "visible",
+            },
             {"frame_index": 1, "camera_id": "left", "ball_detected": False},
         ],
     }
     right = {
         "frames": [
-            {"frame_index": 0, "camera_id": "right", "ball_detected": True, "ball_xy_m": [11, 11], "score": 0.9, "source": "detection", "mode": "visible"},
-            {"frame_index": 1, "camera_id": "right", "ball_detected": True, "ball_xy_m": [11.5, 11.5], "score": 0.7, "source": "detection", "mode": "visible"},
+            {
+                "frame_index": 0,
+                "camera_id": "right",
+                "ball_detected": True,
+                "ball_xy_m": [11, 11],
+                "score": 0.9,
+                "source": "detection",
+                "mode": "visible",
+            },
+            {
+                "frame_index": 1,
+                "camera_id": "right",
+                "ball_detected": True,
+                "ball_xy_m": [11.5, 11.5],
+                "score": 0.7,
+                "source": "detection",
+                "mode": "visible",
+            },
         ],
     }
 
@@ -112,8 +134,11 @@ def test_fuse_no_detection():
     right = {"frames": [{"frame_index": 0, "camera_id": "right", "ball_detected": False}]}
 
     timeline = fuse_ball_timelines(
-        left_ball=left, right_ball=right,
-        alignment_left_start=0, alignment_right_start=0, aligned_frames=1,
+        left_ball=left,
+        right_ball=right,
+        alignment_left_start=0,
+        alignment_right_start=0,
+        aligned_frames=1,
     )
 
     assert len(timeline) == 1
@@ -123,18 +148,37 @@ def test_fuse_no_detection():
 def test_fuse_with_offset():
     left = {
         "frames": [
-            {"frame_index": 5, "camera_id": "left", "ball_detected": True, "ball_xy_m": [10, 10], "score": 0.8, "source": "detection", "mode": "visible"},
+            {
+                "frame_index": 5,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [10, 10],
+                "score": 0.8,
+                "source": "detection",
+                "mode": "visible",
+            },
         ],
     }
     right = {
         "frames": [
-            {"frame_index": 10, "camera_id": "right", "ball_detected": True, "ball_xy_m": [11, 11], "score": 0.7, "source": "detection", "mode": "visible"},
+            {
+                "frame_index": 10,
+                "camera_id": "right",
+                "ball_detected": True,
+                "ball_xy_m": [11, 11],
+                "score": 0.7,
+                "source": "detection",
+                "mode": "visible",
+            },
         ],
     }
 
     timeline = fuse_ball_timelines(
-        left_ball=left, right_ball=right,
-        alignment_left_start=5, alignment_right_start=10, aligned_frames=1,
+        left_ball=left,
+        right_ball=right,
+        alignment_left_start=5,
+        alignment_right_start=10,
+        aligned_frames=1,
         fuse_agreeing_detections=False,
     )
 
@@ -147,14 +191,46 @@ def test_fuse_with_offset():
 def test_consistency_fusion_recovers_real_ball_over_higher_score_ghost():
     """Naive 'higher score wins' grabs a far ghost (then the velocity gate drops it),
     losing the ball even though the other camera had it. Consistency keeps the real ball."""
-    left = {"frames": [
-        {"frame_index": 0, "camera_id": "left", "ball_detected": True, "ball_xy_m": [10.0, 10.0], "score": 0.8, "source": "detection"},
-        {"frame_index": 1, "camera_id": "left", "ball_detected": True, "ball_xy_m": [10.8, 10.0], "score": 0.6, "source": "detection"},
-    ]}
-    right = {"frames": [
-        {"frame_index": 0, "camera_id": "right", "ball_detected": True, "ball_xy_m": [10.0, 10.0], "score": 0.7, "source": "detection"},
-        {"frame_index": 1, "camera_id": "right", "ball_detected": True, "ball_xy_m": [25.0, 25.0], "score": 0.95, "source": "detection"},
-    ]}
+    left = {
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [10.0, 10.0],
+                "score": 0.8,
+                "source": "detection",
+            },
+            {
+                "frame_index": 1,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [10.8, 10.0],
+                "score": 0.6,
+                "source": "detection",
+            },
+        ]
+    }
+    right = {
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "right",
+                "ball_detected": True,
+                "ball_xy_m": [10.0, 10.0],
+                "score": 0.7,
+                "source": "detection",
+            },
+            {
+                "frame_index": 1,
+                "camera_id": "right",
+                "ball_detected": True,
+                "ball_xy_m": [25.0, 25.0],
+                "score": 0.95,
+                "source": "detection",
+            },
+        ]
+    }
     kw = dict(left_ball=left, right_ball=right, alignment_left_start=0, alignment_right_start=0, aligned_frames=2)
 
     naive = fuse_ball_timelines(**kw)
@@ -167,22 +243,30 @@ def test_consistency_fusion_recovers_real_ball_over_higher_score_ghost():
 
 
 def test_consistency_fusion_labels_agreeing_higher_score_choice():
-    left = {"frames": [{
-        "frame_index": 0,
-        "camera_id": "left",
-        "ball_detected": True,
-        "ball_xy_m": [10.0, 10.0],
-        "score": 0.8,
-        "source": "detection",
-    }]}
-    right = {"frames": [{
-        "frame_index": 0,
-        "camera_id": "right",
-        "ball_detected": True,
-        "ball_xy_m": [10.5, 10.0],
-        "score": 0.9,
-        "source": "detection",
-    }]}
+    left = {
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [10.0, 10.0],
+                "score": 0.8,
+                "source": "detection",
+            }
+        ]
+    }
+    right = {
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "right",
+                "ball_detected": True,
+                "ball_xy_m": [10.5, 10.0],
+                "score": 0.9,
+                "source": "detection",
+            }
+        ]
+    }
 
     timeline = fuse_ball_timelines(
         left,
@@ -202,6 +286,7 @@ def test_consistency_fusion_labels_agreeing_higher_score_choice():
 def test_fuse_pick_consistent_unit():
     import numpy as np
     from product_pipeline.ball_tracking import _fuse_pick_consistent
+
     L = {"camera_id": "left", "ball_xy_m": [10.0, 10.0], "score": 0.6}
     R_near = {"camera_id": "right", "ball_xy_m": [10.5, 10.0], "score": 0.9}
     R_far = {"camera_id": "right", "ball_xy_m": [25.0, 25.0], "score": 0.95}
@@ -214,28 +299,32 @@ def test_fuse_pick_consistent_unit():
 
 
 def test_fuse_rejects_low_score_prediction_clamped_to_field_edge():
-    left = {"frames": [
-        {
-            "frame_index": 0,
-            "camera_id": "left",
-            "ball_detected": True,
-            "ball_xy_m": [36.8, 10.0],
-            "score": 0.74,
-            "source": "detection",
-        },
-        {
-            "frame_index": 1,
-            "camera_id": "left",
-            "ball_detected": True,
-            "ball_xy_m": [37.25, 10.4],
-            "score": 0.22,
-            "source": "prediction",
-        },
-    ]}
-    right = {"frames": [
-        {"frame_index": 0, "camera_id": "right", "ball_detected": False},
-        {"frame_index": 1, "camera_id": "right", "ball_detected": False},
-    ]}
+    left = {
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [36.8, 10.0],
+                "score": 0.74,
+                "source": "detection",
+            },
+            {
+                "frame_index": 1,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [37.25, 10.4],
+                "score": 0.22,
+                "source": "prediction",
+            },
+        ]
+    }
+    right = {
+        "frames": [
+            {"frame_index": 0, "camera_id": "right", "ball_detected": False},
+            {"frame_index": 1, "camera_id": "right", "ball_detected": False},
+        ]
+    }
 
     timeline = fuse_ball_timelines(
         left_ball=left,
@@ -253,36 +342,35 @@ def test_fuse_rejects_low_score_prediction_clamped_to_field_edge():
 
 
 def test_interpolation_does_not_resurrect_rejected_edge_prediction():
-    left = {"frames": [
-        {
-            "frame_index": 0,
-            "camera_id": "left",
-            "ball_detected": True,
-            "ball_xy_m": [36.8, 10.0],
-            "score": 0.74,
-            "source": "detection",
-        },
-        {
-            "frame_index": 1,
-            "camera_id": "left",
-            "ball_detected": True,
-            "ball_xy_m": [37.25, 10.1],
-            "score": 0.22,
-            "source": "prediction",
-        },
-        {
-            "frame_index": 2,
-            "camera_id": "left",
-            "ball_detected": True,
-            "ball_xy_m": [36.9, 10.2],
-            "score": 0.78,
-            "source": "detection",
-        },
-    ]}
-    right = {"frames": [
-        {"frame_index": idx, "camera_id": "right", "ball_detected": False}
-        for idx in range(3)
-    ]}
+    left = {
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [36.8, 10.0],
+                "score": 0.74,
+                "source": "detection",
+            },
+            {
+                "frame_index": 1,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [37.25, 10.1],
+                "score": 0.22,
+                "source": "prediction",
+            },
+            {
+                "frame_index": 2,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [36.9, 10.2],
+                "score": 0.78,
+                "source": "detection",
+            },
+        ]
+    }
+    right = {"frames": [{"frame_index": idx, "camera_id": "right", "ball_detected": False} for idx in range(3)]}
 
     timeline = fuse_ball_timelines(
         left_ball=left,
@@ -301,22 +389,30 @@ def test_interpolation_does_not_resurrect_rejected_edge_prediction():
 
 
 def test_fuse_confidence_weights_agreeing_real_detections():
-    left = {"frames": [{
-        "frame_index": 0,
-        "camera_id": "left",
-        "ball_detected": True,
-        "ball_xy_m": [10.0, 5.0],
-        "score": 0.75,
-        "source": "detection",
-    }]}
-    right = {"frames": [{
-        "frame_index": 0,
-        "camera_id": "right",
-        "ball_detected": True,
-        "ball_xy_m": [11.0, 5.0],
-        "score": 0.25,
-        "source": "detection",
-    }]}
+    left = {
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [10.0, 5.0],
+                "score": 0.75,
+                "source": "detection",
+            }
+        ]
+    }
+    right = {
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "right",
+                "ball_detected": True,
+                "ball_xy_m": [11.0, 5.0],
+                "score": 0.25,
+                "source": "detection",
+            }
+        ]
+    }
 
     timeline = fuse_ball_timelines(
         left,
@@ -336,22 +432,30 @@ def test_fuse_confidence_weights_agreeing_real_detections():
 
 
 def test_fuse_does_not_average_a_detection_with_a_prediction():
-    left = {"frames": [{
-        "frame_index": 0,
-        "camera_id": "left",
-        "ball_detected": True,
-        "ball_xy_m": [10.0, 5.0],
-        "score": 0.8,
-        "source": "detection",
-    }]}
-    right = {"frames": [{
-        "frame_index": 0,
-        "camera_id": "right",
-        "ball_detected": True,
-        "ball_xy_m": [10.5, 5.0],
-        "score": 0.3,
-        "source": "prediction",
-    }]}
+    left = {
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [10.0, 5.0],
+                "score": 0.8,
+                "source": "detection",
+            }
+        ]
+    }
+    right = {
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "right",
+                "ball_detected": True,
+                "ball_xy_m": [10.5, 5.0],
+                "score": 0.3,
+                "source": "prediction",
+            }
+        ]
+    }
 
     timeline = fuse_ball_timelines(
         left,
@@ -369,22 +473,30 @@ def test_fuse_does_not_average_a_detection_with_a_prediction():
 
 
 def test_fuse_records_camera_disagreement_without_trajectory_guessing():
-    left = {"frames": [{
-        "frame_index": 0,
-        "camera_id": "left",
-        "ball_detected": True,
-        "ball_xy_m": [10.0, 5.0],
-        "score": 0.9,
-        "source": "detection",
-    }]}
-    right = {"frames": [{
-        "frame_index": 0,
-        "camera_id": "right",
-        "ball_detected": True,
-        "ball_xy_m": [14.0, 5.0],
-        "score": 0.8,
-        "source": "detection",
-    }]}
+    left = {
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [10.0, 5.0],
+                "score": 0.9,
+                "source": "detection",
+            }
+        ]
+    }
+    right = {
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "right",
+                "ball_detected": True,
+                "ball_xy_m": [14.0, 5.0],
+                "score": 0.8,
+                "source": "detection",
+            }
+        ]
+    }
 
     timeline = fuse_ball_timelines(
         left,
@@ -467,29 +579,28 @@ def test_interpolation_requires_real_detection_endpoints():
 
 
 def test_fuse_keeps_legacy_positional_interpolation_argument():
-    left = {"frames": [
-        {
-            "frame_index": 0,
-            "camera_id": "left",
-            "ball_detected": True,
-            "ball_xy_m": [1.0, 1.0],
-            "score": 0.8,
-            "source": "detection",
-        },
-        {"frame_index": 1, "camera_id": "left", "ball_detected": False},
-        {
-            "frame_index": 2,
-            "camera_id": "left",
-            "ball_detected": True,
-            "ball_xy_m": [1.2, 1.0],
-            "score": 0.8,
-            "source": "detection",
-        },
-    ]}
-    right = {"frames": [
-        {"frame_index": idx, "camera_id": "right", "ball_detected": False}
-        for idx in range(3)
-    ]}
+    left = {
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [1.0, 1.0],
+                "score": 0.8,
+                "source": "detection",
+            },
+            {"frame_index": 1, "camera_id": "left", "ball_detected": False},
+            {
+                "frame_index": 2,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [1.2, 1.0],
+                "score": 0.8,
+                "source": "detection",
+            },
+        ]
+    }
+    right = {"frames": [{"frame_index": idx, "camera_id": "right", "ball_detected": False} for idx in range(3)]}
 
     # The sixth positional parameter has historically been interpolate_max_gap.
     timeline = fuse_ball_timelines(left, right, 0, 0, 3, 0)
@@ -498,28 +609,32 @@ def test_fuse_keeps_legacy_positional_interpolation_argument():
 
 
 def test_fuse_defaults_to_agreement_weighting_without_gap_interpolation():
-    left = {"frames": [
-        {
-            "frame_index": idx,
-            "camera_id": "left",
-            "ball_detected": idx != 1,
-            "ball_xy_m": [10.0 + idx, 5.0] if idx != 1 else None,
-            "score": 0.8,
-            "source": "detection" if idx != 1 else None,
-        }
-        for idx in range(3)
-    ]}
-    right = {"frames": [
-        {
-            "frame_index": idx,
-            "camera_id": "right",
-            "ball_detected": idx != 1,
-            "ball_xy_m": [10.5 + idx, 5.0] if idx != 1 else None,
-            "score": 0.6,
-            "source": "detection" if idx != 1 else None,
-        }
-        for idx in range(3)
-    ]}
+    left = {
+        "frames": [
+            {
+                "frame_index": idx,
+                "camera_id": "left",
+                "ball_detected": idx != 1,
+                "ball_xy_m": [10.0 + idx, 5.0] if idx != 1 else None,
+                "score": 0.8,
+                "source": "detection" if idx != 1 else None,
+            }
+            for idx in range(3)
+        ]
+    }
+    right = {
+        "frames": [
+            {
+                "frame_index": idx,
+                "camera_id": "right",
+                "ball_detected": idx != 1,
+                "ball_xy_m": [10.5 + idx, 5.0] if idx != 1 else None,
+                "score": 0.6,
+                "source": "detection" if idx != 1 else None,
+            }
+            for idx in range(3)
+        ]
+    }
 
     timeline = fuse_ball_timelines(left, right, 0, 0, 3)
 
@@ -556,14 +671,16 @@ def test_sanitizer_uses_supplied_fps_for_velocity_gate():
 def test_annotate_projection_metadata_backfills_unclamped_saved_tracks():
     saved = {
         "camera_id": "left",
-        "frames": [{
-            "frame_index": 0,
-            "camera_id": "left",
-            "ball_detected": True,
-            "ball_xy_m": [10.0, 0.0],
-            "projection_input_px": [12.0, -2.0],
-            "score": 0.8,
-        }],
+        "frames": [
+            {
+                "frame_index": 0,
+                "camera_id": "left",
+                "ball_detected": True,
+                "ball_xy_m": [10.0, 0.0],
+                "projection_input_px": [12.0, -2.0],
+                "score": 0.8,
+            }
+        ],
     }
     original = copy.deepcopy(saved)
 
@@ -694,15 +811,17 @@ def test_display_timeline_drops_estimates_and_breaks_at_uncertain_edge():
 
 
 def test_display_timeline_marks_camera_disagreement_uncertain():
-    raw = [{
-        "aligned_frame_index": 0,
-        "ball_detected": True,
-        "ball_xy_m": [10.0, 5.0],
-        "score": 0.9,
-        "source": "detection",
-        "camera_id": "left",
-        "camera_agreement_distance_m": 4.0,
-    }]
+    raw = [
+        {
+            "aligned_frame_index": 0,
+            "ball_detected": True,
+            "ball_xy_m": [10.0, 5.0],
+            "score": 0.9,
+            "source": "detection",
+            "camera_id": "left",
+            "camera_agreement_distance_m": 4.0,
+        }
+    ]
 
     output, stats = prepare_ball_timeline_for_display(
         raw,
@@ -716,16 +835,18 @@ def test_display_timeline_marks_camera_disagreement_uncertain():
 
 
 def test_display_timeline_hides_excessively_clamped_projection():
-    raw = [{
-        "aligned_frame_index": 0,
-        "ball_detected": True,
-        "ball_xy_m": [0.0, 5.0],
-        "score": 0.95,
-        "source": "detection",
-        "camera_id": "left",
-        "projection_clamped": True,
-        "projection_clamp_distance_m": 1.2,
-    }]
+    raw = [
+        {
+            "aligned_frame_index": 0,
+            "ball_detected": True,
+            "ball_xy_m": [0.0, 5.0],
+            "score": 0.95,
+            "source": "detection",
+            "camera_id": "left",
+            "projection_clamped": True,
+            "projection_clamp_distance_m": 1.2,
+        }
+    ]
 
     output, stats = prepare_ball_timeline_for_display(
         raw,

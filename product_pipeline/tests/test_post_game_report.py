@@ -42,9 +42,7 @@ def _game4_like_manifest() -> dict:
             "longest_gap_frames": 1124,
             "gates": {"presence": False, "max_gap": False, "teleports": True},
         },
-        "bundle_quality": {
-            "warnings": ["low_trusted_render_fraction", "implausible_pass_candidates_rejected"]
-        },
+        "bundle_quality": {"warnings": ["low_trusted_render_fraction", "implausible_pass_candidates_rejected"]},
     }
 
 
@@ -310,18 +308,10 @@ def test_cli_reads_available_artifacts_and_writes_report(tmp_path: Path) -> None
     run_dir = tmp_path / "run"
     visual_dir = run_dir / "analytics_visuals"
     visual_dir.mkdir(parents=True)
-    (run_dir / "run_manifest.json").write_text(
-        json.dumps(_game4_like_manifest()), encoding="utf-8"
-    )
-    (run_dir / "player_metrics.json").write_text(
-        json.dumps(_game4_like_players()["players"]), encoding="utf-8"
-    )
-    (run_dir / "game_analytics.json").write_text(
-        json.dumps(_game4_like_analytics()), encoding="utf-8"
-    )
-    (visual_dir / "analytics_visuals_manifest.json").write_text(
-        json.dumps(_visuals()), encoding="utf-8"
-    )
+    (run_dir / "run_manifest.json").write_text(json.dumps(_game4_like_manifest()), encoding="utf-8")
+    (run_dir / "player_metrics.json").write_text(json.dumps(_game4_like_players()["players"]), encoding="utf-8")
+    (run_dir / "game_analytics.json").write_text(json.dumps(_game4_like_analytics()), encoding="utf-8")
+    (visual_dir / "analytics_visuals_manifest.json").write_text(json.dumps(_visuals()), encoding="utf-8")
     out_path = tmp_path / "consumer" / "post_game_report.json"
 
     assert main(["--run-dir", str(run_dir), "--out", str(out_path)]) == 0
@@ -391,9 +381,7 @@ def test_partial_speed_cap_withholds_only_the_capped_player() -> None:
     payload["players"][0]["sustained_top_speed_raw_mps"] = 12.1
     payload["players"][0]["top_speed_capped"] = True
 
-    report = build_post_game_report(
-        _game4_like_manifest(), payload, _game4_like_analytics(), _visuals()
-    )
+    report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
 
     # One clean player keeps the run-level metric alive.
     assert report["metric_eligibility"]["sustained_speed"]["status"] == "directional"
@@ -533,9 +521,7 @@ def test_insufficient_sustained_windows_withhold_player_speed() -> None:
             row["observed_time_s"] = 72.9
     payload["players"][0]["sustained_speed_valid_window_s"] = 2.0
 
-    report = build_post_game_report(
-        _game4_like_manifest(), payload, _game4_like_analytics(), _visuals()
-    )
+    report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
 
     thin = report["players"][0]["metrics"]["sustained_top_speed"]
     assert thin["status"] == "withheld"
@@ -648,14 +634,10 @@ def test_acceleration_magnitude_is_never_exposed() -> None:
         row["max_decel_mps2"] = -9.9
         row["accel_capped"] = False
 
-    report = build_post_game_report(
-        _game4_like_manifest(), payload, _game4_like_analytics(), _visuals()
-    )
+    report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
 
     dumped = json.dumps(report["players"])
     assert "max_accel_mps2" not in dumped
     assert "max_decel_mps2" not in dumped
     assert "8.7" not in dumped
-    assert (
-        "never displayed" in report["metric_definitions"]["acceleration_magnitude_policy"]
-    )
+    assert "never displayed" in report["metric_definitions"]["acceleration_magnitude_policy"]

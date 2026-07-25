@@ -106,11 +106,7 @@ def compute_goalkeeper_schedule(
     for goal in (LEFT_GOAL, RIGHT_GOAL):
         merged: List[Dict[str, int]] = []
         for seg in segments[goal]:
-            if (
-                merged
-                and merged[-1]["gid"] == seg["gid"]
-                and seg["start"] - merged[-1]["end"] <= window_frames
-            ):
+            if merged and merged[-1]["gid"] == seg["gid"] and seg["start"] - merged[-1]["end"] <= window_frames:
                 merged[-1]["end"] = seg["end"]
             else:
                 merged.append(dict(seg))

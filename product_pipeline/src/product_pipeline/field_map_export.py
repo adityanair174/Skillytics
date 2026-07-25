@@ -9,10 +9,10 @@ import numpy as np
 
 from .io_models import FieldSpec
 from .pipeline_constants import (
-    FIELD_MAP_TRUST_STATE_BEST_BY_WEIGHT_DISAGREEMENT,
-    FIELD_MAP_TRUST_STATE_SINGLE_CAMERA_EXACT,
     FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED,
     FIELD_MAP_FUSION_MODE_SINGLE_CAMERA_FILTERED,
+    FIELD_MAP_TRUST_STATE_BEST_BY_WEIGHT_DISAGREEMENT,
+    FIELD_MAP_TRUST_STATE_SINGLE_CAMERA_EXACT,
     FUSION_DECISION_BEST_BY_WEIGHT,
     FUSION_DECISION_FUSED_AGREE,
     FUSION_DECISION_LEFT_ONLY,
@@ -33,7 +33,6 @@ from .team_detection import (
     color_for_player_assignment,
 )
 
-
 _TEAM_LEGEND_LABELS = (
     (TEAM_A, "Team A"),
     (TEAM_B, "Team B"),
@@ -46,26 +45,18 @@ def validate_product_team_render_info(info: Mapping[str, Any]) -> None:
     if str(info.get("render_style")) != "product":
         raise RuntimeError("Seeded team render did not use render_style='product'")
     legend = info.get("team_legend")
-    if (
-        not isinstance(legend, Mapping)
-        or not bool(legend.get("requested"))
-        or not bool(legend.get("enabled"))
-    ):
+    if not isinstance(legend, Mapping) or not bool(legend.get("requested")) or not bool(legend.get("enabled")):
         raise RuntimeError("Seeded team render did not emit an enabled product team legend")
     roles = legend.get("roles")
     if not isinstance(roles, list):
         raise RuntimeError("Seeded team render returned invalid team legend metadata")
     role_map = {
-        str(row.get("team_id")): row
-        for row in roles
-        if isinstance(row, Mapping) and row.get("team_id") is not None
+        str(row.get("team_id")): row for row in roles if isinstance(row, Mapping) and row.get("team_id") is not None
     }
     expected_labels = {team_id: label for team_id, label in _TEAM_LEGEND_LABELS}
     missing = {TEAM_A, TEAM_B} - set(role_map)
     if missing:
-        raise RuntimeError(
-            "Seeded team render legend is missing: " + ", ".join(sorted(missing))
-        )
+        raise RuntimeError("Seeded team render legend is missing: " + ", ".join(sorted(missing)))
     for team_id in (TEAM_A, TEAM_B):
         actual_label = str(role_map[team_id].get("label"))
         if actual_label != expected_labels[team_id]:
@@ -73,14 +64,11 @@ def validate_product_team_render_info(info: Mapping[str, Any]) -> None:
                 f"Seeded team render legend has the wrong {team_id} label: "
                 f"{actual_label!r} != {expected_labels[team_id]!r}"
             )
-        actual_color = [
-            int(value) for value in role_map[team_id].get("color_bgr", [])
-        ]
+        actual_color = [int(value) for value in role_map[team_id].get("color_bgr", [])]
         expected_color = list(color_for_player_assignment(0, team_id))
         if actual_color != expected_color:
             raise RuntimeError(
-                f"Seeded team render legend has the wrong {team_id} color: "
-                f"{actual_color!r} != {expected_color!r}"
+                f"Seeded team render legend has the wrong {team_id} color: {actual_color!r} != {expected_color!r}"
             )
 
 
@@ -248,7 +236,11 @@ def _fuse_frame_tracks(
     unsupported_count = 0
     for gid in sorted(grouped.keys()):
         obs = grouped[gid]
-        exact_obs = [row for row in obs if str(row.get("projection_quality") or PROJECTION_QUALITY_EXACT) == PROJECTION_QUALITY_EXACT]
+        exact_obs = [
+            row
+            for row in obs
+            if str(row.get("projection_quality") or PROJECTION_QUALITY_EXACT) == PROJECTION_QUALITY_EXACT
+        ]
         degraded_obs = [row for row in obs if str(row.get("projection_quality")) == PROJECTION_QUALITY_DEGRADED]
 
         if len(exact_obs) > 1:
@@ -384,7 +376,11 @@ def build_field_map_timeline(
         )
 
     active_cameras = 1 if camera_filter else 2
-    mode = FIELD_MAP_FUSION_MODE_SINGLE_CAMERA_FILTERED if camera_filter else FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED
+    mode = (
+        FIELD_MAP_FUSION_MODE_SINGLE_CAMERA_FILTERED
+        if camera_filter
+        else FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED
+    )
     return {
         "alignment": global_timeline.get("alignment", {}),
         "frames": frames_out,
@@ -687,9 +683,7 @@ def compute_render_coverage_stats(field_map_timeline: Dict[str, Any]) -> Dict[st
         "mean_total_groups_per_frame": round(mean_total_groups, 4),
         "mean_rendered_fraction": round(mean_rendered_fraction, 4),
         "frames_below_half_rendered_fraction": int(sum(1 for value in rendered_fractions if value < 0.5)),
-        "frames_below_two_thirds_rendered_fraction": int(
-            sum(1 for value in rendered_fractions if value < (2.0 / 3.0))
-        ),
+        "frames_below_two_thirds_rendered_fraction": int(sum(1 for value in rendered_fractions if value < (2.0 / 3.0))),
     }
 
 
@@ -710,7 +704,9 @@ def field_map_timeline_to_track_timeline(field_map_timeline: Dict[str, Any]) -> 
                     "fusion_decision": str(player.get("fusion_decision") or FUSION_DECISION_UNSUPPORTED),
                     "trust_state": str(
                         player.get("trust_state")
-                        or classify_field_map_trust_state(player.get("projection_quality"), player.get("fusion_decision"))
+                        or classify_field_map_trust_state(
+                            player.get("projection_quality"), player.get("fusion_decision")
+                        )
                     ),
                     "team_id": player.get("team_id"),
                     "team_assignment_source": player.get("team_assignment_source"),
@@ -962,17 +958,13 @@ def export_field_map_overlay(
     allowed = {str(value) for value in (allowed_projection_qualities or (PROJECTION_QUALITY_EXACT,))}
     allowed_trust = {str(value) for value in allowed_trust_states} if allowed_trust_states is not None else None
     bridgeable_trust = (
-        {str(value) for value in bridgeable_trust_states}
-        if bridgeable_trust_states is not None
-        else None
+        {str(value) for value in bridgeable_trust_states} if bridgeable_trust_states is not None else None
     )
     trail_frames = max(1, int(trail_frames))
     # Product callers that omit ball-specific arguments must still inherit the
     # promoted ball contract rather than the player's longer/slower trail.
     resolved_ball_trail_frames = (
-        (15 if product_style else trail_frames)
-        if ball_trail_frames is None
-        else max(1, int(ball_trail_frames))
+        (15 if product_style else trail_frames) if ball_trail_frames is None else max(1, int(ball_trail_frames))
     )
     effective_ball_display_max_speed_mps = (
         (35.0 if product_style else display_max_speed_mps)
@@ -1112,10 +1104,7 @@ def export_field_map_overlay(
             state["team_id"] = player.get("team_id")
 
         for gid, hist in track_histories.items():
-            while (
-                hist["pts"]
-                and aligned_idx - int(hist["pts"][0][0]) >= trail_frames
-            ):
+            while hist["pts"] and aligned_idx - int(hist["pts"][0][0]) >= trail_frames:
                 hist["pts"].popleft()
                 player_trail_points_expired += 1
             if int(aligned_idx - int(hist["last_seen"])) > trail_frames:
@@ -1215,10 +1204,7 @@ def export_field_map_overlay(
                 cv2.circle(canvas, last_real_px, radius + 2, ring, 1)
 
         # Draw ball trail — always visible; ghost dot shown for up to _BALL_GHOST_MAX_FRAMES after last hit
-        while (
-            ball_trail
-            and aligned_idx - int(ball_trail[0][0]) >= resolved_ball_trail_frames
-        ):
+        while ball_trail and aligned_idx - int(ball_trail[0][0]) >= resolved_ball_trail_frames:
             ball_trail.popleft()
             ball_trail_points_expired += 1
         if not ball_trail and last_ball_trail_frame >= 0:
@@ -1257,9 +1243,7 @@ def export_field_map_overlay(
                             - np.asarray(last_ball_trail_xy, dtype=np.float64)
                         )
                     )
-                    if dt_s > 0.0 and (dist_m / dt_s) > float(
-                        effective_ball_display_max_speed_mps
-                    ):
+                    if dt_s > 0.0 and (dist_m / dt_s) > float(effective_ball_display_max_speed_mps):
                         reset_reason = "speed"
 
             if reset_reason is not None:
@@ -1281,9 +1265,7 @@ def export_field_map_overlay(
                 ball_gap_frames = 0
             else:
                 ball_uncertain_frames += 1
-                ball_uncertainty_reasons[
-                    str(ball_frame.get("display_trust") or "trail_ineligible")
-                ] += 1
+                ball_uncertainty_reasons[str(ball_frame.get("display_trust") or "trail_ineligible")] += 1
                 # Show the uncertain point on this frame only. Persisting it as
                 # a ghost would make an explicitly untrusted jump look stable.
                 ball_gap_frames += 1
@@ -1389,9 +1371,7 @@ def export_field_map_overlay(
             "history_speed_resets": int(history_speed_resets),
             "player_trail_points_appended": int(player_trail_points_appended),
             "player_trail_points_expired": int(player_trail_points_expired),
-            "player_trail_points_remaining": int(
-                sum(len(history["pts"]) for history in track_histories.values())
-            ),
+            "player_trail_points_remaining": int(sum(len(history["pts"]) for history in track_histories.values())),
             "ball_trail_resets": int(ball_trail_resets),
             "ball_explicit_trail_reset_frames": int(ball_explicit_trail_reset_frames),
             "ball_uncertain_frames": int(ball_uncertain_frames),

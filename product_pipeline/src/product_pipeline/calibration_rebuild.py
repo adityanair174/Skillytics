@@ -295,8 +295,12 @@ def evaluate_rebuild_candidate(
     prior_cone_drift_ok = True
     prior_cone_drift_violations: List[str] = []
     for cone_id in baseline_ids:
-        left_delta = float(candidate_left_fit[cone_id]["reprojection_error_m"] - baseline_left_fit[cone_id]["reprojection_error_m"])
-        right_delta = float(candidate_right_fit[cone_id]["reprojection_error_m"] - baseline_right_fit[cone_id]["reprojection_error_m"])
+        left_delta = float(
+            candidate_left_fit[cone_id]["reprojection_error_m"] - baseline_left_fit[cone_id]["reprojection_error_m"]
+        )
+        right_delta = float(
+            candidate_right_fit[cone_id]["reprojection_error_m"] - baseline_right_fit[cone_id]["reprojection_error_m"]
+        )
         per_cone_error_delta[cone_id] = {
             "left_error_delta_m": left_delta,
             "right_error_delta_m": right_delta,
@@ -320,12 +324,21 @@ def evaluate_rebuild_candidate(
             and float(candidate_solve["right_camera"]["reprojection_rmse_m"]) < float(rmse_threshold_m)
         ),
         "rmse_delta_within_threshold": bool(
-            float(candidate_solve["left_camera"]["reprojection_rmse_m"] - baseline_solve["left_camera"]["reprojection_rmse_m"]) <= float(rmse_delta_threshold_m)
-            and float(candidate_solve["right_camera"]["reprojection_rmse_m"] - baseline_solve["right_camera"]["reprojection_rmse_m"]) <= float(rmse_delta_threshold_m)
+            float(
+                candidate_solve["left_camera"]["reprojection_rmse_m"]
+                - baseline_solve["left_camera"]["reprojection_rmse_m"]
+            )
+            <= float(rmse_delta_threshold_m)
+            and float(
+                candidate_solve["right_camera"]["reprojection_rmse_m"]
+                - baseline_solve["right_camera"]["reprojection_rmse_m"]
+            )
+            <= float(rmse_delta_threshold_m)
         ),
         "full_inlier_support": bool(
             int(candidate_solve["left_camera"]["inliers"]) == int(candidate_solve["quality"]["matched_point_count"])
-            and int(candidate_solve["right_camera"]["inliers"]) == int(candidate_solve["quality"]["matched_point_count"])
+            and int(candidate_solve["right_camera"]["inliers"])
+            == int(candidate_solve["quality"]["matched_point_count"])
         ),
         "y_span_ratio_improved": bool(
             float(candidate_solve["quality"]["field_point_spread"]["y_span_ratio"])

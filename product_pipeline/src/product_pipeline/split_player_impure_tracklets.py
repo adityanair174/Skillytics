@@ -88,9 +88,7 @@ class _CnnFeaturizer:
         size_hw: Tuple[int, int] = (256, 128),
     ) -> None:
         if backbone not in _CNN_BACKBONES:
-            raise ValueError(
-                f"Unsupported cnn backbone {backbone!r}; expected {sorted(_CNN_BACKBONES)}"
-            )
+            raise ValueError(f"Unsupported cnn backbone {backbone!r}; expected {sorted(_CNN_BACKBONES)}")
         import torch
         from torchvision import models
 

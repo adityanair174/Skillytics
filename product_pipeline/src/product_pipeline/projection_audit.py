@@ -95,7 +95,9 @@ def build_marker_payload_from_clicks(
     left_points = dict(click_points.get("left_camera") or {})
     right_points = dict(click_points.get("right_camera") or {})
 
-    common_ids = [cone_id for cone_id in cone_layout["cone_order"] if cone_id in left_points and cone_id in right_points]
+    common_ids = [
+        cone_id for cone_id in cone_layout["cone_order"] if cone_id in left_points and cone_id in right_points
+    ]
     if not common_ids:
         raise ValueError("No matched marker IDs found between cone layout and click payload")
 
@@ -152,20 +154,28 @@ def _resolve_images(args: argparse.Namespace) -> Tuple[np.ndarray, np.ndarray, D
     if args.left_image and args.right_image:
         left = _load_image(args.left_image)
         right = _load_image(args.right_image)
-        return left, right, {
-            "source": "images",
-            "left_image": str(args.left_image),
-            "right_image": str(args.right_image),
-        }
+        return (
+            left,
+            right,
+            {
+                "source": "images",
+                "left_image": str(args.left_image),
+                "right_image": str(args.right_image),
+            },
+        )
     if args.left_video and args.right_video:
         left = _load_frame(args.left_video, int(args.frame_index))
         right = _load_frame(args.right_video, int(args.frame_index))
-        return left, right, {
-            "source": "videos",
-            "left_video": str(args.left_video),
-            "right_video": str(args.right_video),
-            "frame_index": int(args.frame_index),
-        }
+        return (
+            left,
+            right,
+            {
+                "source": "videos",
+                "left_video": str(args.left_video),
+                "right_video": str(args.right_video),
+                "frame_index": int(args.frame_index),
+            },
+        )
     raise ValueError("Provide either both --left-image/--right-image or both --left-video/--right-video")
 
 
@@ -338,7 +348,8 @@ def _audit_camera_markers(
         projected_clamped = list(clamp_to_field(tuple(projected_unclamped), field_spec))
         support_point = (
             tuple(image_uv_audit)
-            if str((support_reference or {}).get("coordinate_space") or "raw_image_space") == "undistorted_runtime_space"
+            if str((support_reference or {}).get("coordinate_space") or "raw_image_space")
+            == "undistorted_runtime_space"
             else tuple(image_uv_raw)
         )
         support = (
@@ -413,9 +424,7 @@ def _evaluate_promotion_gate(report: Dict[str, Any]) -> Dict[str, Any]:
         left_summary["exact_edge_saturated_pct"] is not None and float(left_summary["exact_edge_saturated_pct"]) <= 2.0
     )
     lower_band_present = int(lower_band["marker_count"]) >= 2
-    lower_band_bias_ok = (
-        lower_band["signed_x_bias_m"] is not None and abs(float(lower_band["signed_x_bias_m"])) <= 0.5
-    )
+    lower_band_bias_ok = lower_band["signed_x_bias_m"] is not None and abs(float(lower_band["signed_x_bias_m"])) <= 0.5
     lower_band_error_ok = (
         lower_band["median_field_error_m"] is not None and float(lower_band["median_field_error_m"]) <= 1.5
     )
@@ -481,7 +490,7 @@ def _draw_camera_overlay(
             cv2.line(canvas, (u, v), (ru, rv), (255, 255, 255), 1)
         cv2.putText(
             canvas,
-            f'{row["marker_id"]} {row["field_error_m"]:.2f}m {row["projection_quality"]}',
+            f"{row['marker_id']} {row['field_error_m']:.2f}m {row['projection_quality']}",
             (u + 8, max(22, v - 10)),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.45,
@@ -494,8 +503,7 @@ def _draw_camera_overlay(
     cv2.putText(
         canvas,
         (
-            "circle=clicked marker  magenta cross=calibration reprojection  "
-            "white line=reprojection error"
+            "circle=clicked marker  magenta cross=calibration reprojection  white line=reprojection error"
             if show_reprojection
             else "circle=clicked marker only"
         ),
@@ -556,14 +564,10 @@ def _build_marker_ransac_candidate(
         projected = cv2.perspectiveTransform(image_points.reshape(-1, 1, 2), homography).reshape(-1, 2)
         errors = np.linalg.norm(projected - field_points, axis=1)
         inlier_marker_ids = [
-            str(marker["marker_id"])
-            for marker, keep in zip(markers, mask.ravel().tolist())
-            if bool(keep)
+            str(marker["marker_id"]) for marker, keep in zip(markers, mask.ravel().tolist()) if bool(keep)
         ]
         outlier_marker_ids = [
-            str(marker["marker_id"])
-            for marker, keep in zip(markers, mask.ravel().tolist())
-            if not bool(keep)
+            str(marker["marker_id"]) for marker, keep in zip(markers, mask.ravel().tolist()) if not bool(keep)
         ]
         return {
             "status": "ok",
@@ -688,11 +692,15 @@ def _draw_field_projection_audit(
             cv2.LINE_AA,
         )
         if left_row is not None:
-            left_px = _field_to_pixel(left_row["projected_field_xy_m"][0], left_row["projected_field_xy_m"][1], field_spec)
+            left_px = _field_to_pixel(
+                left_row["projected_field_xy_m"][0], left_row["projected_field_xy_m"][1], field_spec
+            )
             cv2.circle(canvas, left_px, 5, (255, 255, 0), -1)
             cv2.line(canvas, truth_px, left_px, (255, 255, 0), 1)
         if right_row is not None:
-            right_px = _field_to_pixel(right_row["projected_field_xy_m"][0], right_row["projected_field_xy_m"][1], field_spec)
+            right_px = _field_to_pixel(
+                right_row["projected_field_xy_m"][0], right_row["projected_field_xy_m"][1], field_spec
+            )
             cv2.drawMarker(canvas, right_px, (0, 140, 255), cv2.MARKER_CROSS, 14, 2)
             cv2.line(canvas, truth_px, right_px, (0, 140, 255), 1)
 
@@ -883,7 +891,9 @@ def main(argv: List[str] | None = None) -> int:
             "calibration_points": str(args.calibration_points),
             "field_spec": str(args.field_spec),
             "projection_mode": projection_mode,
-            "camera_intrinsics": str(intrinsics_path) if intrinsics_path is not None and intrinsics_path.exists() else None,
+            "camera_intrinsics": str(intrinsics_path)
+            if intrinsics_path is not None and intrinsics_path.exists()
+            else None,
             **marker_payload_source,
         },
         "solve_summary": calibration,

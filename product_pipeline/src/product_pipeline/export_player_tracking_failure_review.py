@@ -222,10 +222,7 @@ def _write_csv(path: Path, rows: Sequence[Dict[str, Any]], fieldnames: Sequence[
         writer.writeheader()
         for row in rows:
             writer.writerow(
-                {
-                    key: json.dumps(row.get(key)) if key == "bbox_xyxy" else row.get(key)
-                    for key in fieldnames
-                }
+                {key: json.dumps(row.get(key)) if key == "bbox_xyxy" else row.get(key) for key in fieldnames}
             )
 
 

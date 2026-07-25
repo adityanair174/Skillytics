@@ -17,6 +17,7 @@ from .api_service import (
     write_job_status,
 )
 
+
 def _queued_status_payload(job_id: str, queue_message_id: str, queue_url: str) -> Dict[str, Any]:
     from datetime import datetime, timezone
 

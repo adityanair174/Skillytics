@@ -1,7 +1,6 @@
 import numpy as np
-import pytest
-
 import product_pipeline.merge_player_tracklets_reid as merge_module
+import pytest
 from product_pipeline.merge_player_tracklets_reid import (
     TrackRecord,
     _candidate_pairs,
@@ -78,15 +77,9 @@ def test_cluster_distance_gate_blocks_transitive_cross_camera_false_merge():
     # opposite-camera track; the second overlaps it while 24 m away. Without a
     # full proposed-cluster check, the valid near edge transitively merges two
     # simultaneous players.
-    left_near = _rec(
-        ("left", 1), "left", range(0, 40), [1.0, 0.0], field=(1.0, 1.0)
-    )
-    left_far = _rec(
-        ("left", 2), "left", range(138, 413), [1.0, 0.0], field=(25.0, 1.0)
-    )
-    right_long = _rec(
-        ("right", 3), "right", range(0, 413), [1.0, 0.0], field=(1.0, 1.0)
-    )
+    left_near = _rec(("left", 1), "left", range(0, 40), [1.0, 0.0], field=(1.0, 1.0))
+    left_far = _rec(("left", 2), "left", range(138, 413), [1.0, 0.0], field=(25.0, 1.0))
+    right_long = _rec(("right", 3), "right", range(0, 413), [1.0, 0.0], field=(1.0, 1.0))
     records = [left_near, left_far, right_long]
     pairs = [(0.01, 0, 1), (0.02, 0, 2)]
 
@@ -122,12 +115,8 @@ def test_cluster_distance_gate_blocks_transitive_cross_camera_false_merge():
 
 
 def test_cluster_distance_gate_preserves_relaxed_keeper_link():
-    left_keeper = _rec(
-        ("left", 1), "left", range(0, 100), [1.0, 0.0], field=(1.5, 14.0)
-    )
-    right_keeper = _rec(
-        ("right", 2), "right", range(0, 100), [1.0, 0.0], field=(4.5, 17.0)
-    )
+    left_keeper = _rec(("left", 1), "left", range(0, 100), [1.0, 0.0], field=(1.5, 14.0))
+    right_keeper = _rec(("right", 2), "right", range(0, 100), [1.0, 0.0], field=(4.5, 17.0))
     diagnostics = {}
 
     labels = _merge_clusters(
@@ -147,9 +136,7 @@ def test_cluster_distance_gate_preserves_relaxed_keeper_link():
 def test_cluster_distance_gate_rejects_sustained_bad_tail_below_median_ceiling():
     frames = range(80)
     left = _rec(("left", 1), "left", frames, [1.0, 0.0], field=(0.0, 0.0))
-    right_field = {
-        frame: (0.2, 0.0) if frame < 60 else (4.0, 0.0) for frame in frames
-    }
+    right_field = {frame: (0.2, 0.0) if frame < 60 else (4.0, 0.0) for frame in frames}
     right = _rec(("right", 2), "right", frames, [1.0, 0.0], field=right_field)
     diagnostics = {}
 
@@ -177,9 +164,7 @@ def test_cluster_distance_gate_rejects_sustained_bad_tail_below_median_ceiling()
 def test_cluster_distance_gate_preserves_scattered_bad_frames_without_long_run():
     frames = range(100)
     left = _rec(("left", 1), "left", frames, [1.0, 0.0], field=(0.0, 0.0))
-    right_field = {
-        frame: (4.0, 0.0) if frame % 10 == 0 else (0.2, 0.0) for frame in frames
-    }
+    right_field = {frame: (4.0, 0.0) if frame % 10 == 0 else (0.2, 0.0) for frame in frames}
     right = _rec(("right", 2), "right", frames, [1.0, 0.0], field=right_field)
     diagnostics = {}
 
@@ -198,13 +183,8 @@ def test_cluster_distance_gate_preserves_scattered_bad_frames_without_long_run()
 
 def test_cluster_distance_tail_gate_blocks_transitive_false_merge():
     right_frames = range(120)
-    left_prefix = _rec(
-        ("left", 1), "left", range(0, 40), [1.0, 0.0], field=(0.2, 0.0)
-    )
-    left_tail_field = {
-        frame: (0.2, 0.0) if frame < 100 else (4.0, 0.0)
-        for frame in range(40, 120)
-    }
+    left_prefix = _rec(("left", 1), "left", range(0, 40), [1.0, 0.0], field=(0.2, 0.0))
+    left_tail_field = {frame: (0.2, 0.0) if frame < 100 else (4.0, 0.0) for frame in range(40, 120)}
     left_tail = _rec(
         ("left", 2),
         "left",
@@ -212,9 +192,7 @@ def test_cluster_distance_tail_gate_blocks_transitive_false_merge():
         [1.0, 0.0],
         field=left_tail_field,
     )
-    right = _rec(
-        ("right", 3), "right", right_frames, [1.0, 0.0], field=(0.0, 0.0)
-    )
+    right = _rec(("right", 3), "right", right_frames, [1.0, 0.0], field=(0.0, 0.0))
     diagnostics = {}
 
     labels = _merge_clusters(
@@ -232,10 +210,7 @@ def test_cluster_distance_tail_gate_blocks_transitive_false_merge():
 def test_cluster_distance_tail_gate_requires_minimum_bad_fraction():
     frames = range(400)
     left = _rec(("left", 1), "left", frames, [1.0, 0.0], field=(0.0, 0.0))
-    right_field = {
-        frame: (4.0, 0.0) if 300 <= frame < 315 else (0.2, 0.0)
-        for frame in frames
-    }
+    right_field = {frame: (4.0, 0.0) if 300 <= frame < 315 else (0.2, 0.0) for frame in frames}
     right = _rec(("right", 2), "right", frames, [1.0, 0.0], field=right_field)
     diagnostics = {}
 
@@ -268,15 +243,9 @@ def test_cluster_distance_gate_rejects_invalid_settings(kwargs, message):
 
 
 def test_cluster_distance_gate_does_not_relax_midfield_pair():
-    left_near = _rec(
-        ("left", 1), "left", range(0, 10), [1.0, 0.0], field=(18.0, 10.0)
-    )
-    left_far = _rec(
-        ("left", 2), "left", range(20, 50), [1.0, 0.0], field=(26.0, 10.0)
-    )
-    right_long = _rec(
-        ("right", 3), "right", range(0, 50), [1.0, 0.0], field=(18.0, 10.0)
-    )
+    left_near = _rec(("left", 1), "left", range(0, 10), [1.0, 0.0], field=(18.0, 10.0))
+    left_far = _rec(("left", 2), "left", range(20, 50), [1.0, 0.0], field=(26.0, 10.0))
+    right_long = _rec(("right", 3), "right", range(0, 50), [1.0, 0.0], field=(18.0, 10.0))
 
     labels = _merge_clusters(
         [left_near, left_far, right_long],
@@ -292,15 +261,9 @@ def test_cluster_distance_gate_does_not_relax_midfield_pair():
 
 
 def test_merge_pack_enables_cluster_consistency_by_default(tmp_path, monkeypatch):
-    left_near = _rec(
-        ("left", 1), "left", range(0, 10), [1.0, 0.0], field=(1.0, 1.0)
-    )
-    left_far = _rec(
-        ("left", 2), "left", range(20, 50), [1.0, 0.0], field=(25.0, 1.0)
-    )
-    right_long = _rec(
-        ("right", 3), "right", range(0, 50), [1.0, 0.0], field=(1.0, 1.0)
-    )
+    left_near = _rec(("left", 1), "left", range(0, 10), [1.0, 0.0], field=(1.0, 1.0))
+    left_far = _rec(("left", 2), "left", range(20, 50), [1.0, 0.0], field=(25.0, 1.0))
+    right_long = _rec(("right", 3), "right", range(0, 50), [1.0, 0.0], field=(1.0, 1.0))
     records = [left_near, left_far, right_long]
 
     monkeypatch.setattr(merge_module, "_load_manifest", lambda _path: {"clips": []})
@@ -327,16 +290,10 @@ def test_merge_pack_enables_cluster_consistency_by_default(tmp_path, monkeypatch
     assert summary["cluster_consistency_rejected_pair_count"] == 1
     assert summary["cluster_consistency_tail_rejected_pair_count"] == 1
     assert summary["cluster_consistency_tail_only_rejected_candidate_count"] == 0
-    assert (
-        summary["cluster_consistency_distinct_tail_violating_member_pair_count"]
-        == 1
-    )
+    assert summary["cluster_consistency_distinct_tail_violating_member_pair_count"] == 1
     assert summary["settings"]["cluster_cross_camera_distance_max_m"] == 2.5
     assert summary["settings"]["cluster_cross_camera_tail_bad_fraction_min"] == 0.05
-    assert (
-        summary["settings"]["cluster_cross_camera_tail_min_consecutive_bad_frames"]
-        == 15
-    )
+    assert summary["settings"]["cluster_cross_camera_tail_min_consecutive_bad_frames"] == 15
 
 
 def test_cross_camera_same_field_merges_far_field_does_not():

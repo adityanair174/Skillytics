@@ -142,10 +142,7 @@ def merge_identity_config(config: Dict[str, Any] | None) -> Dict[str, Any]:
     for key, value in overrides.items():
         if value is not None:
             merged[key] = value
-    if (
-        overrides.get("split_feature") is not None
-        and overrides.get("split_change_threshold") is None
-    ):
+    if overrides.get("split_feature") is not None and overrides.get("split_change_threshold") is None:
         feature = str(merged["split_feature"])
         if feature in DEFAULT_SPLIT_CHANGE_THRESHOLDS:
             merged["split_change_threshold"] = DEFAULT_SPLIT_CHANGE_THRESHOLDS[feature]
@@ -319,17 +316,10 @@ def _trim_overlap_handoffs(
         if value < 1:
             raise ValueError(f"{setting_name} must be at least 1")
     if int(max_old_tail_frames) < int(min_start_close_frames):
-        raise ValueError(
-            "max_old_tail_frames must be at least min_start_close_frames"
-        )
-    if not np.isfinite(float(bbox_ioa_min)) or not (
-        0.0 < float(bbox_ioa_min) <= 1.0
-    ):
+        raise ValueError("max_old_tail_frames must be at least min_start_close_frames")
+    if not np.isfinite(float(bbox_ioa_min)) or not (0.0 < float(bbox_ioa_min) <= 1.0):
         raise ValueError("bbox_ioa_min must be in (0, 1]")
-    if (
-        not np.isfinite(float(field_distance_max_m))
-        or float(field_distance_max_m) <= 0.0
-    ):
+    if not np.isfinite(float(field_distance_max_m)) or float(field_distance_max_m) <= 0.0:
         raise ValueError("field_distance_max_m must be finite and greater than 0")
 
     rows_by_track: Dict[int, Dict[int, Dict[str, Any]]] = defaultdict(dict)
@@ -356,10 +346,7 @@ def _trim_overlap_handoffs(
             return None
         ioa = _bbox_intersection_over_smaller(old_bbox, new_bbox)
         field_distance = float(
-            np.linalg.norm(
-                np.asarray(old_field, dtype=np.float32)
-                - np.asarray(new_field, dtype=np.float32)
-            )
+            np.linalg.norm(np.asarray(old_field, dtype=np.float32) - np.asarray(new_field, dtype=np.float32))
         )
         if ioa < float(bbox_ioa_min) or field_distance > float(field_distance_max_m):
             return None
@@ -432,14 +419,11 @@ def _trim_overlap_handoffs(
         if len(candidates_by_old[int(row["old_local_track_id"])]) == 1
         and len(candidates_by_new[int(row["new_local_track_id"])]) == 1
     ]
-    accepted_pairs = {
-        (int(row["old_local_track_id"]), int(row["new_local_track_id"])) for row in accepted
-    }
+    accepted_pairs = {(int(row["old_local_track_id"]), int(row["new_local_track_id"])) for row in accepted}
     ambiguous_candidate_count = sum(
         1
         for row in candidate_rows
-        if (int(row["old_local_track_id"]), int(row["new_local_track_id"]))
-        not in accepted_pairs
+        if (int(row["old_local_track_id"]), int(row["new_local_track_id"])) not in accepted_pairs
     )
 
     next_local_id = max(rows_by_track, default=-1) + 1
@@ -456,10 +440,7 @@ def _trim_overlap_handoffs(
         divergent_frames: set[int] = set()
         has_diverged = False
         for frame_index in sorted(frame for frame in old_rows if frame >= new_start):
-            is_close = (
-                _close_evidence(old_rows.get(frame_index), new_rows.get(frame_index))
-                is not None
-            )
+            is_close = _close_evidence(old_rows.get(frame_index), new_rows.get(frame_index)) is not None
             if is_close and not has_diverged:
                 duplicate_frames.add(int(frame_index))
             else:
@@ -480,16 +461,10 @@ def _trim_overlap_handoffs(
             for track in frame.get("tracks", []):
                 local_id = int(track.get("local_track_id", -1))
                 is_person = str(track.get("class_name", "")).lower() == "person"
-                if (
-                    is_person
-                    and frame_index in duplicate_frames_by_old.get(local_id, set())
-                ):
+                if is_person and frame_index in duplicate_frames_by_old.get(local_id, set()):
                     removed_by_old[local_id] += 1
                     continue
-                if (
-                    is_person
-                    and frame_index in divergent_frames_by_old.get(local_id, set())
-                ):
+                if is_person and frame_index in divergent_frames_by_old.get(local_id, set()):
                     track["local_track_id"] = int(split_tail_id_by_old[local_id])
                     reassigned_by_old[local_id] += 1
                 retained.append(track)
@@ -545,9 +520,7 @@ def _records_from_payload(
                 start_frame=min(aligned_frames),
                 end_frame=max(aligned_frames),
                 embedding=embedding,
-                field_xy_by_frame={
-                    int(fi) - int(start_frame): xy for fi, xy in field_xy.get(local_id, {}).items()
-                },
+                field_xy_by_frame={int(fi) - int(start_frame): xy for fi, xy in field_xy.get(local_id, {}).items()},
                 detection_count=len(rows),
             )
         )
@@ -761,6 +734,7 @@ def _count_unlinked_twins(
     interval inside longer tracks, while the run requirement avoids flagging
     two real players who only meet repeatedly.
     """
+
     def _positions(detections: Dict[str, Any], start_frame: int) -> Dict[int, List[Tuple[int, float, float]]]:
         out: Dict[int, List[Tuple[int, float, float]]] = {}
         for frame in detections.get("frames", []):
@@ -871,10 +845,12 @@ def _build_reid_track_map(
             right_positions = _cluster_field_positions(right_members)
             shared = sorted(set(left_positions) & set(right_positions))
             distances = [
-                float(np.hypot(
-                    left_positions[fi][0] - right_positions[fi][0],
-                    left_positions[fi][1] - right_positions[fi][1],
-                ))
+                float(
+                    np.hypot(
+                        left_positions[fi][0] - right_positions[fi][0],
+                        left_positions[fi][1] - right_positions[fi][1],
+                    )
+                )
                 for fi in shared
             ]
             match_count = len(shared)
@@ -984,19 +960,11 @@ def associate_global_tracks_reid(
                 handoff_overlap_trim[camera] = _trim_overlap_handoffs(
                     payload,
                     max_old_tail_frames=int(cfg["handoff_overlap_trim_max_old_tail_frames"]),
-                    min_old_history_frames=int(
-                        cfg["handoff_overlap_trim_min_old_history_frames"]
-                    ),
-                    min_new_continuation_frames=int(
-                        cfg["handoff_overlap_trim_min_new_continuation_frames"]
-                    ),
-                    min_start_close_frames=int(
-                        cfg["handoff_overlap_trim_min_start_close_frames"]
-                    ),
+                    min_old_history_frames=int(cfg["handoff_overlap_trim_min_old_history_frames"]),
+                    min_new_continuation_frames=int(cfg["handoff_overlap_trim_min_new_continuation_frames"]),
+                    min_start_close_frames=int(cfg["handoff_overlap_trim_min_start_close_frames"]),
                     bbox_ioa_min=float(cfg["handoff_overlap_trim_bbox_ioa_min"]),
-                    field_distance_max_m=float(
-                        cfg["handoff_overlap_trim_field_distance_max_m"]
-                    ),
+                    field_distance_max_m=float(cfg["handoff_overlap_trim_field_distance_max_m"]),
                 )
             if str(cfg["split_feature"]) == str(cfg["merge_feature"]):
                 reusable_features[camera] = _remap_features_after_split(payload, split_features)
@@ -1078,15 +1046,10 @@ def associate_global_tracks_reid(
             float(cost),
             pair_cost_by_members.get(member_pair, float("inf")),
         )
-    pairs = sorted(
-        (cost, member_pair[0], member_pair[1])
-        for member_pair, cost in pair_cost_by_members.items()
-    )
+    pairs = sorted((cost, member_pair[0], member_pair[1]) for member_pair, cost in pair_cost_by_members.items())
     # Only pairs that passed the goal-zone linker's dwell, appearance, and
     # co-occurrence rules are eligible for its relaxed 9 m keeper ceiling.
-    relaxed_goal_zone_member_pairs = {
-        (min(int(i), int(j)), max(int(i), int(j))) for _cost, i, j in goal_zone_pairs
-    }
+    relaxed_goal_zone_member_pairs = {(min(int(i), int(j)), max(int(i), int(j))) for _cost, i, j in goal_zone_pairs}
     merge_diagnostics: Dict[str, Any] = {}
     labels = _merge_clusters(
         records,
@@ -1094,12 +1057,8 @@ def associate_global_tracks_reid(
         same_camera_overlap_tolerance_frames=int(cfg["same_camera_overlap_tolerance_frames"]),
         cross_camera_distance_max_m=float(cfg["cluster_cross_camera_distance_max_m"]),
         cross_camera_min_cooccurrence_frames=int(cfg["cluster_cross_camera_min_cooccurrence_frames"]),
-        cross_camera_tail_bad_fraction_min=float(
-            cfg["cluster_cross_camera_tail_bad_fraction_min"]
-        ),
-        cross_camera_tail_min_consecutive_bad_frames=int(
-            cfg["cluster_cross_camera_tail_min_consecutive_bad_frames"]
-        ),
+        cross_camera_tail_bad_fraction_min=float(cfg["cluster_cross_camera_tail_bad_fraction_min"]),
+        cross_camera_tail_min_consecutive_bad_frames=int(cfg["cluster_cross_camera_tail_min_consecutive_bad_frames"]),
         relaxed_cross_camera_distance_max_m=float(cfg["goal_zone_link_field_distance_max_m"]),
         relaxed_cross_camera_member_pairs=relaxed_goal_zone_member_pairs,
         diagnostics=merge_diagnostics,
@@ -1163,12 +1122,8 @@ def associate_global_tracks_reid(
         "physics_rejected_pair_count": int(physics_rejected_pairs),
         "goal_zone_link_pair_count": int(len(goal_zone_pairs)),
         "geometry_link_pair_count": int(len(geometry_pairs)),
-        "cluster_consistency_rejected_pair_count": int(
-            merge_diagnostics.get("cross_camera_distance_rejections", 0)
-        ),
-        "cluster_consistency_tail_rejected_pair_count": int(
-            merge_diagnostics.get("cross_camera_tail_rejections", 0)
-        ),
+        "cluster_consistency_rejected_pair_count": int(merge_diagnostics.get("cross_camera_distance_rejections", 0)),
+        "cluster_consistency_tail_rejected_pair_count": int(merge_diagnostics.get("cross_camera_tail_rejections", 0)),
         "cluster_consistency_tail_only_rejected_candidate_count": int(
             merge_diagnostics.get("cross_camera_tail_only_rejections", 0)
         ),

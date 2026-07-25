@@ -11,7 +11,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from product_pipeline import brain_writer
 
-
 SOURCE_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -53,11 +52,7 @@ def _parse_frontmatter(text: str) -> dict[str, object]:
 def test_bootstrap_builds_expected_brain_pages(tmp_path: Path) -> None:
     repo_root = _copy_repo_fixtures(tmp_path)
     expected_decision_records = len(
-        [
-            path
-            for path in (SOURCE_REPO_ROOT / "brain" / "decisions").glob("*.md")
-            if path.name != "index.md"
-        ]
+        [path for path in (SOURCE_REPO_ROOT / "brain" / "decisions").glob("*.md") if path.name != "index.md"]
     )
 
     changed = brain_writer.bootstrap_brain(repo_root)

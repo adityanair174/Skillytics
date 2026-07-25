@@ -362,7 +362,9 @@ def _print_summary(summary: Dict[str, Any]) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Evaluate a BallTrackV2 GT workspace manifest and summarize miss windows.")
+    parser = argparse.ArgumentParser(
+        description="Evaluate a BallTrackV2 GT workspace manifest and summarize miss windows."
+    )
     parser.add_argument("--manifest-json", type=Path, required=True, help="GT pack manifest.json path.")
     parser.add_argument("--out-json", type=Path, default=None, help="Optional summary JSON output path.")
     return parser

@@ -134,8 +134,6 @@ def mine_hard_negatives(
     source_filter = _selected_sources(include_sources)
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    crops_dir = out_dir / "crops"
-    frames_dir = out_dir / "frames"
     records: List[HardNegativeRecord] = []
     coco_images: List[Dict[str, Any]] = []
     failures: List[Dict[str, Any]] = []
@@ -289,7 +287,9 @@ def mine_hard_negatives(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Mine BallTrackV2 false positives into hard-negative image assets.")
-    parser.add_argument("--manifest-json", type=Path, required=True, help="GT pack manifest with input_video/gt_json/coco_json.")
+    parser.add_argument(
+        "--manifest-json", type=Path, required=True, help="GT pack manifest with input_video/gt_json/coco_json."
+    )
     parser.add_argument("--out-dir", type=Path, required=True, help="Output hard-negative dataset directory.")
     parser.add_argument(
         "--visibility",

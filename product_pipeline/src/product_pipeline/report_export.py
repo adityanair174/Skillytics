@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
-
 REQUIRED_OUTPUTS = [
     "player_metrics.csv",
     "player_metrics.json",
@@ -37,9 +36,7 @@ def _build_field_positions_timeline(
     allowed_projection_qualities: Iterable[str] | None = None,
 ) -> Dict[str, Any]:
     allowed = (
-        {str(value) for value in allowed_projection_qualities}
-        if allowed_projection_qualities is not None
-        else None
+        {str(value) for value in allowed_projection_qualities} if allowed_projection_qualities is not None else None
     )
     frames_out: List[Dict[str, Any]] = []
     for frame in global_timeline.get("frames", []):
@@ -61,8 +58,12 @@ def _build_field_positions_timeline(
                     "x_m": float(xy[0]),
                     "y_m": float(xy[1]),
                     "score": float(track.get("score", 0.0)),
-                    "x_m_unclamped": float(track["field_xy_m_unclamped"][0]) if track.get("field_xy_m_unclamped") else None,
-                    "y_m_unclamped": float(track["field_xy_m_unclamped"][1]) if track.get("field_xy_m_unclamped") else None,
+                    "x_m_unclamped": float(track["field_xy_m_unclamped"][0])
+                    if track.get("field_xy_m_unclamped")
+                    else None,
+                    "y_m_unclamped": float(track["field_xy_m_unclamped"][1])
+                    if track.get("field_xy_m_unclamped")
+                    else None,
                     "projection_quality": quality,
                     "projection_support_score": track.get("projection_support_score"),
                     "inside_anchor_hull": track.get("inside_anchor_hull"),

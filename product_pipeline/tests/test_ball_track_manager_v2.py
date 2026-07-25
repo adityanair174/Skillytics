@@ -1,5 +1,4 @@
 import numpy as np
-
 from product_pipeline.ball_track_manager_v2 import (
     BallCandidate,
     BallTrackConfig,
@@ -384,7 +383,6 @@ def test_full_frame_reacquire_recovers_same_track_after_roi_failure():
 
 
 def test_cold_start_full_frame_probation_requires_second_confirmation():
-    base_roi = (0, 0, 150, 100)
     full_frame_roi = (0, 0, 300, 200)
     local_roi = (164, 64, 284, 184)
     detector = FakeDetector(
@@ -906,7 +904,6 @@ def test_continuity_gate_does_not_delay_normal_track_confirmation():
 
 
 def test_continuity_gate_rejects_teleport_after_confirmation():
-    global_roi = (0, 0, 300, 200)
     detector = FakeDetector({})
     manager = _manager(
         detector,
@@ -941,7 +938,6 @@ def test_continuity_gate_rejects_teleport_after_confirmation():
 
 
 def test_continuity_gate_low_score_resets_high_score_streak():
-    global_roi = (0, 0, 300, 200)
     detector = FakeDetector({})
     manager = _manager(
         detector,

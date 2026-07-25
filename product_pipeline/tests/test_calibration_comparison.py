@@ -5,7 +5,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
 from product_pipeline.calibration_comparison import build_parser, run_comparison
 
 

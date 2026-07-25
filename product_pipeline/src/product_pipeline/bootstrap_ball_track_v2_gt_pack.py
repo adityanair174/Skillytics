@@ -5,8 +5,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
-
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 DEFAULT_BENCHMARK_SET = "paired_benchmark_v2"
 
@@ -222,8 +221,7 @@ def clip_specs_for_benchmark(benchmark_set: str) -> List[ClipSpec]:
     if normalized == "validated_set_v1":
         return validated_set_v1_clip_specs()
     raise ValueError(
-        f"Unknown benchmark set '{benchmark_set}'. "
-        f"Expected one of: {', '.join(sorted(benchmark_set_names()))}"
+        f"Unknown benchmark set '{benchmark_set}'. Expected one of: {', '.join(sorted(benchmark_set_names()))}"
     )
 
 
@@ -280,8 +278,7 @@ def _top_no_ball_gaps(coco_json: Path, fps: float, top_k: int) -> List[Dict[str,
         return []
 
     image_id_to_frame = {
-        _safe_int(image.get("id"), -1): _safe_int(image.get("frame_index"), idx)
-        for idx, image in enumerate(images)
+        _safe_int(image.get("id"), -1): _safe_int(image.get("frame_index"), idx) for idx, image in enumerate(images)
     }
     frames_with_ball = {
         image_id_to_frame[_safe_int(ann.get("image_id"), -1)]
@@ -475,7 +472,9 @@ def bootstrap_gt_pack(
             focus_padding=focus_padding,
         )
         gt_path = gt_dir / f"{spec.clip_id}.gt.json"
-        resolved_input_video = Path(str(meta.get("input_video", ""))) if meta.get("input_video") else spec.input_video or Path("")
+        resolved_input_video = (
+            Path(str(meta.get("input_video", ""))) if meta.get("input_video") else spec.input_video or Path("")
+        )
         gt_payload = _build_gt_template(
             clip_id=spec.clip_id,
             label=spec.label,
@@ -538,7 +537,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--sample-every", type=int, default=30, help="Global sparse label sampling stride in frames.")
     parser.add_argument("--focus-sample-every", type=int, default=5, help="Sampling stride inside focus windows.")
     parser.add_argument("--focus-padding", type=int, default=10, help="Extra padding around focus windows in frames.")
-    parser.add_argument("--top-gap-count", type=int, default=3, help="Number of longest tracker no-ball gaps to seed as focus windows.")
+    parser.add_argument(
+        "--top-gap-count", type=int, default=3, help="Number of longest tracker no-ball gaps to seed as focus windows."
+    )
     parser.add_argument(
         "--run-dir",
         action="append",

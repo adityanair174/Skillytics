@@ -99,9 +99,7 @@ def summarize_run(meta_json: Path, coco_json: Path) -> Dict[str, Any]:
         if _safe_int(ann.get("image_id")) in image_id_to_frame_index and ann.get("source") == "prediction"
     }
 
-    ordered_frame_indices = [
-        _safe_int(im.get("frame_index"), _safe_int(im.get("id"), 0) - 1) for im in images
-    ]
+    ordered_frame_indices = [_safe_int(im.get("frame_index"), _safe_int(im.get("id"), 0) - 1) for im in images]
     present_flags = [frame_idx in present_frame_indices for frame_idx in ordered_frame_indices]
     detection_flags = [frame_idx in detection_frame_indices for frame_idx in ordered_frame_indices]
     prediction_flags = [frame_idx in prediction_frame_indices for frame_idx in ordered_frame_indices]
@@ -115,7 +113,9 @@ def summarize_run(meta_json: Path, coco_json: Path) -> Dict[str, Any]:
     search_mode_counts = Counter(str(ann.get("search_mode", "unknown")) for ann in anns)
     search_scope_counts = Counter(str(ann.get("search_scope", "unknown")) for ann in anns)
     source_counts = Counter(str(ann.get("source", "unknown")) for ann in anns)
-    track_lengths = Counter(_safe_int(ann.get("track_id"), -1) for ann in anns if _safe_int(ann.get("track_id"), -1) >= 0)
+    track_lengths = Counter(
+        _safe_int(ann.get("track_id"), -1) for ann in anns if _safe_int(ann.get("track_id"), -1) >= 0
+    )
     scores = [_safe_float(ann.get("score"), 0.0) for ann in anns]
 
     fps = _safe_float(meta.get("fps"), 30.0)
@@ -136,7 +136,9 @@ def summarize_run(meta_json: Path, coco_json: Path) -> Dict[str, Any]:
             "coverage_ratio": float(frames_with_ball / frame_count) if frame_count else 0.0,
             "detection_ratio": float(frames_with_detection / frame_count) if frame_count else 0.0,
             "prediction_ratio": float(frames_with_prediction / frame_count) if frame_count else 0.0,
-            "prediction_share_of_ball_frames": float(frames_with_prediction / frames_with_ball) if frames_with_ball else 0.0,
+            "prediction_share_of_ball_frames": float(frames_with_prediction / frames_with_ball)
+            if frames_with_ball
+            else 0.0,
         },
         "gap_metrics": {
             "longest_ball_streak_frames": int(max(ball_streaks) if ball_streaks else 0),
@@ -253,23 +255,21 @@ def _print_summary(summary: Dict[str, Any]) -> None:
 def _print_delta(delta: Dict[str, Any]) -> None:
     print("== BallTrackV2 Delta ==")
     for metric_key, payload in delta["metrics"].items():
-        print(
-            f"{metric_key}: {payload['baseline']:.4f} -> {payload['candidate']:.4f} "
-            f"({payload['delta']:+.4f})"
-        )
+        print(f"{metric_key}: {payload['baseline']:.4f} -> {payload['candidate']:.4f} ({payload['delta']:+.4f})")
     for key, payload in delta["manager_stats"].items():
-        print(
-            f"manager_stats.{key}: {payload['baseline']:.0f} -> {payload['candidate']:.0f} "
-            f"({payload['delta']:+.0f})"
-        )
+        print(f"manager_stats.{key}: {payload['baseline']:.0f} -> {payload['candidate']:.0f} ({payload['delta']:+.0f})")
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Benchmark BallTrackManagerV2 outputs from saved meta/coco JSONs.")
     parser.add_argument("--meta-json", type=Path, required=True, help="Candidate detections_meta_*.json path.")
     parser.add_argument("--coco-json", type=Path, required=True, help="Candidate detections_coco_*.json path.")
-    parser.add_argument("--baseline-meta-json", type=Path, default=None, help="Optional baseline detections_meta_*.json path.")
-    parser.add_argument("--baseline-coco-json", type=Path, default=None, help="Optional baseline detections_coco_*.json path.")
+    parser.add_argument(
+        "--baseline-meta-json", type=Path, default=None, help="Optional baseline detections_meta_*.json path."
+    )
+    parser.add_argument(
+        "--baseline-coco-json", type=Path, default=None, help="Optional baseline detections_coco_*.json path."
+    )
     parser.add_argument("--out-json", type=Path, default=None, help="Optional report output path.")
     return parser
 

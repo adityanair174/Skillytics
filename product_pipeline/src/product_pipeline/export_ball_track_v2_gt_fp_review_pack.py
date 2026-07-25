@@ -20,11 +20,11 @@ Usage:
       -m product_pipeline.export_ball_track_v2_gt_fp_review_pack \
       --out-dir data_output/ball_track_v2_gt/paired_benchmark_v2/fp_review_pack
 """
+
 from __future__ import annotations
 
 import argparse
 import json
-from collections import defaultdict
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -93,8 +93,7 @@ def _compose_review_image(frame: np.ndarray, bbox_xywh: List[float], banner: str
     crop = frame[y0:y1, x0:x1].copy()
     if crop.size:
         # redraw box in crop coords
-        cv2.rectangle(crop, (int(x - x0), int(y - y0)),
-                      (int(x + bw - x0), int(y + bh - y0)), (0, 0, 255), 1)
+        cv2.rectangle(crop, (int(x - x0), int(y - y0)), (int(x + bw - x0), int(y + bh - y0)), (0, 0, 255), 1)
         crop = cv2.resize(crop, (360, 360), interpolation=cv2.INTER_NEAREST)
     else:
         crop = np.zeros((360, 360, 3), dtype=np.uint8)
@@ -124,13 +123,11 @@ def export(out_dir: Path, min_score: float, include_predictions: bool) -> dict:
         coco = _resolve_coco(clip)
         video = VIDEO_ROOT / f"{clip}.mp4"
         if coco is None or not video.exists():
-            per_clip_summary[clip] = {"status": "skipped",
-                                      "reason": "no_coco" if coco is None else "no_video"}
+            per_clip_summary[clip] = {"status": "skipped", "reason": "no_coco" if coco is None else "no_video"}
             continue
         coco_path, tag = coco
         gt = json.loads(gt_path.read_text())
-        nonvis = {int(f["frame_index"]): f["visibility"]
-                  for f in gt["frames"] if f.get("visibility") in NON_VISIBLE}
+        nonvis = {int(f["frame_index"]): f["visibility"] for f in gt["frames"] if f.get("visibility") in NON_VISIBLE}
         dets = _load_detections_by_frame(coco_path, include_predictions)
 
         suspects = []
@@ -149,13 +146,19 @@ def export(out_dir: Path, min_score: float, include_predictions: bool) -> dict:
                 cap.set(cv2.CAP_PROP_POS_FRAMES, fi)
                 ok, frame = cap.read()
                 score = float(ann.get("score", 0.0))
-                row = {"clip": clip, "frame_index": fi, "gt_label": label,
-                       "det_score": score, "bbox_xywh": ann["bbox"],
-                       "source": ann.get("source"), "coco_tag": tag}
+                row = {
+                    "clip": clip,
+                    "frame_index": fi,
+                    "gt_label": label,
+                    "det_score": score,
+                    "bbox_xywh": ann["bbox"],
+                    "source": ann.get("source"),
+                    "coco_tag": tag,
+                }
                 if ok and frame is not None:
                     banner = f"{clip} f{fi} GT={label} score={score:.3f} src={ann.get('source')}  -> is there really a ball in the box?"
                     img = _compose_review_image(frame, ann["bbox"], banner)
-                    fname = f"fp_{fi:06d}_s{int(score*1000):03d}.jpg"
+                    fname = f"fp_{fi:06d}_s{int(score * 1000):03d}.jpg"
                     cv2.imwrite(str(clip_dir / fname), img)
                     row["image"] = str((clip_dir / fname).relative_to(REPO_ROOT))
                     rendered += 1
@@ -182,34 +185,46 @@ def export(out_dir: Path, min_score: float, include_predictions: bool) -> dict:
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
     # Markdown index
-    lines = ["# Ball GT false-positive review pack", "",
-             f"Suspect frames (GT=non-visible but detector fired, score>={min_score}): **{len(all_rows)}**",
-             "", "These are frames where a high-recall config detected a confident ball but GT",
-             "says occluded/out_of_frame. Eyeball each crop: if a real ball is in the red box,",
-             "the GT is mislabeled — flip it to `visible` in the labeler.", "",
-             "## Per-clip", "", "| clip | coco | non-visible GT | suspects |",
-             "|---|---|---|---|"]
+    lines = [
+        "# Ball GT false-positive review pack",
+        "",
+        f"Suspect frames (GT=non-visible but detector fired, score>={min_score}): **{len(all_rows)}**",
+        "",
+        "These are frames where a high-recall config detected a confident ball but GT",
+        "says occluded/out_of_frame. Eyeball each crop: if a real ball is in the red box,",
+        "the GT is mislabeled — flip it to `visible` in the labeler.",
+        "",
+        "## Per-clip",
+        "",
+        "| clip | coco | non-visible GT | suspects |",
+        "|---|---|---|---|",
+    ]
     for clip, s in sorted(per_clip_summary.items()):
         if s.get("status") == "ok":
             lines.append(f"| {clip} | {s['coco_tag']} | {s['nonvis_gt_frames']} | {s['suspect_frames']} |")
         else:
-            lines.append(f"| {clip} | _{s.get('reason','skipped')}_ | - | - |")
+            lines.append(f"| {clip} | _{s.get('reason', 'skipped')}_ | - | - |")
     lines += ["", "## Top suspects (highest detector score = most likely real ball)", ""]
     for r in all_rows[:40]:
-        lines.append(f"- `{r['clip']}` f{r['frame_index']} GT={r['gt_label']} "
-                     f"score={r['det_score']:.3f} src={r.get('source')}  → {r.get('image','(no render)')}")
+        lines.append(
+            f"- `{r['clip']}` f{r['frame_index']} GT={r['gt_label']} "
+            f"score={r['det_score']:.3f} src={r.get('source')}  → {r.get('image', '(no render)')}"
+        )
     (out_dir / "index.md").write_text("\n".join(lines))
     return manifest
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Export GT false-positive (likely mislabel) review pack.")
-    p.add_argument("--out-dir", type=Path,
-                   default=REPO_ROOT / "data_output/ball_track_v2_gt/paired_benchmark_v2/fp_review_pack")
-    p.add_argument("--min-score", type=float, default=0.30,
-                   help="Only review detector hits at/above this score.")
-    p.add_argument("--include-predictions", action="store_true",
-                   help="Also include coasted prediction frames (default: detections only).")
+    p.add_argument(
+        "--out-dir", type=Path, default=REPO_ROOT / "data_output/ball_track_v2_gt/paired_benchmark_v2/fp_review_pack"
+    )
+    p.add_argument("--min-score", type=float, default=0.30, help="Only review detector hits at/above this score.")
+    p.add_argument(
+        "--include-predictions",
+        action="store_true",
+        help="Also include coasted prediction frames (default: detections only).",
+    )
     return p
 
 
@@ -219,7 +234,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     print(f"Suspect frames: {manifest['total_suspect_frames']}  -> {args.out_dir}")
     for clip, s in sorted(manifest["per_clip"].items()):
         if s.get("status") == "ok":
-            print(f"  {clip:<22} coco={s['coco_tag']:<18} nonvis_gt={s['nonvis_gt_frames']:<4} suspects={s['suspect_frames']}")
+            print(
+                f"  {clip:<22} coco={s['coco_tag']:<18} nonvis_gt={s['nonvis_gt_frames']:<4} suspects={s['suspect_frames']}"
+            )
         else:
             print(f"  {clip:<22} SKIPPED ({s.get('reason')})")
     print(f"\nReview index: {args.out_dir / 'index.md'}")

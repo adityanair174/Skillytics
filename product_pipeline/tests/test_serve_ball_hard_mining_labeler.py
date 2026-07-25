@@ -3,7 +3,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
 from product_pipeline.serve_ball_hard_mining_labeler import BallLabelStore
 
 
@@ -20,9 +19,7 @@ def _manifest(tmp_path: Path) -> Path:
     ]:
         img_path = tmp_path / f"{clip}_f{fi:06d}.jpg"
         _img(img_path)
-        frames.append(
-            {"clip_id": clip, "frame_index": fi, "mining_role": role, "image_path": str(img_path)}
-        )
+        frames.append({"clip_id": clip, "frame_index": fi, "mining_role": role, "image_path": str(img_path)})
     manifest = tmp_path / "hard_mining_manifest.json"
     manifest.write_text(json.dumps({"frames": frames}), encoding="utf-8")
     return manifest

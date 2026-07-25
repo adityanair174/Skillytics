@@ -3,9 +3,8 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import pytest
-
 import product_pipeline.run_ball_track_v2 as run_ball_track_v2_module
+import pytest
 from product_pipeline.ball_track_manager_v2 import RoiDetection
 from product_pipeline.run_ball_track_v2 import build_parser, load_ball_track_config
 
@@ -137,11 +136,7 @@ def test_run_respects_start_frame_and_max_frames(tmp_path, monkeypatch):
 
 
 def test_load_finer_tiling_4k_config_json():
-    config_path = (
-        Path(__file__).resolve().parents[1]
-        / "configs"
-        / "ball_track_v2.hybrid_moderate.finer_tiling_4k.json"
-    )
+    config_path = Path(__file__).resolve().parents[1] / "configs" / "ball_track_v2.hybrid_moderate.finer_tiling_4k.json"
     config = load_ball_track_config(config_json=config_path)
 
     assert config.tile_rows == 4
@@ -154,9 +149,7 @@ def test_load_finer_tiling_4k_config_json():
 
 def test_load_finer_tiling_4x8_config_json():
     config_path = (
-        Path(__file__).resolve().parents[1]
-        / "configs"
-        / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.json"
+        Path(__file__).resolve().parents[1] / "configs" / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.json"
     )
     config = load_ball_track_config(config_json=config_path)
 

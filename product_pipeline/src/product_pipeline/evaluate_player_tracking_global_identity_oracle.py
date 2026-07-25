@@ -94,9 +94,7 @@ def _collect_matches(
             predictions, _ignored = _filter_ignored_predictions(
                 predictions,
                 list(frame.get("ignore_regions_xyxy", [])),
-                ignore_overlap_threshold=float(
-                    clip.get("ignore_overlap_threshold", ignore_overlap_threshold)
-                ),
+                ignore_overlap_threshold=float(clip.get("ignore_overlap_threshold", ignore_overlap_threshold)),
             )
             matches, _missed, _false_positives = _match_frame(
                 visible_players,
@@ -146,9 +144,7 @@ def _oracle_assignment(
             continue
         track_gt_counts[(str(match["clip_id"]), local_track_id)][str(match["gt_id"])] += 1
 
-    dominant_gt_ids = {
-        counts.most_common(1)[0][0] for counts in track_gt_counts.values() if counts
-    }
+    dominant_gt_ids = {counts.most_common(1)[0][0] for counts in track_gt_counts.values() if counts}
     gt_to_oracle = {gt_id: index + 1 for index, gt_id in enumerate(sorted(dominant_gt_ids))}
     return track_gt_counts, gt_to_oracle
 
@@ -344,10 +340,7 @@ def _print_summary(summary: Dict[str, Any]) -> None:
         f"local_tracks={summary['local_track_count']} "
         f"oracle_players={summary['oracle_global_id_count']}"
     )
-    print(
-        f"baseline_idf1={interp['baseline_global_idf1']:.3f} -> "
-        f"oracle_idf1={interp['oracle_global_idf1']:.3f}"
-    )
+    print(f"baseline_idf1={interp['baseline_global_idf1']:.3f} -> oracle_idf1={interp['oracle_global_idf1']:.3f}")
     print(
         f"association_headroom_idf1={interp['association_headroom_idf1']:.3f} "
         f"tracker_floor_idf1_gap={interp['tracker_floor_idf1_gap']:.3f}"
@@ -396,9 +389,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         top_impure_tracks=int(args.top_impure_tracks),
     )
     _print_summary(summary)
-    out_json = args.out_json or args.manifest_json.with_name(
-        "player_tracking_global_identity_oracle_summary.json"
-    )
+    out_json = args.out_json or args.manifest_json.with_name("player_tracking_global_identity_oracle_summary.json")
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(f"Saved summary: {out_json}")

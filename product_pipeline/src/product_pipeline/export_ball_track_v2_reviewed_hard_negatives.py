@@ -34,6 +34,7 @@ Usage:
       -m product_pipeline.export_ball_track_v2_reviewed_hard_negatives \
       --out-dir data/finetune/cam1_open_ground_v1/reviewed/fp_review_hardneg_2026_07_02
 """
+
 from __future__ import annotations
 
 import argparse
@@ -50,9 +51,7 @@ from product_pipeline.ball_static_object_filter import (
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_REVIEW_PACK = REPO_ROOT / "data_output/ball_track_v2_gt/paired_benchmark_v2/fp_review_pack"
-DEFAULT_RUNS_ROOT = (
-    REPO_ROOT / "data_output/ball_track_v2_runs/paired_benchmark_v2_phase2g_finer_tiling_4x8_exit_gate"
-)
+DEFAULT_RUNS_ROOT = REPO_ROOT / "data_output/ball_track_v2_runs/paired_benchmark_v2_phase2g_finer_tiling_4x8_exit_gate"
 DEFAULT_COCO_TAG = "finer_tiling_4x8_phase2g_exit_gate"
 DEFAULT_VIDEO_ROOT = Path.home() / "Desktop/Footy-videos-Adi/test_videos/paired_benchmark_v2"
 
@@ -140,9 +139,7 @@ def export(
         # rest, so for training-data safety every static-ish object must be
         # human-classified before its frames can be zero-annotation negatives.
         points = [(*_center(a["bbox"]), id_to_frame[a["image_id"]]) for a in annotations]
-        static_idx, clusters = find_static_point_indices(
-            points, StaticObjectFilterConfig(min_frame_span_fraction=0.0)
-        )
+        static_idx, clusters = find_static_point_indices(points, StaticObjectFilterConfig(min_frame_span_fraction=0.0))
         confirmed_centers: List[Tuple[float, float]] = list(sideline_locs.get(clip, []))
         not_ball_centers: List[Tuple[float, float]] = []
         for entry in static_classifications:
@@ -222,8 +219,7 @@ def export(
                     if not (obj["first_frame"] <= frame_index <= obj["last_frame"]):
                         continue
                     det = next(
-                        (a for a in frame_dets
-                         if _near(_center(a["bbox"]), obj["center"], CONFIRMED_BALL_MATCH_PX)),
+                        (a for a in frame_dets if _near(_center(a["bbox"]), obj["center"], CONFIRMED_BALL_MATCH_PX)),
                         None,
                     )
                     if det is not None:
@@ -231,9 +227,7 @@ def export(
                     else:
                         cx_o, cy_o = obj["center"]
                         bw, bh = obj["bbox_wh"]
-                        positives.append(
-                            {"bbox": [cx_o - bw / 2, cy_o - bh / 2, bw, bh], "synthesized": True}
-                        )
+                        positives.append({"bbox": [cx_o - bw / 2, cy_o - bh / 2, bw, bh], "synthesized": True})
                 has_unresolved = any(
                     any(_near(_center(a["bbox"]), c, CONFIRMED_BALL_MATCH_PX) for c in unresolved_centers)
                     for a in frame_dets
@@ -314,17 +308,12 @@ def export(
                     crop = cv2.resize(crop, (360, 360), interpolation=cv2.INTER_NEAREST)
                     cv2.rectangle(crop, (168, 168), (192, 192), (0, 0, 255), 1)
                     cv2.imwrite(
-                        str(
-                            unresolved_dir
-                            / f"{clip}_x{int(cx)}_y{int(cy)}_f{int(cluster['median_frame'])}.jpg"
-                        ),
+                        str(unresolved_dir / f"{clip}_x{int(cx)}_y{int(cy)}_f{int(cluster['median_frame'])}.jpg"),
                         crop,
                     )
             cap.release()
 
-    (out_dir / "hard_negatives.jsonl").write_text(
-        "\n".join(json.dumps(r, sort_keys=True) for r in records) + "\n"
-    )
+    (out_dir / "hard_negatives.jsonl").write_text("\n".join(json.dumps(r, sort_keys=True) for r in records) + "\n")
     (out_dir / "hard_negative_coco.json").write_text(
         json.dumps(
             {

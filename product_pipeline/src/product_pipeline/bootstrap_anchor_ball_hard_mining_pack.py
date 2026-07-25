@@ -11,7 +11,6 @@ import cv2
 from product_pipeline.evaluate_ball_track_v2_gt import _load_tracker_frames
 from product_pipeline.export_ball_track_v2_gt_frames import _load_gt_payload, _open_video, _read_frame
 
-
 DEFAULT_CLIPS = ("anchor_jan19_cam0", "anchor_jan19_cam1")
 ROLE_PRIORITY = {"core_miss": 3, "visible_context": 2, "hard_negative": 1}
 
@@ -110,9 +109,7 @@ def _selected_rows_for_window(
     core_rows = [row for row in rows if str(row.get("role", "")) == "core_miss"]
     visible_context_rows = [row for row in rows if str(row.get("role", "")) == "context"]
     core_center = (
-        sum(_safe_int(row.get("frame_index"), 0) for row in core_rows) / float(len(core_rows))
-        if core_rows
-        else 0.0
+        sum(_safe_int(row.get("frame_index"), 0) for row in core_rows) / float(len(core_rows)) if core_rows else 0.0
     )
 
     selected: List[Tuple[Dict[str, Any], str, str, bool]] = []
@@ -419,14 +416,14 @@ def bootstrap_anchor_ball_hard_mining_pack(
 This workspace is the targeted January 19 anchor-pair hard-example pack for the tiny far-side visible-ball failure family.
 
 Counts:
-- images: `{summary_counts['image_count']}`
-- positives: `{summary_counts['positive_count']}`
-- negatives: `{summary_counts['negative_count']}`
-- core misses: `{summary_counts['core_miss_count']}`
-- visible context: `{summary_counts['visible_context_count']}`
-- hard negatives: `{summary_counts['hard_negative_count']}`
-- annotation-required positives: `{summary_counts['annotation_required_count']}`
-- tracker seed boxes available: `{summary_counts['seed_annotation_count']}`
+- images: `{summary_counts["image_count"]}`
+- positives: `{summary_counts["positive_count"]}`
+- negatives: `{summary_counts["negative_count"]}`
+- core misses: `{summary_counts["core_miss_count"]}`
+- visible context: `{summary_counts["visible_context_count"]}`
+- hard negatives: `{summary_counts["hard_negative_count"]}`
+- annotation-required positives: `{summary_counts["annotation_required_count"]}`
+- tracker seed boxes available: `{summary_counts["seed_annotation_count"]}`
 
 Files:
 - `annotations_seed.coco.json`: seed boxes where the tracker already had a candidate

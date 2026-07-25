@@ -138,11 +138,7 @@ def _collect_matches(
                     prediction_id_field=prediction_id_field,
                 )
                 gt_player = next(
-                    (
-                        player
-                        for player in gt_players
-                        if str(player.get("gt_id")) == str(match["gt_id"])
-                    ),
+                    (player for player in gt_players if str(player.get("gt_id")) == str(match["gt_id"])),
                     None,
                 )
                 observations.append(

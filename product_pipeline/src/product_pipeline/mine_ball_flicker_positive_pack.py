@@ -24,6 +24,7 @@ Usage:
       -m product_pipeline.mine_ball_flicker_positive_pack \
       --out-dir data_output/ball_track_v2_gt/paired_benchmark_v2/flicker_positive_pack
 """
+
 from __future__ import annotations
 
 import argparse
@@ -74,13 +75,13 @@ def mine(runs_root: Path, tag: str, gt_dir: Path, video_root: Path, out_dir: Pat
         if not coco_path.exists() or not video_path.exists():
             per_clip[clip] = {"status": 0}
             continue
-        gt = {int(f["frame_index"]): f["visibility"]
-              for f in json.loads(gt_path.read_text())["frames"]}
+        gt = {int(f["frame_index"]): f["visibility"] for f in json.loads(gt_path.read_text())["frames"]}
         dets = _best_det_by_frame(json.loads(coco_path.read_text()))
         det_frames = sorted(dets)
 
         candidates: List[Tuple[int, List[float], float]] = []
         import bisect
+
         for f in sorted(k for k, v in gt.items() if v == "visible"):
             if f in dets:
                 continue
@@ -103,14 +104,19 @@ def mine(runs_root: Path, tag: str, gt_dir: Path, video_root: Path, out_dir: Pat
             for f, bbox, rel in candidates:
                 cap.set(cv2.CAP_PROP_POS_FRAMES, f)
                 ok, frame = cap.read()
-                row = {"clip": clip, "frame_index": f, "gt_label": "visible",
-                       "det_score": round(rel, 3), "bbox_xywh": [round(v, 1) for v in bbox],
-                       "source": "flicker_interpolation", "coco_tag": tag}
+                row = {
+                    "clip": clip,
+                    "frame_index": f,
+                    "gt_label": "visible",
+                    "det_score": round(rel, 3),
+                    "bbox_xywh": [round(v, 1) for v in bbox],
+                    "source": "flicker_interpolation",
+                    "coco_tag": tag,
+                }
                 if ok and frame is not None:
-                    banner = (f"{clip} f{f} FLICKER MISS  interp-reliability={rel:.2f}"
-                              f"  -> is the box on the ball?")
+                    banner = f"{clip} f{f} FLICKER MISS  interp-reliability={rel:.2f}  -> is the box on the ball?"
                     img = _compose_review_image(frame, bbox, banner)
-                    fname = f"flicker_{f:06d}_r{int(rel*100):02d}.jpg"
+                    fname = f"flicker_{f:06d}_r{int(rel * 100):02d}.jpg"
                     cv2.imwrite(str(clip_dir / fname), img)
                     row["image"] = str((clip_dir / fname).relative_to(REPO_ROOT))
                     rendered += 1

@@ -23,16 +23,8 @@ def _load_global_track_map(path: Path) -> List[Dict[str, Any]]:
         {
             **row,
             "global_player_id": int(row["global_player_id"]),
-            "left_track_id": (
-                int(row["left_track_id"])
-                if row.get("left_track_id") not in {"", None}
-                else None
-            ),
-            "right_track_id": (
-                int(row["right_track_id"])
-                if row.get("right_track_id") not in {"", None}
-                else None
-            ),
+            "left_track_id": (int(row["left_track_id"]) if row.get("left_track_id") not in {"", None} else None),
+            "right_track_id": (int(row["right_track_id"]) if row.get("right_track_id") not in {"", None} else None),
         }
         for row in rows
     ]
@@ -49,7 +41,7 @@ def _resize_with_padding(image: np.ndarray, width: int, height: int) -> np.ndarr
     canvas = np.full((height, width, 3), 18, dtype=np.uint8)
     y1 = max(0, (height - target_h) // 2)
     x1 = max(0, (width - target_w) // 2)
-    canvas[y1:y1 + target_h, x1:x1 + target_w] = resized
+    canvas[y1 : y1 + target_h, x1 : x1 + target_w] = resized
     return canvas
 
 
@@ -107,7 +99,9 @@ def build_seed_contact_sheet(run_dir: Path, out_dir: Path, thumb_width: int = 96
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Create a team seed contact sheet from an existing run output.")
-    parser.add_argument("--run", type=Path, required=True, help="Pipeline output directory with detections and global_track_map.")
+    parser.add_argument(
+        "--run", type=Path, required=True, help="Pipeline output directory with detections and global_track_map."
+    )
     parser.add_argument("--out", type=Path, required=True, help="Directory where the contact sheet should be written.")
     args = parser.parse_args(argv)
 

@@ -14,10 +14,11 @@ detection space match. The solved homography is written into the native YAML as
 exact synthetic point correspondences, which ``run_game``'s ``findHomography``
 recovers losslessly.
 """
+
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field as dc_field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -44,16 +45,36 @@ def field_landmarks(field: FieldSpec) -> List[Dict[str, Any]]:
     L, W = field.length_m, field.width_m
     cy = W / 2.0
     return [
-        {"name": "corner_0_0", "L": 0.0, "W": 0.0, "label": f"Corner (0, 0)"},
+        {"name": "corner_0_0", "L": 0.0, "W": 0.0, "label": "Corner (0, 0)"},
         {"name": "corner_L_0", "L": L, "W": 0.0, "label": f"Corner ({L:g}, 0)"},
         {"name": "corner_0_W", "L": 0.0, "W": W, "label": f"Corner (0, {W:g})"},
         {"name": "corner_L_W", "L": L, "W": W, "label": f"Corner ({L:g}, {W:g})"},
-        {"name": "halfway_top", "L": L / 2, "W": 0.0, "label": f"Halfway × touchline ({L/2:g}, 0)"},
-        {"name": "halfway_bot", "L": L / 2, "W": W, "label": f"Halfway × touchline ({L/2:g}, {W:g})"},
-        {"name": "lgoal_near", "L": 0.0, "W": cy - field.half_goal, "label": f"LEFT goal post base (0, {cy - field.half_goal:g})"},
-        {"name": "lgoal_far", "L": 0.0, "W": cy + field.half_goal, "label": f"LEFT goal post base (0, {cy + field.half_goal:g})"},
-        {"name": "rgoal_near", "L": L, "W": cy - field.half_goal, "label": f"RIGHT goal post base ({L:g}, {cy - field.half_goal:g})"},
-        {"name": "rgoal_far", "L": L, "W": cy + field.half_goal, "label": f"RIGHT goal post base ({L:g}, {cy + field.half_goal:g})"},
+        {"name": "halfway_top", "L": L / 2, "W": 0.0, "label": f"Halfway × touchline ({L / 2:g}, 0)"},
+        {"name": "halfway_bot", "L": L / 2, "W": W, "label": f"Halfway × touchline ({L / 2:g}, {W:g})"},
+        {
+            "name": "lgoal_near",
+            "L": 0.0,
+            "W": cy - field.half_goal,
+            "label": f"LEFT goal post base (0, {cy - field.half_goal:g})",
+        },
+        {
+            "name": "lgoal_far",
+            "L": 0.0,
+            "W": cy + field.half_goal,
+            "label": f"LEFT goal post base (0, {cy + field.half_goal:g})",
+        },
+        {
+            "name": "rgoal_near",
+            "L": L,
+            "W": cy - field.half_goal,
+            "label": f"RIGHT goal post base ({L:g}, {cy - field.half_goal:g})",
+        },
+        {
+            "name": "rgoal_far",
+            "L": L,
+            "W": cy + field.half_goal,
+            "label": f"RIGHT goal post base ({L:g}, {cy + field.half_goal:g})",
+        },
     ]
 
 
@@ -84,22 +105,33 @@ def _fit_line(pts: np.ndarray) -> np.ndarray:
 
 
 def _point_rows(T_w, T_i, Xw, Yw, u, v):
-    Xn = T_w @ np.array([Xw, Yw, 1.0]); Xn /= Xn[2]
-    xn = T_i @ np.array([u, v, 1.0]); xn /= xn[2]
+    Xn = T_w @ np.array([Xw, Yw, 1.0])
+    Xn /= Xn[2]
+    xn = T_i @ np.array([u, v, 1.0])
+    xn /= xn[2]
     Xw_, Yw_, u_, v_ = Xn[0], Xn[1], xn[0], xn[1]
-    return [[0, 0, 0, -Xw_, -Yw_, -1, v_ * Xw_, v_ * Yw_, v_],
-            [Xw_, Yw_, 1, 0, 0, 0, -u_ * Xw_, -u_ * Yw_, -u_]]
+    return [[0, 0, 0, -Xw_, -Yw_, -1, v_ * Xw_, v_ * Yw_, v_], [Xw_, Yw_, 1, 0, 0, 0, -u_ * Xw_, -u_ * Yw_, -u_]]
 
 
 def _line_rows(Ti_w, Ti_i, world_line, img_line):
     m = Ti_w.T @ np.asarray(world_line, float)
-    l = Ti_i.T @ np.asarray(img_line, float)
-    a, b, c = l; p, q, r = m
-    row1 = [0.0] * 9; row2 = [0.0] * 9
-    row1[1] += r * a; row1[4] += r * b; row1[7] += r * c
-    row1[2] += -q * a; row1[5] += -q * b; row1[8] += -q * c
-    row2[2] += p * a; row2[5] += p * b; row2[8] += p * c
-    row2[0] += -r * a; row2[3] += -r * b; row2[6] += -r * c
+    image_line = Ti_i.T @ np.asarray(img_line, float)
+    a, b, c = image_line
+    p, q, r = m
+    row1 = [0.0] * 9
+    row2 = [0.0] * 9
+    row1[1] += r * a
+    row1[4] += r * b
+    row1[7] += r * c
+    row1[2] += -q * a
+    row1[5] += -q * b
+    row1[8] += -q * c
+    row2[2] += p * a
+    row2[5] += p * b
+    row2[8] += p * c
+    row2[0] += -r * a
+    row2[3] += -r * b
+    row2[6] += -r * c
     return [row1, row2]
 
 
@@ -142,16 +174,20 @@ def solve_camera(cam_clicks: List[Dict[str, Any]], cam_intr: Dict[str, Any], fie
         A += _line_rows(Ti_w, Ti_i, wl, il)
 
     if len(A) < 8:
-        raise ValueError(f"Not enough constraints (need >=4 points or >=2 line groups); got {len(full)} full pts, {len(line_fits)} lines")
+        raise ValueError(
+            f"Not enough constraints (need >=4 points or >=2 line groups); got {len(full)} full pts, {len(line_fits)} lines"
+        )
 
     _, _, vt = np.linalg.svd(np.array(A))
     H = Ti_i @ vt[-1].reshape(3, 3) @ T_w
     H /= H[2, 2]
-    Hi = np.linalg.inv(H); Hi /= Hi[2, 2]
+    Hi = np.linalg.inv(H)
+    Hi /= Hi[2, 2]
 
     errs = []
     for (Lv, Wv, _, _), (u, v) in zip(full, full_und):
-        p = Hi @ np.array([u, v, 1.0]); p = p[:2] / p[2]
+        p = Hi @ np.array([u, v, 1.0])
+        p = p[:2] / p[2]
         errs.append(float(np.hypot(p[0] - Lv, p[1] - Wv)))
     audit = {
         "full_points": len(full),
@@ -165,8 +201,7 @@ def solve_camera(cam_clicks: List[Dict[str, Any]], cam_intr: Dict[str, Any], fie
 
 def _bridge_field_points(field: FieldSpec) -> List[Tuple[float, float]]:
     L, W = field.length_m, field.width_m
-    fr = [(0.13, 0.18), (0.86, 0.18), (0.86, 0.79), (0.13, 0.79),
-          (0.5, 0.5), (0.5, 0.18), (0.24, 0.65), (0.75, 0.65)]
+    fr = [(0.13, 0.18), (0.86, 0.18), (0.86, 0.79), (0.13, 0.79), (0.5, 0.5), (0.5, 0.18), (0.24, 0.65), (0.75, 0.65)]
     return [(round(fx * L, 3), round(fy * W, 3)) for fx, fy in fr]
 
 
@@ -199,7 +234,8 @@ def build_calibration_payload(
         audit_by_cam[cam] = audit
         img_pts = []
         for Lv, Wv in bridge_fp:
-            p = H @ np.array([Lv, Wv, 1.0]); p = p[:2] / p[2]
+            p = H @ np.array([Lv, Wv, 1.0])
+            p = p[:2] / p[2]
             img_pts.append([round(float(p[0]), 2), round(float(p[1]), 2)])
         size = cam_intr.get("image_size_px", {"width_px": 1920, "height_px": 1080})
         payload[cam_key] = {

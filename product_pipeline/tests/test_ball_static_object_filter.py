@@ -135,9 +135,12 @@ def test_cli_writes_filtered_output_and_report(tmp_path):
 
     rc = main(
         [
-            "--coco-json", str(in_path),
-            "--out-json", str(out_path),
-            "--report-json", str(report_path),
+            "--coco-json",
+            str(in_path),
+            "--out-json",
+            str(out_path),
+            "--report-json",
+            str(report_path),
         ]
     )
     assert rc == 0
@@ -150,6 +153,7 @@ def test_cli_writes_filtered_output_and_report(tmp_path):
 
 def test_confirmed_location_filter_removes_only_matching():
     from product_pipeline.ball_static_object_filter import filter_confirmed_static_locations
+
     moving = _moving_points(20)
     dead = [(700.0, 300.0, i * 30) for i in range(10)]
     coco = _make_coco(moving + dead)
@@ -160,9 +164,10 @@ def test_confirmed_location_filter_removes_only_matching():
 
 def test_excursion_filter_drops_short_teleports_keeps_track():
     from product_pipeline.ball_static_object_filter import filter_track_excursions
-    track_a = [(100.0 + 5 * i, 200.0, i) for i in range(30)]            # frames 0-29
-    junk = [(1500.0, 900.0, 30), (1502.0, 901.0, 31)]                    # 2-frame teleport
-    track_b = [(260.0 + 5 * i, 205.0, 32 + i) for i in range(30)]        # resumes near track_a
+
+    track_a = [(100.0 + 5 * i, 200.0, i) for i in range(30)]  # frames 0-29
+    junk = [(1500.0, 900.0, 30), (1502.0, 901.0, 31)]  # 2-frame teleport
+    track_b = [(260.0 + 5 * i, 205.0, 32 + i) for i in range(30)]  # resumes near track_a
     coco = _make_coco(track_a + junk + track_b)
     filtered, removed = filter_track_excursions(coco)
     assert removed == 2
@@ -214,11 +219,7 @@ def test_product_ball_tracks_filter_removes_static_and_preserves_raw_evidence():
     assert report["confirmed_location_filter_applied"] is False
     assert len(report["static_clusters"]) == 1
 
-    rejected = [
-        frame
-        for frame in filtered["frames"]
-        if frame.get("post_filter_rejection_reason") == "static_object"
-    ]
+    rejected = [frame for frame in filtered["frames"] if frame.get("post_filter_rejection_reason") == "static_object"]
     assert len(rejected) == 30
     assert all(frame["ball_detected"] is False for frame in rejected)
     assert all(frame["source"] == "rejected_static_object" for frame in rejected)
@@ -239,11 +240,7 @@ def test_product_ball_tracks_filter_removes_only_short_interior_excursion():
     assert report["removed_short_excursion_frames"] == 2
     assert report["input_detected_frames"] == 62
     assert report["output_detected_frames"] == 60
-    rejected = [
-        frame
-        for frame in filtered["frames"]
-        if frame.get("post_filter_rejection_reason") == "short_excursion"
-    ]
+    rejected = [frame for frame in filtered["frames"] if frame.get("post_filter_rejection_reason") == "short_excursion"]
     assert [frame["frame_index"] for frame in rejected] == [30, 31]
     assert all(frame["source"] == "rejected_short_excursion" for frame in rejected)
     assert all(frame["ball_xy_m"] for frame in rejected)

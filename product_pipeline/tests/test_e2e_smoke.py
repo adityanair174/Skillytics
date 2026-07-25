@@ -1,9 +1,8 @@
 import json
 from pathlib import Path
 
-import pytest
-
 import product_pipeline.run_game as run_game_module
+import pytest
 from product_pipeline.run_game import build_parser, main
 
 
@@ -92,7 +91,10 @@ def test_e2e_smoke(tmp_path: Path) -> None:
     assert manifest["distance_quality"]["player_projection_point_px"] == "bottom_center_px"
     assert "field_point_spread" in manifest["distance_quality"]
     assert "quality_warnings" in manifest["distance_quality"]
-    assert manifest["distance_quality"]["calibration_image_sizes_px"]["left_camera"] == {"width_px": 320, "height_px": 240}
+    assert manifest["distance_quality"]["calibration_image_sizes_px"]["left_camera"] == {
+        "width_px": 320,
+        "height_px": 240,
+    }
     assert manifest["distance_quality"]["runtime_video_sizes_px"]["left_camera"] == {"width_px": 320, "height_px": 240}
     assert manifest["distance_quality"]["calibration_image_size_matches_runtime"]["left_camera"] is True
     assert manifest["distance_quality"]["calibration_image_size_matches_runtime"]["right_camera"] is True
@@ -263,15 +265,10 @@ def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypat
     assert manifest["outputs"]["ball_timeline_json"].endswith("ball_timeline.json")
     assert manifest["ball_tracking"]["post_filter"]["input_source"] == "fresh_tracker"
     assert manifest["ball_tracking"]["post_filter"]["applied_before_fusion"] is True
-    assert (
-        manifest["ball_tracking"]["post_filter"]["confirmed_location_filter_applied"]
-        is False
-    )
+    assert manifest["ball_tracking"]["post_filter"]["confirmed_location_filter_applied"] is False
     assert manifest["ball_tracking"]["post_filter"]["totals"]["input_detected_frames"] == 2
     assert manifest["ball_tracking"]["post_filter"]["totals"]["removed_total_frames"] == 0
-    assert manifest["outputs"]["ball_tracks_left_raw_json"].endswith(
-        "ball_tracks_left_raw.json"
-    )
+    assert manifest["outputs"]["ball_tracks_left_raw_json"].endswith("ball_tracks_left_raw.json")
     assert (out_dir / "ball_tracks_left_raw.json").exists()
     assert ball_tracker_calls == ["left", "right"]
 
@@ -299,14 +296,10 @@ def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypat
     )
     assert reused_rc == 0
     assert ball_tracker_calls == ["left", "right"], "reuse must not rerun the detector"
-    reused_manifest = json.loads(
-        (reused_out_dir / "run_manifest.json").read_text(encoding="utf-8")
-    )
+    reused_manifest = json.loads((reused_out_dir / "run_manifest.json").read_text(encoding="utf-8"))
     reused_post_filter = reused_manifest["ball_tracking"]["post_filter"]
     assert reused_post_filter["input_source"] == "reused_raw_audit"
-    assert reused_post_filter["input_artifacts"]["left"].endswith(
-        "ball_tracks_left_raw.json"
-    )
+    assert reused_post_filter["input_artifacts"]["left"].endswith("ball_tracks_left_raw.json")
     assert reused_manifest["ball_tracking"]["reused_from"] == str(out_dir)
     assert (reused_out_dir / "ball_tracks_left_raw.json").exists()
 

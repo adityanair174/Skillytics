@@ -106,9 +106,7 @@ def analyze_homography_fit(
         raise ValueError("point_labels must match image_points length")
 
     inlier_mask = (
-        [bool(value) for value in inliers.reshape(-1).tolist()]
-        if inliers is not None
-        else [True] * len(image_points)
+        [bool(value) for value in inliers.reshape(-1).tolist()] if inliers is not None else [True] * len(image_points)
     )
     per_point_fit: List[Dict[str, Any]] = []
     for idx, label in enumerate(point_labels):
@@ -206,10 +204,7 @@ def build_calibration_quality_warnings(
 def _field_points_by_cone_id(field_points: np.ndarray, cone_ids: List[str] | None) -> Dict[str, np.ndarray]:
     if not cone_ids:
         return {}
-    return {
-        str(cone_id): np.asarray(field_points[idx], dtype=np.float32)
-        for idx, cone_id in enumerate(cone_ids)
-    }
+    return {str(cone_id): np.asarray(field_points[idx], dtype=np.float32) for idx, cone_id in enumerate(cone_ids)}
 
 
 def _shared_field_points_summary(
@@ -230,14 +225,10 @@ def _shared_field_points_summary(
             left_point = left_by_id[cone_id]
             right_point = right_by_id[cone_id]
             if not np.allclose(left_point, right_point):
-                raise ValueError(
-                    f"Shared cone_id {cone_id} maps to different field_points_m across cameras"
-                )
+                raise ValueError(f"Shared cone_id {cone_id} maps to different field_points_m across cameras")
             shared_points.append(left_point)
         if len(shared_points) < 4:
-            raise ValueError(
-                "Need at least 4 shared cone_ids across cameras when using camera-specific field_points_m"
-            )
+            raise ValueError("Need at least 4 shared cone_ids across cameras when using camera-specific field_points_m")
         spread_points = np.asarray(shared_points, dtype=np.float32).reshape(-1, 2)
         return len(shared_cone_ids), shared_cone_ids, summarize_field_point_spread(spread_points, field_spec)
 
@@ -265,9 +256,7 @@ def solve_field_calibration_payload(points_payload: Dict[str, Any], field_spec: 
         p_length = float(field_from_points.get("length_m", field_spec.length_m))
         p_width = float(field_from_points.get("width_m", field_spec.width_m))
         if abs(p_length - field_spec.length_m) > 1e-6 or abs(p_width - field_spec.width_m) > 1e-6:
-            raise ValueError(
-                "Field dimensions mismatch between calibration points and field spec"
-            )
+            raise ValueError("Field dimensions mismatch between calibration points and field spec")
 
     left_img, left_field, left_meta = _validate_points("left_camera", points_payload)
     right_img, right_field, right_meta = _validate_points("right_camera", points_payload)

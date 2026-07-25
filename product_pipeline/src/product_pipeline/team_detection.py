@@ -10,7 +10,6 @@ import numpy as np
 
 from .goalkeeper_schedule import summarize_goalkeeper_schedule
 
-
 TEAM_A = "team_a"
 TEAM_B = "team_b"
 GOALKEEPER = "goalkeeper"
@@ -765,10 +764,9 @@ def detect_teams(
         zone = goal_zone_stats.get(int(gid))
         if zone is None:
             return False
-        return (
-            int(zone["positioned_frames"]) >= int(cfg["goal_zone_min_frames"])
-            and float(zone["dwell_ratio"]) >= float(cfg["goal_zone_min_dwell_ratio"])
-        )
+        return int(zone["positioned_frames"]) >= int(cfg["goal_zone_min_frames"]) and float(
+            zone["dwell_ratio"]
+        ) >= float(cfg["goal_zone_min_dwell_ratio"])
 
     auto_goalkeeper_ids: set[int] = set()
     flagged_ids = set(goal_zone_stats.keys())
@@ -801,9 +799,7 @@ def detect_teams(
     # a time window, so keeper-flavored identities (auto or seeded) are scored
     # against the team prototypes for a base team — but never join refinement,
     # where an odd keeper kit could drag a prototype.
-    keeper_flavored_ids = sorted(
-        gid for gid in (auto_goalkeeper_ids | set(seeds[GOALKEEPER])) if int(gid) in profiles
-    )
+    keeper_flavored_ids = sorted(gid for gid in (auto_goalkeeper_ids | set(seeds[GOALKEEPER])) if int(gid) in profiles)
     assignment_ids = list(candidate_ids) + keeper_flavored_ids
     assignments = _assign_candidate_players(assignment_ids, profiles, prototype_a, prototype_b)
     refinement_margin = float(cfg["prototype_refinement_margin"])

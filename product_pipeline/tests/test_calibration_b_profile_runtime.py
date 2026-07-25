@@ -7,12 +7,12 @@ harness but was NOT runtime-launchable (it lacked
 `audit_geometry.projection_mode`), and no test caught it. The lesson encoded
 here: "passing the comparison harness != runtime-ready."
 """
+
 from __future__ import annotations
 
 from pathlib import Path
 
 import yaml
-
 from product_pipeline.metric_projection import make_image_point_transform
 from product_pipeline.run_game import _resolve_projection_config
 
@@ -30,13 +30,9 @@ def _load_profile() -> dict:
 def test_default_calibration_resolves_to_pinhole() -> None:
     """Default runtime (no profile) must still resolve A via pinhole."""
     assert DEFAULT_A.exists()
-    cfg = _resolve_projection_config(
-        DEFAULT_A, undistort_mode=None, intrinsics_json=None, fisheye_balance=None
-    )
+    cfg = _resolve_projection_config(DEFAULT_A, undistort_mode=None, intrinsics_json=None, fisheye_balance=None)
     assert cfg["mode"] == "pinhole"
-    transform = make_image_point_transform(
-        cfg["mode"], cfg["camera_intrinsics"].get("left_camera")
-    )
+    transform = make_image_point_transform(cfg["mode"], cfg["camera_intrinsics"].get("left_camera"))
     assert transform.mode == "pinhole"
 
 
@@ -59,7 +55,8 @@ def test_calibration_b_profile_is_runtime_launchable() -> None:
     )
     assert cfg["mode"] == "fisheye"
     transform = make_image_point_transform(
-        cfg["mode"], cfg["camera_intrinsics"].get("left_camera"),
+        cfg["mode"],
+        cfg["camera_intrinsics"].get("left_camera"),
         fisheye_balance=cfg.get("fisheye_balance"),
     )
     assert transform.mode == "fisheye"

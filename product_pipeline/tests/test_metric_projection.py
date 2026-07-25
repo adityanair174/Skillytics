@@ -1,7 +1,6 @@
 import cv2
 import numpy as np
 import pytest
-
 from product_pipeline.io_models import FieldSpec
 from product_pipeline.metric_projection import (
     build_projection_support_reference,

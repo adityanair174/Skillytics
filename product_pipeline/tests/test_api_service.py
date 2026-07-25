@@ -34,7 +34,9 @@ class FakeS3Client:
         return {"Body": BytesIO(self.objects[(Bucket, Key)])}
 
     def list_objects_v2(self, Bucket: str, Prefix: str) -> dict:
-        contents = [{"Key": key} for (bucket, key) in self.objects.keys() if bucket == Bucket and key.startswith(Prefix)]
+        contents = [
+            {"Key": key} for (bucket, key) in self.objects.keys() if bucket == Bucket and key.startswith(Prefix)
+        ]
         return {"Contents": contents}
 
 

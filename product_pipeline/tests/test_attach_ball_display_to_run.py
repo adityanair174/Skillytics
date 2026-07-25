@@ -138,17 +138,12 @@ def _add_saved_team_inputs(tmp_path: Path, run_dir: Path) -> Path:
     manifest["outputs"] = {
         "global_track_map_csv": str(run_dir / "global_track_map.csv"),
         "player_metrics_json": str(run_dir / "player_metrics.json"),
-        "field_map_timeline_polished_json": str(
-            run_dir / "field_map_timeline_polished.json"
-        ),
+        "field_map_timeline_polished_json": str(run_dir / "field_map_timeline_polished.json"),
     }
     _write_json(manifest_path, manifest)
 
     (run_dir / "global_track_map.csv").write_text(
-        "global_player_id,left_track_id,right_track_id\n"
-        "7,70,170\n"
-        "8,80,180\n"
-        "9,90,190\n",
+        "global_player_id,left_track_id,right_track_id\n7,70,170\n8,80,180\n9,90,190\n",
         encoding="utf-8",
     )
     _write_json(
@@ -159,9 +154,7 @@ def _add_saved_team_inputs(tmp_path: Path, run_dir: Path) -> Path:
             {"global_player_id": 9, "frames_seen": 3},
         ],
     )
-    field_map = json.loads(
-        (run_dir / "field_map_timeline.json").read_text(encoding="utf-8")
-    )
+    field_map = json.loads((run_dir / "field_map_timeline.json").read_text(encoding="utf-8"))
     _write_json(run_dir / "field_map_timeline_polished.json", field_map)
 
     for filename, local_id in (
@@ -287,9 +280,7 @@ def test_seeded_team_mode_colors_copies_and_preserves_every_source(
     team_seeds_path = _add_saved_team_inputs(tmp_path, run_dir)
     team_seeds = json.loads(team_seeds_path.read_text(encoding="utf-8"))
     team_seeds["source_identity_mode"] = "reid"
-    team_seeds["source_global_track_map_sha256"] = attach._sha256(
-        run_dir / "global_track_map.csv"
-    )
+    team_seeds["source_global_track_map_sha256"] = attach._sha256(run_dir / "global_track_map.csv")
     _write_json(team_seeds_path, team_seeds)
     field_capture, review_capture = _mock_video_exports(monkeypatch)
     schedule = {
@@ -377,9 +368,7 @@ def test_seeded_team_mode_colors_copies_and_preserves_every_source(
         team_seeds_path=team_seeds_path,
     )
 
-    assert result["operation"].startswith(
-        "attach_external_ball_display_with_seeded_team_render"
-    )
+    assert result["operation"].startswith("attach_external_ball_display_with_seeded_team_render")
     assert result["detection_recomputed"] is False
     assert result["identity_recomputed"] is False
     assert result["projection_recomputed"] is False
@@ -413,12 +402,8 @@ def test_seeded_team_mode_colors_copies_and_preserves_every_source(
     assert rendered_frames[0]["players"][0]["team_id"] == "goalkeeper"
     assert rendered_frames[1]["players"][0]["team_id"] == "team_a"
     assert rendered_frames[2]["players"][0]["team_id"] == "team_a"
-    assert review_capture["left_detections"]["frames"][0]["tracks"][0][
-        "team_id"
-    ] == "goalkeeper"
-    assert review_capture["left_detections"]["frames"][2]["tracks"][0][
-        "team_id"
-    ] == "team_a"
+    assert review_capture["left_detections"]["frames"][0]["tracks"][0]["team_id"] == "goalkeeper"
+    assert review_capture["left_detections"]["frames"][2]["tracks"][0]["team_id"] == "team_a"
 
     team_output = Path(result["outputs"]["team_identification_json"])
     saved_team_result = json.loads(team_output.read_text(encoding="utf-8"))

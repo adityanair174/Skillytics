@@ -40,14 +40,8 @@ def _load_json(path: Path) -> Dict[str, Any]:
 
 
 def _coco_ball_frames(coco: Dict[str, Any]) -> set:
-    id_to_frame = {
-        im["id"]: int(im.get("frame_index", im.get("id", -1))) for im in coco.get("images", [])
-    }
-    return {
-        id_to_frame[a["image_id"]]
-        for a in coco.get("annotations", [])
-        if a.get("image_id") in id_to_frame
-    }
+    id_to_frame = {im["id"]: int(im.get("frame_index", im.get("id", -1))) for im in coco.get("images", [])}
+    return {id_to_frame[a["image_id"]] for a in coco.get("annotations", []) if a.get("image_id") in id_to_frame}
 
 
 def _gt_frames_by_visibility(gt: Dict[str, Any]) -> Tuple[set, set]:

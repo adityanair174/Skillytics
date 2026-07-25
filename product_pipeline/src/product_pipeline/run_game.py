@@ -12,9 +12,9 @@ from typing import Any, Dict
 import numpy as np
 import yaml
 
+from .analytics_visuals import export_analytics_visuals
 from .associate_global import associate_global_tracks, build_alignment_plan
 from .associate_global_reid import associate_global_tracks_reid, merge_identity_config
-from .analytics_visuals import export_analytics_visuals
 from .ball_static_object_filter import filter_product_ball_tracks
 from .ball_tracking import (
     annotate_ball_projection_metadata,
@@ -40,6 +40,7 @@ from .field_map_export import (
     smooth_field_map_timeline,
 )
 from .game_analytics import compute_game_analytics
+from .goalkeeper_schedule import compute_goalkeeper_schedule, is_keeper_at
 from .io_models import now_utc_iso
 from .metric_projection import (
     annotate_on_field_player_candidates,
@@ -61,10 +62,9 @@ from .pipeline_constants import (
 )
 from .post_game_report import build_post_game_report
 from .report_export import export_output_bundle
+from .team_detection import GOALKEEPER, UNASSIGNED, detect_teams
 from .team_detection import TEAM_A as TEAM_A_ROLE
 from .team_detection import TEAM_B as TEAM_B_ROLE
-from .goalkeeper_schedule import compute_goalkeeper_schedule, is_keeper_at
-from .team_detection import GOALKEEPER, UNASSIGNED, detect_teams
 
 
 def _load_yaml(path: Path) -> Dict[str, Any]:
@@ -121,8 +121,7 @@ def _post_filter_ball_track_pair(
         "confirmed_location_filter_applied": False,
         "input_source": str(input_source),
         "input_artifacts": {
-            camera: str(path) if path is not None else None
-            for camera, path in (input_paths or {}).items()
+            camera: str(path) if path is not None else None for camera, path in (input_paths or {}).items()
         },
         "raw_audit_artifacts": {
             "left": str(output_dir / "ball_tracks_left_raw.json"),
@@ -205,10 +204,15 @@ def _resolve_projection_config(
     explicit_mode = undistort_mode is not None
     mode = str(undistort_mode or "").lower()
     if not mode:
-        mode = "pinhole" if _calibration_projection_mode(
-            calibration_points_path,
-            has_camera_intrinsics=bool(camera_intrinsics),
-        ) == "undistorted_runtime_space" else "none"
+        mode = (
+            "pinhole"
+            if _calibration_projection_mode(
+                calibration_points_path,
+                has_camera_intrinsics=bool(camera_intrinsics),
+            )
+            == "undistorted_runtime_space"
+            else "none"
+        )
 
     declared_mode = _calibration_declared_projection_mode(calibration_points_path)
     calibration_space_contract = _load_calibration_space_contract(calibration_points_path)
@@ -227,9 +231,9 @@ def _resolve_projection_config(
     expected_mode_from_anchor_space = expected_detection_transform_mode_for_anchor_space(
         calibration_space_contract.get("anchor_coordinate_space")
     )
-    declared_detection_transform = str(
-        calibration_space_contract.get("detection_transform_before_homography") or ""
-    ).strip().lower()
+    declared_detection_transform = (
+        str(calibration_space_contract.get("detection_transform_before_homography") or "").strip().lower()
+    )
     if expected_mode_from_anchor_space is not None and mode != expected_mode_from_anchor_space:
         raise ValueError(
             "Calibration anchor metadata requires detection transform mode "
@@ -242,8 +246,7 @@ def _resolve_projection_config(
         )
     if mode in {"pinhole", "fisheye"} and not camera_intrinsics:
         raise ValueError(
-            f"--undistort-mode {mode} requires --camera-intrinsics/--intrinsics-json "
-            "or adjacent camera_intrinsics.json"
+            f"--undistort-mode {mode} requires --camera-intrinsics/--intrinsics-json or adjacent camera_intrinsics.json"
         )
 
     return {
@@ -289,7 +292,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--field-map-pixels-per-meter", type=float, default=None)
 
     # Ball tracking (optional — requires weights)
-    parser.add_argument("--ball-weights", type=Path, default=None, help="Path to RF-DETR ball detector checkpoint. Enables ball tracking when provided.")
+    parser.add_argument(
+        "--ball-weights",
+        type=Path,
+        default=None,
+        help="Path to RF-DETR ball detector checkpoint. Enables ball tracking when provided.",
+    )
     parser.add_argument("--ball-model-name", type=str, default="rfdetr-base")
     parser.add_argument(
         "--ball-config",
@@ -300,7 +308,9 @@ def build_parser() -> argparse.ArgumentParser:
             "promoted hybrid_moderate 4x8 exit-gate config)."
         ),
     )
-    parser.add_argument("--ball-proximity-m", type=float, default=2.0, help="Proximity threshold for possession assignment.")
+    parser.add_argument(
+        "--ball-proximity-m", type=float, default=2.0, help="Proximity threshold for possession assignment."
+    )
     parser.add_argument(
         "--reuse-detections-from",
         type=Path,
@@ -318,8 +328,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["torso", "cnn", "osnet"],
         default=None,
         help=(
-            "Optional de-crossing feature override for --identity-mode reid. "
-            "The validated ReID-path default is osnet."
+            "Optional de-crossing feature override for --identity-mode reid. The validated ReID-path default is osnet."
         ),
     )
     parser.add_argument(
@@ -359,11 +368,7 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
     class_filter = cfg.get("class_filter", ["person", "sports ball"])
     if args.class_filter:
         class_filter = [part.strip() for part in args.class_filter.split(",") if part.strip()]
-    max_speed_mps = (
-        args.max_speed_mps
-        if args.max_speed_mps is not None
-        else float(dist_cfg.get("max_speed_mps", 11.0))
-    )
+    max_speed_mps = args.max_speed_mps if args.max_speed_mps is not None else float(dist_cfg.get("max_speed_mps", 11.0))
     identity_overrides = dict(cfg.get("identity", {}))
     identity_split_feature = getattr(args, "identity_split_feature", None)
     if identity_split_feature is not None:
@@ -425,46 +430,28 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         "field_map_active_player_max_track_off_field_pct": float(
             field_map_cfg.get("active_player_max_track_off_field_pct", 25.0)
         ),
-        "field_map_active_player_min_track_frames": int(
-            field_map_cfg.get("active_player_min_track_frames", 15)
-        ),
+        "field_map_active_player_min_track_frames": int(field_map_cfg.get("active_player_min_track_frames", 15)),
         "field_map_render_style": str(field_map_cfg.get("render_style", "product")),
         "field_map_bridge_max_gap_frames": int(field_map_cfg.get("bridge_max_gap_frames", 150)),
         "field_map_display_smoothing_alpha": float(field_map_cfg.get("display_smoothing_alpha", 0.2)),
         "field_map_display_smoothing_zero_lag": bool(field_map_cfg.get("display_smoothing_zero_lag", True)),
         "field_map_display_hold_frames": int(field_map_cfg.get("display_hold_frames", 3)),
         "field_map_display_fade_frames": int(field_map_cfg.get("display_fade_frames", 5)),
-        "field_map_display_max_speed_mps": float(
-            field_map_cfg.get("display_max_speed_mps", max_speed_mps * 1.15)
-        ),
+        "field_map_display_max_speed_mps": float(field_map_cfg.get("display_max_speed_mps", max_speed_mps * 1.15)),
         "ball_fusion": {
-            "interpolate_max_gap_frames": int(
-                ball_fusion_cfg.get("interpolate_max_gap_frames", 0)
-            ),
-            "fuse_agreeing_detections": bool(
-                ball_fusion_cfg.get("fuse_agreeing_detections", True)
-            ),
-            "agreement_tolerance_m": float(
-                ball_fusion_cfg.get("agreement_tolerance_m", 1.5)
-            ),
+            "interpolate_max_gap_frames": int(ball_fusion_cfg.get("interpolate_max_gap_frames", 0)),
+            "fuse_agreeing_detections": bool(ball_fusion_cfg.get("fuse_agreeing_detections", True)),
+            "agreement_tolerance_m": float(ball_fusion_cfg.get("agreement_tolerance_m", 1.5)),
             "max_speed_mps": float(ball_fusion_cfg.get("max_speed_mps", 35.0)),
-            "max_projection_clamp_distance_m": float(
-                ball_fusion_cfg.get("max_projection_clamp_distance_m", 0.75)
-            ),
+            "max_projection_clamp_distance_m": float(ball_fusion_cfg.get("max_projection_clamp_distance_m", 0.75)),
         },
         "ball_display": {
             "trail_frames": int(ball_display_cfg.get("trail_frames", 15)),
             "smoothing_passes": int(ball_display_cfg.get("smoothing_passes", 2)),
             "max_speed_mps": float(ball_display_cfg.get("max_speed_mps", 35.0)),
-            "camera_switch_reset_speed_mps": float(
-                ball_display_cfg.get("camera_switch_reset_speed_mps", 20.0)
-            ),
-            "camera_disagreement_max_m": float(
-                ball_display_cfg.get("camera_disagreement_max_m", 1.5)
-            ),
-            "max_projection_clamp_distance_m": float(
-                ball_display_cfg.get("max_projection_clamp_distance_m", 0.75)
-            ),
+            "camera_switch_reset_speed_mps": float(ball_display_cfg.get("camera_switch_reset_speed_mps", 20.0)),
+            "camera_disagreement_max_m": float(ball_display_cfg.get("camera_disagreement_max_m", 1.5)),
+            "max_projection_clamp_distance_m": float(ball_display_cfg.get("max_projection_clamp_distance_m", 0.75)),
             "edge_score_min": float(ball_display_cfg.get("edge_score_min", 0.50)),
         },
         "team_detection": {
@@ -589,10 +576,7 @@ def _serialize_arg_value(value: Any) -> Any:
 
 
 def _args_snapshot(args: argparse.Namespace) -> Dict[str, Any]:
-    return {
-        key: _serialize_arg_value(value)
-        for key, value in sorted(vars(args).items())
-    }
+    return {key: _serialize_arg_value(value) for key, value in sorted(vars(args).items())}
 
 
 # Per-track fields written by association/team stages of a previous run; they
@@ -683,9 +667,7 @@ def _apply_team_labels_to_detections(
 ) -> None:
     for frame in detections.get("frames", []):
         aligned = int(frame.get("frame_index", 0)) - int(start_frame)
-        _apply_team_labels_to_tracks(
-            frame.get("tracks", []), player_reports, keeper_intervals, aligned
-        )
+        _apply_team_labels_to_tracks(frame.get("tracks", []), player_reports, keeper_intervals, aligned)
 
 
 def _apply_team_labels_to_global_timeline(
@@ -972,10 +954,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     ball_display_settings = settings["ball_display"]
     if getattr(args, "ball_weights", None) and args.ball_weights:
         t0 = time.time()
-        ball_config_path = (
-            getattr(args, "ball_config", None)
-            or default_product_ball_track_config_path()
-        )
+        ball_config_path = getattr(args, "ball_config", None) or default_product_ball_track_config_path()
         ball_model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
         ball_config = load_ball_track_config(ball_config_path)
         left_ball = run_ball_tracking_single_camera(
@@ -1017,14 +996,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             fps=fps,
             max_speed_mps=float(ball_fusion_settings["max_speed_mps"]),
             interpolate_max_gap=int(ball_fusion_settings["interpolate_max_gap_frames"]),
-            fuse_agreeing_detections=bool(
-                ball_fusion_settings["fuse_agreeing_detections"]
-            ),
+            fuse_agreeing_detections=bool(ball_fusion_settings["fuse_agreeing_detections"]),
             agree_tol_m=float(ball_fusion_settings["agreement_tolerance_m"]),
             field_spec=field_spec,
-            max_projection_clamp_distance_m=float(
-                ball_fusion_settings["max_projection_clamp_distance_m"]
-            ),
+            max_projection_clamp_distance_m=float(ball_fusion_settings["max_projection_clamp_distance_m"]),
         )
         ball_camera_tracks = {"left": left_ball, "right": right_ball}
         ball_camera_tracks_raw = {"left": left_ball_raw, "right": right_ball_raw}
@@ -1078,14 +1053,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             fps=fps,
             max_speed_mps=float(ball_fusion_settings["max_speed_mps"]),
             interpolate_max_gap=int(ball_fusion_settings["interpolate_max_gap_frames"]),
-            fuse_agreeing_detections=bool(
-                ball_fusion_settings["fuse_agreeing_detections"]
-            ),
+            fuse_agreeing_detections=bool(ball_fusion_settings["fuse_agreeing_detections"]),
             agree_tol_m=float(ball_fusion_settings["agreement_tolerance_m"]),
             field_spec=field_spec,
-            max_projection_clamp_distance_m=float(
-                ball_fusion_settings["max_projection_clamp_distance_m"]
-            ),
+            max_projection_clamp_distance_m=float(ball_fusion_settings["max_projection_clamp_distance_m"]),
         )
         ball_camera_tracks = {"left": left_ball, "right": right_ball}
         ball_camera_tracks_raw = {"left": left_ball_raw, "right": right_ball_raw}
@@ -1109,15 +1080,9 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             field_spec=field_spec,
             smoothing_passes=int(ball_display_settings["smoothing_passes"]),
             max_speed_mps=float(ball_display_settings["max_speed_mps"]),
-            camera_switch_reset_speed_mps=float(
-                ball_display_settings["camera_switch_reset_speed_mps"]
-            ),
-            camera_disagreement_max_m=float(
-                ball_display_settings["camera_disagreement_max_m"]
-            ),
-            max_projection_clamp_distance_m=float(
-                ball_display_settings["max_projection_clamp_distance_m"]
-            ),
+            camera_switch_reset_speed_mps=float(ball_display_settings["camera_switch_reset_speed_mps"]),
+            camera_disagreement_max_m=float(ball_display_settings["camera_disagreement_max_m"]),
+            max_projection_clamp_distance_m=float(ball_display_settings["max_projection_clamp_distance_m"]),
             edge_score_min=float(ball_display_settings["edge_score_min"]),
         )
         ball_stats["fusion"] = dict(ball_fusion_settings)
@@ -1190,8 +1155,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             if team_id is not None
         }
         player_reports = {
-            int(gid): report
-            for gid, report in (team_identification_result.get("player_reports") or {}).items()
+            int(gid): report for gid, report in (team_identification_result.get("player_reports") or {}).items()
         }
         if player_reports:
             _apply_team_labels_to_detections(
@@ -1301,15 +1265,11 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         )
     # Gates judge the product surface: outfield team players. Refs, spectators
     # and rotating keepers legitimately leave the pitch; team analytics do not.
-    product_identity_ids = [
-        gid for gid, role in team_map.items() if role in (TEAM_A_ROLE, TEAM_B_ROLE)
-    ] or None
+    product_identity_ids = [gid for gid, role in team_map.items() if role in (TEAM_A_ROLE, TEAM_B_ROLE)] or None
     production_readiness = compute_production_readiness(
         render_field_map_timeline, fps=fps, identity_filter=product_identity_ids
     )
-    production_readiness["identity_filter"] = (
-        "team_players" if product_identity_ids else "all_sustained_identities"
-    )
+    production_readiness["identity_filter"] = "team_players" if product_identity_ids else "all_sustained_identities"
     field_map_info = export_field_map_overlay(
         field_map_timeline=render_field_map_timeline,
         field_spec=field_spec,
@@ -1541,8 +1501,12 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             (team_identification_result.get("summary") or {}).get("active_goalkeeper_identity_count_max", 0)
         ),
         "non_player_count": int((team_identification_result.get("summary") or {}).get("non_player_count", 0)),
-        "low_confidence_assignment_count": int((team_identification_result.get("summary") or {}).get("low_confidence_assignment_count", 0)),
-        "unassigned_low_margin_count": int((team_identification_result.get("summary") or {}).get("unassigned_low_margin_count", 0)),
+        "low_confidence_assignment_count": int(
+            (team_identification_result.get("summary") or {}).get("low_confidence_assignment_count", 0)
+        ),
+        "unassigned_low_margin_count": int(
+            (team_identification_result.get("summary") or {}).get("unassigned_low_margin_count", 0)
+        ),
         "auto_goalkeeper_count": int((team_identification_result.get("summary") or {}).get("auto_goalkeeper_count", 0)),
         "mean_margin": (team_identification_result.get("summary") or {}).get("mean_margin"),
         "median_margin": (team_identification_result.get("summary") or {}).get("median_margin"),
@@ -1560,7 +1524,11 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     manifest["analytics_visuals"] = analytics_visuals_info
     if team_map:
         manifest["counts"]["teams_detected"] = int(
-            sum(1 for key in ("assigned_team_a_count", "assigned_team_b_count") if int(manifest["team_identification"].get(key, 0)) > 0)
+            sum(
+                1
+                for key in ("assigned_team_a_count", "assigned_team_b_count")
+                if int(manifest["team_identification"].get(key, 0)) > 0
+            )
         )
     manifest["bundle_quality"] = _assess_bundle_quality(
         fusion_stats=fusion_stats,
@@ -1579,9 +1547,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         analytics_visuals_manifest=analytics_visuals_info,
     )
     post_game_report_path = args.output_dir / "post_game_report.json"
-    post_game_report_path.write_text(
-        json.dumps(post_game_report, indent=2) + "\n", encoding="utf-8"
-    )
+    post_game_report_path.write_text(json.dumps(post_game_report, indent=2) + "\n", encoding="utf-8")
     timings["post_game_report"] = time.time() - t0
     manifest["post_game_report"] = {
         "path": post_game_report_path.name,
@@ -1609,7 +1575,9 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         ball_camera_tracks_raw=ball_camera_tracks_raw,
         game_analytics=game_analytics_result,
         analytics_visuals=analytics_visuals_info,
-        team_identification=team_identification_result if str(team_identification_result.get("status")) == "ok" else None,
+        team_identification=team_identification_result
+        if str(team_identification_result.get("status")) == "ok"
+        else None,
         field_positions_camera_filter=None,
         field_positions_allowed_projection_qualities={"exact", "degraded"},
     )

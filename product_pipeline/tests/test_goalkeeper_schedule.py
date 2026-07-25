@@ -21,9 +21,7 @@ def _timeline(entries_by_frame):
         "frames": [
             {
                 "aligned_frame_index": idx,
-                "players": [
-                    {"global_player_id": gid, "x_m": float(x), "y_m": float(y)} for gid, x, y in players
-                ],
+                "players": [{"global_player_id": gid, "x_m": float(x), "y_m": float(y)} for gid, x, y in players],
             }
             for idx, players in enumerate(entries_by_frame)
         ]
@@ -39,9 +37,7 @@ def test_elects_single_keeper_per_goal_over_bystander() -> None:
         if i >= 250:
             players.append((9, 1.0, 20.0))
         frames.append(players)
-    schedule = compute_goalkeeper_schedule(
-        _timeline(frames), FIELD_LEN, window_frames=100, min_window_zone_frames=30
-    )
+    schedule = compute_goalkeeper_schedule(_timeline(frames), FIELD_LEN, window_frames=100, min_window_zone_frames=30)
 
     left_gids = {seg["gid"] for seg in schedule["segments"][LEFT_GOAL]}
     right_gids = {seg["gid"] for seg in schedule["segments"][RIGHT_GOAL]}
@@ -68,9 +64,7 @@ def test_keeper_rotation_yields_two_segments() -> None:
         else:
             players = [(1, 20.0, 10.0), (4, 2.0, 14.0)]
         frames.append(players)
-    schedule = compute_goalkeeper_schedule(
-        _timeline(frames), FIELD_LEN, window_frames=100, min_window_zone_frames=30
-    )
+    schedule = compute_goalkeeper_schedule(_timeline(frames), FIELD_LEN, window_frames=100, min_window_zone_frames=30)
     segs = schedule["segments"][LEFT_GOAL]
     assert [seg["gid"] for seg in segs] == [1, 4]
     assert is_keeper_at(schedule["intervals_by_gid"], 1, 50)
@@ -88,9 +82,7 @@ def test_schedule_bridges_one_window_hole() -> None:
         else:
             players = [(1, 2.0, 14.0)]
         frames.append(players)
-    schedule = compute_goalkeeper_schedule(
-        _timeline(frames), FIELD_LEN, window_frames=100, min_window_zone_frames=30
-    )
+    schedule = compute_goalkeeper_schedule(_timeline(frames), FIELD_LEN, window_frames=100, min_window_zone_frames=30)
     segs = schedule["segments"][LEFT_GOAL]
     assert len(segs) == 1 and segs[0]["gid"] == 1
     assert segs[0]["start"] == 0 and segs[0]["end"] == 300

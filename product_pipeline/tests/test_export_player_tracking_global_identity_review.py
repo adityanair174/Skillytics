@@ -3,7 +3,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
 from product_pipeline.export_player_tracking_global_identity_review import (
     export_global_identity_review,
 )
@@ -65,16 +64,12 @@ def _gt():
             {
                 "frame_index": 0,
                 "status": "labeled",
-                "players": [
-                    {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 45]}
-                ],
+                "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 45]}],
             },
             {
                 "frame_index": 1,
                 "status": "labeled",
-                "players": [
-                    {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 45]}
-                ],
+                "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 45]}],
             },
         ]
     }

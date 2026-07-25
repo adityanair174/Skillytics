@@ -1,8 +1,4 @@
-import json
-from pathlib import Path
-
 import numpy as np
-
 from product_pipeline.stitch_player_tracklets import StitchSettings, stitch_player_tracks_payload
 
 

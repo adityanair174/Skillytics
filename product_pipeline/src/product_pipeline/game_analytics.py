@@ -266,11 +266,17 @@ def _assess_analytics_quality(
     if touch_events and not labeled_touch_team_ids:
         warnings.append("team_labels_missing_on_touches")
     elif labeled_touch_team_ids:
-        if len(set(labeled_touch_team_ids)) < 2 and len({team_id for team_id in team_map.values() if _is_competitive_team_label(team_id)}) >= 2:
+        if (
+            len(set(labeled_touch_team_ids)) < 2
+            and len({team_id for team_id in team_map.values() if _is_competitive_team_label(team_id)}) >= 2
+        ):
             warnings.append("team_labels_sparse_for_touches")
         touch_team_counts = Counter(labeled_touch_team_ids)
         dominant_touch_fraction = max(touch_team_counts.values()) / max(len(labeled_touch_team_ids), 1)
-        if dominant_touch_fraction > 0.9 and len({team_id for team_id in team_map.values() if _is_competitive_team_label(team_id)}) >= 2:
+        if (
+            dominant_touch_fraction > 0.9
+            and len({team_id for team_id in team_map.values() if _is_competitive_team_label(team_id)}) >= 2
+        ):
             warnings.append("team_possession_collapsed")
 
     team_stats_suppressed = any(

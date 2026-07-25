@@ -4,9 +4,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
-
 from product_pipeline.split_player_impure_tracklets import split_clip
-
 
 RED = (0, 0, 255)
 BLUE = (255, 0, 0)

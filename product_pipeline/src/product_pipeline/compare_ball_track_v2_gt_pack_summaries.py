@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-
 PRIMARY_CLIP_IDS = {
     "anchor_jan19_cam0",
     "anchor_jan19_cam1",

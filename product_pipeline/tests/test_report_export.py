@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import yaml
-
 from product_pipeline.report_export import export_output_bundle
 
 
@@ -99,8 +98,6 @@ def test_export_output_bundle_writes_filtered_and_raw_ball_track_artifacts(tmp_p
     assert json.loads((tmp_path / "ball_tracks_left.json").read_text()) == filtered_left
     assert json.loads((tmp_path / "ball_tracks_left_raw.json").read_text()) == raw_left
     assert manifest["outputs"]["ball_tracks_left_json"].endswith("ball_tracks_left.json")
-    assert manifest["outputs"]["ball_tracks_left_raw_json"].endswith(
-        "ball_tracks_left_raw.json"
-    )
+    assert manifest["outputs"]["ball_tracks_left_raw_json"].endswith("ball_tracks_left_raw.json")
     assert outputs["ball_tracks_right.json"].endswith("ball_tracks_right.json")
     assert outputs["ball_tracks_right_raw.json"].endswith("ball_tracks_right_raw.json")

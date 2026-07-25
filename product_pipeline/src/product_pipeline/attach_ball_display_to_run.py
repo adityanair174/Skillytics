@@ -33,7 +33,6 @@ from .team_detection import (
     detect_teams,
 )
 
-
 _DEFAULT_SUFFIX = "_external_ball"
 _SUFFIX_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -82,23 +81,14 @@ def _validate_team_seed_provenance(
         raise ValueError(f"Team seeds payload must be a JSON object: {path}")
     expected_identity_mode = payload.get("source_identity_mode")
     actual_identity_mode = (manifest.get("identity") or {}).get("mode")
-    if (
-        expected_identity_mode is not None
-        and str(expected_identity_mode) != str(actual_identity_mode)
-    ):
+    if expected_identity_mode is not None and str(expected_identity_mode) != str(actual_identity_mode):
         raise ValueError(
             "Team seeds source_identity_mode does not match the saved run: "
             f"{expected_identity_mode!r} != {actual_identity_mode!r}"
         )
     expected_map_hash = payload.get("source_global_track_map_sha256")
-    if (
-        expected_map_hash is not None
-        and str(expected_map_hash).strip().lower()
-        != str(global_track_map_sha256).lower()
-    ):
-        raise ValueError(
-            "Team seeds source_global_track_map_sha256 does not match the saved run"
-        )
+    if expected_map_hash is not None and str(expected_map_hash).strip().lower() != str(global_track_map_sha256).lower():
+        raise ValueError("Team seeds source_global_track_map_sha256 does not match the saved run")
 
 
 def _normalise_suffix(raw: str) -> str:
@@ -106,9 +96,7 @@ def _normalise_suffix(raw: str) -> str:
     if not suffix:
         raise ValueError("--suffix must not be empty")
     if not _SUFFIX_RE.fullmatch(suffix):
-        raise ValueError(
-            "--suffix may contain only letters, numbers, dots, underscores, and hyphens"
-        )
+        raise ValueError("--suffix may contain only letters, numbers, dots, underscores, and hyphens")
     return suffix if suffix.startswith(("_", ".", "-")) else f"_{suffix}"
 
 
@@ -156,10 +144,7 @@ def _reconstruct_product_render_timeline(
             (PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED),
         )
     }
-    trust_states = {
-        str(value)
-        for value in field_map.get("render_trust_states", FIELD_MAP_DEBUG_TRUST_STATES)
-    }
+    trust_states = {str(value) for value in field_map.get("render_trust_states", FIELD_MAP_DEBUG_TRUST_STATES)}
     filtered = filter_field_map_timeline(
         field_map_timeline,
         projection_qualities,
@@ -308,9 +293,7 @@ def _run_seeded_team_identification(
 ) -> tuple[dict[str, Any], Mapping[Any, Sequence[Sequence[int]]]]:
     identity_mode = str((manifest.get("identity") or {}).get("mode", ""))
     if identity_mode != "reid":
-        raise ValueError(
-            "--team-seeds requires a saved ReID run (run_manifest identity.mode='reid')"
-        )
+        raise ValueError("--team-seeds requires a saved ReID run (run_manifest identity.mode='reid')")
 
     settings = dict(manifest.get("settings") or {})
     team_config_payload = settings.get("team_detection")
@@ -322,22 +305,17 @@ def _run_seeded_team_identification(
     team_config = dict(team_config_payload)
     field = dict(manifest.get("field") or {})
     if field.get("length_m") is None:
-        raise ValueError(
-            "Saved run has no recorded field.length_m for goalkeeper scheduling"
-        )
+        raise ValueError("Saved run has no recorded field.length_m for goalkeeper scheduling")
     required_keeper_settings = (
         "goal_zone_depth_m",
         "goalkeeper_window_frames",
         "goalkeeper_min_window_dwell_ratio",
         "goalkeeper_min_window_zone_frames",
     )
-    missing_keeper_settings = [
-        key for key in required_keeper_settings if team_config.get(key) is None
-    ]
+    missing_keeper_settings = [key for key in required_keeper_settings if team_config.get(key) is None]
     if missing_keeper_settings:
         raise ValueError(
-            "Saved run is missing recorded goalkeeper schedule settings: "
-            + ", ".join(missing_keeper_settings)
+            "Saved run is missing recorded goalkeeper schedule settings: " + ", ".join(missing_keeper_settings)
         )
     field_length_m = float(field["length_m"])
     goalkeeper_schedule = compute_goalkeeper_schedule(
@@ -345,9 +323,7 @@ def _run_seeded_team_identification(
         field_length_m,
         goal_zone_depth_m=float(team_config["goal_zone_depth_m"]),
         window_frames=int(team_config["goalkeeper_window_frames"]),
-        min_window_dwell_ratio=float(
-            team_config["goalkeeper_min_window_dwell_ratio"]
-        ),
+        min_window_dwell_ratio=float(team_config["goalkeeper_min_window_dwell_ratio"]),
         min_window_zone_frames=int(team_config["goalkeeper_min_window_zone_frames"]),
     )
     result = detect_teams(
@@ -379,8 +355,7 @@ def _run_seeded_team_identification(
     missing_roles = [role for role in (TEAM_A, TEAM_B) if role not in rendered_roles]
     if missing_roles:
         raise ValueError(
-            "Seeded team identification did not produce both outfield teams; "
-            f"missing: {', '.join(missing_roles)}"
+            f"Seeded team identification did not produce both outfield teams; missing: {', '.join(missing_roles)}"
         )
     unassigned_core_ids = sorted(
         int(gid)
@@ -401,10 +376,7 @@ def _run_seeded_team_identification(
         else (result.get("summary") or {}).get("holdout_accuracy")
     )
     if holdout_accuracy is not None and float(holdout_accuracy) < 0.9:
-        raise ValueError(
-            "Seeded team identification holdout accuracy is below 0.90: "
-            f"{float(holdout_accuracy):.3f}"
-        )
+        raise ValueError(f"Seeded team identification holdout accuracy is below 0.90: {float(holdout_accuracy):.3f}")
     summary = result.get("summary") or {}
     for key in (
         "active_goalkeeper_slot_count_max",
@@ -412,15 +384,11 @@ def _run_seeded_team_identification(
     ):
         if int(summary.get(key, 0)) > 2:
             raise ValueError(
-                f"Seeded team identification exceeded the two-goalkeeper render "
-                f"limit ({key}={int(summary[key])})"
+                f"Seeded team identification exceeded the two-goalkeeper render limit ({key}={int(summary[key])})"
             )
 
     keeper_intervals = goalkeeper_schedule.get("intervals_by_gid") or {}
-    player_reports = {
-        int(gid): dict(report)
-        for gid, report in reports_payload.items()
-    }
+    player_reports = {int(gid): dict(report) for gid, report in reports_payload.items()}
     _apply_team_labels_to_detections(
         left_detections,
         player_reports,
@@ -462,9 +430,7 @@ def attach_ball_display_to_run(
     run_dir = run_dir.expanduser().resolve()
     ball_display_timeline_path = ball_display_timeline_path.expanduser().resolve()
     output_dir = output_dir.expanduser().resolve()
-    team_seeds_path = (
-        team_seeds_path.expanduser().resolve() if team_seeds_path is not None else None
-    )
+    team_seeds_path = team_seeds_path.expanduser().resolve() if team_seeds_path is not None else None
     suffix = _normalise_suffix(suffix)
 
     manifest_path = run_dir / "run_manifest.json"
@@ -479,12 +445,8 @@ def attach_ball_display_to_run(
         raise ValueError(f"Expected an object in {manifest_path}")
 
     inputs = dict(manifest.get("inputs") or {})
-    left_video_path = _resolve_manifest_path(
-        run_dir, inputs.get("left_video"), "left.mp4"
-    )
-    right_video_path = _resolve_manifest_path(
-        run_dir, inputs.get("right_video"), "right.mp4"
-    )
+    left_video_path = _resolve_manifest_path(run_dir, inputs.get("left_video"), "left.mp4")
+    right_video_path = _resolve_manifest_path(run_dir, inputs.get("right_video"), "right.mp4")
     source_paths: dict[str, Path] = {
         "run_manifest": manifest_path.resolve(),
         "field_map_timeline": field_map_timeline_path.resolve(),
@@ -521,9 +483,7 @@ def attach_ball_display_to_run(
     review_combo_output_path = output_dir / f"review_combo_overlay{suffix}.mp4"
     attachment_manifest_path = output_dir / f"ball_attachment_manifest{suffix}.json"
     team_identification_output_path = (
-        output_dir / f"team_identification{suffix}.json"
-        if team_seeds_path is not None
-        else None
+        output_dir / f"team_identification{suffix}.json" if team_seeds_path is not None else None
     )
     output_paths = [
         field_map_output_path,
@@ -539,9 +499,7 @@ def attach_ball_display_to_run(
 
     source_hashes_before = {name: _sha256(path) for name, path in source_paths.items()}
     if source_hashes_before["run_manifest"] != manifest_decode_hash:
-        raise RuntimeError(
-            "run_manifest.json changed while the additive attachment inputs were resolved"
-        )
+        raise RuntimeError("run_manifest.json changed while the additive attachment inputs were resolved")
 
     field_map_payload = _read_json(field_map_timeline_path)
     if not isinstance(field_map_payload, Mapping):
@@ -552,13 +510,9 @@ def attach_ball_display_to_run(
     field_indices = _aligned_indices(field_frames, label="field-map timeline")
     ball_indices = _aligned_indices(ball_frames, label="ball display timeline")
     if field_indices != ball_indices:
-        raise ValueError(
-            "Ball display timeline is not frame-aligned with the validated field-map timeline"
-        )
+        raise ValueError("Ball display timeline is not frame-aligned with the validated field-map timeline")
     if not any("display_trail_eligible" in row for row in ball_frames):
-        raise ValueError(
-            "External ball timeline is not display-ready: display_trail_eligible is absent"
-        )
+        raise ValueError("External ball timeline is not display-ready: display_trail_eligible is absent")
     detected_without_trust = [
         int(row["aligned_frame_index"])
         for row in ball_frames
@@ -573,14 +527,10 @@ def attach_ball_display_to_run(
     alignment_payload = dict(manifest.get("alignment") or {})
     alignment = AlignmentPlan(**alignment_payload)
     if len(field_frames) != int(alignment.aligned_frames):
-        raise ValueError(
-            "Saved field-map frame count does not match run_manifest.json alignment"
-        )
+        raise ValueError("Saved field-map frame count does not match run_manifest.json alignment")
     left_detections_payload = _read_json(left_detections_path)
     right_detections_payload = _read_json(right_detections_path)
-    if not isinstance(left_detections_payload, Mapping) or not isinstance(
-        right_detections_payload, Mapping
-    ):
+    if not isinstance(left_detections_payload, Mapping) or not isinstance(right_detections_payload, Mapping):
         raise ValueError("Saved detection artifacts must be JSON objects")
     left_detections = dict(left_detections_payload)
     right_detections = dict(right_detections_payload)
@@ -597,16 +547,10 @@ def attach_ball_display_to_run(
         polished_payload = _read_json(team_source_paths["field_map_timeline_polished"])
         if not isinstance(polished_payload, Mapping):
             raise ValueError("Saved polished field-map timeline must be a JSON object")
-        polished_frames = _timeline_frames(
-            polished_payload, label="polished field-map timeline"
-        )
-        if (
-            _aligned_indices(polished_frames, label="polished field-map timeline")
-            != field_indices
-        ):
+        polished_frames = _timeline_frames(polished_payload, label="polished field-map timeline")
+        if _aligned_indices(polished_frames, label="polished field-map timeline") != field_indices:
             raise ValueError(
-                "Saved polished field-map timeline is not frame-aligned with the "
-                "validated raw field-map timeline"
+                "Saved polished field-map timeline is not frame-aligned with the validated raw field-map timeline"
             )
         player_metrics_payload = _read_json(team_source_paths["player_metrics"])
         if not isinstance(player_metrics_payload, list) or any(
@@ -621,9 +565,7 @@ def attach_ball_display_to_run(
             right_detections=right_detections,
             left_video=left_video_path,
             right_video=right_video_path,
-            global_track_map=_read_global_track_map(
-                team_source_paths["global_track_map"]
-            ),
+            global_track_map=_read_global_track_map(team_source_paths["global_track_map"]),
             player_metrics=[dict(row) for row in player_metrics_payload],
             team_seeds_path=team_seeds_path,
         )
@@ -639,9 +581,7 @@ def attach_ball_display_to_run(
             rendered_timeline,
             {
                 int(gid): dict(report)
-                for gid, report in (
-                    team_identification_result.get("player_reports") or {}
-                ).items()
+                for gid, report in (team_identification_result.get("player_reports") or {}).items()
             },
             keeper_intervals=keeper_intervals,
         )
@@ -654,12 +594,8 @@ def attach_ball_display_to_run(
         length_m=float(field.get("length_m", 37.25)),
         width_m=float(field.get("width_m", 27.75)),
     )
-    player_trail_frames = int(
-        settings.get("field_map_trail_frames", field_map.get("trail_frames", 30))
-    )
-    ball_trail_frames = int(
-        ball_display_settings.get("trail_frames", field_map.get("ball_trail_frames", 15))
-    )
+    player_trail_frames = int(settings.get("field_map_trail_frames", field_map.get("trail_frames", 30)))
+    ball_trail_frames = int(ball_display_settings.get("trail_frames", field_map.get("ball_trail_frames", 15)))
     ball_display_max_speed_mps = float(
         ball_display_settings.get(
             "max_speed_mps",
@@ -673,9 +609,7 @@ def attach_ball_display_to_run(
         out_path=field_map_output_path,
         fps=float(resolved_render["fps"]),
         trail_frames=player_trail_frames,
-        pixels_per_meter=float(
-            settings.get("field_map_pixels_per_meter", field_map.get("pixels_per_meter", 28.0))
-        ),
+        pixels_per_meter=float(settings.get("field_map_pixels_per_meter", field_map.get("pixels_per_meter", 28.0))),
         ball_timeline=ball_frames,
         allowed_projection_qualities=set(resolved_render["render_projection_qualities"]),
         allowed_trust_states=set(resolved_render["render_trust_states"]),
@@ -683,16 +617,8 @@ def attach_ball_display_to_run(
         display_fade_frames=int(settings.get("field_map_display_fade_frames", 5)),
         display_max_speed_mps=float(resolved_render["display_max_speed_mps"]),
         bridgeable_trust_states=set(resolved_render["render_trust_states"]),
-        pitch_style=str(
-            settings.get(
-                "field_map_pitch_style", field_map.get("pitch_style", "claude_dark")
-            )
-        ),
-        render_style=str(
-            settings.get(
-                "field_map_render_style", field_map.get("render_style", "product")
-            )
-        ),
+        pitch_style=str(settings.get("field_map_pitch_style", field_map.get("pitch_style", "claude_dark"))),
+        render_style=str(settings.get("field_map_render_style", field_map.get("render_style", "product"))),
         ball_trail_frames=ball_trail_frames,
         ball_display_max_speed_mps=ball_display_max_speed_mps,
     )
@@ -717,8 +643,7 @@ def attach_ball_display_to_run(
         minimap_height=int(
             settings.get(
                 "review_combo_minimap_height",
-                int(review_settings.get("height", 900))
-                - int(settings.get("review_combo_top_row_height", 360)),
+                int(review_settings.get("height", 900)) - int(settings.get("review_combo_top_row_height", 360)),
             )
         ),
     )
@@ -730,18 +655,14 @@ def attach_ball_display_to_run(
     )
     for label, path, info in completed_outputs:
         if int(info.get("frames", -1)) != expected_frames:
-            raise RuntimeError(
-                f"{label} render stopped at {info.get('frames')} of {expected_frames} frames"
-            )
+            raise RuntimeError(f"{label} render stopped at {info.get('frames')} of {expected_frames} frames")
         if not path.is_file() or path.stat().st_size <= 0:
             raise RuntimeError(f"{label} renderer did not create a non-empty output: {path}")
 
     source_hashes_after = {name: _sha256(path) for name, path in source_paths.items()}
     if source_hashes_after != source_hashes_before:
         changed = sorted(
-            name
-            for name, before_hash in source_hashes_before.items()
-            if source_hashes_after.get(name) != before_hash
+            name for name, before_hash in source_hashes_before.items() if source_hashes_after.get(name) != before_hash
         )
         # The collision check proved these paths did not pre-exist. Remove only
         # the incomplete artifacts created by this failed additive operation so
@@ -751,10 +672,7 @@ def attach_ball_display_to_run(
                 incomplete_path.unlink(missing_ok=True)
             except OSError:
                 pass
-        raise RuntimeError(
-            "A source artifact changed during additive attachment: "
-            + ", ".join(changed)
-        )
+        raise RuntimeError("A source artifact changed during additive attachment: " + ", ".join(changed))
 
     output_artifacts = {
         "field_map_overlay_mp4": str(field_map_output_path),
@@ -769,17 +687,11 @@ def attach_ball_display_to_run(
         if team_identification_output_path is None or team_seeds_path is None:
             raise RuntimeError("Internal error resolving seeded team attachment outputs")
         _write_json(team_identification_output_path, team_identification_result)
-        if (
-            not team_identification_output_path.is_file()
-            or team_identification_output_path.stat().st_size <= 0
-        ):
+        if not team_identification_output_path.is_file() or team_identification_output_path.stat().st_size <= 0:
             raise RuntimeError(
-                "Team identification writer did not create a non-empty output: "
-                f"{team_identification_output_path}"
+                f"Team identification writer did not create a non-empty output: {team_identification_output_path}"
             )
-        output_artifacts["team_identification_json"] = str(
-            team_identification_output_path
-        )
+        output_artifacts["team_identification_json"] = str(team_identification_output_path)
         team_provenance = {
             "enabled": True,
             "computed_for_render": True,
@@ -788,9 +700,7 @@ def attach_ball_display_to_run(
             "seed_path": str(team_seeds_path),
             "seed_sha256": source_hashes_before["team_seeds"],
             "summary": dict(team_identification_result.get("summary") or {}),
-            "warning_flags": list(
-                team_identification_result.get("warning_flags") or []
-            ),
+            "warning_flags": list(team_identification_result.get("warning_flags") or []),
             "goalkeeper_schedule_applied": True,
             "camera_detection_copies_labeled": True,
             "field_map_timeline_copy_labeled": True,
@@ -835,13 +745,9 @@ def attach_ball_display_to_run(
         },
         "ball_display_counts": {
             "detected_frames": sum(1 for row in ball_frames if row.get("ball_detected")),
-            "trusted_trail_frames": sum(
-                1 for row in ball_frames if row.get("display_trail_eligible") is True
-            ),
+            "trusted_trail_frames": sum(1 for row in ball_frames if row.get("display_trail_eligible") is True),
             "uncertain_frames": sum(
-                1
-                for row in ball_frames
-                if row.get("ball_detected") and row.get("display_trail_eligible") is False
+                1 for row in ball_frames if row.get("ball_detected") and row.get("display_trail_eligible") is False
             ),
         },
         "camera_overlay_ball_source": (

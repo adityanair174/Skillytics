@@ -102,9 +102,7 @@ def make_image_point_transform(
                 (width, height),
                 np.eye(3, dtype=np.float64),
                 balance=float(
-                    fisheye_balance
-                    if fisheye_balance is not None
-                    else (camera_intrinsics or {}).get("balance", 0.0)
+                    fisheye_balance if fisheye_balance is not None else (camera_intrinsics or {}).get("balance", 0.0)
                 ),
             )
         return ImagePointTransform(mode="fisheye", K=K, dist=dist, P=P)
@@ -225,10 +223,7 @@ def annotate_on_field_player_candidates(
 
             clamp_distance = _projection_clamp_distance_m(track)
             x_u, y_u = float(unclamped[0]), float(unclamped[1])
-            in_field_unclamped = (
-                0.0 <= x_u <= float(field_spec.length_m)
-                and 0.0 <= y_u <= float(field_spec.width_m)
-            )
+            in_field_unclamped = 0.0 <= x_u <= float(field_spec.length_m) and 0.0 <= y_u <= float(field_spec.width_m)
             detection_off_field = bool(
                 clamp_distance is None
                 or clamp_distance > max_clamp
@@ -404,17 +399,16 @@ def classify_projection_support(
     if inside_anchor_hull and below_anchor_band_px <= float(exact_below_anchor_px):
         quality = PROJECTION_QUALITY_EXACT
         support_score = 1.0
-    elif (
-        inside_anchor_hull
-        and below_anchor_band_px <= float(degraded_below_anchor_px)
-    ) or (
-        (not inside_anchor_hull)
-        and signed_distance_px >= -float(degraded_hull_distance_px)
+    elif (inside_anchor_hull and below_anchor_band_px <= float(degraded_below_anchor_px)) or (
+        (not inside_anchor_hull) and signed_distance_px >= -float(degraded_hull_distance_px)
     ):
         quality = PROJECTION_QUALITY_DEGRADED
         if inside_anchor_hull:
             overflow_px = max(0.0, below_anchor_band_px - float(exact_below_anchor_px))
-            support_score = max(0.5, 1.0 - (overflow_px / max(float(degraded_below_anchor_px) - float(exact_below_anchor_px), 1.0)) * 0.5)
+            support_score = max(
+                0.5,
+                1.0 - (overflow_px / max(float(degraded_below_anchor_px) - float(exact_below_anchor_px), 1.0)) * 0.5,
+            )
         else:
             outside_px = max(0.0, -signed_distance_px)
             support_score = max(0.25, 0.75 - (outside_px / max(float(degraded_hull_distance_px), 1.0)) * 0.5)
@@ -618,8 +612,7 @@ def summarize_projection_support(
                 if unclamped_xy:
                     clamp_delta_m = float(
                         np.linalg.norm(
-                            np.asarray(unclamped_xy, dtype=np.float64)
-                            - np.asarray(field_xy, dtype=np.float64)
+                            np.asarray(unclamped_xy, dtype=np.float64) - np.asarray(field_xy, dtype=np.float64)
                         )
                     )
                     if clamp_delta_m > _CLAMP_DELTA_THRESHOLD_M:
@@ -643,8 +636,7 @@ def summarize_projection_support(
         )
         stats.pop("support_score_sum", None)
         stats["by_depth_band"] = {
-            band_name: _finalize_band_stats(band_stats)
-            for band_name, band_stats in stats["by_depth_band"].items()
+            band_name: _finalize_band_stats(band_stats) for band_name, band_stats in stats["by_depth_band"].items()
         }
         per_camera[camera_id] = stats
 
@@ -691,8 +683,7 @@ def summarize_projection_support(
             risk_flags.append("left_camera_exact_rate_gap")
 
     global_depth_bands = {
-        band_name: _finalize_band_stats(band_stats)
-        for band_name, band_stats in global_depth_bands.items()
+        band_name: _finalize_band_stats(band_stats) for band_name, band_stats in global_depth_bands.items()
     }
     weaker_camera_gap_pct = None
     if left_exact_pct is not None and right_exact_pct is not None:

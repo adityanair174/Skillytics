@@ -2,7 +2,6 @@ import json
 from pathlib import Path
 
 import yaml
-
 from product_pipeline.projection_audit import main
 
 
@@ -209,4 +208,7 @@ def test_projection_audit_supports_undistorted_runtime_space(tmp_path: Path) -> 
     assert report["inputs"]["projection_mode"] == "undistorted_runtime_space"
     assert report["audit_geometry"]["undistortion_applied"] is True
     assert report["audit_geometry"]["support_reference_coordinate_space"]["left_camera"] == "undistorted_runtime_space"
-    assert report["left_camera"]["markers"][0]["image_uv_raw"] != report["left_camera"]["markers"][0]["image_uv_audit_space"]
+    assert (
+        report["left_camera"]["markers"][0]["image_uv_raw"]
+        != report["left_camera"]["markers"][0]["image_uv_audit_space"]
+    )

@@ -33,6 +33,10 @@ Thumbs.db
 *.pt
 *.onnx
 
+# Tiny deterministic fixtures required by the hermetic test suite.
+!product_pipeline/samples/tiny_left.mp4
+!product_pipeline/samples/tiny_right.mp4
+
 # Large image files (keep calibration images, exclude debug/renders)
 data/**/debug*/
 data/calibration_new/
@@ -57,7 +61,8 @@ data/**/*.avi
 *.swp
 *~
 .env.gbrain.local
-product_pipeline/configs/local/launch.local.yaml
+product_pipeline/configs/local/launch.*.yaml
+!product_pipeline/configs/local/launch.local.example.yaml
 
 # Local archives and generated outputs
 _archive/
@@ -69,6 +74,7 @@ _archive/
 !/data_output/README.md
 product_pipeline/output/
 .claude/worktrees/
+.codex/worktrees/
 product_pipeline/web/*.zip
 
 # Local datasets, videos, and training workspaces
@@ -126,6 +132,7 @@ product_pipeline/src/product_pipeline.egg-info/
 node_modules/
 frontend/node_modules/
 website/node_modules/
+website/node_modules
 .next/
 dist/
 build/
@@ -159,6 +166,7 @@ scripts/_game4_overlay/
 
 # Backups
 website_v1_backup/
+website/design-backup-*/
 
 # Large media/model artifacts
 *.mp4
@@ -172,6 +180,10 @@ website_v1_backup/
 *.onnx
 *.engine
 *.npz
+
+# Keep the tiny, repository-owned integration fixtures tracked.
+!product_pipeline/samples/tiny_left.mp4
+!product_pipeline/samples/tiny_right.mp4
 
 # Claude local worktrees
 .claude/

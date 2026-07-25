@@ -6,6 +6,7 @@ the ball projection path was never exercised with B until a full players+ball ru
 The fix routes the ball's detected pixel through the same ImagePointTransform the
 player projection path uses.
 """
+
 from __future__ import annotations
 
 import json
@@ -13,12 +14,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
-
 from product_pipeline.ball_tracking import _observation_to_frame_entry
 from product_pipeline.io_models import FieldSpec
 from product_pipeline.metric_projection import (
     make_image_point_transform,
-    transform_point,
     undistort_point,
 )
 

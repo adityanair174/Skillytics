@@ -145,7 +145,9 @@ def export_global_overlay(
     }
 
 
-def _fit_into_canvas(frame: np.ndarray, width: int, height: int, fill: Tuple[int, int, int] = (18, 20, 19)) -> np.ndarray:
+def _fit_into_canvas(
+    frame: np.ndarray, width: int, height: int, fill: Tuple[int, int, int] = (18, 20, 19)
+) -> np.ndarray:
     canvas = np.full((height, width, 3), fill, dtype=np.uint8)
     h, w = frame.shape[:2]
     if h <= 0 or w <= 0:

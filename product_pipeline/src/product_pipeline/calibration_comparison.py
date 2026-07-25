@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import math
 import re
 from copy import deepcopy
 from dataclasses import dataclass
@@ -214,11 +213,13 @@ def _draw_field_panel(field_spec: FieldSpec, rows: List[Dict[str, Any]], title: 
 
 def _combine_panels(left_bgr: np.ndarray, right_bgr: np.ndarray) -> np.ndarray:
     h = max(left_bgr.shape[0], right_bgr.shape[0])
+
     def _pad(img: np.ndarray) -> np.ndarray:
         if img.shape[0] == h:
             return img
         pad = np.zeros((h - img.shape[0], img.shape[1], 3), dtype=np.uint8)
         return np.vstack([img, pad])
+
     return np.hstack([_pad(left_bgr), _pad(right_bgr)])
 
 
@@ -310,7 +311,9 @@ def _infer_manifest_path(calibration_json_path: Path, camera_name: str) -> Path 
     return candidate if candidate.exists() else None
 
 
-def _normalise_fisheye_intrinsics(camera_payload: Dict[str, Any], root_payload: Dict[str, Any], balance: float) -> Dict[str, Any]:
+def _normalise_fisheye_intrinsics(
+    camera_payload: Dict[str, Any], root_payload: Dict[str, Any], balance: float
+) -> Dict[str, Any]:
     image_size = camera_payload.get("image_size_px") or root_payload.get("image_size_px") or {}
     selected_key = f"{float(balance):.1f}"
     newk = None
@@ -364,7 +367,9 @@ def _build_double_undistortion_risk(
         )
     if not metadata_complete:
         level = "possible" if level == "none" else level
-        notes.append(f"{label}: calibration JSON lacked complete coordinate-space metadata; comparison relied on side metadata.")
+        notes.append(
+            f"{label}: calibration JSON lacked complete coordinate-space metadata; comparison relied on side metadata."
+        )
     if "undistorted" in calibration_name_hint.lower() and transform_mode == "pinhole" and not metadata_complete:
         notes.append(
             f"{label}: runtime path name contains 'undistorted'; script mirrors current runtime behavior but filename alone cannot prove anchors are raw vs already-undistorted."
@@ -407,9 +412,7 @@ def load_runtime_path(
         undistort_mode=transform_mode,
     )
     anchor_space = calibration_anchor_coordinate_space(calibration_payload)
-    metadata_complete = bool(
-        anchor_space and calibration_payload.get("detection_transform_before_homography")
-    )
+    metadata_complete = bool(anchor_space and calibration_payload.get("detection_transform_before_homography"))
     coordinate_space_by_camera = {
         camera_key: str((support_reference.get(camera_key) or {}).get("coordinate_space") or "raw_image_space")
         for camera_key in ("left_camera", "right_camera")
@@ -431,7 +434,9 @@ def load_runtime_path(
         sources={
             "calibration_points": str(calibration_points),
             "field_spec": str(field_spec_path),
-            "camera_intrinsics": str(projection_config["intrinsics_path"]) if projection_config.get("intrinsics_path") else "",
+            "camera_intrinsics": str(projection_config["intrinsics_path"])
+            if projection_config.get("intrinsics_path")
+            else "",
         },
         coordinate_space_by_camera=coordinate_space_by_camera,
         image_point_transforms=image_point_transforms,
@@ -480,12 +485,14 @@ def load_manual_path(
     for camera_id, calibration_path in (("left", left_calibration_json), ("right", right_calibration_json)):
         camera_key = _camera_key(camera_id)
         calibration_payload = _load_json(calibration_path)
-        homography_by_camera[camera_key] = np.asarray(calibration_payload["homography_image_to_field"], dtype=np.float64)
+        homography_by_camera[camera_key] = np.asarray(
+            calibration_payload["homography_image_to_field"], dtype=np.float64
+        )
         clicked_points_path = _infer_clicked_points_path(calibration_path, calibration_payload)
         sources[f"{camera_id}_clicked_points"] = str(clicked_points_path)
         image_points, _, _ = _read_clicked_points_csv(clicked_points_path)
 
-        manifest_path = _infer_manifest_path(calibration_path, f"cam0" if camera_id == "left" else "cam1")
+        manifest_path = _infer_manifest_path(calibration_path, "cam0" if camera_id == "left" else "cam1")
         coordinate_space = calibration_payload.get("coordinate_space")
         if not coordinate_space and manifest_path is not None:
             manifest_payload = _load_json(manifest_path)
@@ -545,7 +552,9 @@ def load_manual_path(
     risk = _build_double_undistortion_risk(
         label="B",
         coordinate_space_by_camera=coordinate_space_by_camera,
-        transform_mode="fisheye" if any(space.startswith("fisheye_") for space in coordinate_space_by_camera.values()) else "none",
+        transform_mode="fisheye"
+        if any(space.startswith("fisheye_") for space in coordinate_space_by_camera.values())
+        else "none",
         calibration_name_hint=left_calibration_json.name,
         metadata_complete=metadata_complete,
     )
@@ -559,10 +568,15 @@ def load_manual_path(
             homography_by_camera=homography_by_camera,
             support_reference_by_camera=support_reference_by_camera,
             field_spec=field_spec,
-            transform_applied_before_homography=any(transform.mode != "none" for transform in image_point_transforms.values()),
-            transform_mode="fisheye" if any(space.startswith("fisheye_") for space in coordinate_space_by_camera.values()) else "none",
+            transform_applied_before_homography=any(
+                transform.mode != "none" for transform in image_point_transforms.values()
+            ),
+            transform_mode="fisheye"
+            if any(space.startswith("fisheye_") for space in coordinate_space_by_camera.values())
+            else "none",
             double_undistortion_risk=risk,
-            calibration_notes=notes + [
+            calibration_notes=notes
+            + [
                 "Manual candidate homographies come from passed calibration_audit JSON outputs.",
                 "Support hull uses clicked audit anchors in their saved candidate coordinate space without re-undistorting them.",
             ],
@@ -689,7 +703,9 @@ def _overall_delta_stats(by_camera_rows: Dict[str, List[Dict[str, Any]]]) -> Dic
     return _camera_delta_stats(all_rows)
 
 
-def _visual_interpretation(summary_by_camera: Dict[str, Any], support_a: Dict[str, Any], support_b: Dict[str, Any]) -> str:
+def _visual_interpretation(
+    summary_by_camera: Dict[str, Any], support_a: Dict[str, Any], support_b: Dict[str, Any]
+) -> str:
     exact_a = float(support_a.get("exact_pct") or 0.0)
     exact_b = float(support_b.get("exact_pct") or 0.0)
     unsupported_a = float(support_a.get("unsupported_pct") or 0.0)
@@ -731,13 +747,17 @@ def _report_lines(
     lines.append("")
     lines.append(f"- Detection source left: {summary['inputs']['left_detections']}")
     lines.append(f"- Detection source right: {summary['inputs']['right_detections']}")
-    lines.append(f"- Frame window: start={summary['inputs']['start_frame']}, max_frames={summary['inputs']['max_frames']}")
+    lines.append(
+        f"- Frame window: start={summary['inputs']['start_frame']}, max_frames={summary['inputs']['max_frames']}"
+    )
     lines.append("")
     lines.append("## Calibration paths")
     lines.append("")
     lines.append("### A) Current runtime calibration")
     lines.append(f"- Calibration: {path_a.sources.get('calibration_points')}")
-    lines.append(f"- Coordinate spaces: left={path_a.coordinate_space_by_camera['left_camera']}, right={path_a.coordinate_space_by_camera['right_camera']}")
+    lines.append(
+        f"- Coordinate spaces: left={path_a.coordinate_space_by_camera['left_camera']}, right={path_a.coordinate_space_by_camera['right_camera']}"
+    )
     lines.append(f"- Raw detection points transformed before homography: {path_a.transform_applied_before_homography}")
     lines.append(f"- Transform mode: {path_a.transform_mode}")
     lines.append(f"- Double-undistortion risk: {path_a.double_undistortion_risk['level']}")
@@ -747,7 +767,9 @@ def _report_lines(
     lines.append("### B) Manual calibration candidate")
     lines.append(f"- Left calibration JSON: {path_b.sources.get('left_calibration_json')}")
     lines.append(f"- Right calibration JSON: {path_b.sources.get('right_calibration_json')}")
-    lines.append(f"- Coordinate spaces: left={path_b.coordinate_space_by_camera['left_camera']}, right={path_b.coordinate_space_by_camera['right_camera']}")
+    lines.append(
+        f"- Coordinate spaces: left={path_b.coordinate_space_by_camera['left_camera']}, right={path_b.coordinate_space_by_camera['right_camera']}"
+    )
     lines.append(f"- Raw detection points transformed before homography: {path_b.transform_applied_before_homography}")
     lines.append(f"- Transform mode: {path_b.transform_mode}")
     lines.append(f"- Double-undistortion risk: {path_b.double_undistortion_risk['level']}")
@@ -770,39 +792,72 @@ def _report_lines(
         lines.append(f"- Median delta: {_format_float(stats['median_delta_m'])}m")
         lines.append(f"- P90 delta: {_format_float(stats['p90_delta_m'])}m")
         lines.append(f"- Max delta: {_format_float(stats['max_delta_m'])}m")
-        lines.append(f"- Clamp rate A/B: {_format_float(stats['a_clamp_rate_pct'], 2)}% / {_format_float(stats['b_clamp_rate_pct'], 2)}%")
+        lines.append(
+            f"- Clamp rate A/B: {_format_float(stats['a_clamp_rate_pct'], 2)}% / {_format_float(stats['b_clamp_rate_pct'], 2)}%"
+        )
         lines.append(f"- Visual interpretation: {stats['visual_interpretation']}")
         lines.append("")
     lines.append("## Projection support summary")
     lines.append("")
-    lines.append(f"- A exact/degraded/unsupported: {_format_float(support_a.get('exact_pct'), 2)}% / {_format_float(support_a.get('degraded_pct'), 2)}% / {_format_float(support_a.get('unsupported_pct'), 2)}%")
-    lines.append(f"- B exact/degraded/unsupported: {_format_float(support_b.get('exact_pct'), 2)}% / {_format_float(support_b.get('degraded_pct'), 2)}% / {_format_float(support_b.get('unsupported_pct'), 2)}%")
+    lines.append(
+        f"- A exact/degraded/unsupported: {_format_float(support_a.get('exact_pct'), 2)}% / {_format_float(support_a.get('degraded_pct'), 2)}% / {_format_float(support_a.get('unsupported_pct'), 2)}%"
+    )
+    lines.append(
+        f"- B exact/degraded/unsupported: {_format_float(support_b.get('exact_pct'), 2)}% / {_format_float(support_b.get('degraded_pct'), 2)}% / {_format_float(support_b.get('unsupported_pct'), 2)}%"
+    )
     lines.append(f"- A clamp rate: {_format_float(support_a.get('clamped_projection_pct'), 2)}%")
     lines.append(f"- B clamp rate: {_format_float(support_b.get('clamped_projection_pct'), 2)}%")
     lines.append("")
     lines.append("## Notes")
     lines.append("")
-    lines.append("- Field deltas compare identical saved detections projected through A vs B; detector variance is intentionally removed.")
+    lines.append(
+        "- Field deltas compare identical saved detections projected through A vs B; detector variance is intentionally removed."
+    )
     lines.append("- Bottom-center projection point is preserved for both paths.")
     lines.append("- Fusion is not changed; this harness isolates per-camera projection only.")
-    lines.append("- Visual overlays show raw detection points on the left and A/B field-space displacement on the right.")
+    lines.append(
+        "- Visual overlays show raw detection points on the left and A/B field-space displacement on the right."
+    )
     return "\n".join(lines) + "\n"
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Compare live runtime calibration vs manual candidate using identical detections.")
-    parser.add_argument("--run-dir", type=Path, default=None, help="Existing output run directory containing detections_left_tracks.json and detections_right_tracks.json")
+    parser = argparse.ArgumentParser(
+        description="Compare live runtime calibration vs manual candidate using identical detections."
+    )
+    parser.add_argument(
+        "--run-dir",
+        type=Path,
+        default=None,
+        help="Existing output run directory containing detections_left_tracks.json and detections_right_tracks.json",
+    )
     parser.add_argument("--left-detections", type=Path, default=None)
     parser.add_argument("--right-detections", type=Path, default=None)
     parser.add_argument("--left-video", type=Path, default=None)
     parser.add_argument("--right-video", type=Path, default=None)
-    parser.add_argument("--runtime-calibration", type=Path, default=Path("product_pipeline/calibration/calibration_undistorted_8pt.yaml"))
+    parser.add_argument(
+        "--runtime-calibration",
+        type=Path,
+        default=Path("product_pipeline/calibration/calibration_undistorted_8pt.yaml"),
+    )
     parser.add_argument("--field-spec", type=Path, default=Path("product_pipeline/calibration/field_37_25x27_75.yaml"))
-    parser.add_argument("--manual-left-calibration-json", type=Path, default=Path("output/calibration_audit/cam0_old/calibration_cam0.json"))
-    parser.add_argument("--manual-right-calibration-json", type=Path, default=Path("output/calibration_audit/cam1_old/calibration_cam1.json"))
+    parser.add_argument(
+        "--manual-left-calibration-json",
+        type=Path,
+        default=Path("output/calibration_audit/cam0_old/calibration_cam0.json"),
+    )
+    parser.add_argument(
+        "--manual-right-calibration-json",
+        type=Path,
+        default=Path("output/calibration_audit/cam1_old/calibration_cam1.json"),
+    )
     parser.add_argument("--manual-coordinate-space", type=str, default=None)
     parser.add_argument("--manual-fisheye-balance", type=float, default=None)
-    parser.add_argument("--manual-fisheye-intrinsics", type=Path, default=Path("product_pipeline/calibration/camera_intrinsics_fisheye_candidate.json"))
+    parser.add_argument(
+        "--manual-fisheye-intrinsics",
+        type=Path,
+        default=Path("product_pipeline/calibration/camera_intrinsics_fisheye_candidate.json"),
+    )
     parser.add_argument("--runtime-camera-intrinsics", type=Path, default=None)
     parser.add_argument("--runtime-undistort-mode", type=str, choices=["none", "pinhole", "fisheye"], default=None)
     parser.add_argument("--runtime-fisheye-balance", type=float, default=None)
@@ -900,7 +955,9 @@ def run_comparison(args: argparse.Namespace) -> Dict[str, Any]:
     projected_b = _project_for_path(filtered_original, path_b)
 
     rows_by_camera = {
-        camera_id: _flatten_comparison_rows(filtered_original[camera_id], projected_a[camera_id], projected_b[camera_id], camera_id)
+        camera_id: _flatten_comparison_rows(
+            filtered_original[camera_id], projected_a[camera_id], projected_b[camera_id], camera_id
+        )
         for camera_id in ("left", "right")
     }
 
@@ -916,8 +973,16 @@ def run_comparison(args: argparse.Namespace) -> Dict[str, Any]:
         "left": _camera_delta_stats(rows_by_camera["left"]),
         "right": _camera_delta_stats(rows_by_camera["right"]),
     }
-    per_camera_stats["left"]["visual_interpretation"] = _visual_interpretation(per_camera_stats["left"], support_a.get("per_camera", {}).get("left", {}), support_b.get("per_camera", {}).get("left", {}))
-    per_camera_stats["right"]["visual_interpretation"] = _visual_interpretation(per_camera_stats["right"], support_a.get("per_camera", {}).get("right", {}), support_b.get("per_camera", {}).get("right", {}))
+    per_camera_stats["left"]["visual_interpretation"] = _visual_interpretation(
+        per_camera_stats["left"],
+        support_a.get("per_camera", {}).get("left", {}),
+        support_b.get("per_camera", {}).get("left", {}),
+    )
+    per_camera_stats["right"]["visual_interpretation"] = _visual_interpretation(
+        per_camera_stats["right"],
+        support_a.get("per_camera", {}).get("right", {}),
+        support_b.get("per_camera", {}).get("right", {}),
+    )
     overall_stats = _overall_delta_stats(rows_by_camera)
 
     if metadata_sidecar is None:
@@ -938,7 +1003,9 @@ def run_comparison(args: argparse.Namespace) -> Dict[str, Any]:
     overlay_frame_index = int(args.overlay_frame_index)
     for camera_id, video_path in (("left", left_video), ("right", right_video)):
         if video_path is None or not video_path.exists():
-            metadata_warnings.append(f"Missing {camera_id} video for overlay extraction; visual overlay could not be produced from runtime footage.")
+            metadata_warnings.append(
+                f"Missing {camera_id} video for overlay extraction; visual overlay could not be produced from runtime footage."
+            )
             continue
         frame = _extract_frame(video_path, overlay_frame_index)
         camera_rows = [row for row in rows_by_camera[camera_id] if int(row["frame_index"]) == overlay_frame_index]
@@ -946,7 +1013,9 @@ def run_comparison(args: argparse.Namespace) -> Dict[str, Any]:
         image_panel = _draw_image_panel(frame, selected, f"{camera_id} raw detections")
         field_panel = _draw_field_panel(path_a.field_spec, selected, f"{camera_id} field projection A/B")
         combined = _combine_panels(image_panel, field_panel)
-        out_path = args.output_dir / ("visual_overlay_cam0_ab.png" if camera_id == "left" else "visual_overlay_cam1_ab.png")
+        out_path = args.output_dir / (
+            "visual_overlay_cam0_ab.png" if camera_id == "left" else "visual_overlay_cam1_ab.png"
+        )
         _write_image(out_path, combined)
         overlay_outputs[camera_id] = str(out_path)
 

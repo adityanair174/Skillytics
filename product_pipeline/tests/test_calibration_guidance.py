@@ -5,7 +5,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
 from product_pipeline.calibration_builder import load_cone_layout
 from product_pipeline.calibration_guidance import (
     prepare_guidance_payload,
@@ -227,7 +226,9 @@ def test_real_asset_guidance_rejects_noisy_16_point_payload() -> None:
     assert not recommended.intersection({"C10", "C11", "C12", "C13", "C14", "C16"})
 
     layout = load_cone_layout(root / "calibration" / "cone_layout.template.yaml")
-    noisy = json.loads(json.dumps(_load_candidate_from_full_yaml(root / "calibration" / "calibration_points_16pt.yaml", layout)))
+    noisy = json.loads(
+        json.dumps(_load_candidate_from_full_yaml(root / "calibration" / "calibration_points_16pt.yaml", layout))
+    )
     report = validate_candidate_clicks(
         guidance_payload=guidance,
         candidate_click_points=noisy,
@@ -332,8 +333,7 @@ def _load_candidate_from_full_yaml(path: Path, layout: dict) -> dict:
     assert len(right_points) == len(cone_order)
     return {
         "left_camera": {
-            cone_id: [float(left_points[idx][0]), float(left_points[idx][1])]
-            for idx, cone_id in enumerate(cone_order)
+            cone_id: [float(left_points[idx][0]), float(left_points[idx][1])] for idx, cone_id in enumerate(cone_order)
         },
         "right_camera": {
             cone_id: [float(right_points[idx][0]), float(right_points[idx][1])]

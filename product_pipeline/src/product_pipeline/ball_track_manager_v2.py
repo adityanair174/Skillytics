@@ -163,8 +163,7 @@ class RoiBallDetector(Protocol):
         roi_xyxy: np.ndarray,
         upscale: float,
         raw_threshold: float,
-    ) -> List[RoiDetection]:
-        ...
+    ) -> List[RoiDetection]: ...
 
 
 class RFDETRRoiBallDetector:
@@ -432,13 +431,19 @@ class BallTrackManagerV2:
 
     def _build_full_frame_tiles(self) -> List[Tuple[str, np.ndarray]]:
         cfg = self.config
-        return self._build_tiles_for_roi(self._full_frame_roi_xyxy(), cfg.full_frame_tile_rows, cfg.full_frame_tile_cols)
+        return self._build_tiles_for_roi(
+            self._full_frame_roi_xyxy(), cfg.full_frame_tile_rows, cfg.full_frame_tile_cols
+        )
 
     def _local_roi_half_sizes(self, misses: int) -> Tuple[float, float]:
         cfg = self.config
         miss_count = max(0, int(misses))
-        half_w = min(cfg.local_roi_max_half_w_px, cfg.local_roi_half_w_px + miss_count * cfg.local_roi_growth_per_miss_w_px)
-        half_h = min(cfg.local_roi_max_half_h_px, cfg.local_roi_half_h_px + miss_count * cfg.local_roi_growth_per_miss_h_px)
+        half_w = min(
+            cfg.local_roi_max_half_w_px, cfg.local_roi_half_w_px + miss_count * cfg.local_roi_growth_per_miss_w_px
+        )
+        half_h = min(
+            cfg.local_roi_max_half_h_px, cfg.local_roi_half_h_px + miss_count * cfg.local_roi_growth_per_miss_h_px
+        )
         return float(half_w), float(half_h)
 
     def _local_search_bounds_xyxy(self, center_xy: np.ndarray) -> np.ndarray:
@@ -668,7 +673,9 @@ class BallTrackManagerV2:
         recoverable = self.recoverable_track.state
         expected_center = recoverable.center_xy + recoverable.velocity_xy * float(gap)
         dist = float(np.linalg.norm(candidate.center_xy - expected_center))
-        max_dist = float(self.config.rejoin_max_dist_px) + max(0, gap - 1) * float(self.config.assoc_dist_growth_per_miss_px)
+        max_dist = float(self.config.rejoin_max_dist_px) + max(0, gap - 1) * float(
+            self.config.assoc_dist_growth_per_miss_px
+        )
         if dist > max_dist:
             return False
 
@@ -731,12 +738,16 @@ class BallTrackManagerV2:
             return False
         return int(frame_index) <= int(self.frame_exit_cooldown_until)
 
-    def _broad_search_blocked_after_track_loss(self, frame_index: int, candidate: Optional[BallCandidate] = None) -> bool:
+    def _broad_search_blocked_after_track_loss(
+        self, frame_index: int, candidate: Optional[BallCandidate] = None
+    ) -> bool:
         if not self.config.strict_no_ball_gate_enabled:
             return False
         if int(frame_index) > int(self.post_track_loss_broad_search_cooldown_until):
             return False
-        if candidate is not None and float(candidate.score) >= float(self.config.post_track_loss_broad_search_score_min):
+        if candidate is not None and float(candidate.score) >= float(
+            self.config.post_track_loss_broad_search_score_min
+        ):
             self.stats["post_track_loss_high_conf_overrides"] += 1
             return False
         self.stats["post_track_loss_broad_search_blocks"] += 1
@@ -1115,10 +1126,7 @@ class BallTrackManagerV2:
         frame_index: int,
         from_reacquire: bool,
     ) -> Optional[BallCandidate]:
-        matches = [
-            cand for cand in candidates
-            if self._pending_fallback_matches(cand, frame_index, from_reacquire)
-        ]
+        matches = [cand for cand in candidates if self._pending_fallback_matches(cand, frame_index, from_reacquire)]
         if not matches:
             return None
         if self.pending_fallback is None:
@@ -1135,7 +1143,14 @@ class BallTrackManagerV2:
         self,
         frame_bgr: np.ndarray,
         frame_index: int,
-    ) -> Tuple[Optional[BallCandidate], Optional[bool], Optional[bool], Optional[str], Optional[np.ndarray], Optional[Tuple[float, float]]]:
+    ) -> Tuple[
+        Optional[BallCandidate],
+        Optional[bool],
+        Optional[bool],
+        Optional[str],
+        Optional[np.ndarray],
+        Optional[Tuple[float, float]],
+    ]:
         if self.pending_fallback is None:
             return None, None, None, None, None, None
 
@@ -1265,7 +1280,9 @@ class BallTrackManagerV2:
                 self.state.consecutive_high_score_hits = 0
         else:
             self._update_high_score_streak(float(candidate.score))
-        observation = self._build_observation(candidate.bbox_xyxy, candidate.score, "detection", candidate.tile_id, search_scope)
+        observation = self._build_observation(
+            candidate.bbox_xyxy, candidate.score, "detection", candidate.tile_id, search_scope
+        )
         self.pending_commit_context = None
         return observation
 
@@ -1311,7 +1328,9 @@ class BallTrackManagerV2:
         if bbox is None:
             return None
         bounds = self._local_search_bounds_xyxy(self.state.center_xy)
-        if not (bounds[0] <= self.state.center_xy[0] <= bounds[2] and bounds[1] <= self.state.center_xy[1] <= bounds[3]):
+        if not (
+            bounds[0] <= self.state.center_xy[0] <= bounds[2] and bounds[1] <= self.state.center_xy[1] <= bounds[3]
+        ):
             self._reset(frame_index=frame_index)
             return None
         self.state.mode = mode
@@ -1352,7 +1371,11 @@ class BallTrackManagerV2:
         if not self.config.full_frame_fallback_enabled:
             return False
         interval = max(1, int(self.config.full_frame_cold_start_interval))
-        return self.state is None and self.frames_since_confirmed_ball >= interval and self.frames_since_confirmed_ball % interval == 0
+        return (
+            self.state is None
+            and self.frames_since_confirmed_ball >= interval
+            and self.frames_since_confirmed_ball % interval == 0
+        )
 
     def _broad_candidate_probation_frames(
         self,
@@ -1413,7 +1436,9 @@ class BallTrackManagerV2:
 
         active = self.state is not None and self.state.misses <= self.config.max_possession_gap
         predicted_center = self._predict_center_for_association() if active else None
-        predicted_frame_exit = self._track_likely_exiting_frame(predicted_center) if predicted_center is not None else False
+        predicted_frame_exit = (
+            self._track_likely_exiting_frame(predicted_center) if predicted_center is not None else False
+        )
         observation: Optional[BallTrackObservation] = None
         selected: Optional[BallCandidate] = None
         selected_from_global_reacquire = False
@@ -1457,7 +1482,9 @@ class BallTrackManagerV2:
             and self.state.hits >= self.config.min_confirm_hits
             and self.state.confidence >= self.config.min_conf_for_local
         ):
-            local_candidates, local_roi, local_half = self._local_candidates(frame_bgr, predicted_center, self.state.misses)
+            local_candidates, local_roi, local_half = self._local_candidates(
+                frame_bgr, predicted_center, self.state.misses
+            )
             debug["active_search_xyxy"] = local_roi.tolist()
             debug["active_search_half_size_px"] = [float(local_half[0]), float(local_half[1])]
             debug["search_mode"] = "local"
@@ -1487,7 +1514,9 @@ class BallTrackManagerV2:
                     self.stats["frame_exit_full_frame_blocks"] += 1
                 else:
                     full_frame_candidates = self._full_frame_candidates(frame_bgr)
-                    selected = self._rank_for_update(full_frame_candidates, predicted_center, self.state.misses, reacquire=True)
+                    selected = self._rank_for_update(
+                        full_frame_candidates, predicted_center, self.state.misses, reacquire=True
+                    )
                     if selected is not None and self._broad_search_blocked_after_track_loss(frame_index, selected):
                         selected = None
                     debug["search_mode"] = "global_tiles"

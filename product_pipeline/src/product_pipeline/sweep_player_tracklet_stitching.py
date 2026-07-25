@@ -115,9 +115,7 @@ def _appearance_features_for_clip(
     source_payload = _load_json(source_json)
     video_path = _clip_video_path(clip, source_payload, manifest_dir)
     if not video_path.is_file():
-        raise FileNotFoundError(
-            f"Could not resolve video for appearance-aware stitching: {clip.get('clip_id')}"
-        )
+        raise FileNotFoundError(f"Could not resolve video for appearance-aware stitching: {clip.get('clip_id')}")
     key = (str(source_json), str(video_path), int(samples_per_tracklet))
     if key not in cache:
         cache[key] = build_tracklet_appearance_features(

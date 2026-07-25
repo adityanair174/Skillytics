@@ -3,7 +3,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
 from product_pipeline.export_ball_training_coco import build_coco_dataset
 
 

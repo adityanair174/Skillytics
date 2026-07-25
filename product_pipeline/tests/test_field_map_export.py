@@ -1,15 +1,14 @@
 from pathlib import Path
 
-import pytest
-
 import product_pipeline.field_map_export as field_map_export_module
+import pytest
 from product_pipeline.field_map_export import (
     build_field_map_timeline,
     compute_fusion_stats,
     compute_render_coverage_stats,
     export_field_map_overlay,
-    filter_field_map_timeline,
     field_map_timeline_to_track_timeline,
+    filter_field_map_timeline,
 )
 from product_pipeline.io_models import FieldSpec
 
@@ -148,9 +147,7 @@ def test_product_field_map_draws_present_team_role_legend_with_canonical_colors(
     assert [text for text in text_calls if text in {role["label"] for role in expected_roles}] == [
         role["label"] for role in expected_roles
     ]
-    assert [(4, tuple(role["color_bgr"])) for role in expected_roles] == [
-        call for call in circle_calls if call[0] == 4
-    ]
+    assert [(4, tuple(role["color_bgr"])) for role in expected_roles] == [call for call in circle_calls if call[0] == 4]
     assert "non_player" not in {role["team_id"] for role in info["team_legend"]["roles"]}
 
 
@@ -1058,8 +1055,7 @@ def test_export_field_map_overlay_breaks_trail_at_uncertain_ball_but_draws_marke
     assert stats["ball_uncertainty_reasons"] == {"uncertain_edge": 1}
     # Even product rendering keeps an excluded measurement visible, but hollow.
     assert any(
-        radius == 7 and color == (0, 165, 255) and thickness == 2
-        for _center, radius, color, thickness in circle_calls
+        radius == 7 and color == (0, 165, 255) and thickness == 2 for _center, radius, color, thickness in circle_calls
     )
 
 
@@ -1178,9 +1174,7 @@ def test_compute_production_readiness_gates() -> None:
             frames.append(
                 {
                     "aligned_frame_index": idx,
-                    "players": [
-                        {"global_player_id": gid, "x_m": float(x), "y_m": float(y)} for gid, x, y in players
-                    ],
+                    "players": [{"global_player_id": gid, "x_m": float(x), "y_m": float(y)} for gid, x, y in players],
                 }
             )
         return {"frames": frames}
@@ -1227,9 +1221,7 @@ def test_reid_physics_filter_rejects_impossible_temporal_merge() -> None:
     c = _record("left", 2, range(20, 30), (35.0, 5.0))
     records = [a, b, c]
     pairs = [(0.1, 0, 1), (0.1, 0, 2)]
-    kept, rejected = _filter_physically_feasible_pairs(
-        pairs, records, max_speed_mps=9.0, slack_m=2.0, fps=30.0
-    )
+    kept, rejected = _filter_physically_feasible_pairs(pairs, records, max_speed_mps=9.0, slack_m=2.0, fps=30.0)
     assert (0.1, 0, 1) in kept
     assert (0.1, 0, 2) not in kept
     assert rejected == 1

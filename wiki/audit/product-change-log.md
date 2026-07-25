@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-07-20
+updated: 2026-07-25
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-07-25] pilot-release-candidate | Consolidated validated work and established a hermetic repository gate
+
+- change_type: `process`
+- summary: Consolidated the validated QF2 ReID/ball work and the newer player-metrics/website history on `feature/pilot-release-candidate`. Standardized the supported Python surface (`product_pipeline/src` plus `product_pipeline/tests`) with a pinned Ruff gate, tracked the tiny MP4 integration fixtures, generalized local launch-profile ignores, and made the wiki verifier tolerate only explicitly externalized artifact families. `./scripts/validate_pipeline_health.sh` now runs lint, format, all product-pipeline tests, canonical launcher dry-run resolution, and whitespace validation. The complete suite passes with 423 tests. This closes repository reproducibility and worktree-hygiene gaps; it does not promote the pipeline to pilot-ready while current match evidence still fails continuity and projection-clamp gates.
+- affected_areas: [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [pipeline health gate](../../scripts/validate_pipeline_health.sh), [Ruff contract](../../ruff.toml), [development requirements](../../requirements-dev.txt), [wiki verifier](../../product_pipeline/src/product_pipeline/wiki_audit_verify.py), [wiki verifier tests](../../product_pipeline/tests/test_wiki_audit_verify.py), [tiny fixture tests](../../product_pipeline/tests/test_e2e_smoke.py)
 
 ## [2026-07-20] post-game-report-trust-contract | Trustworthy player metrics and the post-game report contract 0.3.0
 

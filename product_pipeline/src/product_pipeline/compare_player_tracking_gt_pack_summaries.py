@@ -120,17 +120,9 @@ def _decision(
         status = "keep_baseline"
     elif candidate_gate_passed and not regressions:
         status = "candidate_promotable"
-    elif (
-        not regressions
-        and (
-            (recall_delta > 0 and idf1_delta >= 0)
-            or (
-                recall_delta >= 0
-                and precision_delta >= 0
-                and idf1_delta > 0
-                and id_switch_delta <= 0
-            )
-        )
+    elif not regressions and (
+        (recall_delta > 0 and idf1_delta >= 0)
+        or (recall_delta >= 0 and precision_delta >= 0 and idf1_delta > 0 and id_switch_delta <= 0)
     ):
         status = "candidate_improves_but_not_promotable"
     elif regressions:

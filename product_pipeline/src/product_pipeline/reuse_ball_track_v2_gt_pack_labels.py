@@ -80,9 +80,13 @@ Use this manifest with `product_pipeline.evaluate_ball_track_v2_gt_pack` after p
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Reuse GT labels with a different BallTrackV2 run root.")
-    parser.add_argument("--source-manifest-json", type=Path, required=True, help="Existing GT pack manifest with labels.")
+    parser.add_argument(
+        "--source-manifest-json", type=Path, required=True, help="Existing GT pack manifest with labels."
+    )
     parser.add_argument("--out-dir", type=Path, required=True, help="Output workspace for the reused manifest.")
-    parser.add_argument("--run-root", type=Path, required=True, help="Root directory containing candidate clip run folders.")
+    parser.add_argument(
+        "--run-root", type=Path, required=True, help="Root directory containing candidate clip run folders."
+    )
     parser.add_argument("--preset", default="hybrid_moderate", help="Preset suffix used by the candidate run outputs.")
     return parser
 

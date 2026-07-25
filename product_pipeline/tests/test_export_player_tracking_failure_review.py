@@ -3,7 +3,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
 from product_pipeline.export_player_tracking_failure_review import export_pack_failure_review
 
 
@@ -75,23 +74,17 @@ def test_export_pack_failure_review_writes_csvs_images_and_summary(tmp_path: Pat
                 {
                     "frame_index": 0,
                     "status": "labeled",
-                    "players": [
-                        {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 40]}
-                    ],
+                    "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 40]}],
                 },
                 {
                     "frame_index": 1,
                     "status": "labeled",
-                    "players": [
-                        {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 40]}
-                    ],
+                    "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 40]}],
                 },
                 {
                     "frame_index": 2,
                     "status": "labeled",
-                    "players": [
-                        {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [14, 10, 34, 40]}
-                    ],
+                    "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [14, 10, 34, 40]}],
                 },
             ],
         },

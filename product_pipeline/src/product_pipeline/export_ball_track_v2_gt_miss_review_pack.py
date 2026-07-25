@@ -40,9 +40,7 @@ def _window_frame_rows(
     context_labeled_frames: int,
 ) -> List[Dict[str, Any]]:
     in_window_positions = [
-        idx
-        for idx, row in enumerate(ordered_frames)
-        if start_frame_index <= int(row["frame_index"]) <= end_frame_index
+        idx for idx, row in enumerate(ordered_frames) if start_frame_index <= int(row["frame_index"]) <= end_frame_index
     ]
     if not in_window_positions:
         return []

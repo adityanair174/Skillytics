@@ -73,10 +73,7 @@ def _drop_off_field_people(detections: Dict[str, Any]) -> int:
     for frame in detections.get("frames", []):
         kept_tracks = []
         for track in frame.get("tracks", []):
-            if (
-                track.get("class_name") == "person"
-                and track.get("on_field_player_candidate") is False
-            ):
+            if track.get("class_name") == "person" and track.get("on_field_player_candidate") is False:
                 removed += 1
                 continue
             kept_tracks.append(track)

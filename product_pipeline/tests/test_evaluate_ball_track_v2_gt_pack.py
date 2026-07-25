@@ -43,7 +43,7 @@ def test_evaluate_gt_pack_summarizes_evaluated_and_pending_clips(tmp_path: Path)
                     "track_id": 100002,
                     "source": "detection",
                     "search_scope": "global_tiles_full_frame",
-                }
+                },
             ],
         },
     )

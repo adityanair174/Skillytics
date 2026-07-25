@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-from product_pipeline.evaluate_ball_track_v2_gt import _load_gt_frames, _load_tracker_frames, _safe_float
+from product_pipeline.evaluate_ball_track_v2_gt import _load_gt_frames, _load_tracker_frames
 
 
 def _bbox_center(bbox_xyxy: List[float]) -> Tuple[float, float]:

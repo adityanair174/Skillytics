@@ -110,10 +110,7 @@ def _print_gate(gate: Dict[str, Any]) -> None:
     print("== BallTrackV2 Candidate Promotion Gate ==")
     for check in gate["checks"]:
         status = "PASS" if check["passed"] else "FAIL"
-        print(
-            f"{status} {check['name']}: "
-            f"{check['actual']} {check['op']} {check['threshold']}"
-        )
+        print(f"{status} {check['name']}: {check['actual']} {check['op']} {check['threshold']}")
     print(f"promotion_gate_passed={gate['passed']}")
     if gate.get("regressed_clip_ids"):
         print("regressed_clip_ids=" + ",".join(str(item) for item in gate["regressed_clip_ids"]))

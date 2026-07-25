@@ -147,8 +147,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
         print("== Player Track Score Filter (pack) ==")
         print(
-            f"dropped_tracks={summary['total_dropped_tracks']} "
-            f"removed_detections={summary['total_removed_detections']}"
+            f"dropped_tracks={summary['total_dropped_tracks']} removed_detections={summary['total_removed_detections']}"
         )
         print(f"Saved candidate manifest: {summary['out_manifest_json']}")
         return 0

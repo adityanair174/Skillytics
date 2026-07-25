@@ -3,7 +3,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
 from product_pipeline.bootstrap_anchor_ball_hard_mining_pack import bootstrap_anchor_ball_hard_mining_pack
 
 

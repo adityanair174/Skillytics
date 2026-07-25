@@ -3,7 +3,6 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
 from product_pipeline.export_ball_track_v2_gt_frames import export_gt_frames, export_gt_pack_frames
 
 

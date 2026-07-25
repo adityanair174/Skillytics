@@ -149,8 +149,7 @@ def _load_tracker_frames(coco_json: Path) -> Tuple[List[Dict[str, Any]], Dict[in
         key=lambda im: (_safe_int(im.get("frame_index"), _safe_int(im.get("id"), 0)), _safe_int(im.get("id"), 0)),
     )
     image_id_to_frame_index = {
-        _safe_int(im.get("id")): _safe_int(im.get("frame_index"), _safe_int(im.get("id"), 0) - 1)
-        for im in images
+        _safe_int(im.get("id")): _safe_int(im.get("frame_index"), _safe_int(im.get("id"), 0) - 1) for im in images
     }
 
     best_by_frame: Dict[int, Dict[str, Any]] = {}
@@ -212,11 +211,7 @@ def _load_gt_frames(gt_json: Path) -> Tuple[Dict[int, Dict[str, Any]], Dict[str,
             "notes": str(item.get("notes", "")),
         }
 
-    metadata = {
-        key: value
-        for key, value in payload.items()
-        if key != "frames"
-    }
+    metadata = {key: value for key, value in payload.items() if key != "frames"}
     return gt_frames, metadata
 
 
@@ -329,14 +324,18 @@ def evaluate_run(meta_json: Path, coco_json: Path, gt_json: Path) -> Dict[str, A
         "non_visible_frame_metrics": {
             "non_visible_labeled_frames": int(non_visible_count),
             "non_visible_false_positive_frames": int(non_visible_fp_count),
-            "non_visible_false_positive_rate": float(non_visible_fp_count / non_visible_count) if non_visible_count else 0.0,
+            "non_visible_false_positive_rate": float(non_visible_fp_count / non_visible_count)
+            if non_visible_count
+            else 0.0,
             "occluded_false_positive_frames": int(len(occluded_fp_indices)),
             "out_of_frame_false_positive_frames": int(len(out_of_frame_fp_indices)),
             "false_positive_frame_indices_head": non_visible_fp_indices[:20],
             "false_positive_windows_head": non_visible_fp_windows[:10],
         },
         "bbox_metrics": {
-            "visible_frames_with_gt_bbox": int(sum(1 for row in labeled_gt_frames if row["visibility"] == "visible" and row["bbox_xyxy"] is not None)),
+            "visible_frames_with_gt_bbox": int(
+                sum(1 for row in labeled_gt_frames if row["visibility"] == "visible" and row["bbox_xyxy"] is not None)
+            ),
             "visible_hits_with_gt_bbox": int(len(ious)),
             "iou_stats": _stats(ious),
             "iou_at_0_25_count": int(sum(1 for score in ious if score >= 0.25)),
@@ -387,7 +386,9 @@ def _print_report(report: Dict[str, Any]) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Evaluate BallTrackV2 outputs against lightweight frame-level GT labels.")
+    parser = argparse.ArgumentParser(
+        description="Evaluate BallTrackV2 outputs against lightweight frame-level GT labels."
+    )
     parser.add_argument("--meta-json", type=Path, required=True, help="detections_meta_*.json path.")
     parser.add_argument("--coco-json", type=Path, required=True, help="detections_coco_*.json path.")
     parser.add_argument("--gt-json", type=Path, required=True, help="Frame-level GT labels JSON path.")

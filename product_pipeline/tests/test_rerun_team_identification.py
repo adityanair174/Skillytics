@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from product_pipeline.io_models import FieldSpec
+
 from scripts.rerun_team_identification import (
     _load_or_prepare_ball_display_timeline,
     _resolve_ball_display_settings,

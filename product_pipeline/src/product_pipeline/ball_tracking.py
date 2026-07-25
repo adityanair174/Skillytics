@@ -21,19 +21,12 @@ from .metric_projection import (
     transform_point,
 )
 
-
-PROMOTED_BALL_TRACK_CONFIG_NAME = (
-    "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
-)
+PROMOTED_BALL_TRACK_CONFIG_NAME = "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
 
 
 def default_product_ball_track_config_path() -> Path:
     """Return the promoted integrated-product tracker configuration."""
-    return (
-        Path(__file__).resolve().parents[2]
-        / "configs"
-        / PROMOTED_BALL_TRACK_CONFIG_NAME
-    )
+    return Path(__file__).resolve().parents[2] / "configs" / PROMOTED_BALL_TRACK_CONFIG_NAME
 
 
 def load_ball_track_config(config_json: Optional[Path] = None) -> BallTrackConfig:
@@ -88,7 +81,6 @@ def run_ball_tracking_single_camera(
         frame_height=height,
         config=config,
     )
-
 
     frames: List[Dict[str, Any]] = []
     frame_index = 0
@@ -145,10 +137,7 @@ def _observation_to_frame_entry(
     field_xy_unclamped = project_point_to_field((px, py), homography)
     field_xy = clamp_to_field(field_xy_unclamped, field_spec)
     clamp_distance_m = float(
-        np.linalg.norm(
-            np.asarray(field_xy_unclamped, dtype=np.float64)
-            - np.asarray(field_xy, dtype=np.float64)
-        )
+        np.linalg.norm(np.asarray(field_xy_unclamped, dtype=np.float64) - np.asarray(field_xy, dtype=np.float64))
     )
     bbox = getattr(observation, "bbox_xyxy", None)
     size_wh = getattr(observation, "size_wh", None)
@@ -167,21 +156,13 @@ def _observation_to_frame_entry(
         "center_px": [raw_px, raw_py],
         "raw_center_px": [raw_px, raw_py],
         "projection_input_px": [float(px), float(py)],
-        "projection_undistort_mode": (
-            str(image_point_transform.mode)
-            if image_point_transform is not None
-            else "none"
-        ),
+        "projection_undistort_mode": (str(image_point_transform.mode) if image_point_transform is not None else "none"),
         "track_id": int(getattr(observation, "track_id", -1)),
         "bbox_xyxy": (
-            [float(v) for v in np.asarray(bbox, dtype=np.float64).reshape(-1)[:4]]
-            if bbox is not None
-            else None
+            [float(v) for v in np.asarray(bbox, dtype=np.float64).reshape(-1)[:4]] if bbox is not None else None
         ),
         "size_wh": (
-            [float(v) for v in np.asarray(size_wh, dtype=np.float64).reshape(-1)[:2]]
-            if size_wh is not None
-            else None
+            [float(v) for v in np.asarray(size_wh, dtype=np.float64).reshape(-1)[:2]] if size_wh is not None else None
         ),
     }
 
@@ -211,8 +192,7 @@ def annotate_ball_projection_metadata(
             field_xy = clamp_to_field(field_xy_unclamped, field_spec)
             clamp_distance_m = float(
                 np.linalg.norm(
-                    np.asarray(field_xy_unclamped, dtype=np.float64)
-                    - np.asarray(field_xy, dtype=np.float64)
+                    np.asarray(field_xy_unclamped, dtype=np.float64) - np.asarray(field_xy, dtype=np.float64)
                 )
             )
             row["ball_xy_m"] = [float(field_xy[0]), float(field_xy[1])]
@@ -245,11 +225,7 @@ def _fuse_pick_consistent(
     spike). Falls back to higher score when positions agree or there is no recent
     trajectory to judge against.
     """
-    higher = (
-        left_frame
-        if float(left_frame.get("score", 0.0)) >= float(right_frame.get("score", 0.0))
-        else right_frame
-    )
+    higher = left_frame if float(left_frame.get("score", 0.0)) >= float(right_frame.get("score", 0.0)) else right_frame
     lxy = left_frame.get("ball_xy_m")
     rxy = right_frame.get("ball_xy_m")
     if lxy is None or rxy is None:
@@ -275,12 +251,7 @@ def _ball_measurement_distance_m(
     right_xy = right_frame.get("ball_xy_m_unclamped") or right_frame.get("ball_xy_m")
     if left_xy is None or right_xy is None:
         return None
-    return float(
-        np.linalg.norm(
-            np.asarray(left_xy, dtype=np.float64)
-            - np.asarray(right_xy, dtype=np.float64)
-        )
-    )
+    return float(np.linalg.norm(np.asarray(left_xy, dtype=np.float64) - np.asarray(right_xy, dtype=np.float64)))
 
 
 def _fuse_agreeing_ball_frames(
@@ -314,9 +285,8 @@ def _fuse_agreeing_ball_frames(
     left_unclamped = left_frame.get("ball_xy_m_unclamped")
     right_unclamped = right_frame.get("ball_xy_m_unclamped")
     if left_unclamped is not None and right_unclamped is not None:
-        fused_unclamped = (
-            left_weight * np.asarray(left_unclamped, dtype=np.float64)
-            + right_weight * np.asarray(right_unclamped, dtype=np.float64)
+        fused_unclamped = left_weight * np.asarray(left_unclamped, dtype=np.float64) + right_weight * np.asarray(
+            right_unclamped, dtype=np.float64
         )
         if field_spec is not None:
             fused_clamped = np.asarray(
@@ -383,7 +353,7 @@ def fuse_ball_timelines(
 
     timeline: List[Dict[str, Any]] = []
     last_xy: "np.ndarray | None" = None
-    last_accepted_idx: int = -(10 ** 9)
+    last_accepted_idx: int = -(10**9)
 
     for aligned_idx in range(aligned_frames):
         left_idx = alignment_left_start + aligned_idx
@@ -427,10 +397,7 @@ def fuse_ball_timelines(
                     if float(left_frame.get("score", 0.0)) >= float(right_frame.get("score", 0.0))
                     else right_frame
                 )
-                if (
-                    agreement_distance_m is not None
-                    and agreement_distance_m <= float(agree_tol_m)
-                ):
+                if agreement_distance_m is not None and agreement_distance_m <= float(agree_tol_m):
                     fusion_decision = "higher_score_agreement"
                 elif winner is not higher:
                     fusion_decision = "trajectory_consistent_disagreement"
@@ -442,8 +409,7 @@ def fuse_ball_timelines(
                 winner = left_frame if left_score >= right_score else right_frame
                 fusion_decision = (
                     "higher_score_agreement"
-                    if agreement_distance_m is not None
-                    and agreement_distance_m <= float(agree_tol_m)
+                    if agreement_distance_m is not None and agreement_distance_m <= float(agree_tol_m)
                     else "higher_score_disagreement"
                 )
         elif left_det:
@@ -493,10 +459,12 @@ def fuse_ball_timelines(
                 last_xy = np.asarray(xy, dtype=float)
                 last_accepted_idx = aligned_idx
         else:
-            timeline.append({
-                "aligned_frame_index": aligned_idx,
-                "ball_detected": False,
-            })
+            timeline.append(
+                {
+                    "aligned_frame_index": aligned_idx,
+                    "ball_detected": False,
+                }
+            )
 
     timeline = sanitise_ball_timeline(
         timeline,
@@ -710,8 +678,7 @@ def interpolate_ball_timeline(
     max_dist_per_frame = max_speed_mps / fps
 
     det_indices: List[int] = [
-        i for i, f in enumerate(timeline)
-        if f.get("ball_detected") and f.get("source") == "detection"
+        i for i, f in enumerate(timeline) if f.get("ball_detected") and f.get("source") == "detection"
     ]
 
     if len(det_indices) < 2:
@@ -729,10 +696,7 @@ def interpolate_ball_timeline(
 
         # Never resurrect a measurement that the sanitizer explicitly rejected.
         # Interpolation is optional legacy behavior; a rejection is authoritative.
-        if any(
-            str(timeline[i].get("source", "")).startswith("rejected_")
-            for i in range(i_start + 1, i_end)
-        ):
+        if any(str(timeline[i].get("source", "")).startswith("rejected_") for i in range(i_start + 1, i_end)):
             continue
 
         xy_start = np.asarray(timeline[i_start]["ball_xy_m"], dtype=np.float64)
@@ -797,9 +761,7 @@ def _smooth_ball_segment(
 
     for _ in range(max(0, int(smoothing_passes))):
         filtered = smoothed.copy()
-        filtered[1:-1] = (
-            smoothed[:-2] + 2.0 * smoothed[1:-1] + smoothed[2:]
-        ) / 4.0
+        filtered[1:-1] = (smoothed[:-2] + 2.0 * smoothed[1:-1] + smoothed[2:]) / 4.0
         smoothed = filtered
     return smoothed
 
@@ -895,19 +857,14 @@ def prepare_ball_timeline_for_display(
         xy = np.asarray(row["ball_xy_m"], dtype=np.float64)
         row["ball_detected_raw"] = True
         row["ball_xy_m_raw"] = [float(xy[0]), float(xy[1])]
-        on_edge = bool(row.get("projection_clamped")) or _is_ball_on_field_edge(
-            row["ball_xy_m"], field_spec
-        )
+        on_edge = bool(row.get("projection_clamped")) or _is_ball_on_field_edge(row["ball_xy_m"], field_spec)
         if on_edge and float(row.get("score", 0.0)) < float(edge_score_min):
             output.append(_reject_for_display(row, "low_score_edge"))
             stats["rejected_low_score_edge_frames"] += 1
             continue
 
         disagreement_m = row.get("camera_agreement_distance_m")
-        camera_disagreement = (
-            disagreement_m is not None
-            and float(disagreement_m) > float(camera_disagreement_max_m)
-        )
+        camera_disagreement = disagreement_m is not None and float(disagreement_m) > float(camera_disagreement_max_m)
         trail_eligible = not on_edge and not camera_disagreement
         if on_edge:
             row["display_trust"] = "uncertain_edge"
@@ -944,10 +901,7 @@ def prepare_ball_timeline_for_display(
                 if speed_mps > float(max_speed_mps):
                     reset_reason = "speed"
                     stats["trail_reset_speed_frames"] += 1
-                elif (
-                    selected_camera != prev_camera
-                    and speed_mps > float(camera_switch_reset_speed_mps)
-                ):
+                elif selected_camera != prev_camera and speed_mps > float(camera_switch_reset_speed_mps):
                     reset_reason = "camera_switch"
                     stats["trail_reset_camera_switch_frames"] += 1
 
@@ -984,13 +938,7 @@ def prepare_ball_timeline_for_display(
             if displacement_m > 1e-9:
                 stats["smoothed_frames"] += 1
 
-    stats["display_displacement_mean_m"] = (
-        float(np.mean(displacements)) if displacements else 0.0
-    )
-    stats["display_displacement_p95_m"] = (
-        float(np.percentile(displacements, 95)) if displacements else 0.0
-    )
-    stats["display_displacement_max_m"] = (
-        float(np.max(displacements)) if displacements else 0.0
-    )
+    stats["display_displacement_mean_m"] = float(np.mean(displacements)) if displacements else 0.0
+    stats["display_displacement_p95_m"] = float(np.percentile(displacements, 95)) if displacements else 0.0
+    stats["display_displacement_max_m"] = float(np.max(displacements)) if displacements else 0.0
     return output, stats

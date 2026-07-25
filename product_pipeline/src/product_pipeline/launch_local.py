@@ -20,7 +20,6 @@ from .team_detection import (
     TEAM_B,
 )
 
-
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PRODUCT_PIPELINE_ROOT = REPO_ROOT / "product_pipeline"
 DEFAULT_LAUNCH_CONFIG_PATH = PRODUCT_PIPELINE_ROOT / "configs" / "launch.default.yaml"
@@ -179,12 +178,13 @@ def load_launch_config(
     missing = [key for key in ("left_video", "right_video", "calibration_points", "field_spec") if not merged.get(key)]
     if missing:
         raise SystemExit(
-            "Launch config is missing required fields: "
-            f"{', '.join(missing)}.\n{_local_config_help_text(resolved_root)}"
+            f"Launch config is missing required fields: {', '.join(missing)}.\n{_local_config_help_text(resolved_root)}"
         )
 
     run_name_prefix = str(merged.get("run_name_prefix")).strip() if merged.get("run_name_prefix") is not None else None
-    undistort_mode = str(merged.get("undistort_mode")).strip().lower() if merged.get("undistort_mode") is not None else None
+    undistort_mode = (
+        str(merged.get("undistort_mode")).strip().lower() if merged.get("undistort_mode") is not None else None
+    )
     fisheye_balance_value = merged.get("fisheye_balance")
     fisheye_balance = float(fisheye_balance_value) if fisheye_balance_value is not None else None
     identity_mode = str(merged.get("identity_mode", "geometry")).strip().lower()
@@ -196,9 +196,7 @@ def load_launch_config(
         right_offset_frames=int(merged.get("right_offset_frames", 0)),
         identity_mode=identity_mode,
         team_seeds=_resolve_repo_path(resolved_root, merged.get("team_seeds")),
-        reuse_detections_from=_resolve_repo_path(
-            resolved_root, merged.get("reuse_detections_from")
-        ),
+        reuse_detections_from=_resolve_repo_path(resolved_root, merged.get("reuse_detections_from")),
         ball_weights=_resolve_repo_path(resolved_root, merged.get("ball_weights")),
         ball_config=_resolve_repo_path(resolved_root, merged.get("ball_config")),
         camera_intrinsics=_resolve_repo_path(resolved_root, merged.get("camera_intrinsics")),
@@ -244,11 +242,7 @@ def validate_launch_inputs(config: LaunchConfig) -> None:
             "diagnostic, invoke product_pipeline.run_game directly without "
             "--ball-weights."
         )
-    if (
-        config.ball_config is not None
-        and config.ball_weights is not None
-        and not config.ball_config.is_file()
-    ):
+    if config.ball_config is not None and config.ball_weights is not None and not config.ball_config.is_file():
         raise SystemExit(
             "The configured ball tracker recipe is missing or is not a file:\n"
             f"- ball_config={config.ball_config}\n"
@@ -286,14 +280,10 @@ def validate_launch_inputs(config: LaunchConfig) -> None:
         for key in ("team_a_global_ids", "team_b_global_ids"):
             values = seed_payload.get(key)
             if not isinstance(values, list) or not values:
-                raise SystemExit(
-                    f"team_seeds must contain a non-empty {key} list: {config.team_seeds}"
-                )
+                raise SystemExit(f"team_seeds must contain a non-empty {key} list: {config.team_seeds}")
         holdout_payload = seed_payload.get("holdout_labels") or {}
         if not isinstance(holdout_payload, dict):
-            raise SystemExit(
-                f"team_seeds holdout_labels must be a JSON object: {config.team_seeds}"
-            )
+            raise SystemExit(f"team_seeds holdout_labels must be a JSON object: {config.team_seeds}")
         raw_seed_lists = {
             "team_a": seed_payload["team_a_global_ids"],
             "team_b": seed_payload["team_b_global_ids"],
@@ -302,38 +292,25 @@ def validate_launch_inputs(config: LaunchConfig) -> None:
             "holdout_team_a": holdout_payload.get("team_a") or [],
             "holdout_team_b": holdout_payload.get("team_b") or [],
         }
-        invalid_seed_lists = [
-            label for label, values in raw_seed_lists.items() if not isinstance(values, list)
-        ]
+        invalid_seed_lists = [label for label, values in raw_seed_lists.items() if not isinstance(values, list)]
         if invalid_seed_lists:
-            raise SystemExit(
-                "team_seeds ID fields must be JSON lists: "
-                + ", ".join(sorted(invalid_seed_lists))
-            )
+            raise SystemExit("team_seeds ID fields must be JSON lists: " + ", ".join(sorted(invalid_seed_lists)))
         try:
-            seed_lists = {
-                label: [int(value) for value in values]
-                for label, values in raw_seed_lists.items()
-            }
+            seed_lists = {label: [int(value) for value in values] for label, values in raw_seed_lists.items()}
         except (TypeError, ValueError) as exc:
-            raise SystemExit(
-                f"team_seeds team IDs must be integer-compatible values: {config.team_seeds}"
-            ) from exc
+            raise SystemExit(f"team_seeds team IDs must be integer-compatible values: {config.team_seeds}") from exc
         seen_ids: dict[int, str] = {}
         for label, values in seed_lists.items():
             for global_id in values:
                 prior_label = seen_ids.get(global_id)
                 if prior_label is not None:
                     raise SystemExit(
-                        "team_seeds assigns global player ID "
-                        f"{global_id} to both {prior_label} and {label}."
+                        f"team_seeds assigns global player ID {global_id} to both {prior_label} and {label}."
                     )
                 seen_ids[global_id] = label
         seed_identity_mode = seed_payload.get("source_identity_mode")
         if seed_identity_mode is None:
-            raise SystemExit(
-                "team_seeds must record source_identity_mode for a seeded product run."
-            )
+            raise SystemExit("team_seeds must record source_identity_mode for a seeded product run.")
         if seed_identity_mode is not None and str(seed_identity_mode).strip().lower() != config.identity_mode:
             raise SystemExit(
                 "team_seeds was authored for identity_mode="
@@ -342,23 +319,14 @@ def validate_launch_inputs(config: LaunchConfig) -> None:
             )
         expected_track_map_hash = seed_payload.get("source_global_track_map_sha256")
         if expected_track_map_hash is None:
-            raise SystemExit(
-                "team_seeds must record source_global_track_map_sha256 for a "
-                "seeded product run."
-            )
+            raise SystemExit("team_seeds must record source_global_track_map_sha256 for a seeded product run.")
         if expected_track_map_hash is not None and not re.fullmatch(
             r"[0-9a-fA-F]{64}", str(expected_track_map_hash).strip()
         ):
-            raise SystemExit(
-                "source_global_track_map_sha256 in team_seeds must be a 64-character SHA-256 digest."
-            )
-        seed_source_run = _resolve_repo_path(
-            config.team_seeds.parent, seed_payload.get("source_run")
-        )
+            raise SystemExit("source_global_track_map_sha256 in team_seeds must be a 64-character SHA-256 digest.")
+        seed_source_run = _resolve_repo_path(config.team_seeds.parent, seed_payload.get("source_run"))
         if seed_source_run is None:
-            raise SystemExit(
-                "team_seeds must record source_run for a seeded product run."
-            )
+            raise SystemExit("team_seeds must record source_run for a seeded product run.")
         if (
             seed_source_run is not None
             and config.reuse_detections_from is not None
@@ -388,19 +356,19 @@ def validate_launch_inputs(config: LaunchConfig) -> None:
                 + "\n- ".join(str(path) for path in missing_reuse)
             )
         try:
-            reuse_manifest = json.loads(
-                (reuse_dir / "run_manifest.json").read_text(encoding="utf-8")
-            )
+            reuse_manifest = json.loads((reuse_dir / "run_manifest.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            raise SystemExit(
-                f"Unable to read discovery run manifest in {reuse_dir}: {exc}"
-            ) from exc
-        reuse_identity_mode = str(
-            (reuse_manifest.get("identity") or {}).get(
-                "mode",
-                (reuse_manifest.get("inputs") or {}).get("identity_mode", ""),
+            raise SystemExit(f"Unable to read discovery run manifest in {reuse_dir}: {exc}") from exc
+        reuse_identity_mode = (
+            str(
+                (reuse_manifest.get("identity") or {}).get(
+                    "mode",
+                    (reuse_manifest.get("inputs") or {}).get("identity_mode", ""),
+                )
             )
-        ).strip().lower()
+            .strip()
+            .lower()
+        )
         if reuse_identity_mode != config.identity_mode:
             raise SystemExit(
                 "reuse_detections_from identity mode does not match the launcher: "
@@ -413,14 +381,10 @@ def validate_launch_inputs(config: LaunchConfig) -> None:
         ):
             actual_value = reuse_inputs.get(key)
             if actual_value and Path(str(actual_value)).expanduser().resolve() != expected_path:
-                raise SystemExit(
-                    f"reuse_detections_from {key} does not match the launcher input."
-                )
+                raise SystemExit(f"reuse_detections_from {key} does not match the launcher input.")
         if config.team_seeds is not None:
             seed_payload = json.loads(config.team_seeds.read_text(encoding="utf-8"))
-            expected_track_map_hash = seed_payload.get(
-                "source_global_track_map_sha256"
-            )
+            expected_track_map_hash = seed_payload.get("source_global_track_map_sha256")
             if expected_track_map_hash is not None:
                 actual_track_map_hash = _sha256(reuse_dir / "global_track_map.csv")
                 if actual_track_map_hash != str(expected_track_map_hash).strip().lower():
@@ -588,8 +552,7 @@ def _validate_team_output_contract(
     missing_roles = {"team_a", "team_b"} - assigned_roles
     if missing_roles:
         raise RuntimeError(
-            "team_identification.json does not contain both jersey-team roles: "
-            + ", ".join(sorted(missing_roles))
+            "team_identification.json does not contain both jersey-team roles: " + ", ".join(sorted(missing_roles))
         )
     player_reports = team_artifact.get("player_reports") if isinstance(team_artifact, dict) else None
     if not isinstance(player_reports, dict):
@@ -601,17 +564,13 @@ def _validate_team_output_contract(
         and bool(report.get("is_core_player"))
         and not (
             report.get("team_id") in {TEAM_A, TEAM_B}
-            or (
-                report.get("team_id") == GOALKEEPER
-                and report.get("base_team_id") in {TEAM_A, TEAM_B}
-            )
+            or (report.get("team_id") == GOALKEEPER and report.get("base_team_id") in {TEAM_A, TEAM_B})
         )
     )
     if unassigned_core_ids:
         raise RuntimeError(
             "team_identification.json left sustained core players without a "
-            "trusted jersey team: "
-            + ", ".join(str(gid) for gid in unassigned_core_ids)
+            "trusted jersey team: " + ", ".join(str(gid) for gid in unassigned_core_ids)
         )
 
     try:
@@ -726,9 +685,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional additive profile overlay name (or YAML path). Names resolve under product_pipeline/configs/profiles/.",
     )
-    parser.add_argument("--run-name", type=str, default=None, help="Exact output directory name under the configured output root")
+    parser.add_argument(
+        "--run-name", type=str, default=None, help="Exact output directory name under the configured output root"
+    )
     parser.add_argument("--no-brain", action="store_true", help="Skip post-run product-brain and gBrain refresh")
-    parser.add_argument("--dry-run", action="store_true", help="Print the resolved run_game command without executing it")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Print the resolved run_game command without executing it"
+    )
     return parser
 
 

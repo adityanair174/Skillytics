@@ -2,7 +2,6 @@ import json
 from pathlib import Path
 
 import pytest
-
 from product_pipeline.reuse_player_tracking_gt_pack_labels import reuse_player_tracking_gt_pack_labels
 
 

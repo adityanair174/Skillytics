@@ -19,7 +19,6 @@ from urllib.parse import parse_qs, urlparse
 
 import cv2
 
-
 SUPPORTED_VISIBILITY = {"todo", "visible", "occluded", "out_of_frame"}
 
 
@@ -56,10 +55,7 @@ class BallTrackV2GtLabelStore:
         # frames listed in the UI (labels still write to the full GT json).
         self.focus: Dict[str, set] = {}
         if focus_json is not None:
-            self.focus = {
-                clip: {int(f) for f in frames}
-                for clip, frames in _load_json(focus_json).items()
-            }
+            self.focus = {clip: {int(f) for f in frames} for clip, frames in _load_json(focus_json).items()}
         self._load_clips()
 
     def _load_clips(self) -> None:
@@ -81,9 +77,7 @@ class BallTrackV2GtLabelStore:
             listed_frames = sorted(frames, key=lambda row: _safe_int(row.get("frame_index"), 0))
             if self.focus:
                 wanted = self.focus.get(clip_id, set())
-                listed_frames = [
-                    f for f in listed_frames if _safe_int(f.get("frame_index"), -1) in wanted
-                ]
+                listed_frames = [f for f in listed_frames if _safe_int(f.get("frame_index"), -1) in wanted]
             self.clips[clip_id] = {
                 "clip_id": clip_id,
                 "label": str(clip.get("label", clip_id)),
@@ -105,8 +99,7 @@ class BallTrackV2GtLabelStore:
             return
         coco = _load_json(coco_json)
         image_to_frame = {
-            _safe_int(image.get("id"), -1): _safe_int(image.get("frame_index"), -1)
-            for image in coco.get("images", [])
+            _safe_int(image.get("id"), -1): _safe_int(image.get("frame_index"), -1) for image in coco.get("images", [])
         }
         for ann in coco.get("annotations", []):
             image_id = _safe_int(ann.get("image_id"), -1)

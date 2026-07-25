@@ -295,10 +295,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     print(f"source={args.source_json}")
     print(f"out={args.out_json}")
     print(f"settings={settings.slug()}")
-    print(
-        f"source_candidates={source['source_candidate_count']} "
-        f"exported_tracks={source['exported_track_count']}"
-    )
+    print(f"source_candidates={source['source_candidate_count']} exported_tracks={source['exported_track_count']}")
     return 0
 
 

@@ -31,6 +31,7 @@ CLI usage (writes a filtered copy, never mutates the input):
       --coco-json .../detections_coco_<tag>.json \
       --out-json  .../detections_coco_<tag>.static_filtered.json
 """
+
 from __future__ import annotations
 
 import argparse
@@ -81,9 +82,7 @@ def find_static_point_indices(
         cells.setdefault(key, []).append(idx)
         all_frames.append(frame)
     observed_range = (max(all_frames) - min(all_frames)) if all_frames else 0
-    required_span = max(
-        config.min_frame_span, int(config.min_frame_span_fraction * observed_range)
-    )
+    required_span = max(config.min_frame_span, int(config.min_frame_span_fraction * observed_range))
 
     static_indices: Set[int] = set()
     seed_clusters: List[Dict[str, Any]] = []
@@ -211,9 +210,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cell-px", type=int, default=StaticObjectFilterConfig.cell_px)
     parser.add_argument("--min-hits", type=int, default=StaticObjectFilterConfig.min_hits)
     parser.add_argument("--min-frame-span", type=int, default=StaticObjectFilterConfig.min_frame_span)
-    parser.add_argument(
-        "--max-position-span-px", type=float, default=StaticObjectFilterConfig.max_position_span_px
-    )
+    parser.add_argument("--max-position-span-px", type=float, default=StaticObjectFilterConfig.max_position_span_px)
     parser.add_argument(
         "--seed-expansion-radius-px",
         type=float,
@@ -309,10 +306,7 @@ def find_short_excursion_indices(
 
     removed: Set[int] = set()
     for segment_index, segment in enumerate(segments):
-        if (
-            0 < segment_index < len(segments) - 1
-            and len(segment) <= int(max_excursion_detections)
-        ):
+        if 0 < segment_index < len(segments) - 1 and len(segment) <= int(max_excursion_detections):
             removed.update(segment)
     return removed
 
@@ -350,9 +344,7 @@ def filter_track_excursions(
     )
     filtered = dict(coco)
     filtered["annotations"] = [
-        annotation
-        for annotation_index, annotation in enumerate(anns)
-        if annotation_index not in removed_indices
+        annotation for annotation_index, annotation in enumerate(anns) if annotation_index not in removed_indices
     ]
     return filtered, len(removed_indices)
 
@@ -406,14 +398,10 @@ def filter_product_ball_tracks(
         points.append((center[0], center[1], frame_index))
 
     static_point_indices, static_clusters = find_static_point_indices(points, static_config)
-    static_row_indices = {
-        detected_row_indices[point_index] for point_index in static_point_indices
-    }
+    static_row_indices = {detected_row_indices[point_index] for point_index in static_point_indices}
 
     remaining_point_indices = [
-        point_index
-        for point_index in range(len(points))
-        if point_index not in static_point_indices
+        point_index for point_index in range(len(points)) if point_index not in static_point_indices
     ]
     remaining_points = [points[point_index] for point_index in remaining_point_indices]
     excursion_remaining_indices = find_short_excursion_indices(
@@ -440,16 +428,12 @@ def filter_product_ball_tracks(
         reject(row_index, "short_excursion")
 
     removed_static_frames = sorted(
-        int(frames[row_index].get("frame_index", row_index))
-        for row_index in static_row_indices
+        int(frames[row_index].get("frame_index", row_index)) for row_index in static_row_indices
     )
     removed_excursion_frames = sorted(
-        int(frames[row_index].get("frame_index", row_index))
-        for row_index in excursion_row_indices
+        int(frames[row_index].get("frame_index", row_index)) for row_index in excursion_row_indices
     )
-    input_detected_frames = sum(
-        1 for frame in ball_tracks.get("frames", []) if bool(frame.get("ball_detected"))
-    )
+    input_detected_frames = sum(1 for frame in ball_tracks.get("frames", []) if bool(frame.get("ball_detected")))
     output_detected_frames = sum(1 for frame in frames if bool(frame.get("ball_detected")))
     sample_limit = 25
     report: Dict[str, Any] = {
@@ -468,12 +452,8 @@ def filter_product_ball_tracks(
         "unfilterable_detected_frames": len(unfilterable_frame_indices),
         "unfilterable_frame_index_sample": unfilterable_frame_indices[:sample_limit],
         "removed_static_object_frames": len(static_row_indices),
-        "removed_static_seed_frames": sum(
-            int(cluster["seed_hits"]) for cluster in static_clusters
-        ),
-        "removed_static_expanded_frames": sum(
-            int(cluster["expanded_hits"]) for cluster in static_clusters
-        ),
+        "removed_static_seed_frames": sum(int(cluster["seed_hits"]) for cluster in static_clusters),
+        "removed_static_expanded_frames": sum(int(cluster["expanded_hits"]) for cluster in static_clusters),
         "removed_short_excursion_frames": len(excursion_row_indices),
         "removed_total_frames": len(static_row_indices) + len(excursion_row_indices),
         "output_detected_frames": int(output_detected_frames),
@@ -481,8 +461,7 @@ def filter_product_ball_tracks(
         "removed_static_frame_index_sample": removed_static_frames[:sample_limit],
         "removed_short_excursion_frame_index_sample": removed_excursion_frames[:sample_limit],
         "removed_frame_samples_truncated": (
-            len(removed_static_frames) > sample_limit
-            or len(removed_excursion_frames) > sample_limit
+            len(removed_static_frames) > sample_limit or len(removed_excursion_frames) > sample_limit
         ),
     }
 

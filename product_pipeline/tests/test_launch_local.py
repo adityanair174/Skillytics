@@ -60,10 +60,7 @@ run_name_prefix: local_match
         repo_root / "data" / "test_clips" / "right.mp4",
         repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml",
         repo_root / "product_pipeline" / "calibration" / "field_37_25x27_75.yaml",
-        repo_root
-        / "product_pipeline"
-        / "configs"
-        / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json",
+        repo_root / "product_pipeline" / "configs" / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json",
         repo_root / "models" / "ball-rfdetr-base-phase2i.pth",
         repo_root / "models" / "ball-small.pth",
     ):
@@ -80,15 +77,16 @@ def test_load_launch_config_merges_defaults_and_local_overrides(tmp_path: Path) 
 
     assert config.left_video == (repo_root / "data" / "test_clips" / "left.mp4").resolve()
     assert config.right_video == (repo_root / "data" / "test_clips" / "right.mp4").resolve()
-    assert config.calibration_points == (
-        repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml"
-    ).resolve()
-    assert config.ball_config == (
-        repo_root
-        / "product_pipeline"
-        / "configs"
-        / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
-    ).resolve()
+    assert (
+        config.calibration_points
+        == (repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml").resolve()
+    )
+    assert (
+        config.ball_config
+        == (
+            repo_root / "product_pipeline" / "configs" / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
+        ).resolve()
+    )
     assert config.ball_weights == (repo_root / "models" / "ball-small.pth").resolve()
     assert config.camera_intrinsics is None
     assert config.undistort_mode is None
@@ -110,15 +108,13 @@ right_video: data/test_clips/right.mp4
 
     config = launch_local.load_launch_config(repo_root)
 
-    assert config.ball_weights == (
-        repo_root / "models" / "ball-rfdetr-base-phase2i.pth"
-    ).resolve()
-    assert config.ball_config == (
-        repo_root
-        / "product_pipeline"
-        / "configs"
-        / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
-    ).resolve()
+    assert config.ball_weights == (repo_root / "models" / "ball-rfdetr-base-phase2i.pth").resolve()
+    assert (
+        config.ball_config
+        == (
+            repo_root / "product_pipeline" / "configs" / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
+        ).resolve()
+    )
 
 
 def test_validate_launch_inputs_fails_explicitly_for_missing_phase2i_alias(
@@ -290,12 +286,8 @@ def test_seeded_launch_reuses_and_verifies_discovery_run(tmp_path: Path) -> None
             {
                 "identity": {"mode": "reid"},
                 "inputs": {
-                    "left_video": str(
-                        (repo_root / "data" / "test_clips" / "left.mp4").resolve()
-                    ),
-                    "right_video": str(
-                        (repo_root / "data" / "test_clips" / "right.mp4").resolve()
-                    ),
+                    "left_video": str((repo_root / "data" / "test_clips" / "left.mp4").resolve()),
+                    "right_video": str((repo_root / "data" / "test_clips" / "right.mp4").resolve()),
                 },
             }
         ),
@@ -307,9 +299,7 @@ def test_seeded_launch_reuses_and_verifies_discovery_run(tmp_path: Path) -> None
             {
                 "source_run": str(reuse_dir),
                 "source_identity_mode": "reid",
-                "source_global_track_map_sha256": launch_local._sha256(
-                    reuse_dir / "global_track_map.csv"
-                ),
+                "source_global_track_map_sha256": launch_local._sha256(reuse_dir / "global_track_map.csv"),
                 "team_a_global_ids": [1],
                 "team_b_global_ids": [2],
             }
@@ -325,9 +315,7 @@ def test_seeded_launch_reuses_and_verifies_discovery_run(tmp_path: Path) -> None
     )
 
     launch_local.validate_launch_inputs(config)
-    argv = launch_local.build_run_game_argv(
-        config, repo_root / "output" / "seeded"
-    )
+    argv = launch_local.build_run_game_argv(config, repo_root / "output" / "seeded")
 
     assert argv[argv.index("--reuse-detections-from") + 1] == str(reuse_dir)
 
@@ -338,20 +326,14 @@ def test_seeded_launch_rejects_stale_discovery_track_map(tmp_path: Path) -> None
     reuse_dir.mkdir(parents=True)
     for name in ("detections_left_tracks.json", "detections_right_tracks.json"):
         (reuse_dir / name).write_text("{}", encoding="utf-8")
-    (reuse_dir / "global_track_map.csv").write_text(
-        "global_player_id\n1\n2\n", encoding="utf-8"
-    )
+    (reuse_dir / "global_track_map.csv").write_text("global_player_id\n1\n2\n", encoding="utf-8")
     (reuse_dir / "run_manifest.json").write_text(
         json.dumps(
             {
                 "identity": {"mode": "reid"},
                 "inputs": {
-                    "left_video": str(
-                        (repo_root / "data" / "test_clips" / "left.mp4").resolve()
-                    ),
-                    "right_video": str(
-                        (repo_root / "data" / "test_clips" / "right.mp4").resolve()
-                    ),
+                    "left_video": str((repo_root / "data" / "test_clips" / "left.mp4").resolve()),
+                    "right_video": str((repo_root / "data" / "test_clips" / "right.mp4").resolve()),
                 },
             }
         ),
@@ -414,19 +396,22 @@ run_name_prefix: calibration_b
     default_config = launch_local.load_launch_config(repo_root)
     profile_config = launch_local.load_launch_config(repo_root, profile="calibration-b")
 
-    assert default_config.calibration_points == (
-        repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml"
-    ).resolve()
+    assert (
+        default_config.calibration_points
+        == (repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml").resolve()
+    )
     assert default_config.camera_intrinsics is None
     assert default_config.undistort_mode is None
     assert default_config.fisheye_balance is None
 
-    assert profile_config.calibration_points == (
-        repo_root / "product_pipeline" / "calibration" / "calibration_b_fisheye_10pt.yaml"
-    ).resolve()
-    assert profile_config.camera_intrinsics == (
-        repo_root / "product_pipeline" / "calibration" / "camera_intrinsics_fisheye_runtime_b.json"
-    ).resolve()
+    assert (
+        profile_config.calibration_points
+        == (repo_root / "product_pipeline" / "calibration" / "calibration_b_fisheye_10pt.yaml").resolve()
+    )
+    assert (
+        profile_config.camera_intrinsics
+        == (repo_root / "product_pipeline" / "calibration" / "camera_intrinsics_fisheye_runtime_b.json").resolve()
+    )
     assert profile_config.undistort_mode == "fisheye"
     assert profile_config.fisheye_balance == 0.0
     assert profile_config.run_name_prefix == "calibration_b"
@@ -462,7 +447,9 @@ def test_build_run_game_argv_adds_team_seeds_when_configured(tmp_path: Path) -> 
     config = launch_local.LaunchConfig(
         left_video=(repo_root / "data" / "test_clips" / "left.mp4").resolve(),
         right_video=(repo_root / "data" / "test_clips" / "right.mp4").resolve(),
-        calibration_points=(repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml").resolve(),
+        calibration_points=(
+            repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml"
+        ).resolve(),
         field_spec=(repo_root / "product_pipeline" / "calibration" / "field_37_25x27_75.yaml").resolve(),
         right_offset_frames=0,
         identity_mode="reid",
@@ -540,9 +527,7 @@ def test_seeded_launcher_output_contract_requires_team_render_surfaces(tmp_path:
         ),
         encoding="utf-8",
     )
-    (output_dir / "global_track_map.csv").write_text(
-        "global_player_id\n1\n2\n3\n", encoding="utf-8"
-    )
+    (output_dir / "global_track_map.csv").write_text("global_player_id\n1\n2\n3\n", encoding="utf-8")
     (output_dir / "field_map_overlay.mp4").write_bytes(b"field-map")
     (output_dir / "review_combo_overlay.mp4").write_bytes(b"review")
     manifest = {
@@ -568,7 +553,7 @@ def test_seeded_launcher_output_contract_requires_team_render_surfaces(tmp_path:
                         "color_bgr": [60, 90, 255],
                     },
                 ],
-            }
+            },
         },
     }
 
@@ -723,9 +708,7 @@ def test_seeded_launcher_output_contract_rejects_goalkeeper_slot_overflow(
     }
 
     with pytest.raises(RuntimeError, match="two-goalkeeper product limit"):
-        launch_local._validate_team_output_contract(
-            config, repo_root / "output", manifest
-        )
+        launch_local._validate_team_output_contract(config, repo_root / "output", manifest)
 
 
 def test_canonical_launcher_inherits_promoted_ball_minimap_defaults(tmp_path: Path) -> None:
@@ -741,12 +724,12 @@ def test_canonical_launcher_inherits_promoted_ball_minimap_defaults(tmp_path: Pa
     args = launch_local.run_game.build_parser().parse_args(argv)
     assert args.config == launch_local.run_game._default_config_path()
     assert args.ball_weights == (repo_root / "models" / "ball-small.pth").resolve()
-    assert args.ball_config == (
-        repo_root
-        / "product_pipeline"
-        / "configs"
-        / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
-    ).resolve()
+    assert (
+        args.ball_config
+        == (
+            repo_root / "product_pipeline" / "configs" / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
+        ).resolve()
+    )
 
     settings = launch_local.run_game._resolve_settings(
         args,
@@ -778,7 +761,9 @@ def test_launch_local_run_happy_path_refreshes_brain(tmp_path: Path, monkeypatch
         del config
         calls["output_dir"] = output_dir
         output_dir.mkdir(parents=True, exist_ok=False)
-        (output_dir / "run_manifest.json").write_text(json.dumps({"counts": {"global_player_ids": 3}}), encoding="utf-8")
+        (output_dir / "run_manifest.json").write_text(
+            json.dumps({"counts": {"global_player_ids": 3}}), encoding="utf-8"
+        )
         return {"counts": {"global_player_ids": 3}}
 
     def fake_refresh_brain(repo_root_arg: Path, output_dir: Path) -> list[str]:
