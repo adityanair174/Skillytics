@@ -76,6 +76,9 @@ These are current workspace facts, not timeless product rules:
 - the older 5-point calibration is still preserved in `product_pipeline/calibration/calibration_points_5pt_backup.yaml`
 - the noisy 16-point calibration remains in `product_pipeline/calibration/calibration_points_16pt.yaml` as a negative example
 - seeded calibration guidance now exists in `product_pipeline/calibration/calibration_guidance.json`
+- `product_pipeline/calibration/run_newpose_lower_band_audit.py` reconstructs
+  and gates the newer-pose lower-band candidate; its current pass is explicitly
+  in-sample and still requires a held-out truth pack before promotion
 - the core engine still does not call the brain directly, but the canonical local launcher now runs `product-brain record-run` and `product-brain import-gbrain --embed-stale` automatically after successful local runs
 - when the local git hooks are installed, post-commit and post-merge also trigger a best-effort `sync-memory` refresh so `brain/` and gBrain stay closer to repo reality between runs
 - the current run-memory seed set is the six tracked manifests under `evidence/pipeline-runs/`, including `smoke_30s_fused`

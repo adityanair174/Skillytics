@@ -30,6 +30,9 @@ still records material empirical blockers:
   `worst_presence_ratio=0.3014`, `longest_gap_frames=920`)
 - its projection clamp rates are `19.33%` left and `10.91%` right, both above
   the `2%` per-camera target
+- the newer-pose lower-band reconstruction is promising (`0.34m` median,
+  `0.78m` p90), but those 11 points are in-sample; no held-out current-pose
+  lower-band truth pack exists, so the candidate is not promotable yet
 - ReID remains an evidence-backed opt-in mode; a third independently labeled
   game is still required before replacing geometry as the global default
 
