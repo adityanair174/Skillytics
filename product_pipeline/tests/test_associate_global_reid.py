@@ -5,6 +5,8 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -14,6 +16,85 @@ from product_pipeline.associate_global_reid import (
     merge_identity_config,
 )
 from product_pipeline.io_models import AlignmentPlan
+
+
+def test_run_game_cli_can_override_reid_recipe() -> None:
+    from product_pipeline.run_game import _resolve_settings, build_parser
+
+    args = build_parser().parse_args(
+        [
+            "--left-video", "left.mp4",
+            "--right-video", "right.mp4",
+            "--calibration-points", "calibration.yaml",
+            "--field-spec", "field.yaml",
+            "--output-dir", "output",
+            "--identity-mode", "reid",
+            "--identity-split-feature", "osnet",
+            "--identity-split-change-threshold", "0.30",
+            "--identity-handoff-overlap-trim",
+        ]
+    )
+    settings = _resolve_settings(args, {"identity": {"split_feature": "torso"}})
+
+    assert settings["identity_mode"] == "reid"
+    assert settings["identity"]["split_feature"] == "osnet"
+    assert settings["identity"]["split_change_threshold"] == 0.30
+    assert settings["identity"]["handoff_overlap_trim_enabled"] is True
+
+
+def test_run_game_reid_uses_validated_default_recipe() -> None:
+    from product_pipeline.run_game import _resolve_settings, build_parser
+
+    args = build_parser().parse_args(
+        [
+            "--left-video", "left.mp4",
+            "--right-video", "right.mp4",
+            "--calibration-points", "calibration.yaml",
+            "--field-spec", "field.yaml",
+            "--output-dir", "output",
+            "--identity-mode", "reid",
+        ]
+    )
+    settings = _resolve_settings(args, {})
+
+    assert settings["identity_mode"] == "reid"
+    assert settings["identity"]["split_feature"] == "osnet"
+    assert settings["identity"]["split_change_threshold"] == 0.20
+    assert settings["identity"]["handoff_overlap_trim_enabled"] is True
+
+
+def test_run_game_feature_override_selects_compatible_threshold() -> None:
+    from product_pipeline.run_game import _resolve_settings, build_parser
+
+    args = build_parser().parse_args(
+        [
+            "--left-video", "left.mp4",
+            "--right-video", "right.mp4",
+            "--calibration-points", "calibration.yaml",
+            "--field-spec", "field.yaml",
+            "--output-dir", "output",
+            "--identity-mode", "reid",
+            "--identity-split-feature", "torso",
+        ]
+    )
+    settings = _resolve_settings(
+        args,
+        {"identity": {"split_feature": "osnet", "split_change_threshold": 0.20}},
+    )
+
+    assert settings["identity"]["split_feature"] == "torso"
+    assert settings["identity"]["split_change_threshold"] == 0.35
+
+
+def test_pipeline_default_yaml_uses_validated_reid_recipe() -> None:
+    config_path = Path(__file__).resolve().parents[1] / "configs" / "pipeline.default.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    identity = merge_identity_config(config["identity"])
+
+    assert identity["split_feature"] == "osnet"
+    assert identity["split_change_threshold"] == 0.20
+    assert identity["handoff_overlap_trim_enabled"] is True
+
 
 RED_BBOX = [10.0, 50.0, 60.0, 170.0]
 BLUE_BBOX = [200.0, 50.0, 250.0, 170.0]
@@ -96,6 +177,273 @@ def test_merge_identity_config_defaults_and_overrides() -> None:
     assert cfg["field_distance_max_m"] == 9.0
     assert cfg["stride"] == DEFAULT_IDENTITY_CONFIG["stride"]
     assert cfg["merge_feature"] == "osnet"
+    assert cfg["split_feature"] == "osnet"
+    assert cfg["split_change_threshold"] == 0.20
+    assert cfg["cluster_cross_camera_distance_max_m"] == 2.5
+    assert cfg["cluster_cross_camera_min_cooccurrence_frames"] == 3
+    assert cfg["cluster_cross_camera_tail_bad_fraction_min"] == 0.05
+    assert cfg["cluster_cross_camera_tail_min_consecutive_bad_frames"] == 15
+    assert cfg["handoff_overlap_trim_enabled"] is True
+    assert cfg["handoff_overlap_trim_max_old_tail_frames"] == 15
+    assert cfg["handoff_overlap_trim_min_old_history_frames"] == 15
+    assert cfg["handoff_overlap_trim_min_new_continuation_frames"] == 15
+    assert cfg["handoff_overlap_trim_min_start_close_frames"] == 2
+    assert cfg["handoff_overlap_trim_bbox_ioa_min"] == 0.50
+    assert cfg["handoff_overlap_trim_field_distance_max_m"] == 1.50
+
+    assert merge_identity_config({"split_feature": "torso"})[
+        "split_change_threshold"
+    ] == 0.35
+    assert merge_identity_config({"split_feature": "cnn"})[
+        "split_change_threshold"
+    ] == 0.35
+    assert merge_identity_config(
+        {"split_feature": "torso", "split_change_threshold": 0.27}
+    )["split_change_threshold"] == 0.27
+
+
+def test_duplicate_fragment_suppression_removes_contained_short_track() -> None:
+    from product_pipeline.associate_global_reid import _suppress_duplicate_person_track_fragments
+
+    frames = []
+    for frame_index in range(40):
+        tracks = [_track(1, [10.0, 20.0, 60.0, 160.0], (8.0, 6.0))]
+        if frame_index < 8:
+            tracks.append(_track(9, [25.0, 45.0, 59.0, 160.0], (8.2, 6.1)))
+        frames.append({"frame_index": frame_index, "tracks": tracks})
+    payload = {"frames": frames}
+
+    report = _suppress_duplicate_person_track_fragments(
+        payload,
+        max_track_frames=30,
+        min_long_short_ratio=4.0,
+        min_cooccurrence_frames=3,
+        min_overlap_ratio=0.5,
+        bbox_ioa_min=0.45,
+        field_distance_max_m=0.75,
+        min_close_ratio=0.4,
+    )
+
+    assert report["suppressed_track_count"] == 1
+    assert report["suppressed_detection_count"] == 8
+    assert report["pairs"][0]["suppressed_local_track_id"] == 9
+    assert all(
+        track["local_track_id"] != 9
+        for frame in payload["frames"]
+        for track in frame["tracks"]
+    )
+
+
+def test_duplicate_fragment_suppression_preserves_two_sustained_crossing_tracks() -> None:
+    from product_pipeline.associate_global_reid import _suppress_duplicate_person_track_fragments
+
+    payload = {
+        "frames": [
+            {
+                "frame_index": frame_index,
+                "tracks": [
+                    _track(1, [10.0, 20.0, 60.0, 160.0], (8.0, 6.0)),
+                    _track(2, [25.0, 30.0, 70.0, 160.0], (8.3, 6.2)),
+                ],
+            }
+            for frame_index in range(40)
+        ]
+    }
+
+    report = _suppress_duplicate_person_track_fragments(
+        payload,
+        max_track_frames=30,
+        min_long_short_ratio=4.0,
+        min_cooccurrence_frames=3,
+        min_overlap_ratio=0.5,
+        bbox_ioa_min=0.45,
+        field_distance_max_m=0.75,
+        min_close_ratio=0.4,
+    )
+
+    assert report["suppressed_track_count"] == 0
+    assert all(len(frame["tracks"]) == 2 for frame in payload["frames"])
+
+
+def _post_split_track(local_id: int, bbox: list, field_xy: tuple) -> dict:
+    track = _track(local_id, bbox, field_xy)
+    track["source_local_track_id"] = int(local_id)
+    return track
+
+
+def test_handoff_overlap_trim_handles_two_and_six_close_frame_handoffs() -> None:
+    from product_pipeline.associate_global_reid import (
+        _remap_features_after_split,
+        _trim_overlap_handoffs,
+    )
+
+    first_bbox = [10.0, 20.0, 60.0, 160.0]
+    first_duplicate_bbox = [15.0, 25.0, 58.0, 160.0]
+    first_far_bbox = [100.0, 20.0, 150.0, 160.0]
+    second_bbox = [200.0, 20.0, 250.0, 160.0]
+    second_duplicate_bbox = [205.0, 25.0, 248.0, 160.0]
+    frames = []
+    for frame_index in range(150):
+        tracks = []
+        # QF2 R41 -> R40 shape: the old id has 15 tail detections but only
+        # the incoming id's first two frames are strongly colocated.
+        if 0 <= frame_index <= 29:
+            close = frame_index <= 16
+            tracks.append(
+                _post_split_track(
+                    41,
+                    first_duplicate_bbox if close else first_far_bbox,
+                    (8.3, 6.2) if close else (20.0, 6.0),
+                )
+            )
+        if 15 <= frame_index <= 59:
+            tracks.append(_post_split_track(40, first_bbox, (8.0, 6.0)))
+
+        # QF2 R4 -> R62 shape: six close duplicate detections at the handoff.
+        if 80 <= frame_index <= 119:
+            tracks.append(_post_split_track(4, second_duplicate_bbox, (25.3, 6.2)))
+        if 114 <= frame_index <= 149:
+            tracks.append(_post_split_track(62, second_bbox, (25.0, 6.0)))
+        frames.append({"frame_index": frame_index, "tracks": tracks})
+    payload = {"frames": frames}
+
+    report = _trim_overlap_handoffs(
+        payload,
+        max_old_tail_frames=15,
+        min_old_history_frames=15,
+        min_new_continuation_frames=15,
+        min_start_close_frames=2,
+        bbox_ioa_min=0.50,
+        field_distance_max_m=1.50,
+    )
+
+    assert report["trimmed_handoff_count"] == 2
+    assert report["trimmed_detection_count"] == 8
+    assert report["reassigned_detection_count"] == 13
+    assert report["split_tail_track_count"] == 1
+    pairs = {
+        (row["old_local_track_id"], row["new_local_track_id"]): row
+        for row in report["pairs"]
+    }
+    assert pairs[(41, 40)]["old_tail_span_frames"] == 15
+    assert pairs[(41, 40)]["trimmed_detection_count"] == 2
+    assert pairs[(41, 40)]["reassigned_detection_count"] == 13
+    assert pairs[(4, 62)]["old_tail_span_frames"] == 6
+    assert pairs[(4, 62)]["trimmed_detection_count"] == 6
+    assert pairs[(4, 62)]["reassigned_detection_count"] == 0
+    assert pairs[(4, 62)]["split_tail_local_track_id"] is None
+    assert all(
+        not (
+            frame["frame_index"] >= 15
+            and any(track["local_track_id"] == 41 for track in frame["tracks"])
+        )
+        for frame in payload["frames"]
+    )
+
+    # The old id diverges after the two proven duplicate rows. Those 13 rows
+    # must survive under a fresh id so their overlap with incoming id 40 remains
+    # a same-camera cannot-link instead of being silently discarded.
+    split_tail_id = pairs[(41, 40)]["split_tail_local_track_id"]
+    assert split_tail_id is not None
+    retained_divergent_tail = [
+        (frame["frame_index"], track)
+        for frame in payload["frames"]
+        for track in frame["tracks"]
+        if track["local_track_id"] == split_tail_id
+    ]
+    assert [frame_index for frame_index, _track_row in retained_divergent_tail] == list(
+        range(17, 30)
+    )
+    assert all(
+        track["source_local_track_id"] == 41
+        for _frame_index, track in retained_divergent_tail
+    )
+    assert all(
+        not (
+            frame["frame_index"] >= 114
+            and any(track["local_track_id"] == 4 for track in frame["tracks"])
+        )
+        for frame in payload["frames"]
+    )
+
+    # Trimming before remap prevents an old-id tail sample from contaminating
+    # its post-split merge embedding; the incoming-id sample remains reusable.
+    old_feature = np.asarray([1.0, 0.0], dtype=np.float32)
+    new_feature = np.asarray([0.0, 1.0], dtype=np.float32)
+    remapped = _remap_features_after_split(
+        payload,
+        {
+            41: [(14, old_feature), (15, old_feature), (17, old_feature)],
+            40: [(15, new_feature)],
+        },
+    )
+    assert [frame_index for frame_index, _feature in remapped[41]] == [14]
+    assert [frame_index for frame_index, _feature in remapped[40]] == [15]
+    assert [frame_index for frame_index, _feature in remapped[split_tail_id]] == [17]
+
+
+def test_handoff_overlap_trim_preserves_genuine_crossing_when_both_continue() -> None:
+    from product_pipeline.associate_global_reid import _trim_overlap_handoffs
+
+    frames = []
+    for frame_index in range(100):
+        tracks = []
+        if frame_index <= 79:
+            tracks.append(
+                _post_split_track(1, [10.0, 20.0, 60.0, 160.0], (8.2, 6.1))
+            )
+        if frame_index >= 20:
+            tracks.append(
+                _post_split_track(2, [12.0, 22.0, 62.0, 160.0], (8.0, 6.0))
+            )
+        frames.append({"frame_index": frame_index, "tracks": tracks})
+    payload = {"frames": frames}
+
+    report = _trim_overlap_handoffs(
+        payload,
+        max_old_tail_frames=15,
+        min_old_history_frames=15,
+        min_new_continuation_frames=15,
+        min_start_close_frames=2,
+        bbox_ioa_min=0.50,
+        field_distance_max_m=1.50,
+    )
+
+    assert report["trimmed_handoff_count"] == 0
+    assert report["trimmed_detection_count"] == 0
+    assert report["reassigned_detection_count"] == 0
+    assert report["split_tail_track_count"] == 0
+    assert sum(
+        track["local_track_id"] == 1
+        for frame in payload["frames"]
+        for track in frame["tracks"]
+    ) == 80
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"max_old_tail_frames": 0},
+        {"min_start_close_frames": 0},
+        {"bbox_ioa_min": float("nan")},
+        {"field_distance_max_m": -1.0},
+    ],
+)
+def test_handoff_overlap_trim_rejects_invalid_settings(override) -> None:
+    from product_pipeline.associate_global_reid import _trim_overlap_handoffs
+
+    settings = {
+        "max_old_tail_frames": 15,
+        "min_old_history_frames": 15,
+        "min_new_continuation_frames": 15,
+        "min_start_close_frames": 2,
+        "bbox_ioa_min": 0.50,
+        "field_distance_max_m": 1.50,
+    }
+    settings.update(override)
+
+    with pytest.raises(ValueError):
+        _trim_overlap_handoffs({"frames": []}, **settings)
 
 
 def test_reid_association_merges_fragments_and_cross_camera(tmp_path: Path) -> None:
@@ -109,7 +457,12 @@ def test_reid_association_merges_fragments_and_cross_camera(tmp_path: Path) -> N
         alignment,
         left_video=left_video,
         right_video=right_video,
-        config={"merge_feature": "torso", "stride": 1, "min_track_frames": 5},
+        config={
+            "split_feature": "torso",
+            "merge_feature": "torso",
+            "stride": 1,
+            "min_track_frames": 5,
+        },
     )
 
     left_gids = _gids_by_source(left_detections)
@@ -146,6 +499,87 @@ def test_reid_association_merges_fragments_and_cross_camera(tmp_path: Path) -> N
     assert summary["mode"] == "reid"
     assert summary["global_identity_count"] == len(rows)
     assert summary["merge_cluster_count"] == 2
+    assert summary["handoff_overlap_trim"]["left"]["trimmed_handoff_count"] == 0
+    assert summary["handoff_overlap_trim"]["right"]["trimmed_handoff_count"] == 0
+    assert summary["cluster_consistency_rejected_pair_count"] == 0
+    assert summary["cluster_consistency_tail_rejected_pair_count"] == 0
+    assert summary["cluster_consistency_tail_only_rejected_candidate_count"] == 0
+    assert (
+        summary["cluster_consistency_distinct_tail_violating_member_pair_count"]
+        == 0
+    )
+    assert summary["max_rejected_cross_camera_median_distance_m"] is None
+    assert summary["max_rejected_cross_camera_distance_m"] is None
+    assert summary["max_rejected_cross_camera_bad_fraction"] is None
+    assert summary["max_rejected_cross_camera_bad_run_frames"] is None
+    # Same split/merge feature: one extraction per camera, not two passes per camera.
+    assert summary["feature_extraction_passes"] == 2
+
+
+def test_reid_association_applies_nondefault_sustained_tail_gate(
+    tmp_path: Path,
+) -> None:
+    left_frames = []
+    right_frames = []
+    left_video_frames = []
+    right_video_frames = []
+    for frame_index in range(30):
+        left_frames.append(
+            {
+                "frame_index": frame_index,
+                "tracks": [_track(1, RED_BBOX, (0.0, 0.0))],
+            }
+        )
+        right_xy = (0.2, 0.0) if frame_index < 20 else (4.0, 0.0)
+        right_frames.append(
+            {
+                "frame_index": frame_index,
+                "tracks": [_track(2, RIGHT_RED_BBOX, right_xy)],
+            }
+        )
+        left_video_frames.append(_frame_with_boxes([(RED_BBOX, (20, 20, 220))]))
+        right_video_frames.append(
+            _frame_with_boxes([(RIGHT_RED_BBOX, (20, 20, 220))])
+        )
+    left_video = tmp_path / "left_tail.mp4"
+    right_video = tmp_path / "right_tail.mp4"
+    _write_video(left_video, left_video_frames)
+    _write_video(right_video, right_video_frames)
+    left_detections = {"camera_id": "left", "frames": left_frames}
+    right_detections = {"camera_id": "right", "frames": right_frames}
+    alignment = AlignmentPlan(
+        left_start_frame=0,
+        right_start_frame=0,
+        aligned_frames=30,
+        right_offset_frames=0,
+    )
+
+    result = associate_global_tracks_reid(
+        left_detections,
+        right_detections,
+        alignment,
+        left_video=left_video,
+        right_video=right_video,
+        config={
+            "split_enabled": False,
+            "merge_feature": "torso",
+            "stride": 1,
+            "cluster_cross_camera_tail_bad_fraction_min": 0.05,
+            "cluster_cross_camera_tail_min_consecutive_bad_frames": 5,
+        },
+    )
+
+    left_gid = left_detections["frames"][0]["tracks"][0]["global_player_id"]
+    right_gid = right_detections["frames"][0]["tracks"][0]["global_player_id"]
+    assert left_gid != right_gid
+    summary = result["identity_summary"]
+    assert summary["cluster_consistency_rejected_pair_count"] == 1
+    assert summary["cluster_consistency_tail_rejected_pair_count"] == 1
+    assert summary["cluster_consistency_tail_only_rejected_candidate_count"] == 1
+    assert (
+        summary["cluster_consistency_distinct_tail_violating_member_pair_count"]
+        == 1
+    )
 
 
 def test_load_reused_detections_strips_stale_fields(tmp_path: Path) -> None:
@@ -284,6 +718,68 @@ def test_geometry_strong_pairs_link_cross_view_twins() -> None:
     assert pairs == []
 
 
+def test_geometry_strong_pairs_recovers_near_best_sequential_fragments() -> None:
+    from product_pipeline.associate_global_reid import _geometry_strong_pairs
+    from product_pipeline.merge_player_tracklets_reid import TrackRecord
+
+    embedding = np.asarray([1.0, 0.0], dtype=np.float32)
+
+    def _record(camera, local_id, frames, xy):
+        frames = set(frames)
+        return TrackRecord(
+            key=(camera, local_id), clip_id=camera, camera=camera,
+            frames=frames, start_frame=min(frames), end_frame=max(frames),
+            embedding=embedding, field_xy_by_frame={f: xy for f in frames},
+            detection_count=len(frames),
+        )
+
+    left = _record("left", 1, range(0, 200), (10.0, 8.0))
+    right_early = _record("right", 2, range(0, 100), (10.50, 8.0))
+    right_late = _record("right", 3, range(100, 200), (10.58, 8.0))
+    records = [left, right_early, right_late]
+
+    strict = _geometry_strong_pairs(
+        records,
+        min_cooccurrence_frames=50,
+        field_distance_max_m=1.0,
+        appearance_veto_distance=0.75,
+    )
+    recovered = _geometry_strong_pairs(
+        records,
+        min_cooccurrence_frames=50,
+        field_distance_max_m=1.0,
+        appearance_veto_distance=0.75,
+        near_best_margin_m=0.15,
+    )
+
+    assert len(strict) == 1
+    assert {(i, j) for _cost, i, j in recovered} == {(0, 1), (0, 2)}
+
+
+def test_remap_features_after_split_reuses_samples_on_segment_ids() -> None:
+    from product_pipeline.associate_global_reid import _remap_features_after_split
+
+    feature_a = np.asarray([1.0, 0.0], dtype=np.float32)
+    feature_b = np.asarray([0.0, 1.0], dtype=np.float32)
+    payload = {
+        "frames": [
+            {
+                "frame_index": 3,
+                "tracks": [{"class_name": "person", "source_local_track_id": 7, "local_track_id": 20}],
+            },
+            {
+                "frame_index": 9,
+                "tracks": [{"class_name": "person", "source_local_track_id": 7, "local_track_id": 21}],
+            },
+        ]
+    }
+
+    remapped = _remap_features_after_split(payload, {7: [(3, feature_a), (9, feature_b)]})
+
+    assert remapped[20] == [(3, feature_a)]
+    assert remapped[21] == [(9, feature_b)]
+
+
 def test_count_unlinked_twins_flags_sustained_colocated_pairs() -> None:
     from product_pipeline.associate_global_reid import _count_unlinked_twins
     from product_pipeline.io_models import AlignmentPlan
@@ -310,3 +806,142 @@ def test_count_unlinked_twins_flags_sustained_colocated_pairs() -> None:
     # Shared gid -> linked, no twin.
     twins = _count_unlinked_twins(_detections("left", 4, (10.0, 8.0)), _detections("right", 4, (10.4, 8.2)), alignment)
     assert twins == 0
+
+
+def test_count_unlinked_twins_ignores_incidental_repeated_proximity() -> None:
+    from product_pipeline.associate_global_reid import _count_unlinked_twins
+
+    left_frames = []
+    right_frames = []
+    for frame_index in range(200):
+        left_frames.append(
+            {
+                "frame_index": frame_index,
+                "tracks": [
+                    {
+                        "class_name": "person",
+                        "global_player_id": 4,
+                        "field_xy_m": [10.0, 8.0],
+                    }
+                ],
+            }
+        )
+        right_frames.append(
+            {
+                "frame_index": frame_index,
+                "tracks": [
+                    {
+                        "class_name": "person",
+                        "global_player_id": 9,
+                        "field_xy_m": (
+                            [10.4, 8.2] if frame_index % 10 == 0 else [20.0, 18.0]
+                        ),
+                    }
+                ],
+            }
+        )
+    alignment = AlignmentPlan(
+        left_start_frame=0,
+        right_start_frame=0,
+        aligned_frames=200,
+        right_offset_frames=0,
+    )
+
+    twins = _count_unlinked_twins(
+        {"frames": left_frames},
+        {"frames": right_frames},
+        alignment,
+        min_frames=15,
+        min_close_fraction=0.8,
+        min_consecutive_frames=5,
+    )
+
+    assert twins == 0
+
+
+def test_count_unlinked_twins_flags_sustained_partial_lifetime_interval() -> None:
+    from product_pipeline.associate_global_reid import _count_unlinked_twins
+
+    left_frames = []
+    right_frames = []
+    for frame_index in range(400):
+        left_frames.append(
+            {
+                "frame_index": frame_index,
+                "tracks": [
+                    {
+                        "class_name": "person",
+                        "global_player_id": 4,
+                        "field_xy_m": [10.0, 8.0],
+                    }
+                ],
+            }
+        )
+        right_frames.append(
+            {
+                "frame_index": frame_index,
+                "tracks": [
+                    {
+                        "class_name": "person",
+                        "global_player_id": 9,
+                        "field_xy_m": (
+                            [10.4, 8.2]
+                            if 100 <= frame_index < 250
+                            else [20.0, 18.0]
+                        ),
+                    }
+                ],
+            }
+        )
+    alignment = AlignmentPlan(
+        left_start_frame=0,
+        right_start_frame=0,
+        aligned_frames=400,
+        right_offset_frames=0,
+    )
+
+    twins = _count_unlinked_twins(
+        {"frames": left_frames},
+        {"frames": right_frames},
+        alignment,
+    )
+
+    assert twins == 1
+
+
+def test_teleport_diagnostic_does_not_splice_raw_camera_positions() -> None:
+    from product_pipeline.associate_global_reid import _count_teleport_events
+    from product_pipeline.merge_player_tracklets_reid import TrackRecord
+
+    def _record(camera: str, local_id: int, frame: int, xy: tuple[float, float]) -> TrackRecord:
+        return TrackRecord(
+            key=(camera, local_id),
+            clip_id=camera,
+            camera=camera,
+            frames={frame},
+            start_frame=frame,
+            end_frame=frame,
+            embedding=None,
+            field_xy_by_frame={frame: xy},
+            detection_count=1,
+        )
+
+    # A large left/right calibration disagreement is not a temporal teleport.
+    cross_camera = {
+        1: {
+            "left": [_record("left", 1, 10, (2.0, 2.0))],
+            "right": [_record("right", 2, 11, (20.0, 20.0))],
+        }
+    }
+    assert _count_teleport_events(cross_camera) == 0
+
+    # A same-camera fragment boundary with the same jump remains diagnostic.
+    same_camera = {
+        1: {
+            "left": [
+                _record("left", 1, 10, (2.0, 2.0)),
+                _record("left", 2, 11, (20.0, 20.0)),
+            ]
+        }
+    }
+    assert _count_teleport_events(same_camera) == 1

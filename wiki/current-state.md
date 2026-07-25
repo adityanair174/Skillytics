@@ -2,18 +2,22 @@
 title: Current State
 page_type: overview
 status: mixed
-updated: 2026-07-05
+updated: 2026-07-19
 summary: Snapshot of the current Skillytics project state, notable workspace signals, and the repo-local experiment brain workflow.
 source_paths:
   - product_pipeline/README.md
   - product_pipeline/PRODUCT_DECISIONS.md
   - product_pipeline/src/product_pipeline/ball_tracking.py
+  - product_pipeline/src/product_pipeline/associate_global_reid.py
   - product_pipeline/src/product_pipeline/distance_metrics.py
+  - docs/agent-playbooks/global-reid-v2-2026-07-12.md
+  - brain/decisions/ADR-0007-validated-opt-in-reid-recipe.md
   - wiki/audit/index.md
 artifact_paths:
   - product_pipeline/calibration/calibration_points.yaml
   - product_pipeline/calibration/calibration_points_5pt_backup.yaml
   - product_pipeline/calibration/calibration_guidance.json
+  - evidence/benchmarks/reid-osnet-default-promotion-2026-07-19.json
 aliases:
   - Project State
 ---
@@ -68,9 +72,9 @@ These are current workspace facts, not timeless product rules:
 - the core engine still does not call the brain directly, but the canonical local launcher now runs `product-brain record-run` and `product-brain import-gbrain --embed-stale` automatically after successful local runs
 - when the local git hooks are installed, post-commit and post-merge also trigger a best-effort `sync-memory` refresh so `brain/` and gBrain stay closer to repo reality between runs
 - the current run-memory seed set is the six tracked manifests under `evidence/pipeline-runs/`, including `smoke_30s_fused`
-- `run_game` now has an opt-in ReID identity mode that de-crosses tracklets and merges them with OSNet appearance features before product rendering; geometry association remains the default mode
+- `run_game` keeps geometry as its overall identity default. When the opt-in ReID mode is selected, its validated default recipe is OSNet de-crossing at `0.20` plus guarded overlap-handoff refinement. Every proposed cluster union rechecks simultaneous cross-camera members at the normal 2.5 m field gate and rejects sustained 15-frame disagreement tails even when the overall median passes; the relaxed 9 m ceiling remains restricted to verified goal-zone links. The recipe passes the identity gate on labeled Game4 and candidate-blind high-confidence provisional QF2 GT; a third fully labeled game is still required before ReID can replace geometry globally.
 - seeded team identification is now part of the product surface when `team_seeds` are supplied, with separate analytics labels, weak neutral render labels, holdout accuracy, goalkeeper/non-player handling, and seed/holdout goal-zone warnings
-- the product minimap render now uses a polished render style with per-identity gap bridging, production-readiness metrics, and a separate debug overlay for projection trust review
+- the product minimap render now uses a polished render style with per-identity gap bridging, production-readiness metrics, and a separate debug overlay for projection trust review; player trails expire by aligned video-frame age, so intermittent observations cannot fabricate a line across a long identity gap
 - successful integrated smoke runs exist under `output/smoke_30s*/`
 - the paired benchmark and hard-mining helper scripts now auto-resolve externalized assets from `~/Desktop/Footy-videos-Adi` when the old in-repo trees are absent
 - `product_pipeline/src/product_pipeline/field_map_export.py`, `product_pipeline/src/product_pipeline/ball_tracking.py`, and `product_pipeline/src/product_pipeline/brain_writer.py` are active implementation surfaces in this workspace, so re-read them before assuming older docs match code

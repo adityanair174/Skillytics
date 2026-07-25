@@ -1,0 +1,154 @@
+{
+  "decision": "Accept the dedicated Phase2i ball path for the QF2 product minimap and retain it as the human-facing local launcher default. The generic detector's sports-ball boxes remain candidates only and do not drive the minimap.",
+  "evaluation_date": "2026-07-19",
+  "branch": "codex/qf2-reid-validation",
+  "root_cause": {
+    "original_review_run": "output/qf2_reid_holdout_v1/qf2_90s_reid_default_osnet_th020_handoff_v1",
+    "original_ball_weights": null,
+    "original_ball_timeline_present": false,
+    "original_minimap_ball_trail_points": 0,
+    "explanation": "The camera panes rendered generic-detector sports-ball candidates, but the minimap consumes only the dedicated ball_timeline_display artifact. No dedicated ball tracker had run for the original ReID review."
+  },
+  "dataset": {
+    "left_video": "output/qf2_reid_holdout_v1/clips/qf2_cam0_780s_90s.mp4",
+    "right_video": "output/qf2_reid_holdout_v1/clips/qf2_cam1_780s_90s.mp4",
+    "left_video_sha256": "d84e6471a43967f5d3167c78733f978d5d28d62ae1133a60d0198b2699df784e",
+    "right_video_sha256": "74f286577b6871d423fab75986d4bfe9f4f02073f1b6d04572e9dd544bb49b25",
+    "frames": 2700,
+    "fps": 30.0,
+    "duration_s": 90.0
+  },
+  "dedicated_ball_tracker": {
+    "model": "RF-DETR Base Phase2i",
+    "weights_alias": "models/ball-rfdetr-base-phase2i.pth",
+    "weights_sha256": "1db0a7beb46936354551f4a3a317e6a6ff2962bac4101d206573db88319a3133",
+    "config": "product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json",
+    "config_sha256": "d34d1ddd25cc4338aca792694583071f92b706aee930b9ef079000f33ad0049d",
+    "raw_inference_run": "output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_staging_v1",
+    "raw_inference_revision": "d92df25d873d99a5f9d181ee674a970af7f519b5",
+    "raw_inference_manifest_dirty": true,
+    "raw_artifacts_are_locked_by_hash": true
+  },
+  "accepted_filtered_run": {
+    "path": "output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v2",
+    "revision": "c8e86a02ca507ea5dd2d4ee603a3bacff7fbd10e",
+    "git_dirty": false,
+    "git_status_entry_count": 0,
+    "detector_rerun_for_v2": false,
+    "raw_ball_tracker_rows": {
+      "left": 2553,
+      "right": 2681,
+      "total": 5234
+    },
+    "post_filter": {
+      "applied_before_fusion": true,
+      "filter_order": [
+        "static_object",
+        "short_excursion"
+      ],
+      "static_object_frames_removed": 2681,
+      "short_excursion_frames_removed": 12,
+      "total_frames_removed": 2693,
+      "left_output_tracker_rows": 1718,
+      "right_output_tracker_rows": 823,
+      "total_output_tracker_rows": 2541,
+      "right_static_boundary_target": {
+        "approximate_pixel_xy": [270, 618],
+        "input_hits_within_8_px": 1851,
+        "removed_hits_within_8_px": 1851,
+        "surviving_hits_within_8_px": 0,
+        "static_seed_removals": 760,
+        "boundary_expansion_removals": 1091
+      },
+      "confirmed_location_filter_applied": false
+    },
+    "fusion": {
+      "interpolate_max_gap_frames": 0,
+      "agreement_tolerance_m": 1.5,
+      "max_projection_clamp_distance_m": 0.75,
+      "fused_detected_frames": 1716,
+      "dual_camera_samples": 754,
+      "dual_camera_disagreements_over_tolerance": 15,
+      "dual_camera_disagreement_rate": 0.01989389920424403,
+      "projection_clamp_rejections": 48,
+      "projection_clamp_rejection_rate_over_all_frames": 0.017777777777777778
+    },
+    "display": {
+      "displayed_frames": 1649,
+      "display_coverage": 0.6107407407407407,
+      "display_retention_from_sanitized_detections": 0.960955710955711,
+      "trusted_trail_frames": 1641,
+      "trusted_trail_coverage": 0.6077777777777778,
+      "uncertain_frames": 8,
+      "uncertain_coverage": 0.002962962962962963,
+      "uncertain_frame_indices": [811, 1004, 1015, 1086, 1538, 1539, 1540, 1683],
+      "trail_integrity_violations": 0,
+      "trail_segments": 36,
+      "same_sample_acceleration_p95_reduction_pct": 65.02660254012001,
+      "presentation_acceleration_p95_reduction_pct": 71.74526693617639,
+      "smoothing_displacement_p95_m": 0.03998943168956165,
+      "smoothing_displacement_max_m": 0.34900634734698827,
+      "candidate_speed_p95_mps": 7.532272494781825,
+      "candidate_speed_max_mps": 15.129833065756323,
+      "acceptance_passed": true
+    }
+  },
+  "accepted_reid_attachment": {
+    "source_reid_run": "output/qf2_reid_holdout_v1/qf2_90s_reid_default_osnet_th020_handoff_v1",
+    "identity_recomputed": false,
+    "analytics_recomputed": false,
+    "source_identity_artifacts_unchanged": true,
+    "bridge_matches_recorded_manifest": true,
+    "camera_panes": "Saved generic-detector outputs from the accepted ReID run, labeled BALL CANDIDATE; these boxes do not drive the minimap.",
+    "minimap_ball_source": "Dedicated Phase2i ball_timeline_display from the accepted filtered run.",
+    "review_video": {
+      "path": "output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v2/reid_attachment/review_combo_overlay_qf2_phase2i_ball_v2.mp4",
+      "sha256": "34cf8b30c7528b35373c02873d707cb134f2469490b9451d518fb147b2478849",
+      "width": 1280,
+      "height": 900,
+      "frames": 2700,
+      "fps": 30.0,
+      "duration_s": 90.0
+    },
+    "minimap_video": {
+      "path": "output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v2/reid_attachment/field_map_overlay_qf2_phase2i_ball_v2.mp4",
+      "sha256": "fa1c8f63d73cc0e4e569526fadce464f06aa18102f4b199901efb814c32c3487",
+      "width": 1126,
+      "height": 860,
+      "frames": 2700,
+      "fps": 30.0,
+      "duration_s": 90.0
+    },
+    "visual_review": {
+      "periodic_contact_sheet": "output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v2/reid_attachment/qf2_ball_periodic_contact_sheet.jpg",
+      "targeted_contact_sheet": "output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v2/reid_attachment/qf2_ball_targeted_contact_sheet.jpg",
+      "uncertainty_contact_sheet": "output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v2/reid_attachment/qf2_ball_uncertainty_contact_sheet.jpg",
+      "long_fabricated_arcs_observed": false,
+      "off_field_static_dot_observed": false,
+      "uncertain_markers_attached_to_trail": false
+    }
+  },
+  "artifact_sha256": {
+    "run_manifest": "9cbb45c664e563bdcdf19f192341b002cc28796493f40f6276cbc78b0308e993",
+    "ball_tracks_left_raw": "a9450284d365d2a7cb11ffc725582313eae663ea5588019a751fda296fc4060a",
+    "ball_tracks_right_raw": "ccf3c0e6afab3e6985908445a6a42524614429d950e1eb42c3f4276d82b539bc",
+    "ball_tracks_left": "d6f96fa44f1d1fcf31389d167155a1fbb1c30cc2b82c6738433e4bbb440bbd0b",
+    "ball_tracks_right": "822e854aa50fe129adc7b7e5502a5587ed34eed10cf7564988fb6aea0ac4b666",
+    "ball_timeline": "c81a4cd608d972c00a1c83a8752b59b5cc9e669763ea656fd093c5a55f289942",
+    "ball_timeline_display": "83c32bcc925d47be6f7f77cb2e62f74d18f2f09d02879515a3c41a26b76eed2a",
+    "stability_metrics": "91fdd80f0ec14b4834f2ec6f26c9e0d09549b5b52261c033851bd4cf5eff6fb9",
+    "attachment_manifest": "3ae367f06cf8c656230d901fcff1975c94cc2de7b7402689131575acafd0e4a5"
+  },
+  "verification": {
+    "executable_suite_excluding_wiki_artifact_audit": "363 passed",
+    "repository_wide_suite": "366 passed, 1 failed",
+    "repository_wide_failure": "test_repo_wiki_audit_contract: this isolated worktree does not contain the large ignored training and GT artifact directories referenced by existing wiki pages; no executable product test failed",
+    "git_diff_check": "passed"
+  },
+  "scope_limits": [
+    "QF2 has no labeled ball ground truth, so this validates product wiring, trust behavior, continuity, and visual stability; it is not a detector precision, recall, or absolute localization claim.",
+    "The ball is projected with a ground-plane homography, so an airborne ball cannot have a physically exact metric minimap position from this 2D path.",
+    "Per-recording confirmed-location filtering was intentionally not used; the accepted result relies on generic static and short-excursion filters.",
+    "The accepted ReID source run predates the clean ball run and recorded a dirty source revision, but the attachment hashes and preserves its identity artifacts and does not recompute ReID or analytics."
+  ]
+}

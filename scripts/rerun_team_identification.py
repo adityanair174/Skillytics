@@ -24,6 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "product_pipeline" / "src"))
 
 from product_pipeline.analytics_visuals import export_analytics_visuals
+from product_pipeline.ball_tracking import prepare_ball_timeline_for_display
 from product_pipeline.calibrate_field import load_field_spec
 from product_pipeline.field_map_export import (
     bridge_field_map_timeline,
@@ -47,6 +48,7 @@ from product_pipeline.run_game import (
     _apply_team_labels_to_detections,
     _apply_team_labels_to_field_map_timeline,
     _apply_team_labels_to_global_timeline,
+    _source_revision,
 )
 from product_pipeline.team_detection import detect_teams
 
@@ -73,6 +75,61 @@ def _load_global_track_map(path: Path) -> List[Dict[str, Any]]:
                     parsed[key] = value
             rows.append(parsed)
     return rows
+
+
+def _resolve_ball_display_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
+    cfg = settings.get("ball_display")
+    cfg = cfg if isinstance(cfg, dict) else {}
+    return {
+        "trail_frames": int(cfg.get("trail_frames", 15)),
+        "smoothing_passes": int(cfg.get("smoothing_passes", 2)),
+        "max_speed_mps": float(cfg.get("max_speed_mps", 35.0)),
+        "camera_switch_reset_speed_mps": float(
+            cfg.get("camera_switch_reset_speed_mps", 20.0)
+        ),
+        "camera_disagreement_max_m": float(
+            cfg.get("camera_disagreement_max_m", 1.5)
+        ),
+        "max_projection_clamp_distance_m": float(
+            cfg.get("max_projection_clamp_distance_m", 0.75)
+        ),
+        "edge_score_min": float(cfg.get("edge_score_min", 0.5)),
+    }
+
+
+def _load_or_prepare_ball_display_timeline(
+    *,
+    run_dir: Path,
+    ball_timeline: List[Dict[str, Any]],
+    fps: float,
+    field_spec: Any,
+    settings: Dict[str, Any],
+) -> tuple[List[Dict[str, Any]], Dict[str, Any] | None, str]:
+    display_path = run_dir / "ball_timeline_display.json"
+    if display_path.exists():
+        payload = _load_json(display_path)
+        timeline = payload if isinstance(payload, list) else payload.get("frames", [])
+        return list(timeline), None, "saved_display_timeline"
+
+    display_settings = _resolve_ball_display_settings(settings)
+    timeline, stats = prepare_ball_timeline_for_display(
+        ball_timeline,
+        fps=fps,
+        field_spec=field_spec,
+        smoothing_passes=int(display_settings["smoothing_passes"]),
+        max_speed_mps=float(display_settings["max_speed_mps"]),
+        camera_switch_reset_speed_mps=float(
+            display_settings["camera_switch_reset_speed_mps"]
+        ),
+        camera_disagreement_max_m=float(
+            display_settings["camera_disagreement_max_m"]
+        ),
+        max_projection_clamp_distance_m=float(
+            display_settings["max_projection_clamp_distance_m"]
+        ),
+        edge_score_min=float(display_settings["edge_score_min"]),
+    )
+    return timeline, stats, "derived_from_raw_timeline"
 
 
 def main(argv: List[str] | None = None) -> int:
@@ -106,6 +163,21 @@ def main(argv: List[str] | None = None) -> int:
     }
     field_spec = load_field_spec(Path(inputs["field_spec"]))
     fps = float(manifest["overlay"]["fps"])
+    ball_display_settings = _resolve_ball_display_settings(settings)
+    ball_display_timeline, derived_display_stats, ball_display_source = (
+        _load_or_prepare_ball_display_timeline(
+            run_dir=run_dir,
+            ball_timeline=ball_timeline,
+            fps=fps,
+            field_spec=field_spec,
+            settings=settings,
+        )
+    )
+    if derived_display_stats is not None:
+        manifest.setdefault("ball_tracking", {})["display"] = derived_display_stats
+    manifest.setdefault("ball_tracking", {})["display_timeline_source"] = (
+        ball_display_source
+    )
 
     team_cfg = settings["team_detection"]
     goalkeeper_schedule = compute_goalkeeper_schedule(
@@ -225,7 +297,7 @@ def main(argv: List[str] | None = None) -> int:
         fps=fps,
         trail_frames=int(settings["field_map_trail_frames"]),
         pixels_per_meter=float(settings["field_map_pixels_per_meter"]),
-        ball_timeline=ball_timeline,
+        ball_timeline=ball_display_timeline,
         allowed_projection_qualities={PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED},
         allowed_trust_states=FIELD_MAP_DEBUG_TRUST_STATES,
         display_hold_frames=int(settings["field_map_display_hold_frames"]),
@@ -234,6 +306,8 @@ def main(argv: List[str] | None = None) -> int:
         bridgeable_trust_states=FIELD_MAP_DEBUG_TRUST_STATES,
         pitch_style=str(settings["field_map_pitch_style"]),
         render_style=str(settings.get("field_map_render_style", "product")),
+        ball_trail_frames=int(ball_display_settings["trail_frames"]),
+        ball_display_max_speed_mps=float(ball_display_settings["max_speed_mps"]),
     )
     field_map_debug_overlay_path = run_dir / "field_map_overlay_debug.mp4"
     field_map_debug_info = export_field_map_overlay(
@@ -250,6 +324,10 @@ def main(argv: List[str] | None = None) -> int:
         display_hold_frames=0,
         display_fade_frames=0,
         pitch_style=str(settings["field_map_pitch_style"]),
+        ball_trail_frames=int(settings["field_map_trail_frames"]),
+        ball_display_max_speed_mps=float(
+            (settings.get("ball_fusion") or {}).get("max_speed_mps", 35.0)
+        ),
     )
     review_combo_overlay_path = run_dir / "review_combo_overlay.mp4"
     review_combo_info = None
@@ -310,6 +388,9 @@ def main(argv: List[str] | None = None) -> int:
     manifest["team_stats"] = game_analytics_result.get("team_stats", {})
     manifest["analytics_quality"] = game_analytics_result.get("quality", {})
     manifest["analytics_visuals"] = analytics_visuals_info
+    manifest.setdefault("runtime", {}).setdefault("postprocessing_revisions", {})[
+        "team_identification_rerun"
+    ] = _source_revision()
 
     export_output_bundle(
         output_dir=run_dir,
@@ -325,6 +406,7 @@ def main(argv: List[str] | None = None) -> int:
         review_combo_overlay_path=review_combo_overlay_path if review_combo_info is not None else None,
         manifest=manifest,
         ball_timeline=ball_timeline,
+        ball_display_timeline=ball_display_timeline,
         ball_camera_tracks=ball_camera_tracks,
         game_analytics=game_analytics_result,
         analytics_visuals=analytics_visuals_info,

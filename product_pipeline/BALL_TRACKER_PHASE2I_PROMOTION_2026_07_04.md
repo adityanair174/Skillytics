@@ -4,6 +4,19 @@ Decision: **promote phase2i weights with the 4x8+exit_gate config and the
 static-object post-filter stack** as the production ball tracker. User-reviewed
 on benchmark videos and a virgin holdout clip pair; approved 2026-07-04.
 
+Canonical product wiring now uses the ignored repo-relative checkpoint alias
+`models/ball-rfdetr-base-phase2i.pth` for the human-facing local launcher and
+the promoted 4x8 exit-gate config below. The low-level `run_game` interface
+remains opt-in via `--ball-weights` for portable/cloud and player-only callers;
+when enabled without an explicit config it resolves the promoted recipe.
+The product path now applies the two general post-filters before camera fusion:
+long-window static-object suppression followed by bounded short-excursion
+suppression. It applies them identically to fresh and reused per-camera tracks,
+persists the unfiltered `ball_tracks_*_raw.json` inputs for no-inference audit
+and reuse, and records removal evidence in `run_manifest.json`. The
+recording-specific confirmed-static-location list remains benchmark-only and
+must never be applied globally or to an unrelated game.
+
 ## Production stack
 
 | Layer | Artifact |

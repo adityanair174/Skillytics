@@ -182,3 +182,21 @@ def test_cnn_featurizer_embeds_normalizes_and_gates_tiny_crops():
     assert vec0.shape == vec1.shape and vec0.shape[0] > 1
     assert abs(float(np.linalg.norm(vec0)) - 1.0) < 1e-4
     assert _feature_distance(vec0, vec1) > 0.0
+
+
+def test_osnet_featurizer_reuses_validated_merge_embedding(monkeypatch):
+    """The splitter and merger must use the same OSNet implementation and defaults."""
+    import product_pipeline.merge_player_tracklets_reid as merge_reid
+    from product_pipeline.split_player_impure_tracklets import _make_featurizer
+
+    sentinel = object()
+    calls = []
+
+    def fake_osnet(*, num_threads):
+        calls.append(num_threads)
+        return sentinel
+
+    monkeypatch.setattr(merge_reid, "_OsnetFeaturizer", fake_osnet)
+
+    assert _make_featurizer("osnet", cnn_backbone="mobilenet_v3_small", num_threads=3) is sentinel
+    assert calls == [3]

@@ -17,6 +17,7 @@ from product_pipeline.team_detection import (
     TEAM_A,
     TEAM_B,
     _build_core_player_flags,
+    _build_global_to_local_maps,
     _extract_torso_feature,
     _extract_torso_histogram,
     _grey_world_normalize,
@@ -36,6 +37,23 @@ def test_sample_frame_indices_evenly_spaced() -> None:
 def test_sample_frame_indices_fewer_than_requested() -> None:
     indices = _sample_frame_indices(3, n_samples=10)
     assert indices == [0, 1, 2]
+
+
+def test_global_to_local_maps_include_every_reid_fragment() -> None:
+    left, right = _build_global_to_local_maps(
+        [
+            {
+                "global_player_id": 7,
+                "left_track_id": 10,
+                "right_track_id": 20,
+                "left_member_track_ids": "10|11|12",
+                "right_member_track_ids": [20, 21, 22],
+            }
+        ]
+    )
+
+    assert left == {7: [10, 11, 12]}
+    assert right == {7: [20, 21, 22]}
 
 
 def test_torso_histogram_and_feature_are_deterministic() -> None:

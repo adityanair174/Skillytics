@@ -31,14 +31,29 @@ python -m pip install -U pip
 python -m pip install -r requirements.txt
 ```
 
-2. Create your local launch profile:
+2. Make the promoted Phase2i RF-DETR Base checkpoint available at the stable,
+ignored local product alias:
+
+```bash
+models/ball-rfdetr-base-phase2i.pth
+```
+
+Copying the checkpoint or creating a symlink is fine. The canonical local
+launcher fails before processing with an actionable error when this configured
+alias is missing; model weights remain untracked and machine-local.
+
+3. Create your local launch profile:
 
 ```bash
 cp /Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.example.yaml \
   /Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.yaml
 ```
 
-3. Edit `launch.local.yaml` with your current left/right video paths. If you want seeded Team A / Team B identification, also set `team_seeds:` to your seed JSON. Then run the canonical local launcher:
+4. Edit `launch.local.yaml` with your current left/right video paths and the
+   match-local `team_seeds:` JSON. A normal product launch requires these seeds
+   and verifies that both jersey teams reach the exported minimap and review
+   video. For the initial identity-discovery pass only, leave seeds empty and
+   set `skip_team_detection: true`. Then run the canonical local launcher:
 
 ```bash
 cd /Users/adityanair/Dev/skillytics
@@ -79,7 +94,8 @@ The canonical team-identification path is now seeded and match-local.
 
 Recommended workflow:
 
-1. run the canonical pipeline once to produce a normal output bundle with `global_player_id`s
+1. run an explicit identity-discovery pass with `skip_team_detection: true` to
+   produce an output bundle with `global_player_id`s
 2. generate a seed contact sheet:
 
 ```bash
@@ -94,13 +110,27 @@ python -m product_pipeline.seed_thumbnails \
    - optional `goalkeeper_global_ids`
    - optional `non_player_global_ids`
    - optional `holdout_labels`
-4. rerun the canonical pipeline with `--team-seeds /abs/path/team_seeds.json`
+4. set `reuse_detections_from:` to the discovery output directory and rerun
+   with the match-local seed JSON; the launcher reuses detections, recomputes
+   deterministic identity/team surfaces, and verifies the resulting identity map
+5. accept the product output only when `team_identification.status == ok`, both
+   team counts are non-zero, all sustained core players have a trusted team,
+   any supplied holdout labels score at least `0.90`, and both team roles occur
+   in the field-map timeline
+
+Seed IDs belong to the identity run that produced the contact sheet. If a
+launcher profile is used for both passes, keep `identity_mode` unchanged
+(`geometry` or `reid`); never apply ReID-derived seed IDs to a geometry run or
+vice versa.
 
 Minimal seed JSON:
 
 ```json
 {
   "match_label": "game4_prokick_90s",
+  "source_run": "/abs/path/output/game4_identity_discovery",
+  "source_identity_mode": "reid",
+  "source_global_track_map_sha256": "<sha256-of-discovery-global_track_map.csv>",
   "team_a_global_ids": [1, 7, 14],
   "team_b_global_ids": [3, 12, 19],
   "goalkeeper_global_ids": [22, 30],
@@ -124,7 +154,18 @@ Current behavior:
 - `team_a` and `team_b` seeds are required for the seeded path to run
 - goalkeeper and non-player IDs are excluded from team prototypes and team analytics
 - low-margin inferred labels can still render visually while being excluded from possession/pass rollups
-- no seed JSON means no team-identification artifact and no trusted team analytics surface
+- the human-facing launcher requires a seed JSON unless
+  `skip_team_detection: true` explicitly marks an identity-discovery/player-only
+  pass
+- the low-level `run_game` engine remains team-optional for calibration,
+  diagnostics, AWS, and other programmatic callers
+- seeded product launches require `source_run`, `source_identity_mode`, and
+  `source_global_track_map_sha256`; the launcher rejects stale discovery maps
+  before processing, then checks the regenerated map hash before acceptance
+- the product gate verifies both rendered team roles and their canonical colors
+  and labels in an explicitly product-style field-map legend
+- goalkeeper roles are reapplied after display bridging, and seeded outputs fail
+  if more than two keeper slots or identities are active at once
 
 Detailed canonical docs now live here:
 
@@ -154,8 +195,52 @@ Optional additive flags:
 - `--ball-proximity-m`
 - `--team-seeds`
 - `--skip-team-detection`
+- `--identity-mode reid`
+- `--identity-split-feature torso|cnn|osnet` (optional override; ReID default is `osnet`)
+- `--identity-split-change-threshold VALUE` (optional override; OSNet default is `0.20`)
+- `--no-identity-handoff-overlap-trim` (optional rollback; guarded refinement is enabled)
 
-If `--team-seeds` is not provided, the canonical run skips team identification entirely. It does not silently fall back to the older unsupervised jersey-color clustering path.
+The human-facing local launcher supplies the promoted Phase2i checkpoint alias
+and the `hybrid_moderate` 4x8 exit-gate tracker recipe by default. The low-level
+`run_game` entrypoint deliberately remains portable and player-only unless
+`--ball-weights` is supplied (or reusable per-camera ball tracks are present).
+When explicit ball weights are supplied without `--ball-config`, `run_game`
+uses the same promoted 4x8 exit-gate recipe.
+
+Camera overlays may also contain `BALL CANDIDATE` boxes from the generic COCO
+player detector. Those are raw 2D audit evidence; only the separate BallTrackV2
+timeline is fused, projected, and rendered on the minimap.
+
+The opt-in ReID path also suppresses short duplicate-box fragments when they coexist with a
+much longer track at the same image/field position. The thresholds deliberately preserve
+sustained overlapping tracks during real player crossings. Suppressed track IDs, frame
+counts, and evidence are recorded under `run_manifest.json -> identity.duplicate_suppression`.
+
+After de-crossing, guarded handoff refinement removes duplicate overlap samples
+from a dying outgoing ID when an incoming ID starts with repeated image/field agreement and
+then continues. A divergent outgoing tail is preserved under a fresh local ID rather than
+dropped. Mutual-unique matching and continuation checks limit ambiguity. It is enabled by
+default inside explicit ReID mode after a labeled Game4 plus candidate-blind QF2 A/B; use
+the negative CLI flag above for rollback. Per-camera evidence is recorded under
+`run_manifest.json -> identity.handoff_overlap_trim`.
+
+Before accepting each greedy ReID union, the pipeline also rechecks every simultaneously
+observed cross-camera member pair in the proposed cluster. A union is rejected when either
+the median field-space separation exceeds 2.5 m over at least three frames, or at least 5%
+of shared samples exceed that ceiling in a run of 15 consecutive aligned frames. The latter
+catches sustained track-tail identity swaps whose overall median still looks safe. Only link
+candidates that pass the goal-zone dwell, appearance, and geometry checks may use the relaxed
+9 m keeper ceiling. This prevents a valid cross-camera edge from transitively pulling a
+different same-kit fragment into the identity.
+Candidate-union rejection count, tail-only rejection count, distinct tail-member-pair count,
+and rejected-distance/run diagnostics are recorded under `run_manifest.json -> identity`.
+
+If `--team-seeds` is not provided, low-level `run_game` skips team
+identification entirely. It does not silently fall back to the older
+unsupervised jersey-color clustering path. The human-facing launcher is
+stricter: with `skip_team_detection: false`, missing seeds are a preflight
+error, and a seeded run is only successful when both teams reach the exported
+team artifact, field timeline, minimap, and review video.
 
 ## Skillytics Brain V1
 
@@ -655,17 +740,50 @@ Additional 2D map artifacts:
 
 Optional additive outputs when the right inputs are provided:
 - `ball_timeline.json`
+- `ball_timeline_display.json`
+- `ball_tracks_left.json` / `ball_tracks_right.json` (post-filter inputs used by fusion)
+- `ball_tracks_left_raw.json` / `ball_tracks_right_raw.json` (pre-filter audit/reuse inputs)
 - `game_analytics.json`
 - `team_identification.json`
 - `analytics_visuals/possession_summary.png`
 - `analytics_visuals/pass_map.png`
 - `analytics_visuals/passing_network.png`
 
+`ball_timeline.json` is the sanitized measurement/analytics record.
+`ball_timeline_display.json` is the zero-lag, trust-aware product timeline: it
+keeps uncertain projections auditable while preventing predictions, large
+projection clamps, camera disagreements, and gaps from forming a solid minimap
+trail. This is the promoted default whenever ball tracking is available; both
+the canonical launcher and direct `run_game` use it without an experiment flag.
+The raw sanitized timeline remains the analytics input and debug artifact. See
+[`docs/agent-playbooks/ball-minimap-stability-2026-07-18.md`](../docs/agent-playbooks/ball-minimap-stability-2026-07-18.md)
+for the validation contract and QF1/Game4 A/B evidence.
+
+Before fusion, product ball runs apply the general Phase2i long-window
+static-object filter and bounded short-excursion filter independently to each
+camera. Filtered rows remain in the canonical per-camera timelines with their
+original score, pixels, box, projection, and an explicit rejection reason. The
+separate raw artifacts preserve every pre-filter observation and are preferred
+when a later run reuses ball tracks, so thresholds can be replayed without
+rerunning the detector. Recording-specific confirmed-static-location lists are
+not applied by the general product path. Exact per-camera configs, counts,
+cluster evidence, and raw/filtered artifact paths are recorded under
+`run_manifest.json -> ball_tracking.post_filter`.
+
+Player trails likewise expire by aligned video-frame age rather than by the number of
+intermittent observations. A 30-frame trail therefore cannot draw a solid line across a long
+identity gap even when the implied average speed is plausible.
+
 When seeded team identification succeeds, these extra fields now appear in `player_metrics.csv/json`:
 - `team_id`
 - `team_assignment_source`
 - `team_assignment_margin`
 - `is_core_player`
+
+The product minimap also draws a compact legend for the team roles actually
+present in the render. Team A, Team B, goalkeeper, and any neutral unassigned
+role use the same fixed colors as their dots and trails. Teamless legacy and
+debug maps remain legend-free.
 
 `run_manifest.json` now also records a `team_identification` section so the difference between `ok`, `skipped_no_team_seeds`, and `skipped_by_flag` is explicit.
 

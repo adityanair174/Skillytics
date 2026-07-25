@@ -9,10 +9,12 @@ source_paths:
   - product_pipeline/README.md
   - product_pipeline/src/product_pipeline/run_game.py
   - product_pipeline/src/product_pipeline/calibration_guidance.py
+  - product_pipeline/src/product_pipeline/associate_global_reid.py
   - product_pipeline/tests/test_e2e_smoke.py
 artifact_paths:
   - product_pipeline/calibration/calibration_guidance.json
   - product_pipeline/calibration/calibration_points.yaml
+  - evidence/benchmarks/reid-osnet-default-promotion-2026-07-19.json
 
 ---
 
@@ -29,6 +31,46 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/current-state]], [[wiki/core/outputs-and-data-contract]], [[wiki/core/canonical-two-camera-pipeline]]
 - decision_refs: none
 - evidence: [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [distance_metrics.py](../../product_pipeline/src/product_pipeline/distance_metrics.py), [analytics_visuals.py](../../product_pipeline/src/product_pipeline/analytics_visuals.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [test_post_game_report.py](../../product_pipeline/tests/test_post_game_report.py), [test_e2e_smoke.py](../../product_pipeline/tests/test_e2e_smoke.py), [conftest.py](../../product_pipeline/tests/conftest.py), [post-game-analytics-v2.md](../../docs/product/post-game-analytics-v2.md), [post_game_report_v2 web app](../../product_pipeline/web/post_game_report_v2/README.md), [game4_90s_metrics_trust_fix_v1](../../brain/sources/pipeline-runs/game4_90s_metrics_trust_fix_v1.md)
+
+## [2026-07-19] validated-opt-in-reid-recipe | Promote OSNet 0.20 and guarded handoff inside ReID mode
+
+- change_type: `model`
+- summary: Promoted the evidence-backed recipe used when `--identity-mode reid` is explicitly selected: OSNet de-crossing at threshold 0.20 plus guarded handoff overlap refinement. Geometry remains the overall identity default. On the exact bridged Game4 anchor, the recipe reaches 0.930 global IDF1, 28 switches, and 1/165 cross-camera conflicts versus 0.896/26/2 at OSNet 0.30. On candidate-blind high-confidence provisional QF2 identity GT, it reaches 0.959/22/3 of 361 versus 0.922/31/10. The handoff-on result beats handoff-off on both games. The extra raw identities are dominated by sub-15-frame leftovers filtered out of active minimap players and core-player portraits. QF1 remains unscored because its GT files are empty todo templates. Detector and ball weights are unchanged; a third labeled game is still required before ReID can replace geometry globally.
+- affected_areas: [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/outputs-and-data-contract]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0007-validated-opt-in-reid-recipe]]
+- evidence: [promotion metrics](../../evidence/benchmarks/reid-osnet-default-promotion-2026-07-19.json), [global ReID v2 A/B](../../docs/agent-playbooks/global-reid-v2-2026-07-12.md), [associate_global_reid.py](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [pipeline.default.yaml](../../product_pipeline/configs/pipeline.default.yaml), [test_associate_global_reid.py](../../product_pipeline/tests/test_associate_global_reid.py)
+
+## [2026-07-19] qf2-reid-and-trail-hardening | Close sustained-swap and stale-trail gaps
+
+- change_type: `product`
+- summary: Extended the opt-in ReID cluster-consistency invariant beyond a median-only check: a proposed union is now also rejected when at least 5% of a co-observed member pair exceeds its distance ceiling in a run of 15 consecutive aligned frames. This catches the audited QF2 same-team tail swap whose 2.492 m median narrowly passed the 2.5 m gate, while preserving isolated projection outliers and the separately validated relaxed keeper threshold. Added precise tail-only/member-pair diagnostics, threshold validation, and a local-window twin diagnostic that ignores incidental proximity without missing a sustained partial-lifetime twin. An explicit `--identity-handoff-overlap-trim` experiment can remove only a proven duplicate overlap prefix and preserves any divergent tail under a fresh local ID; it remains disabled by default pending candidate-blind identity GT. The field-map renderer now expires player trail points by aligned frame age, eliminating long fabricated lines across intermittent identity gaps. Direct frozen-QF2 replay identifies exactly two OSNet handoffs (8 duplicate rows removed, 13 divergent rows reassigned) and one torso handoff (6 duplicate rows), with no ambiguous candidate. Validation includes 76 focused tests, 338 broad worktree passes, 12/12 external-asset tests from the primary workspace, compilation, YAML parsing, diff checks, and independent review. Geometry remains the production identity default; detector and ball-model weights are unchanged.
+- affected_areas: [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/outputs-and-data-contract]]
+- decision_refs: none
+- evidence: [product pipeline README](../../product_pipeline/README.md), [associate_global_reid.py](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [merge_player_tracklets_reid.py](../../product_pipeline/src/product_pipeline/merge_player_tracklets_reid.py), [field_map_export.py](../../product_pipeline/src/product_pipeline/field_map_export.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [test_associate_global_reid.py](../../product_pipeline/tests/test_associate_global_reid.py), [test_merge_player_tracklets_reid.py](../../product_pipeline/tests/test_merge_player_tracklets_reid.py), [test_field_map_export.py](../../product_pipeline/tests/test_field_map_export.py)
+
+## [2026-07-19] player-tracking-reid-cluster-consistency | Block transitive cross-camera false merges
+
+- change_type: `product`
+- summary: Hardened both the opt-in product ReID path and the offline ReID merge CLI against transitive cluster contamination. Before every greedy union, all newly combined simultaneous cross-camera record pairs must satisfy the normal 2.5 m median field-distance gate over at least three frames; only candidates already validated by the goal-zone dwell, appearance, and geometry linker may use the relaxed 9 m keeper ceiling. Candidate edges are deduplicated and rejection diagnostics are written to the run manifest/merge summary. On the frozen QF2 20-second smoke cache, the unsafe OSNet association contained three identities with greater-than-9 m cross-camera contradictions; the guard rejected exactly three unions, preserved the valid keeper links, and produced 18 identities with one unlinked-twin warning and zero temporal teleports. Geometry association remains the production default, and independent QF2 identity GT is still required before promoting ReID.
+- affected_areas: [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [product pipeline README](../../product_pipeline/README.md), [associate_global_reid.py](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [merge_player_tracklets_reid.py](../../product_pipeline/src/product_pipeline/merge_player_tracklets_reid.py), [test_associate_global_reid.py](../../product_pipeline/tests/test_associate_global_reid.py), [test_merge_player_tracklets_reid.py](../../product_pipeline/tests/test_merge_player_tracklets_reid.py)
+
+## [2026-07-13] player-tracking-duplicate-fragments | Conservative duplicate-track suppression
+
+- change_type: `product`
+- summary: Added conservative duplicate person-track suppression inside the opt-in ReID path. It removes only short tracks that coexist with a much longer track for most of their lifetime and repeatedly describe a contained box at the same field position; sustained crossing tracks are preserved. On independent QF1, it removed one duplicate track per camera (37 detections), reduced runtime identities from 16 to 15, and changed the rendered continuity gate from fail to pass with 1.0 mean/worst presence, zero gaps, and zero teleports. The reviewed surface contains 12 players and three explicit non-players. On labeled game4, the change is non-regressive: global IDF1 0.896, 26 switches, 2/165 conflicts, and oracle IDF1 0.964 remain unchanged. ReID remains opt-in pending independent QF1 identity labels.
+- affected_areas: [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [global ReID v2 A/B](../../docs/agent-playbooks/global-reid-v2-2026-07-12.md), [associate_global_reid.py](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [test_associate_global_reid.py](../../product_pipeline/tests/test_associate_global_reid.py)
+
+## [2026-07-12] player-tracking-osnet-decross | Opt-in OSNet de-crossing for global ReID
+
+- change_type: `product`
+- summary: Added OSNet as an opt-in appearance feature for player track de-crossing and exposed it through `run_game --identity-split-feature osnet`; the frozen torso splitter remains the default. Follow-up constrained association recovers reciprocal-near-best cross-camera fragments, tolerates only one-frame tracker-handoff overlap, and reuses OSNet samples between split and merge. On the same game4 detections and GT, the selected 0.30-threshold experiment improved global IDF1 from 0.771 to 0.896, switches from 72 to 26, conflicts from 20/165 to 2/165, and the oracle ceiling from 0.907 to 0.964. Association time is 357 s versus 292 s baseline (the first double-embedding implementation took 550 s). A 0.28 stress run reached 0.903 IDF1 but regressed switches/conflicts and was rejected. Detection precision/recall were unchanged; the candidate is not promoted until the prepared QF1 holdout pack is labeled.
+- affected_areas: [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [global ReID v2 A/B](../../docs/agent-playbooks/global-reid-v2-2026-07-12.md), [split_player_impure_tracklets.py](../../product_pipeline/src/product_pipeline/split_player_impure_tracklets.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [test_split_player_impure_tracklets.py](../../product_pipeline/tests/test_split_player_impure_tracklets.py), [test_associate_global_reid.py](../../product_pipeline/tests/test_associate_global_reid.py)
 
 ## [2026-07-05] team-aware-product-render | Seeded team IDs, ReID association, and production minimap contract
 

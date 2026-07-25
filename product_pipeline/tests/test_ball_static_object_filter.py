@@ -3,6 +3,7 @@ import json
 from product_pipeline.ball_static_object_filter import (
     StaticObjectFilterConfig,
     filter_coco_detections,
+    filter_product_ball_tracks,
     find_static_point_indices,
     main,
 )
@@ -51,6 +52,30 @@ def test_cluster_info_includes_frame_window():
     assert clusters[0]["first_frame"] == 0
     assert clusters[0]["last_frame"] == 885
     assert 0 < clusters[0]["median_frame"] < 885
+
+
+def test_static_seed_recovers_contaminated_neighbor_cell_without_chaining():
+    # QF2 regression shape: a fixed object straddles both x/y round-to-grid
+    # boundaries. One neighboring cell also contains a box-jitter outlier, so
+    # its total wander exceeds the seed ceiling and the old whole-cell rule
+    # leaked every otherwise-identical detection in that cell.
+    seed = [(269.9, 618.1, i * 100) for i in range(10)]
+    boundary_members = [(270.2, 617.8, 10 + i * 80) for i in range(12)]
+    # This point is within 4px of a recovered boundary member but not within
+    # 4px of the proven seed centroid. It must not create a recursive chain.
+    chained_neighbor = (274.1, 617.8, 456)
+    contaminating_outlier = (278.9, 611.1, 455)
+    points = seed + boundary_members + [chained_neighbor, contaminating_outlier]
+
+    static_idx, clusters = find_static_point_indices(points)
+
+    assert static_idx == set(range(len(seed) + len(boundary_members)))
+    assert len(clusters) == 1
+    assert clusters[0]["seed_hits"] == len(seed)
+    assert clusters[0]["expanded_hits"] == len(boundary_members)
+    assert clusters[0]["hits"] == len(seed) + len(boundary_members)
+    assert clusters[0]["expansion_radius_px"] == 4.0
+    assert sum(cluster["hits"] for cluster in clusters) == len(static_idx)
 
 
 def test_sparse_static_below_min_hits_kept():
@@ -142,3 +167,83 @@ def test_excursion_filter_drops_short_teleports_keeps_track():
     filtered, removed = filter_track_excursions(coco)
     assert removed == 2
     assert len(filtered["annotations"]) == 60
+
+
+def _make_product_ball_tracks(points):
+    frames = []
+    for cx, cy, frame_index in sorted(points, key=lambda point: point[2]):
+        frames.append(
+            {
+                "frame_index": frame_index,
+                "camera_id": "left",
+                "ball_detected": True,
+                "center_px": [cx, cy],
+                "raw_center_px": [cx, cy],
+                "bbox_xyxy": [cx - 5.0, cy - 5.0, cx + 5.0, cy + 5.0],
+                "ball_xy_m": [cx / 100.0, cy / 100.0],
+                "score": 0.7,
+                "source": "detection",
+            }
+        )
+    return {
+        "camera_id": "left",
+        "fps": 30.0,
+        "total_frames": max((point[2] for point in points), default=-1) + 1,
+        "frames": frames,
+        "stats": {},
+    }
+
+
+def test_product_ball_tracks_filter_removes_static_and_preserves_raw_evidence():
+    moving = _moving_points(50)
+    static = [(900.0, 700.0, 100 + i * 20) for i in range(30)]
+    raw = _make_product_ball_tracks(moving + static)
+
+    filtered, report = filter_product_ball_tracks(raw)
+
+    assert sum(frame["ball_detected"] for frame in raw["frames"]) == 80
+    assert sum(frame["ball_detected"] for frame in filtered["frames"]) == 50
+    assert report["removed_static_object_frames"] == 30
+    assert report["removed_static_seed_frames"] == 30
+    assert report["removed_static_expanded_frames"] == 0
+    assert (
+        report["removed_static_seed_frames"] + report["removed_static_expanded_frames"]
+        == report["removed_static_object_frames"]
+    )
+    assert report["removed_short_excursion_frames"] == 0
+    assert report["confirmed_location_filter_applied"] is False
+    assert len(report["static_clusters"]) == 1
+
+    rejected = [
+        frame
+        for frame in filtered["frames"]
+        if frame.get("post_filter_rejection_reason") == "static_object"
+    ]
+    assert len(rejected) == 30
+    assert all(frame["ball_detected"] is False for frame in rejected)
+    assert all(frame["source"] == "rejected_static_object" for frame in rejected)
+    assert all(frame["post_filter_original_source"] == "detection" for frame in rejected)
+    assert all(frame.get("center_px") and frame.get("bbox_xyxy") for frame in rejected)
+    assert "post_filter" not in raw
+
+
+def test_product_ball_tracks_filter_removes_only_short_interior_excursion():
+    track_a = [(100.0 + 5 * i, 200.0, i) for i in range(30)]
+    junk = [(1500.0, 900.0, 30), (1502.0, 901.0, 31)]
+    track_b = [(260.0 + 5 * i, 205.0, 32 + i) for i in range(30)]
+    raw = _make_product_ball_tracks(track_a + junk + track_b)
+
+    filtered, report = filter_product_ball_tracks(raw)
+
+    assert report["removed_static_object_frames"] == 0
+    assert report["removed_short_excursion_frames"] == 2
+    assert report["input_detected_frames"] == 62
+    assert report["output_detected_frames"] == 60
+    rejected = [
+        frame
+        for frame in filtered["frames"]
+        if frame.get("post_filter_rejection_reason") == "short_excursion"
+    ]
+    assert [frame["frame_index"] for frame in rejected] == [30, 31]
+    assert all(frame["source"] == "rejected_short_excursion" for frame in rejected)
+    assert all(frame["ball_xy_m"] for frame in rejected)

@@ -32,7 +32,12 @@ Start there first.
 ## Launch Locally
 
 1. Copy [launch.local.example.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.example.yaml) to `product_pipeline/configs/local/launch.local.yaml`
-2. Fill in your current input video paths and, if needed, `team_seeds:`
+2. Fill in your current input video paths and this match's `team_seeds:` JSON.
+   For the initial identity-discovery pass only, leave seeds empty and set
+   `skip_team_detection: true`; the production launcher will otherwise refuse
+   to export a map with non-team fallback colours.
+   For the seeded pass, also set `reuse_detections_from:` to that discovery
+   output so the launcher can verify and reproduce the seed identity map.
 3. Run:
 
 ```bash
@@ -42,7 +47,11 @@ cd /Users/adityanair/Dev/skillytics
 
 If you return to this repo later, begin with [product_pipeline/README.md](/Users/adityanair/Dev/skillytics/product_pipeline/README.md).
 
-Seeded Team A / Team B identification is now part of the canonical product path when a seed JSON is supplied. The operator workflow and artifact contract are documented in [product_pipeline/README.md](/Users/adityanair/Dev/skillytics/product_pipeline/README.md) and [wiki/core/team-identification.md](/Users/adityanair/Dev/skillytics/wiki/core/team-identification.md).
+Seeded Team A / Team B identification is required by the human-facing product
+launcher unless an identity-discovery/player-only pass is explicitly selected.
+The low-level engine remains team-optional. The operator workflow and artifact
+contract are documented in [product_pipeline/README.md](/Users/adityanair/Dev/skillytics/product_pipeline/README.md)
+and [wiki/core/team-identification.md](/Users/adityanair/Dev/skillytics/wiki/core/team-identification.md).
 
 If you want the long-lived "why did we choose this?" memory surface, start here:
 

@@ -105,11 +105,13 @@ def export_output_bundle(
     review_combo_overlay_path: Path | None = None,
     ball_timeline: List[Dict[str, Any]] | None = None,
     ball_camera_tracks: Dict[str, Any] | None = None,
+    ball_camera_tracks_raw: Dict[str, Any] | None = None,
     game_analytics: Dict[str, Any] | None = None,
     analytics_visuals: Dict[str, Any] | None = None,
     team_identification: Dict[str, Any] | None = None,
     field_positions_camera_filter: str | None = None,
     field_positions_allowed_projection_qualities: Iterable[str] | None = None,
+    ball_display_timeline: List[Dict[str, Any]] | None = None,
 ) -> Dict[str, str]:
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -203,15 +205,25 @@ def export_output_bundle(
 
     # Export ball timeline
     ball_timeline_path = output_dir / "ball_timeline.json"
+    ball_display_timeline_path = output_dir / "ball_timeline_display.json"
     ball_left_path = output_dir / "ball_tracks_left.json"
     ball_right_path = output_dir / "ball_tracks_right.json"
+    ball_left_raw_path = output_dir / "ball_tracks_left_raw.json"
+    ball_right_raw_path = output_dir / "ball_tracks_right_raw.json"
     if ball_timeline is not None:
         _write_json(ball_timeline_path, ball_timeline)
+    if ball_display_timeline is not None:
+        _write_json(ball_display_timeline_path, ball_display_timeline)
     if ball_camera_tracks is not None:
         if ball_camera_tracks.get("left") is not None:
             _write_json(ball_left_path, ball_camera_tracks["left"])
         if ball_camera_tracks.get("right") is not None:
             _write_json(ball_right_path, ball_camera_tracks["right"])
+    if ball_camera_tracks_raw is not None:
+        if ball_camera_tracks_raw.get("left") is not None:
+            _write_json(ball_left_raw_path, ball_camera_tracks_raw["left"])
+        if ball_camera_tracks_raw.get("right") is not None:
+            _write_json(ball_right_raw_path, ball_camera_tracks_raw["right"])
 
     # Export game analytics
     analytics_path = output_dir / "game_analytics.json"
@@ -243,11 +255,18 @@ def export_output_bundle(
         manifest["outputs"]["review_combo_overlay_mp4"] = str(review_combo_overlay_path)
     if ball_timeline is not None:
         manifest["outputs"]["ball_timeline_json"] = str(ball_timeline_path)
+    if ball_display_timeline is not None:
+        manifest["outputs"]["ball_timeline_display_json"] = str(ball_display_timeline_path)
     if ball_camera_tracks is not None:
         if ball_camera_tracks.get("left") is not None:
             manifest["outputs"]["ball_tracks_left_json"] = str(ball_left_path)
         if ball_camera_tracks.get("right") is not None:
             manifest["outputs"]["ball_tracks_right_json"] = str(ball_right_path)
+    if ball_camera_tracks_raw is not None:
+        if ball_camera_tracks_raw.get("left") is not None:
+            manifest["outputs"]["ball_tracks_left_raw_json"] = str(ball_left_raw_path)
+        if ball_camera_tracks_raw.get("right") is not None:
+            manifest["outputs"]["ball_tracks_right_raw_json"] = str(ball_right_raw_path)
     if game_analytics is not None:
         manifest["outputs"]["game_analytics_json"] = str(analytics_path)
     if analytics_visuals is not None:
@@ -277,6 +296,13 @@ def export_output_bundle(
             out["ball_tracks_left.json"] = str(ball_left_path)
         if ball_camera_tracks.get("right") is not None:
             out["ball_tracks_right.json"] = str(ball_right_path)
+    if ball_camera_tracks_raw is not None:
+        if ball_camera_tracks_raw.get("left") is not None:
+            out["ball_tracks_left_raw.json"] = str(ball_left_raw_path)
+        if ball_camera_tracks_raw.get("right") is not None:
+            out["ball_tracks_right_raw.json"] = str(ball_right_raw_path)
+    if ball_display_timeline is not None:
+        out["ball_timeline_display.json"] = str(ball_display_timeline_path)
     if team_identification is not None:
         out["team_identification.json"] = str(team_identification_path)
     return out

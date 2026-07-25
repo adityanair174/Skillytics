@@ -240,24 +240,43 @@ def _extract_torso_feature(
     return feature, float(valid_mask_fraction)
 
 
-def _build_global_to_local_maps(global_track_map: List[Dict[str, Any]]) -> Tuple[Dict[int, int], Dict[int, int]]:
-    left_gid_to_lid: Dict[int, int] = {}
-    right_gid_to_lid: Dict[int, int] = {}
+def _member_track_ids(value: Any) -> List[int]:
+    if value in (None, ""):
+        return []
+    if isinstance(value, str):
+        values = value.split("|")
+    elif isinstance(value, Iterable):
+        values = value
+    else:
+        values = [value]
+    return list(dict.fromkeys(int(item) for item in values if item not in (None, "")))
+
+
+def _build_global_to_local_maps(
+    global_track_map: List[Dict[str, Any]],
+) -> Tuple[Dict[int, List[int]], Dict[int, List[int]]]:
+    left_gid_to_lids: Dict[int, List[int]] = defaultdict(list)
+    right_gid_to_lids: Dict[int, List[int]] = defaultdict(list)
     for row in global_track_map:
         gid = int(row["global_player_id"])
-        left_lid = row.get("left_track_id")
-        right_lid = row.get("right_track_id")
-        if left_lid is not None and int(left_lid) >= 0:
-            left_gid_to_lid[gid] = int(left_lid)
-        if right_lid is not None and int(right_lid) >= 0:
-            right_gid_to_lid[gid] = int(right_lid)
-    return left_gid_to_lid, right_gid_to_lid
+        for side, destination in (
+            ("left", left_gid_to_lids),
+            ("right", right_gid_to_lids),
+        ):
+            member_ids = _member_track_ids(row.get(f"{side}_member_track_ids"))
+            representative_id = row.get(f"{side}_track_id")
+            if not member_ids and representative_id not in (None, ""):
+                member_ids.append(int(representative_id))
+            for local_id in member_ids:
+                if local_id >= 0 and local_id not in destination[gid]:
+                    destination[gid].append(local_id)
+    return dict(left_gid_to_lids), dict(right_gid_to_lids)
 
 
 def _collect_player_observations(
     detections: Dict[str, Any],
     video_path: Path,
-    global_id_to_local: Dict[int, int],
+    global_id_to_local: Dict[int, Iterable[int]],
     *,
     n_samples: int = 20,
     min_bbox_width_px: int = 12,
@@ -272,34 +291,35 @@ def _collect_player_observations(
     include_crops: bool = False,
 ) -> Dict[int, List[Dict[str, Any]]]:
     frames = detections.get("frames", [])
-    sample_indices = set(_sample_frame_indices(len(frames), int(n_samples)))
-
-    local_bboxes: Dict[int, List[Tuple[int, List[float], float]]] = defaultdict(list)
+    local_to_global = {
+        int(local_id): int(gid)
+        for gid, local_ids in global_id_to_local.items()
+        for local_id in local_ids
+        if int(local_id) >= 0
+    }
+    candidate_rows: Dict[int, List[Tuple[int, List[float], float]]] = defaultdict(list)
     for frame in frames:
         fidx = int(frame.get("frame_index", -1))
-        if fidx not in sample_indices:
-            continue
         for track in frame.get("tracks", []):
             if track.get("class_name") != "person":
                 continue
             lid = track.get("local_track_id")
             bbox = track.get("bbox_xyxy")
             score = float(track.get("score", 0.0))
-            if lid is not None and bbox:
-                local_bboxes[int(lid)].append((fidx, bbox, score))
+            gid = local_to_global.get(int(lid)) if lid is not None else None
+            if gid is not None and bbox:
+                candidate_rows[gid].append((fidx, bbox, score))
 
-    local_to_global = {int(lid): int(gid) for gid, lid in global_id_to_local.items() if lid is not None and lid >= 0}
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
         return {}
 
     observations: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
     frames_needed: Dict[int, List[Tuple[int, List[float], float]]] = defaultdict(list)
-    for lid, entries in local_bboxes.items():
-        gid = local_to_global.get(lid)
-        if gid is None:
-            continue
-        for fidx, bbox, score in entries:
+    for gid, entries in candidate_rows.items():
+        entries.sort(key=lambda item: int(item[0]))
+        for sample_index in _sample_frame_indices(len(entries), int(n_samples)):
+            fidx, bbox, score = entries[sample_index]
             frames_needed[fidx].append((gid, bbox, score))
 
     camera_id = str(detections.get("camera_id", "unknown"))
