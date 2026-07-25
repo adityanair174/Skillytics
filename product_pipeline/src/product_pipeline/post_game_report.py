@@ -43,6 +43,10 @@ REASON_MESSAGES = {
     "analytics_confidence_unverified": ("The analytics confidence state was not explicitly verified."),
     "analytics_low_confidence": "Ball-derived analytics were marked low confidence for this run.",
     "analytics_unavailable": "Ball-derived analytics were not available for this run.",
+    "calibration_accuracy_unvalidated": (
+        "Field calibration accuracy has not been validated against held-out ground truth, "
+        "so distances and speeds derived from it cannot be published as measurements."
+    ),
     "calibration_gate_failed": "The field calibration quality gate did not pass.",
     "confirmed_players_unavailable": "No confirmed core outfield players were available.",
     "coverage_below_minimum": (
@@ -250,7 +254,23 @@ def _metric_eligibility(
 ) -> Dict[str, Dict[str, Any]]:
     production_ready = (run_manifest.get("production_readiness") or {}).get("passes") is True
     distance_quality = run_manifest.get("distance_quality") or {}
+    # Two independent conditions, deliberately not merged. The residual bound
+    # can be satisfied while accuracy remains unproven -- for bridged
+    # calibrations it always is -- and a reader deserves to know which one is
+    # missing. Every metric family below is a claim in metres, so both must
+    # hold before any of them is publishable.
     calibration_passed = distance_quality.get("calibration_gate_passed") is True
+    calibration_accuracy = distance_quality.get("calibration_accuracy_validation") or {}
+    calibration_accuracy_validated = calibration_accuracy.get("validated") is True
+
+    def _calibration_reasons() -> list[str]:
+        reasons: list[str] = []
+        if not calibration_passed:
+            reasons.append("calibration_gate_failed")
+        if not calibration_accuracy_validated:
+            reasons.append("calibration_accuracy_unvalidated")
+        return reasons
+
     projection = run_manifest.get("projection_support") or {}
     exact_pct = _number(projection.get("exact_pct"))
     clamp_events = _integer(distance_quality.get("distance_clamp_events_total")) or 0
@@ -267,8 +287,7 @@ def _metric_eligibility(
         movement_reasons.append("heatmap_unavailable")
     if trusted_positions <= 0:
         movement_reasons.append("trusted_positions_unavailable")
-    if not calibration_passed:
-        movement_reasons.append("calibration_gate_failed")
+    movement_reasons.extend(_calibration_reasons())
     if movement_reasons:
         movement = _eligibility("withheld", *movement_reasons)
     else:
@@ -285,8 +304,7 @@ def _metric_eligibility(
         distance_reasons.append("confirmed_players_unavailable")
     if not has_distance:
         distance_reasons.append("distance_unavailable")
-    if not calibration_passed:
-        distance_reasons.append("calibration_gate_failed")
+    distance_reasons.extend(_calibration_reasons())
     if distance_reasons:
         distance = _eligibility("withheld", *distance_reasons)
     else:
@@ -327,8 +345,7 @@ def _metric_eligibility(
     speed_reasons: list[str] = []
     if not robust_speed_available:
         speed_reasons.append("sustained_speed_unavailable")
-    if not calibration_passed:
-        speed_reasons.append("calibration_gate_failed")
+    speed_reasons.extend(_calibration_reasons())
     if cap_saturated:
         speed_reasons.append("speed_cap_saturation")
     if clamp_events > 0 and not has_sustained_metric:
@@ -382,8 +399,7 @@ def _metric_eligibility(
         efforts_reasons.append("confirmed_players_unavailable")
     if not efforts_available:
         efforts_reasons.append("efforts_unavailable")
-    if not calibration_passed:
-        efforts_reasons.append("calibration_gate_failed")
+    efforts_reasons.extend(_calibration_reasons())
     if efforts_reasons:
         physical_efforts = _eligibility("withheld", *efforts_reasons)
     else:
@@ -473,6 +489,14 @@ def _withhold_user_message(
         return "Withheld because the estimate hit the reliability cap; a capped value is not shown as real performance."
     if "sustained_windows_insufficient" in codes:
         return "Withheld because there was not enough uninterrupted tracking to estimate a reliable top speed."
+    # Checked last: player-specific causes are more actionable to a reader than
+    # a run-wide one, but a run-wide cause must still never withhold silently.
+    if "calibration_accuracy_unvalidated" in codes:
+        return (
+            "Withheld because the pitch measurements for this run have not been checked "
+            "against independently measured ground truth, so distances and speeds cannot "
+            "be reported as accurate."
+        )
     return None
 
 
@@ -583,7 +607,11 @@ def _player_summaries(
             heatmap_ref = None
 
         def gate_message(codes: Sequence[str], metric_key: str) -> str | None:
-            return _withhold_user_message(codes, coverage_pct, COVERAGE_GATE_PCT.get(metric_key))
+            # Run-level reasons (e.g. unvalidated calibration) withhold the
+            # metric just as player-level coverage gates do, so both must be
+            # visible to the message builder or the withholding is unexplained.
+            merged = list(dict.fromkeys([*codes, *((eligibility.get(metric_key) or {}).get("reason_codes") or [])]))
+            return _withhold_user_message(merged, coverage_pct, COVERAGE_GATE_PCT.get(metric_key))
 
         summaries.append(
             {
@@ -894,6 +922,10 @@ def build_post_game_report(
         },
         "projection": {
             "calibration_gate_passed": distance_quality.get("calibration_gate_passed") is True,
+            "calibration_gate_semantics": distance_quality.get("calibration_gate_semantics"),
+            "calibration_accuracy_status": (distance_quality.get("calibration_accuracy_validation") or {}).get(
+                "status", "unvalidated"
+            ),
             "exact_pct": _number(projection.get("exact_pct")),
             "degraded_pct": _number(projection.get("degraded_pct")),
             "unsupported_pct": _number(projection.get("unsupported_pct")),

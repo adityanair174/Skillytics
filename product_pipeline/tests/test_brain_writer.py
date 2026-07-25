@@ -428,3 +428,17 @@ def test_sync_memory_records_manifest_then_imports_gbrain(tmp_path: Path, monkey
     assert calls == ["record", "import"]
     assert result["gbrain_status"] == "ok"
     assert result["brain_changed_files"] == ["brain/sources/pipeline-runs/demo.md"]
+
+
+def test_residual_label_marks_historical_manifests_as_unverified() -> None:
+    """Requirement: do not retro-label old rollups as accuracy evidence."""
+    from product_pipeline.brain_writer import _residual_semantics_label
+
+    # Historical manifest: recorded an RMSE, never recorded what it measured.
+    assert _residual_semantics_label({"left_rmse_m": 0.0}) == "unverified-semantics"
+    assert _residual_semantics_label({}) == "unverified-semantics"
+    assert _residual_semantics_label(None) == "unverified-semantics"
+
+    # New manifests carry the semantics and are labelled honestly.
+    assert "not accuracy" in _residual_semantics_label({"calibration_gate_semantics": "bridge_consistency"})
+    assert _residual_semantics_label({"calibration_gate_semantics": "in_sample_reprojection"}) == "in-sample"

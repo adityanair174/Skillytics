@@ -240,3 +240,57 @@ right_camera:
     - 1160.36
   - - -552.8
     - 1016.96
+calibration_evidence:
+  schema_version: 1
+  correspondence_provenance: synthetic_bridge
+  bridge:
+    generator: scripts/solve_qf1_calibration.py
+    solver: normalized point+line DLT
+    clicks_path: product_pipeline/calibration/qf1_clicks.json
+    note: image_points are H-projections of field_points_m. A residual measured against
+      them describes serialization consistency, not calibration accuracy.
+  in_sample_fit:
+    kind: in_sample
+    note: 'Residuals against the observations that constrained the solve. Optimistically
+      biased; not evidence of predictive accuracy. Point and line populations overlap
+      by construction: a full point lying on a field line also constrains that line,
+      so the two counts must not be summed into a total observation count.'
+    thresholds: null
+    threshold_decision_required: true
+    left_camera:
+      full_point_count: 5
+      line_observation_count: 42
+      point_residual_m:
+        n: 5
+        mean_m: 0.28371557379383516
+        median_m: 0.3088943129762503
+        p90_m: 0.3711745485868661
+        max_m: 0.37976507568459544
+        rmse_m: 0.30471603566601874
+      line_deviation_m:
+        n: 42
+        mean_m: 0.1256999219316612
+        median_m: 0.09505298187788094
+        p90_m: 0.27874843439727975
+        max_m: 0.47908036100177753
+        rmse_m: 0.16985237756302782
+    right_camera:
+      full_point_count: 6
+      line_observation_count: 39
+      point_residual_m:
+        n: 6
+        mean_m: 0.3618583095384491
+        median_m: 0.367570840618205
+        p90_m: 0.540880130293954
+        max_m: 0.6617586484942011
+        rmse_m: 0.39743946592252116
+      line_deviation_m:
+        n: 39
+        mean_m: 0.1671077155587377
+        median_m: 0.14482306346862067
+        p90_m: 0.35549466506226257
+        max_m: 0.6498383412302218
+        rmse_m: 0.2170144012130743
+  held_out_validation:
+    status: unavailable
+    reason: No held-out current-pose truth exists for this calibration.

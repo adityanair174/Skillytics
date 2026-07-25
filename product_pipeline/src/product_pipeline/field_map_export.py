@@ -592,6 +592,8 @@ def compute_production_readiness(
     teleport_distance_m: float = 8.0,
     teleport_window_s: float = 1.0,
     identity_filter: Iterable[int] | None = None,
+    calibration_validated: bool = False,
+    calibration_validation_status: str = "unvalidated",
 ) -> Dict[str, Any]:
     """Score the render timeline against the production-minimap gates.
 
@@ -640,6 +642,11 @@ def compute_production_readiness(
         "presence": worst_presence is not None and worst_presence >= float(min_presence_ratio),
         "max_gap": longest_gap <= int(max_gap_s * fps),
         "teleports": teleports == 0,
+        # Identity continuity says nothing about whether the metres those
+        # identities are placed at are correct. Without held-out calibration
+        # evidence the positions are unvalidated, so readiness is withheld
+        # rather than inferred from tracking quality alone.
+        "calibration_validated": bool(calibration_validated),
     }
     return {
         "frames_evaluated": int(total),
@@ -655,6 +662,7 @@ def compute_production_readiness(
             "teleport_distance_m": float(teleport_distance_m),
         },
         "gates": gates,
+        "calibration_validation": str(calibration_validation_status),
         "passes": all(gates.values()),
         "per_identity": per_identity,
     }

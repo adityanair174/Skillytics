@@ -8,7 +8,7 @@ import subprocess
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import yaml
 
@@ -387,6 +387,26 @@ def _format_float(value: Any, digits: int = 3) -> str:
         return str(value)
 
 
+_RESIDUAL_LABELS = {
+    "bridge_consistency": "bridge-consistency, not accuracy",
+    "in_sample_reprojection": "in-sample",
+}
+
+
+def _residual_semantics_label(distance_quality: Mapping[str, Any] | None) -> str:
+    """Describe what a rolled-up residual measured.
+
+    Manifests written before the calibration evidence contract carry no
+    semantics field. They are labelled ``unverified-semantics`` rather than
+    being retroactively presented as accuracy evidence, because nothing in
+    those artifacts establishes which kind of residual was recorded.
+    """
+    semantics = (distance_quality or {}).get("calibration_gate_semantics")
+    if not semantics:
+        return "unverified-semantics"
+    return _RESIDUAL_LABELS.get(str(semantics), str(semantics))
+
+
 def _format_pct(value: Any, digits: int = 1) -> str:
     if value is None:
         return "n/a"
@@ -454,9 +474,11 @@ def _manifest_summary_line(record: RunRecord) -> str:
     summary = (
         f"`{record.slug}` used `{Path(str(manifest.get('inputs', {}).get('calibration_points', 'unknown'))).name}` "
         f"with `{manifest.get('settings', {}).get('model_name', 'unknown-model')}`. "
-        f"Calibration gate {'passed' if calibration.get('calibration_gate_passed') else 'failed'} "
-        f"at left RMSE `{_format_float(calibration.get('left_rmse_m'))}m` and right RMSE "
-        f"`{_format_float(calibration.get('right_rmse_m'))}m`. "
+        f"Calibration residual gate {'passed' if calibration.get('calibration_gate_passed') else 'failed'} "
+        f"at left `{_format_float(calibration.get('left_rmse_m'))}m` and right "
+        f"`{_format_float(calibration.get('right_rmse_m'))}m` "
+        f"(`{_residual_semantics_label(calibration)}`; accuracy "
+        f"`{(calibration.get('calibration_accuracy_validation') or {}).get('status', 'unknown')}`). "
         f"It produced `{counts.get('global_player_ids', 'n/a')}` global player IDs and "
         f"`{counts.get('player_metrics_rows', 'n/a')}` player metric rows."
     )
@@ -632,7 +654,7 @@ def render_calibration_history(repo_root: Path, records: Sequence[RunRecord]) ->
                 name=Path(calibration_path).name,
                 runs=_list_block(
                     [
-                        f"`{entry.slug}` | left `{_format_float(entry.manifest.get('distance_quality', {}).get('left_rmse_m'))}m` | right `{_format_float(entry.manifest.get('distance_quality', {}).get('right_rmse_m'))}m` | warnings `{', '.join(entry.manifest.get('distance_quality', {}).get('quality_warnings', []) or []) or 'none'}`"
+                        f"`{entry.slug}` | left `{_format_float(entry.manifest.get('distance_quality', {}).get('left_rmse_m'))}m` | right `{_format_float(entry.manifest.get('distance_quality', {}).get('right_rmse_m'))}m` | residual `{_residual_semantics_label(entry.manifest.get('distance_quality'))}` | warnings `{', '.join(entry.manifest.get('distance_quality', {}).get('quality_warnings', []) or []) or 'none'}`"
                         for entry in reversed(entries)
                     ]
                 ),
@@ -1033,7 +1055,8 @@ def render_log_page(records: Sequence[RunRecord]) -> str:
                 f"## {record.created_at or 'unknown-date'} | `{record.slug}`",
                 "",
                 f"- Source: `{record.manifest_rel}`",
-                f"- Calibration RMSE: left `{_format_float(calibration.get('left_rmse_m'))}m`, right `{_format_float(calibration.get('right_rmse_m'))}m`.",
+                f"- Calibration residual (`{_residual_semantics_label(calibration)}`): left "
+                f"`{_format_float(calibration.get('left_rmse_m'))}m`, right `{_format_float(calibration.get('right_rmse_m'))}m`.",
                 "",
             ]
         )
