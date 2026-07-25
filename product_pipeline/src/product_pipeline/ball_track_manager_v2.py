@@ -71,6 +71,7 @@ class BallTrackConfig:
     global_tile_upscale: float = 2.0
     global_sweep_interval: int = 3
     idle_global_sweep_interval: int = 1
+    idle_global_sweep_burst_frames: int = 0
     nms_iou_threshold: float = 0.25
     full_frame_fallback_enabled: bool = False
     full_frame_cold_start_interval: int = 15
@@ -1358,6 +1359,9 @@ class BallTrackManagerV2:
 
     def _should_run_idle_global_sweep(self) -> bool:
         interval = max(1, int(self.config.idle_global_sweep_interval))
+        burst_frames = max(0, int(self.config.idle_global_sweep_burst_frames))
+        if self.frames_since_confirmed_ball < burst_frames:
+            return True
         return self.frames_since_confirmed_ball % interval == 0
 
     def _broad_candidate_probation_frames(

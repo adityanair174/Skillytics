@@ -329,26 +329,28 @@ def test_cold_start_full_frame_fallback_acquires_ball_after_interval():
     assert manager.stats["fallback_frames"] == 1
 
 
-def test_idle_global_sweep_respects_cadence_without_delaying_first_frame():
+def test_idle_global_sweep_uses_initial_burst_before_cadence():
     detector = FakeDetector({})
     manager = _manager(
         detector,
         idle_global_sweep_interval=5,
+        idle_global_sweep_burst_frames=5,
     )
     frame = _frame()
 
     debug_rows = []
-    for frame_index in range(6):
+    for frame_index in range(11):
         observation, debug = manager.step(frame, frame_index)
         assert observation is None
         debug_rows.append(debug)
 
-    assert len(detector.calls) == 2
-    assert manager.stats["global_sweeps"] == 2
+    assert len(detector.calls) == 7
+    assert manager.stats["global_sweeps"] == 7
     assert manager.stats["idle_global_sweep_skips"] == 4
     assert debug_rows[0]["search_scope"] == "global_tiles_roi"
-    assert all(row["search_scope"] == "idle_cadence_wait" for row in debug_rows[1:5])
-    assert debug_rows[5]["search_scope"] == "global_tiles_roi"
+    assert all(row["search_scope"] == "global_tiles_roi" for row in debug_rows[:6])
+    assert all(row["search_scope"] == "idle_cadence_wait" for row in debug_rows[6:10])
+    assert debug_rows[10]["search_scope"] == "global_tiles_roi"
 
 
 def test_full_frame_reacquire_recovers_same_track_after_roi_failure():
