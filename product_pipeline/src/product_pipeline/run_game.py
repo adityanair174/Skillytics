@@ -42,6 +42,7 @@ from .field_map_export import (
 from .game_analytics import compute_game_analytics
 from .goalkeeper_schedule import compute_goalkeeper_schedule, is_keeper_at
 from .io_models import now_utc_iso
+from .merge_player_tracklets_reid import resolve_osnet_checkpoint
 from .metric_projection import (
     annotate_on_field_player_candidates,
     build_projection_support_reference,
@@ -485,7 +486,11 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
     }
 
 
-def _validate_inputs(args: argparse.Namespace) -> None:
+def _validate_inputs(
+    args: argparse.Namespace,
+    *,
+    identity_config: Dict[str, Any] | None = None,
+) -> None:
     for path_arg in (args.left_video, args.right_video, args.calibration_points, args.field_spec):
         if not path_arg.exists():
             raise FileNotFoundError(f"Missing required input: {path_arg}")
@@ -509,6 +514,14 @@ def _validate_inputs(args: argparse.Namespace) -> None:
             f"{ball_config}. Use {default_product_ball_track_config_path()} for "
             "the promoted 4x8 exit-gate recipe."
         )
+    if str(getattr(args, "identity_mode", "geometry")) == "reid":
+        resolved_identity = identity_config or merge_identity_config(None)
+        osnet_required = (
+            bool(resolved_identity.get("split_enabled", True))
+            and str(resolved_identity.get("split_feature", "")).lower() == "osnet"
+        ) or str(resolved_identity.get("merge_feature", "")).lower() == "osnet"
+        if osnet_required:
+            resolve_osnet_checkpoint(allow_download=False)
 
 
 def _hardware_info() -> Dict[str, Any]:
@@ -778,11 +791,10 @@ def _maybe_load_calibration_guidance_summary(calibration_points_path: Path) -> D
 
 
 def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
-    _validate_inputs(args)
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-
     cfg = _load_yaml(args.config)
     settings = _resolve_settings(args, cfg)
+    _validate_inputs(args, identity_config=settings["identity"])
+    args.output_dir.mkdir(parents=True, exist_ok=True)
 
     timings: Dict[str, float] = {}
 

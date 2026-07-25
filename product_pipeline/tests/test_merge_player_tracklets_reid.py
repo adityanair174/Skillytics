@@ -1,3 +1,5 @@
+import hashlib
+
 import numpy as np
 import product_pipeline.merge_player_tracklets_reid as merge_module
 import pytest
@@ -6,6 +8,32 @@ from product_pipeline.merge_player_tracklets_reid import (
     _candidate_pairs,
     _merge_clusters,
 )
+
+
+def test_resolve_osnet_checkpoint_accepts_verified_local_alias(tmp_path, monkeypatch):
+    checkpoint = tmp_path / "osnet.pth"
+    payload = b"verified-osnet-fixture"
+    checkpoint.write_bytes(payload)
+    monkeypatch.setattr(merge_module, "_OSNET_EXPECTED_SHA256", hashlib.sha256(payload).hexdigest())
+
+    resolved = merge_module.resolve_osnet_checkpoint(
+        local_alias=checkpoint,
+        allow_download=False,
+    )
+
+    assert resolved == checkpoint
+
+
+def test_resolve_osnet_checkpoint_rejects_wrong_checksum(tmp_path, monkeypatch):
+    checkpoint = tmp_path / "osnet.pth"
+    checkpoint.write_bytes(b"corrupt")
+    monkeypatch.setattr(merge_module, "_OSNET_EXPECTED_SHA256", "0" * 64)
+
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        merge_module.resolve_osnet_checkpoint(
+            local_alias=checkpoint,
+            allow_download=False,
+        )
 
 
 def _rec(key, camera, frames, emb, field=None):

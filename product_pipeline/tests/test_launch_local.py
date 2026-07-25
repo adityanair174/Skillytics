@@ -135,6 +135,23 @@ def test_validate_launch_inputs_fails_explicitly_for_missing_phase2i_alias(
     assert "copy or symlink" in message.lower()
 
 
+def test_validate_launch_inputs_preflights_osnet_for_reid(tmp_path: Path, monkeypatch) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        identity_mode="reid",
+    )
+
+    def missing_checkpoint(*, allow_download: bool):
+        assert allow_download is False
+        raise FileNotFoundError("OSNet ReID checkpoint is not provisioned")
+
+    monkeypatch.setattr(launch_local.run_game, "resolve_osnet_checkpoint", missing_checkpoint)
+
+    with pytest.raises(SystemExit, match="OSNet ReID checkpoint is not provisioned"):
+        launch_local.validate_launch_inputs(config)
+
+
 def test_validate_launch_inputs_requires_team_seeds_unless_explicitly_skipped(
     tmp_path: Path,
 ) -> None:

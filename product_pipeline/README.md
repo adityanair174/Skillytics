@@ -42,6 +42,18 @@ Copying the checkpoint or creating a symlink is fine. The canonical local
 launcher fails before processing with an actionable error when this configured
 alias is missing; model weights remain untracked and machine-local.
 
+For an explicit `identity_mode: reid` run, also provision the pinned OSNet-IBN
+checkpoint at:
+
+```bash
+models/osnet-ibn-x1-0-msmt17.pth
+```
+
+The required SHA-256 is
+`2aca54945043301c82fe1a08bb22b045adb0c210673cb8319f0d4f44778f0566`.
+The launcher verifies it before processing; geometry identity does not require
+this asset.
+
 3. Create your local launch profile:
 
 ```bash
@@ -206,6 +218,11 @@ and the `hybrid_moderate` 4x8 exit-gate tracker recipe by default. The low-level
 `--ball-weights` is supplied (or reusable per-camera ball tracks are present).
 When explicit ball weights are supplied without `--ball-config`, `run_game`
 uses the same promoted 4x8 exit-gate recipe.
+
+The promoted recipe runs the expensive 4x8 global ball search immediately and
+then every five no-ball frames. Once acquired, local tracking still runs every
+frame. This bounds cold-start/global-loss inference cost while limiting added
+acquisition latency to four frames.
 
 Camera overlays may also contain `BALL CANDIDATE` boxes from the generic COCO
 player detector. Those are raw 2D audit evidence; only the separate BallTrackV2

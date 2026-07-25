@@ -20,6 +20,7 @@ evaluator.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,6 +48,69 @@ _OSNET_DEFAULT_FILE = (
     "osnet_ibn_x1_0_msmt17_combineall_256x128_amsgrad_ep150_stp60_lr0.0015_b64_fb10_softmax_labelsmooth_flip_jitter.pth"
 )
 _OSNET_NUM_CLASSES = 4101  # MSMT17-combineall identity count (matches the classifier head)
+_OSNET_EXPECTED_SHA256 = "2aca54945043301c82fe1a08bb22b045adb0c210673cb8319f0d4f44778f0566"
+_OSNET_LOCAL_ALIAS = Path(__file__).resolve().parents[3] / "models" / "osnet-ibn-x1-0-msmt17.pth"
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _validate_osnet_checkpoint(path: Path) -> Path:
+    actual_sha256 = _sha256(path)
+    if actual_sha256 != _OSNET_EXPECTED_SHA256:
+        raise ValueError(
+            "OSNet checkpoint checksum mismatch: "
+            f"path={path}, expected_sha256={_OSNET_EXPECTED_SHA256}, "
+            f"actual_sha256={actual_sha256}. Remove the invalid file and "
+            "provision the pinned kaiyangzhou/osnet checkpoint again."
+        )
+    return path
+
+
+def resolve_osnet_checkpoint(
+    *,
+    allow_download: bool,
+    local_alias: Path | None = None,
+    repo: str = _OSNET_DEFAULT_REPO,
+    weight_file: str = _OSNET_DEFAULT_FILE,
+) -> Path:
+    """Resolve and checksum the pinned OSNet checkpoint.
+
+    Product runs call this with downloads disabled during preflight so an
+    unavailable ReID model cannot fail after detector/tracker work has finished.
+    Standalone research tools retain the previous first-use download behavior.
+    """
+    alias = Path(local_alias) if local_alias is not None else _OSNET_LOCAL_ALIAS
+    if alias.is_file():
+        return _validate_osnet_checkpoint(alias)
+
+    try:
+        from huggingface_hub import hf_hub_download
+        from huggingface_hub.errors import LocalEntryNotFoundError
+    except ImportError as exc:
+        raise FileNotFoundError(
+            "OSNet ReID checkpoint is not provisioned and huggingface_hub is "
+            f"unavailable. Expected the pinned checkpoint at {alias}."
+        ) from exc
+
+    try:
+        cached_path = Path(hf_hub_download(repo, weight_file, local_files_only=True))
+    except LocalEntryNotFoundError as exc:
+        if not allow_download:
+            raise FileNotFoundError(
+                "OSNet ReID checkpoint is not provisioned. Copy or symlink the "
+                f"pinned checkpoint to {alias} before starting the pipeline. "
+                f"Expected sha256: {_OSNET_EXPECTED_SHA256}. Use "
+                "--identity-mode geometry for an intentional offline run "
+                "without ReID."
+            ) from exc
+        cached_path = Path(hf_hub_download(repo, weight_file))
+    return _validate_osnet_checkpoint(cached_path)
 
 
 class _OsnetFeaturizer:
@@ -62,20 +126,16 @@ class _OsnetFeaturizer:
         size_hw: Tuple[int, int] = (256, 128),
     ) -> None:
         import torch
-        from huggingface_hub import hf_hub_download
-        from huggingface_hub.errors import LocalEntryNotFoundError
 
         from product_pipeline.vendor.osnet import osnet_ibn_x1_0
 
         self._torch = torch
         torch.set_num_threads(int(num_threads))
-        # Product runs are offline-first. Avoid a network HEAD request when the
-        # validated checkpoint is already cached; fall back to the normal
-        # downloader only for a first-time setup.
-        try:
-            weight_path = hf_hub_download(repo, weight_file, local_files_only=True)
-        except LocalEntryNotFoundError:
-            weight_path = hf_hub_download(repo, weight_file)
+        weight_path = resolve_osnet_checkpoint(
+            allow_download=True,
+            repo=repo,
+            weight_file=weight_file,
+        )
         model = osnet_ibn_x1_0(num_classes=_OSNET_NUM_CLASSES, pretrained=False, loss="softmax")
         state = torch.load(weight_path, map_location="cpu")
         if isinstance(state, dict) and "state_dict" in state:

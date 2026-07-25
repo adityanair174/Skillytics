@@ -249,6 +249,11 @@ def validate_launch_inputs(config: LaunchConfig) -> None:
             "Restore the promoted 4x8 exit-gate config or set ball_config to a "
             "compatible tracker JSON."
         )
+    if config.identity_mode == "reid":
+        try:
+            run_game.resolve_osnet_checkpoint(allow_download=False)
+        except (FileNotFoundError, ValueError) as exc:
+            raise SystemExit(str(exc)) from exc
 
     checks = {
         "left_video": config.left_video,

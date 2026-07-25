@@ -50,6 +50,22 @@ def test_explicit_missing_ball_config_fails_before_pipeline(tmp_path: Path) -> N
     assert "4x8 exit-gate" in message
 
 
+def test_reid_missing_osnet_checkpoint_fails_before_output_creation(tmp_path: Path, monkeypatch) -> None:
+    args = _minimal_run_args(tmp_path)
+    args.identity_mode = "reid"
+
+    def missing_checkpoint(*, allow_download: bool):
+        assert allow_download is False
+        raise FileNotFoundError("OSNet checkpoint is not provisioned")
+
+    monkeypatch.setattr(run_game_module, "resolve_osnet_checkpoint", missing_checkpoint)
+
+    with pytest.raises(FileNotFoundError, match="not provisioned"):
+        run_game_module.run_pipeline(args)
+
+    assert not args.output_dir.exists()
+
+
 def test_e2e_smoke(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[1]
 
