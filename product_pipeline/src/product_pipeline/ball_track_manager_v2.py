@@ -70,6 +70,7 @@ class BallTrackConfig:
     tile_overlap_y: float = 0.22
     global_tile_upscale: float = 2.0
     global_sweep_interval: int = 3
+    idle_global_sweep_interval: int = 1
     nms_iou_threshold: float = 0.25
     full_frame_fallback_enabled: bool = False
     full_frame_cold_start_interval: int = 15
@@ -357,6 +358,7 @@ class BallTrackManagerV2:
             "frames_with_prediction": 0,
             "frames_without_ball": 0,
             "global_sweeps": 0,
+            "idle_global_sweep_skips": 0,
             "local_searches": 0,
             "expanded_local_searches": 0,
             "reacquire_successes": 0,
@@ -1377,6 +1379,10 @@ class BallTrackManagerV2:
             and self.frames_since_confirmed_ball % interval == 0
         )
 
+    def _should_run_idle_global_sweep(self) -> bool:
+        interval = max(1, int(self.config.idle_global_sweep_interval))
+        return self.frames_since_confirmed_ball % interval == 0
+
     def _broad_candidate_probation_frames(
         self,
         active: bool,
@@ -1527,28 +1533,33 @@ class BallTrackManagerV2:
                     if selected is not None:
                         selected_from_full_frame = True
         elif selected is None:
-            global_candidates = self._global_candidates(frame_bgr)
-            debug["active_search_xyxy"] = self._base_roi_xyxy().tolist()
-            debug["active_search_half_size_px"] = None
-            debug["search_mode"] = "global_tiles"
-            debug["search_scope"] = "global_tiles_roi"
-            selected = self._rank_global(global_candidates)
-            if selected is not None and self._broad_search_blocked_after_track_loss(frame_index, selected):
-                selected = None
-            if selected is None and self._should_run_cold_start_full_frame():
-                if self._full_frame_reacquire_blocked_by_exit(frame_index):
-                    self.stats["frame_exit_full_frame_blocks"] += 1
-                else:
-                    full_frame_candidates = self._full_frame_candidates(frame_bgr)
-                    selected = self._rank_global(full_frame_candidates)
-                    if selected is not None and self._broad_search_blocked_after_track_loss(frame_index, selected):
-                        selected = None
-                    debug["search_scope"] = "global_tiles_full_frame"
-                    debug["active_search_xyxy"] = self._full_frame_roi_xyxy().tolist()
-                    selected_search_scope = "global_tiles_full_frame"
-                    if selected is not None:
-                        selected_from_full_frame = True
-                        selected_from_cold_start_full_frame = True
+            if self._should_run_idle_global_sweep():
+                global_candidates = self._global_candidates(frame_bgr)
+                debug["active_search_xyxy"] = self._base_roi_xyxy().tolist()
+                debug["active_search_half_size_px"] = None
+                debug["search_mode"] = "global_tiles"
+                debug["search_scope"] = "global_tiles_roi"
+                selected = self._rank_global(global_candidates)
+                if selected is not None and self._broad_search_blocked_after_track_loss(frame_index, selected):
+                    selected = None
+                if selected is None and self._should_run_cold_start_full_frame():
+                    if self._full_frame_reacquire_blocked_by_exit(frame_index):
+                        self.stats["frame_exit_full_frame_blocks"] += 1
+                    else:
+                        full_frame_candidates = self._full_frame_candidates(frame_bgr)
+                        selected = self._rank_global(full_frame_candidates)
+                        if selected is not None and self._broad_search_blocked_after_track_loss(frame_index, selected):
+                            selected = None
+                        debug["search_scope"] = "global_tiles_full_frame"
+                        debug["active_search_xyxy"] = self._full_frame_roi_xyxy().tolist()
+                        selected_search_scope = "global_tiles_full_frame"
+                        if selected is not None:
+                            selected_from_full_frame = True
+                            selected_from_cold_start_full_frame = True
+            else:
+                self.stats["idle_global_sweep_skips"] += 1
+                debug["search_mode"] = "idle_wait"
+                debug["search_scope"] = "idle_cadence_wait"
 
         selected_from_broad_probation = False
         if selected is not None and not selected_from_pending_commit:
