@@ -85,7 +85,7 @@ product_pipeline/Markings/
 metric_conversion/
 notebooks/
 pipelines/
-src/
+/src/
 third_party/
 
 # Keep the canonical pipeline source visible to git.

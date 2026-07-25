@@ -7,14 +7,14 @@ tags:
 - brain
 - index
 decision_page_count: 12
-run_count: 25
+run_count: 55
 wiki_mirror_count: 9
 ---
 
 # Skillytics Brain Index
 
 - `decision_pages`: `12`
-- `pipeline_run_pages`: `25`
+- `pipeline_run_pages`: `55`
 - `rollup_pages`: `3`
 - `wiki_mirror_pages`: `9`
 
@@ -42,7 +42,37 @@ wiki_mirror_count: 9
 
 ## Run Pages
 
+- [qf2_90s_reid_phase2i_ball_teams_v1](sources/pipeline-runs/qf2_90s_reid_phase2i_ball_teams_v1.md)
+- [qf2_90s_phase2i_ball_filtered_v2](sources/pipeline-runs/qf2_90s_phase2i_ball_filtered_v2.md)
+- [qf2_90s_phase2i_ball_filtered_v1](sources/pipeline-runs/qf2_90s_phase2i_ball_filtered_v1.md)
+- [qf2_90s_phase2i_ball_staging_v1](sources/pipeline-runs/qf2_90s_phase2i_ball_staging_v1.md)
+- [qf2_90s_reid_default_osnet_th020_handoff_v1](sources/pipeline-runs/qf2_90s_reid_default_osnet_th020_handoff_v1.md)
+- [qf2_90s_reid_torso_th035_tail_handoff_guard_v1](sources/pipeline-runs/qf2_90s_reid_torso_th035_tail_handoff_guard_v1.md)
+- [qf2_90s_reid_osnet_th030_tail_handoff_guard_v1](sources/pipeline-runs/qf2_90s_reid_osnet_th030_tail_handoff_guard_v1.md)
+- [qf2_90s_reid_osnet_th030_cluster_guard_v1](sources/pipeline-runs/qf2_90s_reid_osnet_th030_cluster_guard_v1.md)
+- [qf2_90s_reid_torso_th035_cluster_guard_v1](sources/pipeline-runs/qf2_90s_reid_torso_th035_cluster_guard_v1.md)
+- [reid_osnet_th030_smoke_20s_cluster_guard_v2](sources/pipeline-runs/reid_osnet_th030_smoke_20s_cluster_guard_v2.md)
+- [reid_torso_th035_smoke_20s_cluster_guard_v1](sources/pipeline-runs/reid_torso_th035_smoke_20s_cluster_guard_v1.md)
+- [reid_osnet_th030_smoke_20s_cluster_guard_v1](sources/pipeline-runs/reid_osnet_th030_smoke_20s_cluster_guard_v1.md)
+- [qf2_90s_detector_anchor](sources/pipeline-runs/qf2_90s_detector_anchor.md)
+- [reid_osnet_th030_smoke_20s](sources/pipeline-runs/reid_osnet_th030_smoke_20s.md)
+- [reid_torso_th035_smoke_20s_v2](sources/pipeline-runs/reid_torso_th035_smoke_20s_v2.md)
+- [geometry_smoke_20s](sources/pipeline-runs/geometry_smoke_20s.md)
+- [game4_90s_ball_minimap_stability_v1](sources/pipeline-runs/game4_90s_ball_minimap_stability_v1.md)
+- [qf1_10s_ball_minimap_stability_v1](sources/pipeline-runs/qf1_10s_ball_minimap_stability_v1.md)
+- [game4_prokick_90s_reid_osnet_split_v5_th030_dedup](sources/pipeline-runs/game4_prokick_90s_reid_osnet_split_v5_th030_dedup.md)
+- [qf1_10s_reid_osnet_th030_dedup_seeded_v2](sources/pipeline-runs/qf1_10s_reid_osnet_th030_dedup_seeded_v2.md)
+- [qf1_10s_reid_osnet_th030_dedup_v1](sources/pipeline-runs/qf1_10s_reid_osnet_th030_dedup_v1.md)
+- [qf1_10s_reid_osnet_th030_seeded_v2](sources/pipeline-runs/qf1_10s_reid_osnet_th030_seeded_v2.md)
+- [qf1_10s_reid_osnet_th030_seeded](sources/pipeline-runs/qf1_10s_reid_osnet_th030_seeded.md)
+- [qf1_10s_reid_torso_default](sources/pipeline-runs/qf1_10s_reid_torso_default.md)
+- [qf1_10s_reid_osnet_th030](sources/pipeline-runs/qf1_10s_reid_osnet_th030.md)
+- [game4_prokick_90s_reid_osnet_split_v4_th028](sources/pipeline-runs/game4_prokick_90s_reid_osnet_split_v4_th028.md)
+- [game4_prokick_90s_reid_osnet_split_v3_th030](sources/pipeline-runs/game4_prokick_90s_reid_osnet_split_v3_th030.md)
+- [game4_prokick_90s_reid_osnet_split_v2](sources/pipeline-runs/game4_prokick_90s_reid_osnet_split_v2.md)
+- [game4_prokick_90s_reid_osnet_split_v1](sources/pipeline-runs/game4_prokick_90s_reid_osnet_split_v1.md)
 - [game4_prokick_90s_production_v4](sources/pipeline-runs/game4_prokick_90s_production_v4.md)
+- [game4_prokick_90s_production_v3_metricsfix](sources/pipeline-runs/game4_prokick_90s_production_v3_metricsfix.md)
 - [game4_prokick_90s_production_v3](sources/pipeline-runs/game4_prokick_90s_production_v3.md)
 - [game4_prokick_90s_production_v2](sources/pipeline-runs/game4_prokick_90s_production_v2.md)
 - [game4_prokick_90s_production](sources/pipeline-runs/game4_prokick_90s_production.md)
@@ -82,6 +112,6 @@ wiki_mirror_count: 9
 
 ---
 
-## 2026-07-07T18:48:16.665531+00:00 | index-refresh
+## 2026-07-19T10:07:56.714701+00:00 | index-refresh
 
-- Indexed `12` decision pages, `25` run pages, and `9` wiki mirrors.
+- Indexed `12` decision pages, `55` run pages, and `9` wiki mirrors.
