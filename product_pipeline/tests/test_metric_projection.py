@@ -1,6 +1,10 @@
+import json
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
+import yaml
 from product_pipeline.io_models import FieldSpec
 from product_pipeline.metric_projection import (
     build_projection_support_reference,
@@ -49,6 +53,52 @@ def test_classify_projection_support_exact_degraded_unsupported() -> None:
     unsupported = classify_projection_support((50.0, 220.0), support["left_camera"])
     assert unsupported["projection_quality"] == "unsupported"
     assert unsupported["projection_support_score"] == 0.0
+
+
+def test_manual_line_constraints_expand_projection_support_hull() -> None:
+    payload = _calibration_payload()
+    payload["left_camera"]["support_image_points"] = [
+        [0.0, 0.0],
+        [100.0, 0.0],
+        [100.0, 200.0],
+        [0.0, 200.0],
+    ]
+
+    support = build_projection_support_reference(payload)["left_camera"]
+    result = classify_projection_support((50.0, 150.0), support)
+
+    assert support["point_source"] == "support_image_points"
+    assert support["max_anchor_y_px"] == 200.0
+    assert result["projection_quality"] == "exact"
+    assert result["inside_anchor_hull"] is True
+
+
+def test_qf1_calibration_preserves_all_manual_support_clicks() -> None:
+    calibration_path = (
+        Path(__file__).resolve().parents[1] / "calibration" / "calibration_qf1_fisheye.yaml"
+    )
+    payload = yaml.safe_load(calibration_path.read_text(encoding="utf-8"))
+    intrinsics_path = (
+        calibration_path.parent / "camera_intrinsics_fisheye_checkerboard_runtime.json"
+    )
+    intrinsics = json.loads(intrinsics_path.read_text(encoding="utf-8"))
+    image_point_transforms = {
+        camera_key: make_image_point_transform(
+            "fisheye",
+            intrinsics["cameras"][camera_key],
+        )
+        for camera_key in ("left_camera", "right_camera")
+    }
+
+    support = build_projection_support_reference(
+        payload,
+        image_point_transforms_by_camera=image_point_transforms,
+    )
+
+    assert support["left_camera"]["point_source"] == "support_image_points"
+    assert support["left_camera"]["point_count"] == 39
+    assert support["right_camera"]["point_source"] == "support_image_points"
+    assert support["right_camera"]["point_count"] == 36
 
 
 def test_summarize_projection_support_reports_percentages() -> None:

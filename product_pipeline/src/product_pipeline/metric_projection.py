@@ -345,7 +345,8 @@ def build_projection_support_reference(
         undistort_mode = "pinhole" if undistort else "none"
     for camera_key in ("left_camera", "right_camera"):
         camera_payload = calibration_points_payload.get(camera_key) or {}
-        image_points = np.asarray(camera_payload.get("image_points") or [], dtype=np.float32)
+        point_source = "support_image_points" if camera_payload.get("support_image_points") else "image_points"
+        image_points = np.asarray(camera_payload.get(point_source) or [], dtype=np.float32)
         if image_points.shape[0] < 3:
             continue
         transform = (image_point_transforms_by_camera or {}).get(camera_key)
@@ -366,6 +367,8 @@ def build_projection_support_reference(
             "hull_px": hull,
             "max_anchor_y_px": float(np.max(image_points[:, 1])),
             "min_anchor_y_px": float(np.min(image_points[:, 1])),
+            "point_source": point_source,
+            "point_count": int(image_points.shape[0]),
             "coordinate_space": coordinate_space,
             "undistortion_applied": False,
             "undistort_mode": "none",

@@ -130,17 +130,23 @@ for cam, cam_key in CAMS.items():
         dev = np.abs(vals[:, 1] - key[1]) if key[0] == "W" else np.abs(vals[:, 0] - key[1])
         print(f"    line {key[0]}={key[1]:<7} n={len(und):2d} mean|dev|={dev.mean():.3f} max={dev.max():.3f} m")
 
-    (CAL / f"calibration_qf1_{cam}.json").write_text(json.dumps({
-        "camera": cam, "homography_image_to_field": Hi.tolist(),
-        "coordinate_space": "fisheye_undistorted_balance_0.000",
-        "undistort_mode": "fisheye", "fisheye_balance": 0.0,
-        "intrinsics_reference_path": "product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json",
-        "clicked_points_path": "product_pipeline/calibration/qf1_clicks.json",
-        "solve_method": "normalized point+line DLT",
-        "full_point_mean_error_m": float(np.mean(errs)) if errs else None,
-        "full_point_max_error_m": float(np.max(errs)) if errs else None,
-        "created_from_manual_clicks": True,
-    }, indent=2))
+    (CAL / f"calibration_qf1_{cam}.json").write_text(
+        json.dumps(
+            {
+                "camera": cam, "homography_image_to_field": Hi.tolist(),
+                "coordinate_space": "fisheye_undistorted_balance_0.000",
+                "undistort_mode": "fisheye", "fisheye_balance": 0.0,
+                "intrinsics_reference_path": "product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json",
+                "clicked_points_path": "product_pipeline/calibration/qf1_clicks.json",
+                "solve_method": "normalized point+line DLT",
+                "full_point_mean_error_m": float(np.mean(errs)) if errs else None,
+                "full_point_max_error_m": float(np.max(errs)) if errs else None,
+                "created_from_manual_clicks": True,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
 
     img_pts = []
     for L, W in BRIDGE_FP:
@@ -150,6 +156,16 @@ for cam, cam_key in CAMS.items():
         "image_size_px": {"width_px": 1920, "height_px": 1080},
         "image_points": img_pts,
         "field_points_m": [[float(L), float(W)] for L, W in BRIDGE_FP],
+        # The point+line solve is constrained by every manual field-line
+        # click, not only the synthetic bridge correspondences above. Preserve
+        # that real observed image coverage for projection-support gating.
+        "support_image_points": [
+            [round(float(u), 2), round(float(v), 2)]
+            for u, v in undistort(
+                [(c["u"], c["v"]) for c in clicks if c["cam"] == cam],
+                cam_key,
+            )
+        ],
     }
 
 out = CAL / "calibration_qf1_fisheye.yaml"
