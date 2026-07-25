@@ -73,14 +73,27 @@ def test_manual_line_constraints_expand_projection_support_hull() -> None:
     assert result["inside_anchor_hull"] is True
 
 
+@pytest.mark.parametrize(
+    "support_points",
+    [
+        [[0.0, 0.0], [100.0, 0.0]],
+        [[0.0, 0.0], [50.0, 0.0], [100.0, 0.0]],
+        [[0.0, 0.0], [100.0, 0.0], [float("nan"), 100.0]],
+        [[0.0, 0.0, 1.0], [100.0, 0.0, 1.0], [0.0, 100.0, 1.0]],
+    ],
+)
+def test_manual_support_points_reject_invalid_complete_sets(support_points) -> None:
+    payload = _calibration_payload()
+    payload["left_camera"]["support_image_points"] = support_points
+
+    with pytest.raises(ValueError, match="support_image_points"):
+        build_projection_support_reference(payload)
+
+
 def test_qf1_calibration_preserves_all_manual_support_clicks() -> None:
-    calibration_path = (
-        Path(__file__).resolve().parents[1] / "calibration" / "calibration_qf1_fisheye.yaml"
-    )
+    calibration_path = Path(__file__).resolve().parents[1] / "calibration" / "calibration_qf1_fisheye.yaml"
     payload = yaml.safe_load(calibration_path.read_text(encoding="utf-8"))
-    intrinsics_path = (
-        calibration_path.parent / "camera_intrinsics_fisheye_checkerboard_runtime.json"
-    )
+    intrinsics_path = calibration_path.parent / "camera_intrinsics_fisheye_checkerboard_runtime.json"
     intrinsics = json.loads(intrinsics_path.read_text(encoding="utf-8"))
     image_point_transforms = {
         camera_key: make_image_point_transform(

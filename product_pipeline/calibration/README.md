@@ -29,10 +29,11 @@ Minimum: 4 point pairs per camera.
 
 Point-and-line solvers may also emit `support_image_points` per camera. These
 are manually observed field-line pixels in the same coordinate space as
-`image_points`; they expand only the projection trust hull and do not add
-synthetic point correspondences to the homography solve. Preserve this field
-when a calibration is bridged through synthetic correspondences, otherwise the
-runtime quality gate will discard real line-constraint coverage.
+`image_points`; a non-empty set completely defines the projection trust hull
+and does not add synthetic point correspondences to the homography solve. It
+must contain at least three finite, non-collinear `[x, y]` points. Preserve this
+field when a calibration is bridged through synthetic correspondences,
+otherwise the runtime quality gate will discard real line-constraint coverage.
 
 For production with fixed cameras, target clean correspondences spread across near/mid/far field, but do not add a cone unless both cameras can place it confidently and the solve remains improved.
 

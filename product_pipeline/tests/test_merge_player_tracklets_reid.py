@@ -1,5 +1,6 @@
 import hashlib
 
+import huggingface_hub
 import numpy as np
 import product_pipeline.merge_player_tracklets_reid as merge_module
 import pytest
@@ -34,6 +35,30 @@ def test_resolve_osnet_checkpoint_rejects_wrong_checksum(tmp_path, monkeypatch):
             local_alias=checkpoint,
             allow_download=False,
         )
+
+
+def test_resolve_osnet_checkpoint_preserves_custom_source_override(tmp_path, monkeypatch):
+    default_alias = tmp_path / "default.pth"
+    default_alias.write_bytes(b"default")
+    custom_checkpoint = tmp_path / "custom.pth"
+    custom_checkpoint.write_bytes(b"custom")
+    calls = []
+
+    def fake_download(repo, weight_file, *, local_files_only=False):
+        calls.append((repo, weight_file, local_files_only))
+        return str(custom_checkpoint)
+
+    monkeypatch.setattr(merge_module, "_OSNET_LOCAL_ALIAS", default_alias)
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", fake_download)
+
+    resolved = merge_module.resolve_osnet_checkpoint(
+        allow_download=False,
+        repo="example/custom-osnet",
+        weight_file="custom-checkpoint.pth",
+    )
+
+    assert resolved == custom_checkpoint
+    assert calls == [("example/custom-osnet", "custom-checkpoint.pth", True)]
 
 
 def _rec(key, camera, frames, emb, field=None):

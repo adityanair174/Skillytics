@@ -345,8 +345,27 @@ def build_projection_support_reference(
         undistort_mode = "pinhole" if undistort else "none"
     for camera_key in ("left_camera", "right_camera"):
         camera_payload = calibration_points_payload.get(camera_key) or {}
-        point_source = "support_image_points" if camera_payload.get("support_image_points") else "image_points"
-        image_points = np.asarray(camera_payload.get(point_source) or [], dtype=np.float32)
+        support_points = camera_payload.get("support_image_points")
+        try:
+            has_support_points = support_points is not None and len(support_points) > 0
+        except TypeError as exc:
+            raise ValueError(f"{camera_key}.support_image_points must be a list of [x, y] points.") from exc
+        point_source = "support_image_points" if has_support_points else "image_points"
+        try:
+            image_points = np.asarray(camera_payload.get(point_source) or [], dtype=np.float32)
+        except (TypeError, ValueError) as exc:
+            if point_source == "support_image_points":
+                raise ValueError(
+                    f"{camera_key}.support_image_points must be a rectangular list of [x, y] points."
+                ) from exc
+            raise
+        if point_source == "support_image_points":
+            valid_shape = image_points.ndim == 2 and image_points.shape[0] >= 3 and image_points.shape[1] == 2
+            if not valid_shape or not np.all(np.isfinite(image_points)):
+                raise ValueError(f"{camera_key}.support_image_points must contain at least three finite [x, y] points.")
+            support_hull = cv2.convexHull(image_points.reshape(-1, 1, 2))
+            if support_hull.shape[0] < 3 or abs(cv2.contourArea(support_hull)) <= 1e-6:
+                raise ValueError(f"{camera_key}.support_image_points must contain at least three non-collinear points.")
         if image_points.shape[0] < 3:
             continue
         transform = (image_point_transforms_by_camera or {}).get(camera_key)

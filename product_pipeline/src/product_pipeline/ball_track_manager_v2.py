@@ -1381,6 +1381,11 @@ class BallTrackManagerV2:
         )
 
     def _should_run_idle_global_sweep(self) -> bool:
+        # Once a broad-search candidate exists, search the next frame as well
+        # so the probation hit can be confirmed instead of waiting for the
+        # idle cadence and losing a continuously visible ball.
+        if self.state is not None:
+            return True
         interval = max(1, int(self.config.idle_global_sweep_interval))
         burst_frames = max(0, int(self.config.idle_global_sweep_burst_frames))
         if self.frames_since_confirmed_ball < burst_frames:

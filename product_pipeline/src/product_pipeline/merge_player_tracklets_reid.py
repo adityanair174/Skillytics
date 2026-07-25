@@ -60,14 +60,14 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _validate_osnet_checkpoint(path: Path) -> Path:
+def _validate_osnet_checkpoint(path: Path, expected_sha256: str) -> Path:
     actual_sha256 = _sha256(path)
-    if actual_sha256 != _OSNET_EXPECTED_SHA256:
+    if actual_sha256 != expected_sha256:
         raise ValueError(
             "OSNet checkpoint checksum mismatch: "
-            f"path={path}, expected_sha256={_OSNET_EXPECTED_SHA256}, "
+            f"path={path}, expected_sha256={expected_sha256}, "
             f"actual_sha256={actual_sha256}. Remove the invalid file and "
-            "provision the pinned kaiyangzhou/osnet checkpoint again."
+            "provision the requested checkpoint again."
         )
     return path
 
@@ -78,39 +78,54 @@ def resolve_osnet_checkpoint(
     local_alias: Path | None = None,
     repo: str = _OSNET_DEFAULT_REPO,
     weight_file: str = _OSNET_DEFAULT_FILE,
+    expected_sha256: str | None = None,
 ) -> Path:
-    """Resolve and checksum the pinned OSNet checkpoint.
+    """Resolve an OSNet checkpoint, pinning the product default by checksum.
 
     Product runs call this with downloads disabled during preflight so an
     unavailable ReID model cannot fail after detector/tracker work has finished.
-    Standalone research tools retain the previous first-use download behavior.
+    Standalone research tools retain custom repo/file overrides and their
+    previous first-use download behavior.
     """
-    alias = Path(local_alias) if local_alias is not None else _OSNET_LOCAL_ALIAS
-    if alias.is_file():
-        return _validate_osnet_checkpoint(alias)
+    pinned_default = repo == _OSNET_DEFAULT_REPO and weight_file == _OSNET_DEFAULT_FILE
+    if expected_sha256 is None and pinned_default:
+        expected_sha256 = _OSNET_EXPECTED_SHA256
+    alias = Path(local_alias) if local_alias is not None else (_OSNET_LOCAL_ALIAS if pinned_default else None)
+    if alias is not None and alias.is_file():
+        if expected_sha256 is not None:
+            return _validate_osnet_checkpoint(alias, expected_sha256)
+        return alias
 
     try:
         from huggingface_hub import hf_hub_download
         from huggingface_hub.errors import LocalEntryNotFoundError
     except ImportError as exc:
+        expected_location = f" at {alias}" if alias is not None else ""
         raise FileNotFoundError(
             "OSNet ReID checkpoint is not provisioned and huggingface_hub is "
-            f"unavailable. Expected the pinned checkpoint at {alias}."
+            f"unavailable. Expected the requested checkpoint{expected_location}."
         ) from exc
 
     try:
         cached_path = Path(hf_hub_download(repo, weight_file, local_files_only=True))
     except LocalEntryNotFoundError as exc:
         if not allow_download:
+            alias_instruction = (
+                f"Copy or symlink the pinned checkpoint to {alias} before starting the pipeline. "
+                if alias is not None
+                else "Provision the requested checkpoint in the Hugging Face cache. "
+            )
+            checksum_instruction = f"Expected sha256: {expected_sha256}. " if expected_sha256 is not None else ""
             raise FileNotFoundError(
-                "OSNet ReID checkpoint is not provisioned. Copy or symlink the "
-                f"pinned checkpoint to {alias} before starting the pipeline. "
-                f"Expected sha256: {_OSNET_EXPECTED_SHA256}. Use "
+                "OSNet ReID checkpoint is not provisioned. "
+                f"{alias_instruction}{checksum_instruction}Use "
                 "--identity-mode geometry for an intentional offline run "
                 "without ReID."
             ) from exc
         cached_path = Path(hf_hub_download(repo, weight_file))
-    return _validate_osnet_checkpoint(cached_path)
+    if expected_sha256 is not None:
+        return _validate_osnet_checkpoint(cached_path, expected_sha256)
+    return cached_path
 
 
 class _OsnetFeaturizer:
