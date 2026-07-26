@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-07-26] calibration-accuracy-policy | Versioned accuracy policy, real visual evidence, and rerun trust consistency
+
+- change_type: `product`
+- summary: Hardens the calibration trust contract after review. Separates two ceilings that were conflated: physical plausibility (bounded by the real field diagonal, passed through from the field spec rather than a generic 50 m fallback) and a project-controlled production accuracy policy (`HELD_OUT_MAX_ACCEPTED_ERROR_M` = `1.0m`, versioned `calibration_accuracy_policy/1.0.0`, matching the existing `calibration_audit.py --fail-mean-error-m` rule). A payload may declare a stricter bound than policy but never a looser one, so a 40 m error can no longer self-approve by declaring a 45 m bound. Visual evidence must be a real, non-empty image or video file: a directory, JSON blob, or Markdown note no longer satisfies the gate. Residual summaries must satisfy the full distribution invariants `median <= p90 <= max` and `mean <= rmse <= max`. Schema version parsing is strict, rejecting `2.9` and booleans instead of truncating them. Team-identification reruns now resolve calibration and field-spec paths against the repository root rather than the process CWD, persist the complete re-derived verdict into `distance_quality`, and regenerate `post_game_report.json` so no stale publishable report survives a rerun.
+- affected_areas: [[wiki/core/calibration]], [[wiki/core/outputs-and-data-contract]], [[wiki/current-state]]
+- decision_refs: none
+- evidence: [calibration_evidence.py](../../product_pipeline/src/product_pipeline/calibration_evidence.py), [calibrate_field.py](../../product_pipeline/src/product_pipeline/calibrate_field.py), [rerun_team_identification.py](../../scripts/rerun_team_identification.py), [test_calibration_evidence.py](../../product_pipeline/tests/test_calibration_evidence.py), [test_rerun_team_identification.py](../../product_pipeline/tests/test_rerun_team_identification.py), [calibration README](../../product_pipeline/calibration/README.md)
+
 ## [2026-07-26] calibration-quality-contract | Separate calibration evidence from calibration accuracy, report contract 0.4.0
 
 - change_type: `product`

@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any, Dict, List
@@ -98,7 +99,22 @@ def _resolve_ball_display_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _reevaluate_calibration_validation(manifest: dict) -> tuple[bool, str]:
+def _resolve_repo_path(reference: str) -> Path:
+    """Resolve a manifest path against the repo, not the process CWD.
+
+    Legacy manifests store repo-relative calibration paths. Resolving those
+    against whatever directory the rerun happens to be launched from would
+    silently miss the file and downgrade the run to unvalidated.
+    """
+    candidate = Path(reference)
+    if candidate.is_absolute():
+        return candidate
+    if candidate.exists():
+        return candidate
+    return REPO_ROOT / candidate
+
+
+def _reevaluate_calibration_validation(manifest: dict) -> dict:
     """Re-derive the calibration accuracy verdict from the calibration source.
 
     Rerunning team identification changes which identities are scored, not the
@@ -108,16 +124,31 @@ def _reevaluate_calibration_validation(manifest: dict) -> tuple[bool, str]:
     older policy and copying it would let a stale ``validated: true`` survive a
     rule change. The evidence is re-read and re-judged under current rules.
     """
+    unvalidated = {
+        "status": "unvalidated",
+        "reason": "Calibration evidence could not be re-read during the team-identification rerun.",
+        "validated": False,
+        "residual_semantics": "unknown",
+    }
     calibration_path = (manifest.get("inputs") or {}).get("calibration_points")
-    if calibration_path:
-        try:
-            payload = load_calibration_points_payload(Path(calibration_path))
-            validation = build_accuracy_validation(parse_calibration_evidence(payload))
-            return validation["validated"] is True, str(validation["status"])
-        except (OSError, ValueError):
-            # An unreadable or malformed source cannot support a claim.
-            return False, "unvalidated"
-    return False, "unvalidated"
+    if not calibration_path:
+        return unvalidated
+    try:
+        resolved = _resolve_repo_path(str(calibration_path))
+        payload = load_calibration_points_payload(resolved)
+        field_spec_ref = (manifest.get("inputs") or {}).get("field_spec")
+        field_diagonal_m = None
+        if field_spec_ref:
+            spec = load_field_spec(_resolve_repo_path(str(field_spec_ref)))
+            field_diagonal_m = float(math.hypot(spec.length_m, spec.width_m))
+        return build_accuracy_validation(
+            parse_calibration_evidence(payload),
+            field_diagonal_m=field_diagonal_m,
+            repo_root=REPO_ROOT,
+        )
+    except (OSError, ValueError):
+        # An unreadable or malformed source cannot support a claim.
+        return unvalidated
 
 
 def _load_or_prepare_ball_display_timeline(
@@ -307,13 +338,13 @@ def main(argv: List[str] | None = None) -> int:
     product_identity_ids = [
         int(gid) for gid, role in (result.get("team_map") or {}).items() if role in ("team_a", "team_b")
     ] or None
-    carried_validated, carried_status = _reevaluate_calibration_validation(manifest)
+    calibration_validation = _reevaluate_calibration_validation(manifest)
     production_readiness = compute_production_readiness(
         render_field_map_timeline,
         fps=fps,
         identity_filter=product_identity_ids,
-        calibration_validated=carried_validated,
-        calibration_validation_status=carried_status,
+        calibration_validated=calibration_validation.get("validated") is True,
+        calibration_validation_status=str(calibration_validation.get("status", "unvalidated")),
     )
     production_readiness["identity_filter"] = (
         "team_players" if product_identity_ids else "all_sustained_identities"
@@ -412,6 +443,13 @@ def main(argv: List[str] | None = None) -> int:
     manifest["field_map"]["render_style"] = str(settings.get("field_map_render_style", "product"))
     manifest["field_map"]["bridge"] = bridge_stats
     manifest["production_readiness"] = production_readiness
+    # Every trust consumer must be regenerated from the same verdict. Updating
+    # readiness alone would leave distance_quality asserting an older accuracy
+    # status and an already-written post_game_report.json still publishable.
+    manifest.setdefault("distance_quality", {})["calibration_accuracy_validation"] = calibration_validation
+    manifest["distance_quality"]["calibration_gate_semantics"] = calibration_validation.get(
+        "residual_semantics", "unknown"
+    )
     manifest["game_analytics_summary"] = game_analytics_result.get("summary", {})
     manifest["team_stats"] = game_analytics_result.get("team_stats", {})
     manifest["analytics_quality"] = game_analytics_result.get("quality", {})
@@ -419,6 +457,24 @@ def main(argv: List[str] | None = None) -> int:
     manifest.setdefault("runtime", {}).setdefault("postprocessing_revisions", {})[
         "team_identification_rerun"
     ] = _source_revision()
+
+    # Rebuild the consumer contract from the updated manifest. Leaving the
+    # previous post_game_report.json in place would keep an older, possibly
+    # publishable verdict on disk alongside a manifest that now withholds.
+    regenerated_report = build_post_game_report(
+        manifest,
+        player_metrics,
+        game_analytics_result,
+        analytics_visuals_info,
+    )
+    report_path = run_dir / "post_game_report.json"
+    report_path.write_text(json.dumps(regenerated_report, indent=2) + "\n", encoding="utf-8")
+    manifest["post_game_report"] = {
+        "path": report_path.name,
+        "schema_version": regenerated_report["schema_version"],
+        "gate_policy_version": regenerated_report["gate_policy_version"],
+        "status": regenerated_report["data_quality"]["status"],
+    }
 
     export_output_bundle(
         output_dir=run_dir,

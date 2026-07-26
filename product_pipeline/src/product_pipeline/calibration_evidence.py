@@ -47,10 +47,22 @@ EVIDENCE_SCHEMA_VERSION = 2
 SUPPORTED_EVIDENCE_SCHEMA_VERSIONS = (1, 2)
 _HELD_OUT_MIN_SCHEMA_VERSION = 2
 
-# No calibration error on a football pitch can exceed the pitch diagonal; a
-# larger value is a broken measurement, not a bad calibration. Used only when
-# the caller cannot supply the real field diagonal.
+# Two independent ceilings, deliberately not merged.
+#
+# Physical plausibility asks "is this a measurement at all?". No calibration
+# error on a football pitch can exceed the pitch diagonal; a larger value is a
+# broken measurement rather than a bad calibration. Used only when the caller
+# cannot supply the real field diagonal.
 HELD_OUT_MAX_PLAUSIBLE_ERROR_M = 50.0
+
+# The production ceiling asks "is this good enough to publish?". It is a
+# project decision, not a payload's to make, so a block cannot widen it by
+# declaring a generous bound of its own. The value matches the repository's
+# existing calibration audit rule (scripts/calibration_audit.py
+# --fail-mean-error-m, and CALIBRATION_AUDIT_WORKFLOW.md "> 1.0m: fail").
+# Versioned so a change to what counts as acceptable is visible in artifacts.
+ACCURACY_POLICY_VERSION = "calibration_accuracy_policy/1.0.0"
+HELD_OUT_MAX_ACCEPTED_ERROR_M = 1.0
 
 PROVENANCE_MEASURED = "measured"
 PROVENANCE_SYNTHETIC_BRIDGE = "synthetic_bridge"
@@ -139,6 +151,11 @@ def _validate_residual_stats(stats: Mapping[str, Any], label: str) -> None:
         raise CalibrationEvidenceError(f"{label}: max_m ({values['max_m']}) < mean_m ({values['mean_m']})")
     if values["rmse_m"] + 1e-9 < values["mean_m"]:
         raise CalibrationEvidenceError(f"{label}: rmse_m ({values['rmse_m']}) < mean_m ({values['mean_m']})")
+    if values["p90_m"] + 1e-9 < values["median_m"]:
+        raise CalibrationEvidenceError(f"{label}: p90_m ({values['p90_m']}) < median_m ({values['median_m']})")
+    if values["max_m"] + 1e-9 < values["rmse_m"]:
+        # RMSE is a power mean bounded above by the maximum sample.
+        raise CalibrationEvidenceError(f"{label}: rmse_m ({values['rmse_m']}) > max_m ({values['max_m']})")
 
 
 def _residual_stats(values: Sequence[float]) -> Dict[str, Any]:
@@ -280,10 +297,19 @@ def parse_calibration_evidence(points_payload: Mapping[str, Any]) -> Dict[str, A
         raise CalibrationEvidenceError(f"{EVIDENCE_KEY} must be a mapping when present")
 
     schema_version = raw.get("schema_version")
-    try:
+    # Strict: a bool is not a version, and 2.9 is not "version 2" -- truncating
+    # it would silently accept a payload written against a schema that does not
+    # exist. Only an exact integer (or its exact string form) is a version.
+    if isinstance(schema_version, bool):
+        parsed_version = -1
+    elif isinstance(schema_version, int):
+        parsed_version = schema_version
+    elif isinstance(schema_version, float) and schema_version.is_integer():
         parsed_version = int(schema_version)
-    except (TypeError, ValueError):
-        parsed_version = 0
+    elif isinstance(schema_version, str) and schema_version.strip().lstrip("-").isdigit():
+        parsed_version = int(schema_version.strip())
+    else:
+        parsed_version = -1
     if parsed_version not in SUPPORTED_EVIDENCE_SCHEMA_VERSIONS:
         raise CalibrationEvidenceError(
             f"{EVIDENCE_KEY}.schema_version must be one of "
@@ -374,13 +400,33 @@ def parse_calibration_evidence(points_payload: Mapping[str, Any]) -> Dict[str, A
     }
 
 
-def _artifact_exists(reference: str, repo_root: Path | None) -> bool:
-    """A path that does not resolve is not visual evidence."""
+VISUAL_EVIDENCE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".mp4", ".mov"})
+
+
+def _resolve_artifact(reference: str, repo_root: Path | None) -> Path:
     candidate = Path(reference)
     if candidate.is_absolute():
-        return candidate.exists()
+        return candidate
     root = repo_root if repo_root is not None else _REPO_ROOT
-    return (root / candidate).exists()
+    return root / candidate
+
+
+def _artifact_is_visual_evidence(reference: str, repo_root: Path | None) -> bool:
+    """Visual evidence must be a real, non-empty image or video file.
+
+    A directory, a JSON blob, or a Markdown note satisfies "the path exists"
+    while showing a reviewer nothing. The point of this requirement is that
+    somebody looked at a picture of the projection and accepted it.
+    """
+    resolved = _resolve_artifact(reference, repo_root)
+    if not resolved.is_file():
+        return False
+    if resolved.suffix.lower() not in VISUAL_EVIDENCE_SUFFIXES:
+        return False
+    try:
+        return resolved.stat().st_size > 0
+    except OSError:
+        return False
 
 
 def evaluate_held_out_validation(
@@ -426,9 +472,9 @@ def evaluate_held_out_validation(
         rejections.append("visual_evidence_missing")
     elif not all(isinstance(item, str) and item.strip() for item in artifacts):
         rejections.append("visual_evidence_malformed")
-    elif not all(_artifact_exists(item, repo_root) for item in artifacts):
-        # A path nobody can open is a citation, not evidence.
-        rejections.append("visual_evidence_not_found_on_disk")
+    elif not all(_artifact_is_visual_evidence(item, repo_root) for item in artifacts):
+        # A path nobody can look at is a citation, not evidence.
+        rejections.append("visual_evidence_not_a_readable_image")
 
     # The bound the reviewer judged against must be recorded with the verdict,
     # otherwise "pass" means only that somebody typed the word.
@@ -445,10 +491,17 @@ def evaluate_held_out_validation(
             rejections.append("accepted_error_bound_invalid")
             bound = None
 
-    ceiling = float(field_diagonal_m) if field_diagonal_m else HELD_OUT_MAX_PLAUSIBLE_ERROR_M
-    if bound is not None and bound > ceiling:
+    plausibility_ceiling = float(field_diagonal_m) if field_diagonal_m else HELD_OUT_MAX_PLAUSIBLE_ERROR_M
+    if bound is not None and bound > plausibility_ceiling:
         # Declaring a huge bound must not buy acceptance of a huge error.
         rejections.append("accepted_error_bound_physically_implausible")
+    if bound is not None and bound > HELD_OUT_MAX_ACCEPTED_ERROR_M:
+        # The payload may declare a stricter bound than policy, never a looser
+        # one: acceptable accuracy is the project's decision, not the data's.
+        rejections.append("accepted_error_bound_exceeds_policy")
+    # Effective ceiling is the tightest of policy, plausibility, and the
+    # payload's own declaration.
+    ceiling = min(plausibility_ceiling, HELD_OUT_MAX_ACCEPTED_ERROR_M)
 
     per_camera = held_out.get("per_camera")
     if not isinstance(per_camera, Mapping):
@@ -472,8 +525,10 @@ def evaluate_held_out_validation(
             observed_max = camera.get("max_m")
             observed_max = float(observed_max) if observed_max is not None else None
             if observed_max is not None:
-                if observed_max > ceiling:
+                if observed_max > plausibility_ceiling:
                     rejections.append(f"{camera_key}_error_physically_implausible")
+                elif observed_max > ceiling:
+                    rejections.append(f"{camera_key}_exceeds_accuracy_policy")
                 elif bound is not None and observed_max > bound:
                     rejections.append(f"{camera_key}_exceeds_accepted_bound")
 
@@ -553,6 +608,8 @@ def build_accuracy_validation(
     result = {
         "status": status,
         "reason": reason,
+        "accuracy_policy_version": ACCURACY_POLICY_VERSION,
+        "max_accepted_error_m": HELD_OUT_MAX_ACCEPTED_ERROR_M,
         "correspondence_provenance": provenance,
         "residual_semantics": residual_semantics(provenance),
         "held_out_validation": dict(held_out),

@@ -87,15 +87,29 @@ def test_team_rerun_reevaluates_evidence_instead_of_copying_manifest() -> None:
         "inputs": {"calibration_points": "product_pipeline/calibration/calibration_qf1_fisheye.yaml"},
         "distance_quality": {"calibration_accuracy_validation": {"status": "held_out_validated", "validated": True}},
     }
-    validated, status = _reevaluate_calibration_validation(manifest)
-    assert validated is False
-    assert status != "held_out_validated"
+    verdict = _reevaluate_calibration_validation(manifest)
+    assert verdict["validated"] is False
+    assert verdict["status"] != "held_out_validated"
 
 
 def test_team_rerun_does_not_invent_validation_when_source_missing() -> None:
     from scripts.rerun_team_identification import _reevaluate_calibration_validation
 
-    assert _reevaluate_calibration_validation({}) == (False, "unvalidated")
-    assert _reevaluate_calibration_validation(
-        {"inputs": {"calibration_points": "/nonexistent/does_not_exist.yaml"}}
-    ) == (False, "unvalidated")
+    assert _reevaluate_calibration_validation({})["validated"] is False
+    assert _reevaluate_calibration_validation({})["status"] == "unvalidated"
+    missing = _reevaluate_calibration_validation({"inputs": {"calibration_points": "/nonexistent/does_not_exist.yaml"}})
+    assert missing["validated"] is False
+    assert missing["status"] == "unvalidated"
+
+
+def test_team_rerun_resolves_relative_paths_against_the_repo_not_cwd(tmp_path, monkeypatch) -> None:
+    """A repo-relative manifest path must not depend on the launch directory."""
+    from scripts.rerun_team_identification import _reevaluate_calibration_validation
+
+    monkeypatch.chdir(tmp_path)
+    verdict = _reevaluate_calibration_validation(
+        {"inputs": {"calibration_points": "product_pipeline/calibration/calibration_qf1_fisheye.yaml"}}
+    )
+    # Resolvable from an unrelated CWD, so it reports QF-1's real status
+    # instead of collapsing to "could not read".
+    assert verdict["status"] == "in_sample_only"

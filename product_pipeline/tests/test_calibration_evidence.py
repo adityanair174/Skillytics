@@ -153,8 +153,8 @@ def _valid_held_out() -> dict:
         "status": "available",
         "independent_of_solve": True,
         "decision": "pass",
-        # Must resolve on disk; a path nobody can open is not evidence.
-        "evidence_artifacts": ["product_pipeline/calibration/qf1_clicks.json"],
+        # Must be a real, non-empty image a reviewer can actually look at.
+        "evidence_artifacts": ["product_pipeline/calibration/cam0_marking_frame.png"],
         "accepted_max_error_m": 1.0,
         "per_camera": {
             "left_camera": {"n": 12, "mean_m": 0.30, "median_m": 0.28, "p90_m": 0.45, "max_m": 0.52, "rmse_m": 0.33},
@@ -565,7 +565,100 @@ def test_nonexistent_evidence_artifact_cannot_validate():
     block["evidence_artifacts"] = ["evidence/does_not_exist_anywhere.png"]
     validation = _validate_with(block)
     assert validation["validated"] is False
-    assert "visual_evidence_not_found_on_disk" in validation["held_out_rejections"]
+    assert "visual_evidence_not_a_readable_image" in validation["held_out_rejections"]
+
+
+@pytest.mark.parametrize(
+    "artifact",
+    [
+        "product_pipeline/calibration/qf1_clicks.json",  # data, not a picture
+        "product_pipeline/calibration/README.md",  # prose, not a picture
+        "product_pipeline/calibration",  # a directory
+    ],
+)
+def test_non_visual_artifacts_do_not_satisfy_the_evidence_gate(artifact):
+    """A reviewer must have been able to look at something."""
+    block = _valid_held_out()
+    block["evidence_artifacts"] = [artifact]
+    validation = _validate_with(block)
+    assert validation["validated"] is False
+    assert "visual_evidence_not_a_readable_image" in validation["held_out_rejections"]
+
+
+def test_payload_cannot_widen_the_project_accuracy_policy():
+    """A 40 m error must not self-approve by declaring a 45 m bound."""
+    from product_pipeline.calibration_evidence import HELD_OUT_MAX_ACCEPTED_ERROR_M
+
+    block = _valid_held_out()
+    block["accepted_max_error_m"] = 45.0
+    for camera in block["per_camera"].values():
+        camera.update({"n": 5, "mean_m": 20.0, "median_m": 20.0, "p90_m": 30.0, "max_m": 40.0, "rmse_m": 25.0})
+    validation = _validate_with(block)
+    assert validation["validated"] is False
+    assert "accepted_error_bound_exceeds_policy" in validation["held_out_rejections"]
+    assert "left_camera_exceeds_accuracy_policy" in validation["held_out_rejections"]
+    assert HELD_OUT_MAX_ACCEPTED_ERROR_M == 1.0
+
+
+def test_error_within_plausibility_but_over_policy_is_rejected():
+    """Physical plausibility and production acceptability are separate gates."""
+    block = _valid_held_out()
+    block["accepted_max_error_m"] = 1.0
+    for camera in block["per_camera"].values():
+        camera.update({"n": 5, "mean_m": 2.0, "median_m": 2.0, "p90_m": 2.4, "max_m": 2.5, "rmse_m": 2.1})
+    validation = _validate_with(block)
+    assert validation["validated"] is False
+    # 2.5 m is a believable measurement, just not a publishable one.
+    assert "left_camera_exceeds_accuracy_policy" in validation["held_out_rejections"]
+    assert "left_camera_error_physically_implausible" not in validation["held_out_rejections"]
+
+
+def test_accuracy_policy_version_is_recorded_on_every_verdict():
+    from product_pipeline.calibration_evidence import ACCURACY_POLICY_VERSION
+
+    validation = _validate_with(_valid_held_out())
+    assert validation["accuracy_policy_version"] == ACCURACY_POLICY_VERSION
+    assert validation["max_accepted_error_m"] == 1.0
+
+
+@pytest.mark.parametrize("bad", [2.9, True, "2.9", None, "two"])
+def test_fractional_and_boolean_schema_versions_are_rejected(bad):
+    with pytest.raises(CalibrationEvidenceError, match="schema_version"):
+        parse_calibration_evidence(
+            {EVIDENCE_KEY: {"schema_version": bad, "correspondence_provenance": PROVENANCE_MEASURED}}
+        )
+
+
+@pytest.mark.parametrize(
+    "stats, why",
+    [
+        ({"n": 3, "mean_m": 0.2, "median_m": 0.9, "p90_m": 0.1, "max_m": 1.0, "rmse_m": 0.25}, "median > p90"),
+        ({"n": 3, "mean_m": 0.2, "median_m": 0.2, "p90_m": 0.3, "max_m": 0.4, "rmse_m": 99.0}, "rmse > max"),
+    ],
+)
+def test_mathematically_impossible_summaries_are_rejected(stats, why):
+    from product_pipeline.calibration_evidence import _validate_residual_stats
+
+    with pytest.raises(CalibrationEvidenceError):
+        _validate_residual_stats(stats, "x")
+
+
+def test_solver_uses_the_real_field_diagonal_not_the_fallback(field_spec):
+    """Plausibility must be bounded by the pitch actually being solved."""
+    import math as _math
+
+    from product_pipeline.calibration_evidence import HELD_OUT_MAX_PLAUSIBLE_ERROR_M
+
+    diagonal = _math.hypot(field_spec.length_m, field_spec.width_m)
+    assert diagonal < HELD_OUT_MAX_PLAUSIBLE_ERROR_M
+    # An error of 47 m is impossible on a 37.25 x 27.75 m pitch (diagonal
+    # ~46.5 m) but would pass the generic 50 m fallback.
+    from product_pipeline.calibration_evidence import evaluate_held_out_validation
+
+    block = _valid_held_out()
+    block["accepted_max_error_m"] = 47.0
+    assessment = evaluate_held_out_validation(block, field_diagonal_m=diagonal)
+    assert "accepted_error_bound_physically_implausible" in assessment["rejections"]
 
 
 def test_missing_error_bound_cannot_validate():

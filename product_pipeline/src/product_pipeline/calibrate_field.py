@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -269,7 +270,12 @@ def solve_field_calibration_payload(points_payload: Dict[str, Any], field_spec: 
     # claim. It must be resolved before the fit so that a bridged calibration
     # can never be reported as if its residual measured accuracy.
     evidence = parse_calibration_evidence(points_payload)
-    accuracy_validation = build_accuracy_validation(evidence)
+    # Physical plausibility is bounded by the real pitch, not a generic
+    # fallback: an error cannot exceed the diagonal of the field being solved.
+    accuracy_validation = build_accuracy_validation(
+        evidence,
+        field_diagonal_m=float(math.hypot(field_spec.length_m, field_spec.width_m)),
+    )
     is_bridged = evidence["correspondence_provenance"] == PROVENANCE_SYNTHETIC_BRIDGE
 
     left_img, left_field, left_meta = _validate_points("left_camera", points_payload)

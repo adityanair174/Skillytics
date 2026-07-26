@@ -478,7 +478,8 @@ held_out_validation:
   status: available
   independent_of_solve: true        # withheld from the fit, not reused from it
   decision: pass                    # a human accepted the comparison
-  evidence_artifacts:               # non-empty; visual proof to inspect
+  accepted_max_error_m: 0.8         # the bound that decision was made against
+  evidence_artifacts:               # real, non-empty image/video files
     - evidence/qf1_held_out_overlay.png
   per_camera:                       # both cameras, each with n >= 1
     left_camera:  {n: 12, mean_m: .., median_m: .., p90_m: .., max_m: .., rmse_m: ..}
@@ -487,6 +488,29 @@ held_out_validation:
 
 A block that never claims availability is recorded as *no attempt*, not as a
 rejection — absence of evidence is not evidence offered and refused.
+
+### Two ceilings, deliberately separate
+
+| Ceiling | Question | Value |
+| --- | --- | --- |
+| Physical plausibility | Is this a measurement at all? | The real field diagonal (~46.5 m for 37.25 × 27.75), falling back to `HELD_OUT_MAX_PLAUSIBLE_ERROR_M` = 50 m only when the caller cannot supply it |
+| Production accuracy policy | Is this good enough to publish? | `HELD_OUT_MAX_ACCEPTED_ERROR_M` = 1.0 m, versioned as `calibration_accuracy_policy/1.0.0` |
+
+The 1.0 m policy matches the repository's existing calibration audit rule
+(`scripts/calibration_audit.py --fail-mean-error-m`, and
+`CALIBRATION_AUDIT_WORKFLOW.md`: "`> 1.0m`: fail"). A payload may declare a
+**stricter** `accepted_max_error_m` than policy, never a looser one — what
+counts as acceptable is the project's decision, not the data's. Every verdict
+records `accuracy_policy_version` so a change to that definition is visible in
+artifacts rather than silent.
+
+### Visual evidence
+
+`evidence_artifacts` must be regular, non-empty files with an image or video
+suffix (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`, `.tiff`, `.mp4`,
+`.mov`). A directory, a JSON blob, or a Markdown note satisfies "the path
+exists" while showing a reviewer nothing; the requirement exists so that
+somebody looked at a picture of the projection and accepted it.
 
 ### Accuracy states
 
@@ -501,10 +525,21 @@ rejection — absence of evidence is not evidence offered and refused.
 
 Residual populations must be finite and non-negative; a NaN, an infinity, or a
 negative distance is a broken measurement, not a small error, and is rejected
-rather than summarized. Persisted summaries are additionally checked for
-internal consistency (`max >= p90`, `max >= median`, `max >= mean`,
-`rmse >= mean`), for agreement between `n` and the declared counts, and for
-reporting `null` rather than `0.0` on an empty population.
+rather than summarized. Persisted summaries must additionally satisfy every
+invariant a real distribution obeys:
+
+    median <= p90 <= max        mean <= rmse <= max
+
+They are also checked for agreement between `n` and the declared counts, and
+for reporting `null` rather than `0.0` on an empty population.
+
+### Schema versioning
+
+`calibration_evidence.schema_version` is currently `2`. Version `1` still
+parses for its in-sample content but can never yield a validated verdict,
+because it predates the held-out acceptance requirements and cannot express
+them. Version parsing is strict: `2.9` is not "version 2" and `true` is not
+`1` — both are rejected rather than truncated.
 
 ### Thresholds
 
