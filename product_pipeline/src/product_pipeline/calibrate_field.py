@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -9,6 +10,13 @@ import cv2
 import numpy as np
 import yaml
 
+from .calibration_evidence import (
+    PROVENANCE_SYNTHETIC_BRIDGE,
+    build_accuracy_validation,
+    build_evidence_warnings,
+    parse_calibration_evidence,
+    residual_semantics,
+)
 from .io_models import FieldSpec
 
 
@@ -258,6 +266,25 @@ def solve_field_calibration_payload(points_payload: Dict[str, Any], field_spec: 
         if abs(p_length - field_spec.length_m) > 1e-6 or abs(p_width - field_spec.width_m) > 1e-6:
             raise ValueError("Field dimensions mismatch between calibration points and field spec")
 
+    # Evidence provenance decides what the solve-time residual is allowed to
+    # claim. It must be resolved before the fit so that a bridged calibration
+    # can never be reported as if its residual measured accuracy.
+    evidence = parse_calibration_evidence(points_payload)
+    # Physical plausibility is bounded by the real pitch, not a generic
+    # fallback: an error cannot exceed the diagonal of the field being solved.
+    field_diagonal_m = float(math.hypot(field_spec.length_m, field_spec.width_m))
+    accuracy_validation = build_accuracy_validation(evidence, field_diagonal_m=field_diagonal_m)
+    # Provenance for the plausibility bound: which pitch it was derived from
+    # and what that derivation produced, so the number is auditable rather
+    # than an unexplained constant in the verdict.
+    field_geometry = {
+        "length_m": float(field_spec.length_m),
+        "width_m": float(field_spec.width_m),
+        "diagonal_m": field_diagonal_m,
+        "diagonal_derivation": "hypot(length_m, width_m)",
+    }
+    is_bridged = evidence["correspondence_provenance"] == PROVENANCE_SYNTHETIC_BRIDGE
+
     left_img, left_field, left_meta = _validate_points("left_camera", points_payload)
     right_img, right_field, right_meta = _validate_points("right_camera", points_payload)
 
@@ -288,6 +315,39 @@ def solve_field_calibration_payload(points_payload: Dict[str, Any], field_spec: 
         right_inlier_ratio=right_inlier_ratio,
         field_point_spread=field_point_spread,
     )
+    warnings = warnings + [w for w in build_evidence_warnings(accuracy_validation) if w not in warnings]
+
+    semantics = residual_semantics(evidence["correspondence_provenance"])
+
+    def _camera_result(
+        homography: np.ndarray,
+        rmse: float,
+        inliers: int,
+        inlier_ratio: float,
+        field_points: np.ndarray,
+        meta: Dict[str, Any],
+        fit: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        result: Dict[str, Any] = {
+            "homography_img_to_field": homography.tolist(),
+            "reprojection_rmse_m": rmse,
+            # Names what the residual above actually measures. For bridged
+            # calibrations the stored image_points are H-projections of the
+            # field points, so the residual is serialization consistency.
+            "residual_semantics": semantics,
+            "inliers": inliers,
+            "inlier_ratio": inlier_ratio,
+            "matched_point_count": int(len(field_points)),
+            "cone_ids": meta["cone_ids"],
+            "image_size_px": meta["image_size_px"],
+            "inlier_mask": fit["inlier_mask"],
+            "inlier_cone_ids": fit["inlier_cone_ids"],
+            "outlier_cone_ids": fit["outlier_cone_ids"],
+            "per_point_fit": fit["per_point_fit"],
+        }
+        if is_bridged:
+            result["bridge_consistency_rmse_m"] = rmse
+        return result
 
     return {
         "field": field_spec.to_dict(),
@@ -296,33 +356,34 @@ def solve_field_calibration_payload(points_payload: Dict[str, Any], field_spec: 
             "matched_cone_ids": matched_cone_ids,
             "field_point_spread": field_point_spread,
             "warnings": warnings,
+            "residual_semantics": semantics,
+            "accuracy_validation": accuracy_validation,
+            "evidence": evidence,
+            "field_geometry": field_geometry,
         },
-        "left_camera": {
-            "homography_img_to_field": left_h.tolist(),
-            "reprojection_rmse_m": left_rmse,
-            "inliers": left_inliers,
-            "inlier_ratio": left_inlier_ratio,
-            "matched_point_count": int(len(left_field)),
-            "cone_ids": left_meta["cone_ids"],
-            "image_size_px": left_meta["image_size_px"],
-            "inlier_mask": left_fit["inlier_mask"],
-            "inlier_cone_ids": left_fit["inlier_cone_ids"],
-            "outlier_cone_ids": left_fit["outlier_cone_ids"],
-            "per_point_fit": left_fit["per_point_fit"],
-        },
-        "right_camera": {
-            "homography_img_to_field": right_h.tolist(),
-            "reprojection_rmse_m": right_rmse,
-            "inliers": right_inliers,
-            "inlier_ratio": right_inlier_ratio,
-            "matched_point_count": int(len(right_field)),
-            "cone_ids": right_meta["cone_ids"],
-            "image_size_px": right_meta["image_size_px"],
-            "inlier_mask": right_fit["inlier_mask"],
-            "inlier_cone_ids": right_fit["inlier_cone_ids"],
-            "outlier_cone_ids": right_fit["outlier_cone_ids"],
-            "per_point_fit": right_fit["per_point_fit"],
-        },
+        "left_camera": _camera_result(
+            left_h, left_rmse, left_inliers, left_inlier_ratio, left_field, left_meta, left_fit
+        ),
+        "right_camera": _camera_result(
+            right_h, right_rmse, right_inliers, right_inlier_ratio, right_field, right_meta, right_fit
+        ),
+    }
+
+
+def build_calibration_trust_block(quality: Dict[str, Any]) -> Dict[str, Any]:
+    """The canonical calibration trust fields for a run manifest.
+
+    Every writer of ``distance_quality`` -- fresh runs and reruns alike -- must
+    build these four fields from one solve. Updating the verdict while leaving
+    the evidence or field geometry behind would let a manifest contradict
+    itself after a calibration source changed.
+    """
+    accuracy_validation = dict(quality.get("accuracy_validation") or {})
+    return {
+        "calibration_gate_semantics": str(quality.get("residual_semantics") or "unknown"),
+        "calibration_accuracy_validation": accuracy_validation,
+        "calibration_evidence": dict(quality.get("evidence") or {}),
+        "calibration_field_geometry": dict(quality.get("field_geometry") or {}),
     }
 
 

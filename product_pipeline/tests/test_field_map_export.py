@@ -1179,11 +1179,27 @@ def test_compute_production_readiness_gates() -> None:
             )
         return {"frames": frames}
 
-    # continuous identity -> passes
+    # continuous identity + validated calibration -> passes
     good = _timeline([[(1, 10.0 + 0.01 * i, 5.0)] for i in range(100)])
-    ready = compute_production_readiness(good, fps=30.0, min_identity_frames=50)
+    ready = compute_production_readiness(
+        good,
+        fps=30.0,
+        min_identity_frames=50,
+        calibration_validated=True,
+        calibration_validation_status="held_out_validated",
+    )
     assert ready["passes"] is True
     assert ready["teleport_count"] == 0
+
+    # Perfect identity continuity must NOT confer readiness on its own: the
+    # metres those identities sit at come from the homography, so unvalidated
+    # calibration withholds readiness even with flawless tracking.
+    unvalidated = compute_production_readiness(good, fps=30.0, min_identity_frames=50)
+    assert unvalidated["gates"]["presence"] is True
+    assert unvalidated["gates"]["teleports"] is True
+    assert unvalidated["gates"]["calibration_validated"] is False
+    assert unvalidated["passes"] is False
+    assert unvalidated["calibration_validation"] == "unvalidated"
 
     # same identity with a 60-frame hole and a teleport -> fails both gates
     rows = []

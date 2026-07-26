@@ -24,7 +24,12 @@ from .ball_tracking import (
     prepare_ball_timeline_for_display,
     run_ball_tracking_single_camera,
 )
-from .calibrate_field import load_calibration_points_payload, load_field_spec, solve_field_calibration
+from .calibrate_field import (
+    build_calibration_trust_block,
+    load_calibration_points_payload,
+    load_field_spec,
+    solve_field_calibration,
+)
 from .calibration_guidance import validate_candidate_calibration_points
 from .detect_track import VideoDetectorTracker
 from .distance_metrics import compute_player_metrics_with_quality
@@ -813,6 +818,16 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             f"threshold_m={rmse_threshold:.4f}."
         )
     calibration_quality = dict(calibration.get("quality") or {})
+    calibration_accuracy_validation = dict(calibration_quality.get("accuracy_validation") or {})
+    # Only surface the bridged residual under its honest name when the
+    # correspondences really were synthetic; native calibrations must not grow
+    # a key that implies they were bridged.
+    calibration_bridge_consistency: Dict[str, float] = {}
+    if "bridge_consistency_rmse_m" in calibration["left_camera"]:
+        calibration_bridge_consistency = {
+            "left_bridge_consistency_rmse_m": float(calibration["left_camera"]["bridge_consistency_rmse_m"]),
+            "right_bridge_consistency_rmse_m": float(calibration["right_camera"]["bridge_consistency_rmse_m"]),
+        }
     calibration_guidance_summary = _maybe_load_calibration_guidance_summary(args.calibration_points)
 
     t0 = time.time()
@@ -1279,7 +1294,11 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     # and rotating keepers legitimately leave the pitch; team analytics do not.
     product_identity_ids = [gid for gid, role in team_map.items() if role in (TEAM_A_ROLE, TEAM_B_ROLE)] or None
     production_readiness = compute_production_readiness(
-        render_field_map_timeline, fps=fps, identity_filter=product_identity_ids
+        render_field_map_timeline,
+        fps=fps,
+        identity_filter=product_identity_ids,
+        calibration_validated=bool(calibration_accuracy_validation.get("validated")),
+        calibration_validation_status=str(calibration_accuracy_validation.get("status", "unvalidated")),
     )
     production_readiness["identity_filter"] = "team_players" if product_identity_ids else "all_sustained_identities"
     field_map_info = export_field_map_overlay(
@@ -1409,10 +1428,16 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         "production_readiness": production_readiness,
         "fusion_stats": fusion_stats,
         "distance_quality": {
+            # Names only that the hard-fail residual bound was not breached.
+            # For bridged calibrations that residual is serialization
+            # consistency, so this flag is not an accuracy claim -- read
+            # calibration_accuracy_validation for that.
             "calibration_gate_passed": True,
+            **build_calibration_trust_block(calibration_quality),
             "left_rmse_m": left_rmse,
             "right_rmse_m": right_rmse,
             "rmse_threshold_m": rmse_threshold,
+            **calibration_bridge_consistency,
             "player_projection_point_px": "bottom_center_px",
             "matched_point_count": int(calibration_quality.get("matched_point_count", 0)),
             "matched_cone_ids": calibration_quality.get("matched_cone_ids", []),
