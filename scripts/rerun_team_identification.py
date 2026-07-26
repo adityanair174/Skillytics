@@ -26,8 +26,12 @@ sys.path.insert(0, str(REPO_ROOT / "product_pipeline" / "src"))
 
 from product_pipeline.analytics_visuals import export_analytics_visuals
 from product_pipeline.ball_tracking import prepare_ball_timeline_for_display
-from product_pipeline.calibrate_field import load_calibration_points_payload, load_field_spec
-from product_pipeline.calibration_evidence import build_accuracy_validation, parse_calibration_evidence
+from product_pipeline.calibrate_field import (
+    build_calibration_trust_block,
+    load_calibration_points_payload,
+    load_field_spec,
+    solve_field_calibration_payload,
+)
 from product_pipeline.field_map_export import (
     bridge_field_map_timeline,
     compute_production_readiness,
@@ -125,28 +129,29 @@ def _reevaluate_calibration_validation(manifest: dict) -> dict:
     rule change. The evidence is re-read and re-judged under current rules.
     """
     unvalidated = {
-        "status": "unvalidated",
-        "reason": "Calibration evidence could not be re-read during the team-identification rerun.",
-        "validated": False,
-        "residual_semantics": "unknown",
+        "calibration_gate_semantics": "unknown",
+        "calibration_accuracy_validation": {
+            "status": "unvalidated",
+            "reason": "Calibration evidence could not be re-read during the team-identification rerun.",
+            "validated": False,
+            "residual_semantics": "unknown",
+        },
+        "calibration_evidence": {},
+        "calibration_field_geometry": {},
     }
-    calibration_path = (manifest.get("inputs") or {}).get("calibration_points")
-    if not calibration_path:
+    inputs = manifest.get("inputs") or {}
+    calibration_path = inputs.get("calibration_points")
+    field_spec_ref = inputs.get("field_spec")
+    if not calibration_path or not field_spec_ref:
         return unvalidated
     try:
-        resolved = _resolve_repo_path(str(calibration_path))
-        payload = load_calibration_points_payload(resolved)
-        field_spec_ref = (manifest.get("inputs") or {}).get("field_spec")
-        field_diagonal_m = None
-        if field_spec_ref:
-            spec = load_field_spec(_resolve_repo_path(str(field_spec_ref)))
-            field_diagonal_m = float(math.hypot(spec.length_m, spec.width_m))
-        return build_accuracy_validation(
-            parse_calibration_evidence(payload),
-            field_diagonal_m=field_diagonal_m,
-            repo_root=REPO_ROOT,
-        )
-    except (OSError, ValueError):
+        payload = load_calibration_points_payload(_resolve_repo_path(str(calibration_path)))
+        field_spec = load_field_spec(_resolve_repo_path(str(field_spec_ref)))
+        # One canonical solve produces the verdict, the evidence, and the field
+        # geometry together, exactly as a fresh run does.
+        solve = solve_field_calibration_payload(payload, field_spec)
+        return build_calibration_trust_block(solve.get("quality") or {})
+    except (OSError, ValueError, KeyError):
         # An unreadable or malformed source cannot support a claim.
         return unvalidated
 
@@ -338,7 +343,8 @@ def main(argv: List[str] | None = None) -> int:
     product_identity_ids = [
         int(gid) for gid, role in (result.get("team_map") or {}).items() if role in ("team_a", "team_b")
     ] or None
-    calibration_validation = _reevaluate_calibration_validation(manifest)
+    calibration_trust = _reevaluate_calibration_validation(manifest)
+    calibration_validation = calibration_trust["calibration_accuracy_validation"]
     production_readiness = compute_production_readiness(
         render_field_map_timeline,
         fps=fps,
@@ -446,10 +452,7 @@ def main(argv: List[str] | None = None) -> int:
     # Every trust consumer must be regenerated from the same verdict. Updating
     # readiness alone would leave distance_quality asserting an older accuracy
     # status and an already-written post_game_report.json still publishable.
-    manifest.setdefault("distance_quality", {})["calibration_accuracy_validation"] = calibration_validation
-    manifest["distance_quality"]["calibration_gate_semantics"] = calibration_validation.get(
-        "residual_semantics", "unknown"
-    )
+    manifest.setdefault("distance_quality", {}).update(calibration_trust)
     manifest["game_analytics_summary"] = game_analytics_result.get("summary", {})
     manifest["team_stats"] = game_analytics_result.get("team_stats", {})
     manifest["analytics_quality"] = game_analytics_result.get("quality", {})

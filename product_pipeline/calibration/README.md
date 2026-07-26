@@ -491,18 +491,64 @@ rejection — absence of evidence is not evidence offered and refused.
 
 ### Two ceilings, deliberately separate
 
-| Ceiling | Question | Value |
-| --- | --- | --- |
-| Physical plausibility | Is this a measurement at all? | The real field diagonal (~46.5 m for 37.25 × 27.75), falling back to `HELD_OUT_MAX_PLAUSIBLE_ERROR_M` = 50 m only when the caller cannot supply it |
-| Production accuracy policy | Is this good enough to publish? | `HELD_OUT_MAX_ACCEPTED_ERROR_M` = 1.0 m, versioned as `calibration_accuracy_policy/1.0.0` |
+| Ceiling | Question it answers | Statistic | Value |
+| --- | --- | --- | --- |
+| Physical plausibility | Is this a measurement at all? | `max_m` | The real field diagonal (QF-1: **46.45 m** from 37.25 × 27.75), falling back to `HELD_OUT_MAX_PLAUSIBLE_ERROR_M` = 50 m only when the caller cannot supply it |
+| Production acceptance | Is this good enough to publish? | `mean_m` **only** | `HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M` = 1.0 m, versioned `calibration_accuracy_policy/2.0.0` |
 
-The 1.0 m policy matches the repository's existing calibration audit rule
-(`scripts/calibration_audit.py --fail-mean-error-m`, and
-`CALIBRATION_AUDIT_WORKFLOW.md`: "`> 1.0m`: fail"). A payload may declare a
-**stricter** `accepted_max_error_m` than policy, never a looser one — what
-counts as acceptable is the project's decision, not the data's. Every verdict
-records `accuracy_policy_version` so a change to that definition is visible in
-artifacts rather than silent.
+Plausibility is a sanity bound, not an accuracy judgement: it distinguishes a
+broken value from a bad calibration. Acceptance is the accuracy judgement.
+
+### Which statistic controls acceptance
+
+**Mean error, and nothing else.** The repository's approved rule gates the mean
+(`scripts/calibration_audit.py --fail-mean-error-m 1.0`, applied as
+`mean_error > threshold`; `CALIBRATION_AUDIT_WORKFLOW.md`: "`> 1.0m`: fail").
+
+A 1.0 m bound on *maximum* error is a materially different and far stricter
+rule. `median_m`, `p90_m`, `max_m` and `rmse_m` are **recorded but never
+gated** — inferring a bound for any of them would manufacture a policy the
+project never agreed to. Each needs its own approval against real held-out data
+before it can gate anything. Every verdict records this explicitly:
+
+```json
+"unapproved_statistic_thresholds": {
+  "median_m": null, "p90_m": null, "max_m": null, "rmse_m": null
+}
+```
+
+### The payload does not choose its own threshold
+
+`accepted_max_error_m` is **not** required and **not** honoured. If present it
+is recorded as `payload_declared_bound_ignored` and has no effect in either
+direction — it can neither buy acceptance nor block it. What counts as
+publishable is a project decision, owned by the versioned policy
+(`policy.owner: "project"`).
+
+### Sufficient observations
+
+Each camera must independently supply at least
+`HELD_OUT_MIN_OBSERVATIONS_PER_CAMERA` = 4 held-out observations. This is a
+structural minimum rather than a tuned quality threshold: a planar homography
+has 8 degrees of freedom and is determined by 4 point correspondences, so fewer
+cannot constrain it. Each camera has its own homography, so validating one says
+nothing about the other.
+
+### Field geometry provenance
+
+The plausibility bound is auditable rather than an unexplained constant. Solve
+results and run manifests record:
+
+```json
+"calibration_field_geometry": {
+  "length_m": 37.25, "width_m": 27.75,
+  "diagonal_m": 46.450242195278165,
+  "diagonal_derivation": "hypot(length_m, width_m)"
+}
+```
+
+and the verdict records `physical_plausibility_basis`
+(`field_diagonal_m` or `generic_fallback`).
 
 ### Visual evidence
 

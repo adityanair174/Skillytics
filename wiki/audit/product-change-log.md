@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-07-26] calibration-acceptance-semantics | Mean-error acceptance policy 2.0.0 and one canonical trust verdict
+
+- change_type: `product`
+- summary: Corrects a threshold misattribution. The previous constant was named `HELD_OUT_MAX_ACCEPTED_ERROR_M` and applied `1.0m` to **maximum** error while documenting it as matching the repository's `--fail-mean-error-m 1.0` rule, which gates the **mean**. A `1.0m` maximum-error bound is a materially different and far stricter rule that was never approved. Acceptance now uses exactly one approved statistic, `mean_m`, via `HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M = 1.0` under `calibration_accuracy_policy/2.0.0`. `median_m`, `p90_m`, `max_m` and `rmse_m` are recorded but never gated, and every verdict states this explicitly via `unapproved_statistic_thresholds`. The evidence payload no longer participates in choosing its passing threshold: `accepted_max_error_m` is neither required nor honoured, and is recorded as `payload_declared_bound_ignored`. Physical plausibility remains a separate sanity bound on maximum error, derived from the real field diagonal (QF-1: `46.4502m` from 37.25 x 27.75) rather than the generic fallback. Each camera must independently supply at least four held-out observations, the structural minimum that determines a planar homography. Field geometry provenance (`length_m`, `width_m`, `diagonal_m`, `diagonal_derivation`) is recorded in solve results and run manifests. Fresh runs and team-identification reruns now build the calibration trust block from one canonical solve through `build_calibration_trust_block`, so a rerun can no longer refresh the verdict while leaving the evidence block or field geometry stale.
+- affected_areas: [[wiki/core/calibration]], [[wiki/core/outputs-and-data-contract]], [[wiki/current-state]]
+- decision_refs: none
+- evidence: [calibration_evidence.py](../../product_pipeline/src/product_pipeline/calibration_evidence.py), [calibrate_field.py](../../product_pipeline/src/product_pipeline/calibrate_field.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [rerun_team_identification.py](../../scripts/rerun_team_identification.py), [test_calibration_evidence.py](../../product_pipeline/tests/test_calibration_evidence.py), [calibration README](../../product_pipeline/calibration/README.md)
+
 ## [2026-07-26] calibration-accuracy-policy | Versioned accuracy policy, real visual evidence, and rerun trust consistency
 
 - change_type: `product`

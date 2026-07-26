@@ -155,7 +155,6 @@ def _valid_held_out() -> dict:
         "decision": "pass",
         # Must be a real, non-empty image a reviewer can actually look at.
         "evidence_artifacts": ["product_pipeline/calibration/cam0_marking_frame.png"],
-        "accepted_max_error_m": 1.0,
         "per_camera": {
             "left_camera": {"n": 12, "mean_m": 0.30, "median_m": 0.28, "p90_m": 0.45, "max_m": 0.52, "rmse_m": 0.33},
             "right_camera": {"n": 10, "mean_m": 0.35, "median_m": 0.33, "p90_m": 0.50, "max_m": 0.61, "rmse_m": 0.38},
@@ -219,7 +218,7 @@ def test_nonsensical_held_out_error_value_cannot_validate():
         (lambda b: b.__setitem__("decision", "fail"), "no_explicit_pass_decision"),
         (lambda b: b.__setitem__("evidence_artifacts", []), "visual_evidence_missing"),
         (lambda b: b["per_camera"].pop("right_camera"), "right_camera_observations_missing"),
-        (lambda b: b["per_camera"].__setitem__("left_camera", {"n": 0}), "left_camera_no_observations"),
+        (lambda b: b["per_camera"].__setitem__("left_camera", {"n": 0}), "left_camera_insufficient_observations"),
     ],
 )
 def test_each_held_out_requirement_fails_closed(mutate, expected):
@@ -242,7 +241,7 @@ def test_zero_observation_camera_cannot_validate():
     }
     validation = _validate_with(block)
     assert validation["validated"] is False
-    assert "left_camera_no_observations" in validation["held_out_rejections"]
+    assert "left_camera_insufficient_observations" in validation["held_out_rejections"]
 
 
 # --------------------------------------------------------------------------
@@ -549,15 +548,21 @@ def test_failed_attempt_is_reported_as_rejection() -> None:
 def test_absurd_error_magnitudes_cannot_validate():
     """999,999 m is a broken measurement, not a bad calibration."""
     block = _valid_held_out()
-    block["accepted_max_error_m"] = 999999.0
     for camera in block["per_camera"].values():
         camera.update(
-            {"n": 3, "mean_m": 999999.0, "median_m": 999999.0, "p90_m": 999999.0, "max_m": 999999.0, "rmse_m": 999999.0}
+            {
+                "n": 12,
+                "mean_m": 999999.0,
+                "median_m": 999999.0,
+                "p90_m": 999999.0,
+                "max_m": 999999.0,
+                "rmse_m": 999999.0,
+            }
         )
     validation = _validate_with(block)
     assert validation["validated"] is False
-    assert "accepted_error_bound_physically_implausible" in validation["held_out_rejections"]
     assert "left_camera_error_physically_implausible" in validation["held_out_rejections"]
+    assert "right_camera_error_physically_implausible" in validation["held_out_rejections"]
 
 
 def test_nonexistent_evidence_artifact_cannot_validate():
@@ -583,42 +588,6 @@ def test_non_visual_artifacts_do_not_satisfy_the_evidence_gate(artifact):
     validation = _validate_with(block)
     assert validation["validated"] is False
     assert "visual_evidence_not_a_readable_image" in validation["held_out_rejections"]
-
-
-def test_payload_cannot_widen_the_project_accuracy_policy():
-    """A 40 m error must not self-approve by declaring a 45 m bound."""
-    from product_pipeline.calibration_evidence import HELD_OUT_MAX_ACCEPTED_ERROR_M
-
-    block = _valid_held_out()
-    block["accepted_max_error_m"] = 45.0
-    for camera in block["per_camera"].values():
-        camera.update({"n": 5, "mean_m": 20.0, "median_m": 20.0, "p90_m": 30.0, "max_m": 40.0, "rmse_m": 25.0})
-    validation = _validate_with(block)
-    assert validation["validated"] is False
-    assert "accepted_error_bound_exceeds_policy" in validation["held_out_rejections"]
-    assert "left_camera_exceeds_accuracy_policy" in validation["held_out_rejections"]
-    assert HELD_OUT_MAX_ACCEPTED_ERROR_M == 1.0
-
-
-def test_error_within_plausibility_but_over_policy_is_rejected():
-    """Physical plausibility and production acceptability are separate gates."""
-    block = _valid_held_out()
-    block["accepted_max_error_m"] = 1.0
-    for camera in block["per_camera"].values():
-        camera.update({"n": 5, "mean_m": 2.0, "median_m": 2.0, "p90_m": 2.4, "max_m": 2.5, "rmse_m": 2.1})
-    validation = _validate_with(block)
-    assert validation["validated"] is False
-    # 2.5 m is a believable measurement, just not a publishable one.
-    assert "left_camera_exceeds_accuracy_policy" in validation["held_out_rejections"]
-    assert "left_camera_error_physically_implausible" not in validation["held_out_rejections"]
-
-
-def test_accuracy_policy_version_is_recorded_on_every_verdict():
-    from product_pipeline.calibration_evidence import ACCURACY_POLICY_VERSION
-
-    validation = _validate_with(_valid_held_out())
-    assert validation["accuracy_policy_version"] == ACCURACY_POLICY_VERSION
-    assert validation["max_accepted_error_m"] == 1.0
 
 
 @pytest.mark.parametrize("bad", [2.9, True, "2.9", None, "two"])
@@ -656,25 +625,13 @@ def test_solver_uses_the_real_field_diagonal_not_the_fallback(field_spec):
     from product_pipeline.calibration_evidence import evaluate_held_out_validation
 
     block = _valid_held_out()
-    block["accepted_max_error_m"] = 47.0
-    assessment = evaluate_held_out_validation(block, field_diagonal_m=diagonal)
-    assert "accepted_error_bound_physically_implausible" in assessment["rejections"]
-
-
-def test_missing_error_bound_cannot_validate():
-    block = _valid_held_out()
-    del block["accepted_max_error_m"]
-    validation = _validate_with(block)
-    assert validation["validated"] is False
-    assert "no_accepted_error_bound" in validation["held_out_rejections"]
-
-
-def test_error_exceeding_declared_bound_cannot_validate():
-    block = _valid_held_out()
-    block["accepted_max_error_m"] = 0.4
-    validation = _validate_with(block)
-    assert validation["validated"] is False
-    assert "left_camera_exceeds_accepted_bound" in validation["held_out_rejections"]
+    block["per_camera"]["left_camera"].update(
+        {"n": 12, "mean_m": 0.3, "median_m": 0.3, "p90_m": 0.4, "max_m": 47.0, "rmse_m": 0.4}
+    )
+    # 47 m clears the generic 50 m fallback but is impossible on this pitch.
+    assert evaluate_held_out_validation(block)["accepted"] is True
+    strict = evaluate_held_out_validation(block, field_diagonal_m=diagonal)
+    assert "left_camera_error_physically_implausible" in strict["rejections"]
 
 
 def test_v1_schema_can_never_yield_a_validated_verdict():
@@ -727,3 +684,107 @@ def test_unknown_provenance_residual_is_not_measurable():
     assert residual_is_measurable(residual_semantics(PROVENANCE_UNKNOWN)) is False
     assert residual_is_measurable(residual_semantics(PROVENANCE_SYNTHETIC_BRIDGE)) is False
     assert residual_is_measurable(residual_semantics(PROVENANCE_MEASURED)) is True
+
+
+# --------------------------------------------------------------------------
+# Threshold semantics: exactly one approved acceptance statistic
+# --------------------------------------------------------------------------
+
+
+def test_mean_error_is_the_only_statistic_that_gates_acceptance():
+    """The repo rule is --fail-mean-error-m, so the mean is what gates."""
+    from product_pipeline.calibration_evidence import (
+        ACCEPTANCE_STATISTIC,
+        HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M,
+    )
+
+    assert ACCEPTANCE_STATISTIC == "mean_m"
+    assert HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M == 1.0
+
+    block = _valid_held_out()
+    block["per_camera"]["left_camera"].update(
+        {"n": 12, "mean_m": 1.5, "median_m": 1.4, "p90_m": 1.8, "max_m": 2.0, "rmse_m": 1.6}
+    )
+    validation = _validate_with(block)
+    assert validation["validated"] is False
+    assert "left_camera_mean_error_exceeds_policy" in validation["held_out_rejections"]
+
+
+def test_large_max_error_does_not_gate_when_mean_is_within_policy():
+    """max/p90/rmse are recorded, never gated: no unapproved threshold."""
+    block = _valid_held_out()
+    block["per_camera"]["left_camera"].update(
+        {"n": 12, "mean_m": 0.4, "median_m": 0.3, "p90_m": 1.9, "max_m": 3.0, "rmse_m": 0.9}
+    )
+    validation = _validate_with(block)
+    # 3.0 m max would fail a 1.0 m maximum-error rule -- which is precisely the
+    # rule the project never approved.
+    assert validation["validated"] is True
+
+
+def test_payload_declared_bound_is_ignored_and_recorded():
+    """The evidence does not choose its own passing threshold."""
+    block = _valid_held_out()
+    block["accepted_max_error_m"] = 999.0
+    validation = _validate_with(block)
+    assert validation["validated"] is True, "a declared bound must neither help nor block"
+    policy = validation["accuracy_policy"]
+    assert policy["payload_declared_bound_ignored"] == 999.0
+    assert policy["owner"] == "project"
+
+
+def test_unapproved_statistics_are_explicitly_ungated():
+    validation = _validate_with(_valid_held_out())
+    unapproved = validation["accuracy_policy"]["unapproved_statistic_thresholds"]
+    assert set(unapproved) == {"median_m", "p90_m", "max_m", "rmse_m"}
+    assert all(value is None for value in unapproved.values())
+
+
+def test_both_cameras_need_sufficient_independent_observations():
+    from product_pipeline.calibration_evidence import HELD_OUT_MIN_OBSERVATIONS_PER_CAMERA
+
+    # 4 = the minimum that determines a planar homography.
+    assert HELD_OUT_MIN_OBSERVATIONS_PER_CAMERA == 4
+    for camera_key in ("left_camera", "right_camera"):
+        block = _valid_held_out()
+        block["per_camera"][camera_key]["n"] = 3
+        validation = _validate_with(block)
+        assert validation["validated"] is False
+        assert f"{camera_key}_insufficient_observations" in validation["held_out_rejections"]
+
+
+def test_policy_is_recorded_even_when_no_validation_was_attempted():
+    """An artifact must state what acceptance requires, not just the verdict."""
+    validation = build_accuracy_validation(parse_calibration_evidence({}))
+    policy = validation["accuracy_policy"]
+    assert policy["version"].startswith("calibration_accuracy_policy/")
+    assert policy["acceptance_statistic"] == "mean_m"
+    assert policy["max_accepted_mean_error_m"] == 1.0
+
+
+def test_plausibility_is_separate_from_acceptance():
+    """Implausible values are rejected as broken, not as inaccurate."""
+    block = _valid_held_out()
+    block["per_camera"]["left_camera"].update(
+        {"n": 12, "mean_m": 0.3, "median_m": 0.3, "p90_m": 0.4, "max_m": 999999.0, "rmse_m": 0.4}
+    )
+    validation = _validate_with(block)
+    assert validation["validated"] is False
+    assert "left_camera_error_physically_implausible" in validation["held_out_rejections"]
+    assert "left_camera_mean_error_exceeds_policy" not in validation["held_out_rejections"]
+
+
+def test_field_geometry_provenance_records_qf1_dimensions(field_spec):
+    """The plausibility bound must be traceable to the real pitch."""
+    payload = load_calibration_points_payload(QF1_YAML)
+    result = solve_field_calibration_payload(payload, field_spec)
+
+    geometry = result["quality"]["field_geometry"]
+    assert geometry["length_m"] == pytest.approx(37.25)
+    assert geometry["width_m"] == pytest.approx(27.75)
+    assert geometry["diagonal_m"] == pytest.approx(46.45, abs=0.01)
+    assert geometry["diagonal_derivation"] == "hypot(length_m, width_m)"
+
+    policy = result["quality"]["accuracy_validation"]["accuracy_policy"]
+    assert policy["physical_plausibility_basis"] == "field_diagonal_m"
+    assert policy["physical_plausibility_ceiling_m"] == pytest.approx(geometry["diagonal_m"])

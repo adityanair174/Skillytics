@@ -55,14 +55,30 @@ _HELD_OUT_MIN_SCHEMA_VERSION = 2
 # cannot supply the real field diagonal.
 HELD_OUT_MAX_PLAUSIBLE_ERROR_M = 50.0
 
-# The production ceiling asks "is this good enough to publish?". It is a
-# project decision, not a payload's to make, so a block cannot widen it by
-# declaring a generous bound of its own. The value matches the repository's
-# existing calibration audit rule (scripts/calibration_audit.py
-# --fail-mean-error-m, and CALIBRATION_AUDIT_WORKFLOW.md "> 1.0m: fail").
-# Versioned so a change to what counts as acceptable is visible in artifacts.
-ACCURACY_POLICY_VERSION = "calibration_accuracy_policy/1.0.0"
-HELD_OUT_MAX_ACCEPTED_ERROR_M = 1.0
+# The production question -- "is this good enough to publish?" -- is answered
+# by exactly ONE approved statistic: mean error.
+#
+# The repository's existing rule gates the mean (scripts/calibration_audit.py
+# `--fail-mean-error-m 1.0`, applied at line ~676 as `mean_error > threshold`;
+# CALIBRATION_AUDIT_WORKFLOW.md "> 1.0m: fail"). A 1.0 m bound on maximum error
+# is a materially different and far stricter rule that nobody approved, so the
+# threshold is applied to the mean and to nothing else.
+#
+# median, p90, max and RMSE are RECORDED, never gated. Inferring a bound for
+# them would manufacture a policy the project never agreed to; each needs its
+# own approval against real held-out data before it can gate anything.
+ACCURACY_POLICY_VERSION = "calibration_accuracy_policy/2.0.0"
+ACCEPTANCE_STATISTIC = "mean_m"
+HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M = 1.0
+
+# A planar homography has 8 degrees of freedom and is determined by 4 point
+# correspondences. Validating one against fewer than 4 independent held-out
+# points cannot constrain it, so this is a structural minimum rather than a
+# tuned quality threshold. Applied per camera: each has its own homography.
+HELD_OUT_MIN_OBSERVATIONS_PER_CAMERA = 4
+
+# Statistics the policy deliberately leaves ungated.
+UNAPPROVED_ACCEPTANCE_STATISTICS = ("median_m", "p90_m", "max_m", "rmse_m")
 
 PROVENANCE_MEASURED = "measured"
 PROVENANCE_SYNTHETIC_BRIDGE = "synthetic_bridge"
@@ -448,9 +464,31 @@ def evaluate_held_out_validation(
     # A block that never claimed availability is not a failed attempt; it is
     # the absence of one. Reporting rejections for it would imply evidence was
     # offered and refused.
+    plausibility_ceiling = float(field_diagonal_m) if field_diagonal_m else HELD_OUT_MAX_PLAUSIBLE_ERROR_M
+
+    def _policy(declared_bound: Any = None) -> Dict[str, Any]:
+        return {
+            "version": ACCURACY_POLICY_VERSION,
+            "owner": "project",
+            "acceptance_statistic": ACCEPTANCE_STATISTIC,
+            "max_accepted_mean_error_m": HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M,
+            "source": (
+                "scripts/calibration_audit.py --fail-mean-error-m; "
+                "product_pipeline/calibration/CALIBRATION_AUDIT_WORKFLOW.md"
+            ),
+            "min_observations_per_camera": HELD_OUT_MIN_OBSERVATIONS_PER_CAMERA,
+            # Recorded so artifacts state plainly that these are ungated.
+            "unapproved_statistic_thresholds": dict.fromkeys(UNAPPROVED_ACCEPTANCE_STATISTICS),
+            "physical_plausibility_ceiling_m": plausibility_ceiling,
+            "physical_plausibility_basis": ("field_diagonal_m" if field_diagonal_m else "generic_fallback"),
+            "payload_declared_bound_ignored": declared_bound,
+        }
+
     attempted = str(held_out.get("status", HELD_OUT_UNAVAILABLE)) == HELD_OUT_AVAILABLE
     if not attempted:
-        return {"accepted": False, "attempted": False, "rejections": []}
+        # The policy that WOULD have applied is still recorded, so an artifact
+        # shows what acceptance requires even when nothing was submitted.
+        return {"accepted": False, "attempted": False, "rejections": [], "policy": _policy()}
 
     # A v1 block predates every requirement below and cannot express them, so
     # it can never be accepted -- only re-issued under the current schema.
@@ -476,32 +514,10 @@ def evaluate_held_out_validation(
         # A path nobody can look at is a citation, not evidence.
         rejections.append("visual_evidence_not_a_readable_image")
 
-    # The bound the reviewer judged against must be recorded with the verdict,
-    # otherwise "pass" means only that somebody typed the word.
-    bound_raw = held_out.get("accepted_max_error_m")
-    bound: float | None = None
-    if bound_raw is None:
-        rejections.append("no_accepted_error_bound")
-    else:
-        try:
-            bound = float(bound_raw)
-        except (TypeError, ValueError):
-            bound = None
-        if bound is None or not math.isfinite(bound) or bound <= 0.0:
-            rejections.append("accepted_error_bound_invalid")
-            bound = None
-
-    plausibility_ceiling = float(field_diagonal_m) if field_diagonal_m else HELD_OUT_MAX_PLAUSIBLE_ERROR_M
-    if bound is not None and bound > plausibility_ceiling:
-        # Declaring a huge bound must not buy acceptance of a huge error.
-        rejections.append("accepted_error_bound_physically_implausible")
-    if bound is not None and bound > HELD_OUT_MAX_ACCEPTED_ERROR_M:
-        # The payload may declare a stricter bound than policy, never a looser
-        # one: acceptable accuracy is the project's decision, not the data's.
-        rejections.append("accepted_error_bound_exceeds_policy")
-    # Effective ceiling is the tightest of policy, plausibility, and the
-    # payload's own declaration.
-    ceiling = min(plausibility_ceiling, HELD_OUT_MAX_ACCEPTED_ERROR_M)
+    # The payload does not choose its own passing threshold. A declared bound
+    # is recorded as operator intent and explicitly ignored for acceptance:
+    # what counts as publishable is the project's decision, not the data's.
+    declared_bound = held_out.get("accepted_max_error_m")
 
     per_camera = held_out.get("per_camera")
     if not isinstance(per_camera, Mapping):
@@ -519,23 +535,28 @@ def evaluate_held_out_validation(
             except CalibrationEvidenceError:
                 rejections.append(f"{camera_key}_statistics_invalid")
                 continue
-            if int(camera.get("n") or 0) < 1:
-                rejections.append(f"{camera_key}_no_observations")
+            if int(camera.get("n") or 0) < HELD_OUT_MIN_OBSERVATIONS_PER_CAMERA:
+                rejections.append(f"{camera_key}_insufficient_observations")
                 continue
+
+            # Physical plausibility: "is this a measurement at all?". Applied
+            # to the maximum because that is where a broken value shows up.
+            # This is a sanity bound, NOT an accuracy threshold.
             observed_max = camera.get("max_m")
-            observed_max = float(observed_max) if observed_max is not None else None
-            if observed_max is not None:
-                if observed_max > plausibility_ceiling:
-                    rejections.append(f"{camera_key}_error_physically_implausible")
-                elif observed_max > ceiling:
-                    rejections.append(f"{camera_key}_exceeds_accuracy_policy")
-                elif bound is not None and observed_max > bound:
-                    rejections.append(f"{camera_key}_exceeds_accepted_bound")
+            if observed_max is not None and float(observed_max) > plausibility_ceiling:
+                rejections.append(f"{camera_key}_error_physically_implausible")
+                continue
+
+            # Production acceptance: the one approved statistic.
+            observed_mean = camera.get(ACCEPTANCE_STATISTIC)
+            if observed_mean is None or float(observed_mean) > HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M:
+                rejections.append(f"{camera_key}_mean_error_exceeds_policy")
 
     return {
         "accepted": not rejections,
         "attempted": True,
         "rejections": sorted(dict.fromkeys(rejections)),
+        "policy": _policy(declared_bound),
     }
 
 
@@ -609,7 +630,9 @@ def build_accuracy_validation(
         "status": status,
         "reason": reason,
         "accuracy_policy_version": ACCURACY_POLICY_VERSION,
-        "max_accepted_error_m": HELD_OUT_MAX_ACCEPTED_ERROR_M,
+        "acceptance_statistic": ACCEPTANCE_STATISTIC,
+        "max_accepted_mean_error_m": HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M,
+        "accuracy_policy": held_out_assessment.get("policy"),
         "correspondence_provenance": provenance,
         "residual_semantics": residual_semantics(provenance),
         "held_out_validation": dict(held_out),

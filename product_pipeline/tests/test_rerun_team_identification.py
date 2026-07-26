@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from product_pipeline.io_models import FieldSpec
 
 from scripts.rerun_team_identification import (
@@ -84,20 +85,39 @@ def test_team_rerun_reevaluates_evidence_instead_of_copying_manifest() -> None:
     # The manifest asserts it was validated; the real QF-1 evidence is bridged
     # and unvalidated. Re-evaluation must follow the evidence, not the claim.
     manifest = {
-        "inputs": {"calibration_points": "product_pipeline/calibration/calibration_qf1_fisheye.yaml"},
+        "inputs": {
+            "calibration_points": "product_pipeline/calibration/calibration_qf1_fisheye.yaml",
+            "field_spec": "product_pipeline/calibration/field_37_25x27_75.yaml",
+        },
         "distance_quality": {"calibration_accuracy_validation": {"status": "held_out_validated", "validated": True}},
     }
-    verdict = _reevaluate_calibration_validation(manifest)
+    trust = _reevaluate_calibration_validation(manifest)
+    verdict = trust["calibration_accuracy_validation"]
     assert verdict["validated"] is False
     assert verdict["status"] != "held_out_validated"
+
+    # The whole trust block is refreshed together: a stale evidence block or
+    # field geometry would contradict a freshly derived verdict.
+    assert trust["calibration_evidence"]["correspondence_provenance"] == "synthetic_bridge"
+    assert trust["calibration_field_geometry"]["diagonal_m"] == pytest.approx(46.45, abs=0.01)
+    assert trust["calibration_gate_semantics"] == "bridge_consistency"
 
 
 def test_team_rerun_does_not_invent_validation_when_source_missing() -> None:
     from scripts.rerun_team_identification import _reevaluate_calibration_validation
 
-    assert _reevaluate_calibration_validation({})["validated"] is False
-    assert _reevaluate_calibration_validation({})["status"] == "unvalidated"
-    missing = _reevaluate_calibration_validation({"inputs": {"calibration_points": "/nonexistent/does_not_exist.yaml"}})
+    empty = _reevaluate_calibration_validation({})["calibration_accuracy_validation"]
+    assert empty["validated"] is False
+    assert empty["status"] == "unvalidated"
+
+    missing = _reevaluate_calibration_validation(
+        {
+            "inputs": {
+                "calibration_points": "/nonexistent/does_not_exist.yaml",
+                "field_spec": "product_pipeline/calibration/field_37_25x27_75.yaml",
+            }
+        }
+    )["calibration_accuracy_validation"]
     assert missing["validated"] is False
     assert missing["status"] == "unvalidated"
 
@@ -107,9 +127,14 @@ def test_team_rerun_resolves_relative_paths_against_the_repo_not_cwd(tmp_path, m
     from scripts.rerun_team_identification import _reevaluate_calibration_validation
 
     monkeypatch.chdir(tmp_path)
-    verdict = _reevaluate_calibration_validation(
-        {"inputs": {"calibration_points": "product_pipeline/calibration/calibration_qf1_fisheye.yaml"}}
+    trust = _reevaluate_calibration_validation(
+        {
+            "inputs": {
+                "calibration_points": "product_pipeline/calibration/calibration_qf1_fisheye.yaml",
+                "field_spec": "product_pipeline/calibration/field_37_25x27_75.yaml",
+            }
+        }
     )
     # Resolvable from an unrelated CWD, so it reports QF-1's real status
     # instead of collapsing to "could not read".
-    assert verdict["status"] == "in_sample_only"
+    assert trust["calibration_accuracy_validation"]["status"] == "in_sample_only"

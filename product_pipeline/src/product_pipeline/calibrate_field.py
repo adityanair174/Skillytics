@@ -272,10 +272,17 @@ def solve_field_calibration_payload(points_payload: Dict[str, Any], field_spec: 
     evidence = parse_calibration_evidence(points_payload)
     # Physical plausibility is bounded by the real pitch, not a generic
     # fallback: an error cannot exceed the diagonal of the field being solved.
-    accuracy_validation = build_accuracy_validation(
-        evidence,
-        field_diagonal_m=float(math.hypot(field_spec.length_m, field_spec.width_m)),
-    )
+    field_diagonal_m = float(math.hypot(field_spec.length_m, field_spec.width_m))
+    accuracy_validation = build_accuracy_validation(evidence, field_diagonal_m=field_diagonal_m)
+    # Provenance for the plausibility bound: which pitch it was derived from
+    # and what that derivation produced, so the number is auditable rather
+    # than an unexplained constant in the verdict.
+    field_geometry = {
+        "length_m": float(field_spec.length_m),
+        "width_m": float(field_spec.width_m),
+        "diagonal_m": field_diagonal_m,
+        "diagonal_derivation": "hypot(length_m, width_m)",
+    }
     is_bridged = evidence["correspondence_provenance"] == PROVENANCE_SYNTHETIC_BRIDGE
 
     left_img, left_field, left_meta = _validate_points("left_camera", points_payload)
@@ -352,6 +359,7 @@ def solve_field_calibration_payload(points_payload: Dict[str, Any], field_spec: 
             "residual_semantics": semantics,
             "accuracy_validation": accuracy_validation,
             "evidence": evidence,
+            "field_geometry": field_geometry,
         },
         "left_camera": _camera_result(
             left_h, left_rmse, left_inliers, left_inlier_ratio, left_field, left_meta, left_fit
@@ -359,6 +367,23 @@ def solve_field_calibration_payload(points_payload: Dict[str, Any], field_spec: 
         "right_camera": _camera_result(
             right_h, right_rmse, right_inliers, right_inlier_ratio, right_field, right_meta, right_fit
         ),
+    }
+
+
+def build_calibration_trust_block(quality: Dict[str, Any]) -> Dict[str, Any]:
+    """The canonical calibration trust fields for a run manifest.
+
+    Every writer of ``distance_quality`` -- fresh runs and reruns alike -- must
+    build these four fields from one solve. Updating the verdict while leaving
+    the evidence or field geometry behind would let a manifest contradict
+    itself after a calibration source changed.
+    """
+    accuracy_validation = dict(quality.get("accuracy_validation") or {})
+    return {
+        "calibration_gate_semantics": str(quality.get("residual_semantics") or "unknown"),
+        "calibration_accuracy_validation": accuracy_validation,
+        "calibration_evidence": dict(quality.get("evidence") or {}),
+        "calibration_field_geometry": dict(quality.get("field_geometry") or {}),
     }
 
 

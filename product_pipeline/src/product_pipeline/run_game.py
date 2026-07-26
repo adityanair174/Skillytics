@@ -24,7 +24,12 @@ from .ball_tracking import (
     prepare_ball_timeline_for_display,
     run_ball_tracking_single_camera,
 )
-from .calibrate_field import load_calibration_points_payload, load_field_spec, solve_field_calibration
+from .calibrate_field import (
+    build_calibration_trust_block,
+    load_calibration_points_payload,
+    load_field_spec,
+    solve_field_calibration,
+)
 from .calibration_guidance import validate_candidate_calibration_points
 from .detect_track import VideoDetectorTracker
 from .distance_metrics import compute_player_metrics_with_quality
@@ -814,8 +819,6 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         )
     calibration_quality = dict(calibration.get("quality") or {})
     calibration_accuracy_validation = dict(calibration_quality.get("accuracy_validation") or {})
-    calibration_evidence = dict(calibration_quality.get("evidence") or {})
-    calibration_residual_semantics = str(calibration_quality.get("residual_semantics") or "unknown")
     # Only surface the bridged residual under its honest name when the
     # correspondences really were synthetic; native calibrations must not grow
     # a key that implies they were bridged.
@@ -1430,9 +1433,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             # consistency, so this flag is not an accuracy claim -- read
             # calibration_accuracy_validation for that.
             "calibration_gate_passed": True,
-            "calibration_gate_semantics": calibration_residual_semantics,
-            "calibration_accuracy_validation": calibration_accuracy_validation,
-            "calibration_evidence": calibration_evidence,
+            **build_calibration_trust_block(calibration_quality),
             "left_rmse_m": left_rmse,
             "right_rmse_m": right_rmse,
             "rmse_threshold_m": rmse_threshold,
