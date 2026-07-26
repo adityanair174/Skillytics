@@ -97,6 +97,18 @@ def _resolve_ball_display_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _carry_forward_calibration_validation(manifest: dict) -> tuple[bool, str]:
+    """Preserve a run's calibration accuracy verdict across a team-ID rerun.
+
+    Rerunning team identification changes which identities are scored, not the
+    calibration those identities are projected through. Recomputing readiness
+    with the defaults would silently downgrade an already-validated run to
+    unvalidated, so the prior verdict is carried forward verbatim.
+    """
+    accuracy = (manifest.get("distance_quality") or {}).get("calibration_accuracy_validation") or {}
+    return accuracy.get("validated") is True, str(accuracy.get("status", "unvalidated"))
+
+
 def _load_or_prepare_ball_display_timeline(
     *,
     run_dir: Path,
@@ -284,8 +296,13 @@ def main(argv: List[str] | None = None) -> int:
     product_identity_ids = [
         int(gid) for gid, role in (result.get("team_map") or {}).items() if role in ("team_a", "team_b")
     ] or None
+    carried_validated, carried_status = _carry_forward_calibration_validation(manifest)
     production_readiness = compute_production_readiness(
-        render_field_map_timeline, fps=fps, identity_filter=product_identity_ids
+        render_field_map_timeline,
+        fps=fps,
+        identity_filter=product_identity_ids,
+        calibration_validated=carried_validated,
+        calibration_validation_status=carried_status,
     )
     production_readiness["identity_filter"] = (
         "team_players" if product_identity_ids else "all_sustained_identities"

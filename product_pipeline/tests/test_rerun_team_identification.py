@@ -75,3 +75,22 @@ def test_rerun_team_derives_safe_display_when_old_bundle_has_only_raw(
     assert stats["rejected_prediction_frames"] == 1
     assert _resolve_ball_display_settings({})["trail_frames"] == 15
     assert _resolve_ball_display_settings({})["max_speed_mps"] == 35.0
+
+
+def test_team_rerun_preserves_validated_calibration() -> None:
+    """A team-ID rerun must not silently erase an accuracy verdict."""
+    from scripts.rerun_team_identification import _carry_forward_calibration_validation
+
+    manifest = {
+        "distance_quality": {"calibration_accuracy_validation": {"status": "held_out_validated", "validated": True}}
+    }
+    assert _carry_forward_calibration_validation(manifest) == (True, "held_out_validated")
+
+
+def test_team_rerun_does_not_invent_validation_when_absent() -> None:
+    from scripts.rerun_team_identification import _carry_forward_calibration_validation
+
+    assert _carry_forward_calibration_validation({}) == (False, "unvalidated")
+    assert _carry_forward_calibration_validation(
+        {"distance_quality": {"calibration_accuracy_validation": {"status": "in_sample_only", "validated": False}}}
+    ) == (False, "in_sample_only")

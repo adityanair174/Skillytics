@@ -14,8 +14,12 @@ from .distance_metrics import (
 )
 
 REPORT_VERSION = "post_game_report_v2"
-SCHEMA_VERSION = "post_game_report/0.3.0"
-GATE_POLICY_VERSION = "post_game_report_gates/0.3.0"
+# 0.4.0: metre-denominated metrics (movement, distance, work rate, speed,
+# efforts, touches, possession, passing) now additionally require validated
+# calibration accuracy. Consumers pinned to 0.3.0 semantics will see metrics
+# withheld under calibration_accuracy_unvalidated that 0.3.0 published.
+SCHEMA_VERSION = "post_game_report/0.4.0"
+GATE_POLICY_VERSION = "post_game_report_gates/0.4.0"
 INSIGHT_POLICY_VERSION = "post_game_report_insights/0.1.0"
 COMPETITIVE_TEAM_IDS = {"team_a", "team_b"}
 MIN_PUBLISH_EXACT_PROJECTION_PCT = 80.0
@@ -426,7 +430,10 @@ def _metric_eligibility(
         label_coverage = _touch_label_coverage_pct(game_analytics)
         possession_coverage = _possession_ball_coverage_pct(game_analytics)
 
-        common_reasons: list[str] = []
+        # Touches, and therefore possession and passing, are decided by
+        # ball-to-player proximity in metres. That distance comes from the same
+        # homography, so unvalidated calibration withholds them too.
+        common_reasons: list[str] = _calibration_reasons()
         if low_confidence is True:
             common_reasons.append("analytics_low_confidence")
         elif low_confidence is not False:

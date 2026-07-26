@@ -30,6 +30,7 @@ correspondence would invent information that was never measured.
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, Iterable, List, Mapping, Sequence
 
 import numpy as np
@@ -48,14 +49,82 @@ _VALID_HELD_OUT = frozenset({HELD_OUT_UNAVAILABLE, HELD_OUT_AVAILABLE})
 
 # Accuracy validation states, ordered weakest to strongest.
 ACCURACY_UNVALIDATED = "unvalidated"
+# Residual evidence exists but its provenance was never declared, so nothing
+# establishes whether it is a bridged, in-sample, or held-out population. It is
+# strictly weaker than in_sample_only, which at least knows what it measured.
+ACCURACY_UNVERIFIED_RESIDUAL = "unverified_residual"
 ACCURACY_IN_SAMPLE_ONLY = "in_sample_only"
 ACCURACY_HELD_OUT_VALIDATED = "held_out_validated"
+
+HELD_OUT_DECISION_PASS = "pass"
 
 _CAMERA_KEYS = ("left_camera", "right_camera")
 
 
 class CalibrationEvidenceError(ValueError):
     """Raised when a calibration payload declares malformed evidence."""
+
+
+def _clean_residuals(values: Sequence[float], label: str) -> List[float]:
+    """Reject residual populations that cannot describe a physical error.
+
+    A negative distance, a NaN, or an infinity is not a small error -- it is a
+    broken measurement. Summarizing one would emit a confident-looking number
+    built from nothing, which is the exact failure mode this module exists to
+    prevent.
+    """
+    cleaned: List[float] = []
+    for index, raw in enumerate(values):
+        try:
+            value = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise CalibrationEvidenceError(f"{label}[{index}] is not numeric: {raw!r}") from exc
+        if not math.isfinite(value):
+            raise CalibrationEvidenceError(f"{label}[{index}] must be finite; got {value!r}")
+        if value < 0.0:
+            raise CalibrationEvidenceError(f"{label}[{index}] must be non-negative; got {value!r}")
+        cleaned.append(value)
+    return cleaned
+
+
+def _validate_residual_stats(stats: Mapping[str, Any], label: str) -> None:
+    """Check a persisted residual summary for internal consistency."""
+    count = stats.get("n")
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        raise CalibrationEvidenceError(f"{label}.n must be a non-negative integer; got {count!r}")
+
+    keys = ("mean_m", "median_m", "p90_m", "max_m", "rmse_m")
+    if count == 0:
+        # An empty population must report null, never zero: zero reads as a
+        # perfect measurement rather than an absent one.
+        for key in keys:
+            if stats.get(key) is not None:
+                raise CalibrationEvidenceError(f"{label}.{key} must be null when n == 0; got {stats.get(key)!r}")
+        return
+
+    values: Dict[str, float] = {}
+    for key in keys:
+        raw = stats.get(key)
+        if raw is None:
+            raise CalibrationEvidenceError(f"{label}.{key} must be present when n > 0")
+        try:
+            value = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise CalibrationEvidenceError(f"{label}.{key} is not numeric: {raw!r}") from exc
+        if not math.isfinite(value) or value < 0.0:
+            raise CalibrationEvidenceError(f"{label}.{key} must be finite and non-negative; got {value!r}")
+        values[key] = value
+
+    # Ordering that any real distribution must satisfy. Violations mean the
+    # statistics were assembled from different populations or hand-edited.
+    if values["max_m"] + 1e-9 < values["p90_m"]:
+        raise CalibrationEvidenceError(f"{label}: max_m ({values['max_m']}) < p90_m ({values['p90_m']})")
+    if values["max_m"] + 1e-9 < values["median_m"]:
+        raise CalibrationEvidenceError(f"{label}: max_m ({values['max_m']}) < median_m ({values['median_m']})")
+    if values["max_m"] + 1e-9 < values["mean_m"]:
+        raise CalibrationEvidenceError(f"{label}: max_m ({values['max_m']}) < mean_m ({values['mean_m']})")
+    if values["rmse_m"] + 1e-9 < values["mean_m"]:
+        raise CalibrationEvidenceError(f"{label}: rmse_m ({values['rmse_m']}) < mean_m ({values['mean_m']})")
 
 
 def _residual_stats(values: Sequence[float]) -> Dict[str, Any]:
@@ -82,7 +151,7 @@ def _residual_stats(values: Sequence[float]) -> Dict[str, Any]:
 
 def summarize_point_residuals(errors_m: Iterable[float]) -> Dict[str, Any]:
     """Summarize full 2D point correspondence residuals (euclidean, metres)."""
-    return _residual_stats([float(value) for value in errors_m])
+    return _residual_stats(_clean_residuals(list(errors_m), "point_residual_m"))
 
 
 def summarize_line_deviations(deviations_m: Iterable[float]) -> Dict[str, Any]:
@@ -91,8 +160,20 @@ def summarize_line_deviations(deviations_m: Iterable[float]) -> Dict[str, Any]:
     A line click constrains one field coordinate. The deviation is the absolute
     error on that constrained axis only; the free axis is unmeasured and must
     not contribute to the statistic.
+
+    Deviations may arrive signed; magnitudes are taken here so the finiteness
+    and non-negativity checks run on the values actually summarized.
     """
-    return _residual_stats([abs(float(value)) for value in deviations_m])
+    magnitudes: List[float] = []
+    for index, raw in enumerate(deviations_m):
+        try:
+            value = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise CalibrationEvidenceError(f"line_deviation_m[{index}] is not numeric: {raw!r}") from exc
+        if not math.isfinite(value):
+            raise CalibrationEvidenceError(f"line_deviation_m[{index}] must be finite; got {value!r}")
+        magnitudes.append(abs(value))
+    return _residual_stats(_clean_residuals(magnitudes, "line_deviation_m"))
 
 
 def build_in_sample_fit(
@@ -215,6 +296,31 @@ def parse_calibration_evidence(points_payload: Mapping[str, Any]) -> Dict[str, A
     in_sample = raw.get("in_sample_fit")
     if in_sample is not None and not isinstance(in_sample, Mapping):
         raise CalibrationEvidenceError(f"{EVIDENCE_KEY}.in_sample_fit must be a mapping when present")
+    if isinstance(in_sample, Mapping):
+        for camera_key in _CAMERA_KEYS:
+            camera = in_sample.get(camera_key)
+            if camera is None:
+                continue
+            if not isinstance(camera, Mapping):
+                raise CalibrationEvidenceError(f"{EVIDENCE_KEY}.in_sample_fit.{camera_key} must be a mapping")
+            for stat_key, count_key in (
+                ("point_residual_m", "full_point_count"),
+                ("line_deviation_m", "line_observation_count"),
+            ):
+                stats = camera.get(stat_key)
+                if stats is None:
+                    continue
+                if not isinstance(stats, Mapping):
+                    raise CalibrationEvidenceError(
+                        f"{EVIDENCE_KEY}.in_sample_fit.{camera_key}.{stat_key} must be a mapping"
+                    )
+                label = f"{EVIDENCE_KEY}.in_sample_fit.{camera_key}.{stat_key}"
+                _validate_residual_stats(stats, label)
+                declared = camera.get(count_key)
+                if declared is not None and int(declared) != int(stats.get("n") or 0):
+                    raise CalibrationEvidenceError(
+                        f"{label}.n ({stats.get('n')!r}) disagrees with {count_key} ({declared!r})"
+                    )
     if provenance == PROVENANCE_SYNTHETIC_BRIDGE and in_sample is None:
         raise CalibrationEvidenceError(
             f"{EVIDENCE_KEY}: bridged calibrations must carry in_sample_fit evidence; "
@@ -235,6 +341,65 @@ def parse_calibration_evidence(points_payload: Mapping[str, Any]) -> Dict[str, A
     }
 
 
+def evaluate_held_out_validation(held_out: Mapping[str, Any]) -> Dict[str, Any]:
+    """Decide whether a held-out block actually earns a validation claim.
+
+    Fails closed. Declaring ``status: available`` is a statement of intent, not
+    evidence, so every requirement below must be met independently. A block
+    that satisfies none of them is rejected with the specific reasons, which
+    are surfaced to the operator rather than collapsed into a bare False.
+    """
+    rejections: List[str] = []
+
+    # A block that never claimed availability is not a failed attempt; it is
+    # the absence of one. Reporting rejections for it would imply evidence was
+    # offered and refused.
+    attempted = str(held_out.get("status", HELD_OUT_UNAVAILABLE)) == HELD_OUT_AVAILABLE
+    if not attempted:
+        return {"accepted": False, "attempted": False, "rejections": []}
+
+    # Held-out means withheld from the solve. Evidence drawn from the same
+    # observations that fit the homography is in-sample by definition.
+    if held_out.get("independent_of_solve") is not True:
+        rejections.append("independence_not_asserted")
+
+    # A human must have looked at the comparison and decided it passed;
+    # producing numbers is not the same as accepting them.
+    if str(held_out.get("decision", "")).strip().lower() != HELD_OUT_DECISION_PASS:
+        rejections.append("no_explicit_pass_decision")
+
+    artifacts = held_out.get("evidence_artifacts")
+    if not isinstance(artifacts, Sequence) or isinstance(artifacts, (str, bytes)) or not artifacts:
+        rejections.append("visual_evidence_missing")
+    elif not all(isinstance(item, str) and item.strip() for item in artifacts):
+        rejections.append("visual_evidence_malformed")
+
+    per_camera = held_out.get("per_camera")
+    if not isinstance(per_camera, Mapping):
+        rejections.append("per_camera_observations_missing")
+    else:
+        for camera_key in _CAMERA_KEYS:
+            camera = per_camera.get(camera_key)
+            if not isinstance(camera, Mapping):
+                # Both cameras project into the same field frame; validating
+                # one says nothing about the other.
+                rejections.append(f"{camera_key}_observations_missing")
+                continue
+            try:
+                _validate_residual_stats(camera, f"held_out_validation.per_camera.{camera_key}")
+            except CalibrationEvidenceError:
+                rejections.append(f"{camera_key}_statistics_invalid")
+                continue
+            if int(camera.get("n") or 0) < 1:
+                rejections.append(f"{camera_key}_no_observations")
+
+    return {
+        "accepted": not rejections,
+        "attempted": True,
+        "rejections": sorted(dict.fromkeys(rejections)),
+    }
+
+
 def residual_semantics(correspondence_provenance: str) -> str:
     """Name what a solve-time residual against the stored points actually means."""
     if correspondence_provenance == PROVENANCE_SYNTHETIC_BRIDGE:
@@ -251,26 +416,35 @@ def build_accuracy_validation(evidence: Mapping[str, Any]) -> Dict[str, Any]:
     """
     provenance = str(evidence.get("correspondence_provenance", PROVENANCE_UNKNOWN))
     held_out = evidence.get("held_out_validation") or {}
-    held_out_status = str(held_out.get("status", HELD_OUT_UNAVAILABLE))
     in_sample = evidence.get("in_sample_fit")
+    held_out_assessment = evaluate_held_out_validation(held_out)
 
-    if held_out_status == HELD_OUT_AVAILABLE:
+    if held_out_assessment["accepted"]:
         status = ACCURACY_HELD_OUT_VALIDATED
-        reason = "Held-out validation evidence is present for this calibration."
-    elif in_sample is not None:
+        reason = "Held-out validation evidence was supplied and accepted for this calibration."
+    elif in_sample is None:
+        status = ACCURACY_UNVALIDATED
+        reason = (
+            "No residual evidence and no accepted held-out validation. The "
+            "stored residual describes the solve, not the calibration."
+        )
+    elif provenance == PROVENANCE_UNKNOWN:
+        # Residuals exist, but nothing declares what population produced them.
+        # Calling this in-sample would assert a fact no artifact establishes.
+        status = ACCURACY_UNVERIFIED_RESIDUAL
+        reason = (
+            "Residual evidence exists but its correspondence provenance is "
+            "undeclared, so it cannot be attributed to a bridged, in-sample, "
+            "or held-out population."
+        )
+    else:
         status = ACCURACY_IN_SAMPLE_ONLY
         reason = (
             "Only in-sample residuals exist. In-sample fit is optimistically "
             "biased and cannot establish predictive accuracy."
         )
-    else:
-        status = ACCURACY_UNVALIDATED
-        reason = (
-            "No in-sample residual evidence and no held-out validation. The "
-            "stored residual describes the solve, not the calibration."
-        )
 
-    return {
+    result = {
         "status": status,
         "reason": reason,
         "correspondence_provenance": provenance,
@@ -278,6 +452,11 @@ def build_accuracy_validation(evidence: Mapping[str, Any]) -> Dict[str, Any]:
         "held_out_validation": dict(held_out),
         "validated": status == ACCURACY_HELD_OUT_VALIDATED,
     }
+    if held_out_assessment["rejections"]:
+        # Name what was missing so a rejected validation attempt is debuggable
+        # rather than silently indistinguishable from never having tried.
+        result["held_out_rejections"] = held_out_assessment["rejections"]
+    return result
 
 
 def build_evidence_warnings(accuracy_validation: Mapping[str, Any]) -> List[str]:
@@ -289,6 +468,10 @@ def build_evidence_warnings(accuracy_validation: Mapping[str, Any]) -> List[str]
         warnings.append("bridged_correspondences_residual_not_accuracy")
     elif provenance == PROVENANCE_UNKNOWN:
         warnings.append("correspondence_provenance_undeclared")
+    if status == ACCURACY_UNVERIFIED_RESIDUAL:
+        warnings.append("residual_population_unverified")
     if status != ACCURACY_HELD_OUT_VALIDATED:
         warnings.append("calibration_accuracy_unvalidated")
+    if accuracy_validation.get("held_out_rejections"):
+        warnings.append("held_out_validation_rejected")
     return warnings

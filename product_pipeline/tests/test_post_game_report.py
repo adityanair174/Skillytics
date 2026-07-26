@@ -764,3 +764,71 @@ def test_missing_calibration_accuracy_block_defaults_to_unvalidated() -> None:
     metrics = report["players"][0]["metrics"]
     assert metrics["distance"]["status"] == "withheld"
     assert "calibration_accuracy_unvalidated" in metrics["distance"]["reason_codes"]
+
+
+def test_unvalidated_calibration_withholds_touches_possession_and_passing() -> None:
+    """Touch detection is a proximity test in metres, so it inherits the gate."""
+    manifest = _metric_manifest(
+        {
+            "calibration_gate_passed": True,
+            "calibration_accuracy_validation": {"status": "unvalidated", "validated": False},
+        }
+    )
+    analytics = {
+        "quality": {"low_confidence": False, "team_stats_suppressed": False},
+        "summary": {
+            "total_touches": 400,
+            "total_passes": 120,
+            "unknown_team_passes": 0,
+            "labeled_touch_events": 400,
+            "ball_coverage_pct": 90.0,
+        },
+        "team_stats": {"team_a": {"possession_pct": 55.0}, "team_b": {"possession_pct": 45.0}},
+    }
+    report = build_post_game_report(manifest, _metric_players(), analytics, _visuals())
+
+    eligibility = report["metric_eligibility"]
+    for name in ("touches", "possession", "passing"):
+        assert eligibility[name]["status"] == "withheld", name
+        assert "calibration_accuracy_unvalidated" in eligibility[name]["reason_codes"], name
+
+    # Insight cards must not resurrect what the gates withheld.
+    assert not [card for card in report["insight_cards"] if card["type"] in {"possession", "passing"}]
+
+
+def test_validated_calibration_allows_touches_possession_and_passing() -> None:
+    manifest = _metric_manifest(
+        {
+            "calibration_gate_passed": True,
+            "calibration_accuracy_validation": {"status": "held_out_validated", "validated": True},
+        }
+    )
+    analytics = {
+        "quality": {"low_confidence": False, "team_stats_suppressed": False},
+        "summary": {
+            "total_touches": 400,
+            "total_passes": 120,
+            "unknown_team_passes": 0,
+            "labeled_touch_events": 400,
+            "ball_coverage_pct": 90.0,
+        },
+        "team_stats": {"team_a": {"possession_pct": 55.0}, "team_b": {"possession_pct": 45.0}},
+    }
+    report = build_post_game_report(manifest, _metric_players(), analytics, _visuals())
+    for name in ("touches", "possession", "passing"):
+        codes = report["metric_eligibility"][name]["reason_codes"]
+        assert "calibration_accuracy_unvalidated" not in codes, name
+
+
+def test_schema_and_gate_policy_versions_record_the_new_semantics() -> None:
+    """Consumers must be able to detect that gating semantics changed."""
+    from product_pipeline.post_game_report import GATE_POLICY_VERSION, SCHEMA_VERSION
+
+    assert SCHEMA_VERSION == "post_game_report/0.4.0"
+    assert GATE_POLICY_VERSION == "post_game_report_gates/0.4.0"
+
+    report = build_post_game_report(
+        _metric_manifest({"calibration_gate_passed": True}), _metric_players(), None, _visuals()
+    )
+    assert report["schema_version"] == SCHEMA_VERSION
+    assert report["gate_policy_version"] == GATE_POLICY_VERSION

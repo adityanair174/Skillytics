@@ -20,6 +20,7 @@ from product_pipeline.calibration_evidence import (
     ACCURACY_HELD_OUT_VALIDATED,
     ACCURACY_IN_SAMPLE_ONLY,
     ACCURACY_UNVALIDATED,
+    ACCURACY_UNVERIFIED_RESIDUAL,
     EVIDENCE_KEY,
     PROVENANCE_MEASURED,
     PROVENANCE_SYNTHETIC_BRIDGE,
@@ -27,6 +28,7 @@ from product_pipeline.calibration_evidence import (
     CalibrationEvidenceError,
     build_accuracy_validation,
     build_evidence_payload,
+    build_evidence_warnings,
     build_in_sample_fit,
     parse_calibration_evidence,
     summarize_line_deviations,
@@ -144,19 +146,214 @@ def test_in_sample_evidence_alone_never_reaches_validated():
     assert validation["validated"] is False
 
 
+def _valid_held_out() -> dict:
+    """A held-out block that meets every requirement."""
+    return {
+        "status": "available",
+        "independent_of_solve": True,
+        "decision": "pass",
+        "evidence_artifacts": ["evidence/qf1_held_out_overlay.png"],
+        "per_camera": {
+            "left_camera": {"n": 12, "mean_m": 0.30, "median_m": 0.28, "p90_m": 0.45, "max_m": 0.52, "rmse_m": 0.33},
+            "right_camera": {"n": 10, "mean_m": 0.35, "median_m": 0.33, "p90_m": 0.50, "max_m": 0.61, "rmse_m": 0.38},
+        },
+    }
+
+
+def _validate_with(held_out: dict):
+    return build_accuracy_validation(
+        parse_calibration_evidence(
+            {
+                EVIDENCE_KEY: build_evidence_payload(
+                    correspondence_provenance=PROVENANCE_MEASURED,
+                    in_sample_fit=build_in_sample_fit({}),
+                    held_out_validation=held_out,
+                )
+            }
+        )
+    )
+
+
 def test_held_out_evidence_is_the_only_path_to_validated():
+    validation = _validate_with(_valid_held_out())
+    assert validation["status"] == ACCURACY_HELD_OUT_VALIDATED
+    assert validation["validated"] is True
+    assert "held_out_rejections" not in validation
+
+
+def test_bare_available_status_does_not_grant_validation():
+    """The original fail-open: declaring availability is not evidence."""
+    validation = _validate_with({"status": "available"})
+    assert validation["validated"] is False
+    assert validation["status"] != ACCURACY_HELD_OUT_VALIDATED
+    assert set(validation["held_out_rejections"]) >= {
+        "independence_not_asserted",
+        "no_explicit_pass_decision",
+        "visual_evidence_missing",
+        "per_camera_observations_missing",
+    }
+
+
+def test_nonsensical_held_out_error_value_cannot_validate():
+    block = _valid_held_out()
+    block["per_camera"]["left_camera"] = {
+        "n": 3,
+        "mean_m": -5.0,
+        "median_m": -5.0,
+        "p90_m": -5.0,
+        "max_m": -5.0,
+        "rmse_m": -5.0,
+    }
+    validation = _validate_with(block)
+    assert validation["validated"] is False
+    assert "left_camera_statistics_invalid" in validation["held_out_rejections"]
+
+
+@pytest.mark.parametrize(
+    "mutate, expected",
+    [
+        (lambda b: b.__setitem__("independent_of_solve", False), "independence_not_asserted"),
+        (lambda b: b.__setitem__("decision", "fail"), "no_explicit_pass_decision"),
+        (lambda b: b.__setitem__("evidence_artifacts", []), "visual_evidence_missing"),
+        (lambda b: b["per_camera"].pop("right_camera"), "right_camera_observations_missing"),
+        (lambda b: b["per_camera"].__setitem__("left_camera", {"n": 0}), "left_camera_no_observations"),
+    ],
+)
+def test_each_held_out_requirement_fails_closed(mutate, expected):
+    block = _valid_held_out()
+    mutate(block)
+    validation = _validate_with(block)
+    assert validation["validated"] is False, expected
+    assert expected in validation["held_out_rejections"]
+
+
+def test_zero_observation_camera_cannot_validate():
+    block = _valid_held_out()
+    block["per_camera"]["left_camera"] = {
+        "n": 0,
+        "mean_m": None,
+        "median_m": None,
+        "p90_m": None,
+        "max_m": None,
+        "rmse_m": None,
+    }
+    validation = _validate_with(block)
+    assert validation["validated"] is False
+    assert "left_camera_no_observations" in validation["held_out_rejections"]
+
+
+# --------------------------------------------------------------------------
+# Unknown provenance is its own state, not in-sample
+# --------------------------------------------------------------------------
+
+
+def test_undeclared_provenance_with_residuals_is_unverified_not_in_sample():
     evidence = parse_calibration_evidence(
         {
             EVIDENCE_KEY: build_evidence_payload(
-                correspondence_provenance=PROVENANCE_MEASURED,
-                in_sample_fit=build_in_sample_fit({}),
-                held_out_validation={"status": "available", "median_error_m": 0.3},
+                correspondence_provenance=PROVENANCE_UNKNOWN,
+                in_sample_fit=build_in_sample_fit({"left_camera": {"point_residuals_m": [0.2, 0.3]}}),
             )
         }
     )
     validation = build_accuracy_validation(evidence)
-    assert validation["status"] == ACCURACY_HELD_OUT_VALIDATED
-    assert validation["validated"] is True
+    assert validation["status"] == ACCURACY_UNVERIFIED_RESIDUAL
+    assert validation["status"] != ACCURACY_IN_SAMPLE_ONLY
+    assert validation["validated"] is False
+    assert "residual_population_unverified" in build_evidence_warnings(validation)
+
+
+# --------------------------------------------------------------------------
+# Malformed numeric evidence
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -0.5])
+def test_non_physical_residual_values_are_rejected(bad):
+    with pytest.raises(CalibrationEvidenceError):
+        summarize_point_residuals([0.1, bad])
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_non_finite_line_deviations_are_rejected(bad):
+    with pytest.raises(CalibrationEvidenceError):
+        summarize_line_deviations([0.1, bad])
+
+
+def test_signed_line_deviations_remain_accepted():
+    """Sign is meaningful on input; only magnitude is summarized."""
+    stats = summarize_line_deviations([-0.4, 0.2])
+    assert stats["max_m"] == pytest.approx(0.4)
+
+
+def test_persisted_stats_inconsistent_with_declared_count_are_rejected():
+    payload = {
+        EVIDENCE_KEY: {
+            "schema_version": 1,
+            "correspondence_provenance": PROVENANCE_MEASURED,
+            "in_sample_fit": {
+                "left_camera": {
+                    "full_point_count": 9,
+                    "point_residual_m": {
+                        "n": 4,
+                        "mean_m": 0.2,
+                        "median_m": 0.2,
+                        "p90_m": 0.3,
+                        "max_m": 0.3,
+                        "rmse_m": 0.22,
+                    },
+                }
+            },
+        }
+    }
+    with pytest.raises(CalibrationEvidenceError, match="disagrees with full_point_count"):
+        parse_calibration_evidence(payload)
+
+
+def test_persisted_stats_with_impossible_ordering_are_rejected():
+    payload = {
+        EVIDENCE_KEY: {
+            "schema_version": 1,
+            "correspondence_provenance": PROVENANCE_MEASURED,
+            "in_sample_fit": {
+                "left_camera": {
+                    "point_residual_m": {
+                        "n": 4,
+                        "mean_m": 0.2,
+                        "median_m": 0.2,
+                        "p90_m": 0.9,
+                        "max_m": 0.3,
+                        "rmse_m": 0.22,
+                    },
+                }
+            },
+        }
+    }
+    with pytest.raises(CalibrationEvidenceError, match="max_m"):
+        parse_calibration_evidence(payload)
+
+
+def test_empty_population_reporting_zero_instead_of_null_is_rejected():
+    payload = {
+        EVIDENCE_KEY: {
+            "schema_version": 1,
+            "correspondence_provenance": PROVENANCE_MEASURED,
+            "in_sample_fit": {
+                "left_camera": {
+                    "point_residual_m": {
+                        "n": 0,
+                        "mean_m": 0.0,
+                        "median_m": 0.0,
+                        "p90_m": 0.0,
+                        "max_m": 0.0,
+                        "rmse_m": 0.0,
+                    },
+                }
+            },
+        }
+    }
+    with pytest.raises(CalibrationEvidenceError, match="must be null when n == 0"):
+        parse_calibration_evidence(payload)
 
 
 def test_no_evidence_at_all_is_unvalidated():
@@ -281,3 +478,60 @@ def test_yaml_round_trips_through_safe_dump():
     )
     restored = yaml.safe_load(yaml.safe_dump(payload, sort_keys=False))
     assert restored == payload
+
+
+# --------------------------------------------------------------------------
+# Promotion gate: measurability is not the same failure as a high RMSE
+# --------------------------------------------------------------------------
+
+
+def test_bridged_candidate_fails_measurability_not_the_numeric_rmse_gate(field_spec):
+    """A bridged candidate's RMSE is ~0, so reporting 'RMSE too high' would lie."""
+    from product_pipeline.calibration_rebuild import residual_evidence_gates
+
+    payload = load_calibration_points_payload(QF1_YAML)
+    candidate_solve = solve_field_calibration_payload(payload, field_spec)
+
+    gates = residual_evidence_gates(candidate_solve, 0.5)
+    assert gates["residual_is_measurable"] is False
+    # The numeric bound is genuinely satisfied -- the residual is near zero.
+    assert gates["rmse_under_threshold"] is True
+
+
+def test_native_candidate_reports_measurable_residual(field_spec):
+    from product_pipeline.calibration_rebuild import residual_evidence_gates
+
+    payload = load_calibration_points_payload(NATIVE_YAML)
+    candidate_solve = solve_field_calibration_payload(payload, field_spec)
+    assert residual_evidence_gates(candidate_solve, 100.0)["residual_is_measurable"] is True
+
+
+def test_never_attempting_validation_is_not_reported_as_rejection() -> None:
+    """Absence of an attempt must not read as evidence offered and refused."""
+    from product_pipeline.calibration_evidence import evaluate_held_out_validation
+
+    assessment = evaluate_held_out_validation({"status": "unavailable"})
+    assert assessment["accepted"] is False
+    assert assessment["attempted"] is False
+    assert assessment["rejections"] == []
+
+    validation = build_accuracy_validation(
+        parse_calibration_evidence(
+            {
+                EVIDENCE_KEY: build_evidence_payload(
+                    correspondence_provenance=PROVENANCE_SYNTHETIC_BRIDGE,
+                    in_sample_fit=build_in_sample_fit({}),
+                )
+            }
+        )
+    )
+    assert "held_out_rejections" not in validation
+    assert "held_out_validation_rejected" not in build_evidence_warnings(validation)
+
+
+def test_failed_attempt_is_reported_as_rejection() -> None:
+    from product_pipeline.calibration_evidence import evaluate_held_out_validation
+
+    assessment = evaluate_held_out_validation({"status": "available"})
+    assert assessment["attempted"] is True
+    assert assessment["rejections"]

@@ -467,6 +467,45 @@ Rules:
 - Point and line residual populations overlap by construction (a full point on
   a field line also constrains that line). The two counts must not be summed.
 
+### Earning `held_out_validated`
+
+Held-out validation fails closed. Declaring `status: available` is a statement
+of intent, not evidence, so a block must satisfy **every** requirement below or
+it is rejected with named reasons:
+
+```yaml
+held_out_validation:
+  status: available
+  independent_of_solve: true        # withheld from the fit, not reused from it
+  decision: pass                    # a human accepted the comparison
+  evidence_artifacts:               # non-empty; visual proof to inspect
+    - evidence/qf1_held_out_overlay.png
+  per_camera:                       # both cameras, each with n >= 1
+    left_camera:  {n: 12, mean_m: .., median_m: .., p90_m: .., max_m: .., rmse_m: ..}
+    right_camera: {n: 10, mean_m: .., median_m: .., p90_m: .., max_m: .., rmse_m: ..}
+```
+
+A block that never claims availability is recorded as *no attempt*, not as a
+rejection — absence of evidence is not evidence offered and refused.
+
+### Accuracy states
+
+| State | Meaning |
+| --- | --- |
+| `unvalidated` | No residual evidence and no accepted held-out validation. |
+| `unverified_residual` | Residuals exist but provenance is undeclared, so they cannot be attributed to a bridged, in-sample, or held-out population. |
+| `in_sample_only` | Provenance is declared and residuals are in-sample. Optimistically biased. |
+| `held_out_validated` | Independent held-out evidence was supplied and accepted. The only state that opens readiness. |
+
+### Numeric hygiene
+
+Residual populations must be finite and non-negative; a NaN, an infinity, or a
+negative distance is a broken measurement, not a small error, and is rejected
+rather than summarized. Persisted summaries are additionally checked for
+internal consistency (`max >= p90`, `max >= median`, `max >= mean`,
+`rmse >= mean`), for agreement between `n` and the declared counts, and for
+reporting `null` rather than `0.0` on an empty population.
+
 ### Thresholds
 
 `in_sample_fit.thresholds` is deliberately `null`. The existing `0.5 m` bound

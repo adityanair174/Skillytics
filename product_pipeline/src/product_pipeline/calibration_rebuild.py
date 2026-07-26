@@ -22,6 +22,24 @@ from .calibration_builder import load_cone_layout, save_calibration_points
 from .io_models import now_utc_iso
 
 
+def residual_evidence_gates(candidate_solve: Dict[str, Any], rmse_threshold_m: float) -> Dict[str, bool]:
+    """Split "the residual means nothing" from "the residual is too large".
+
+    A bridged candidate scores its homography against points generated from
+    that same homography, so its RMSE is near zero and clears any bound
+    unconditionally. Folding that into the numeric gate would report the
+    candidate as failing on magnitude, which is the opposite of what happened.
+    """
+    is_bridged = (candidate_solve.get("quality") or {}).get("residual_semantics") == "bridge_consistency"
+    return {
+        "residual_is_measurable": not is_bridged,
+        "rmse_under_threshold": bool(
+            float(candidate_solve["left_camera"]["reprojection_rmse_m"]) < float(rmse_threshold_m)
+            and float(candidate_solve["right_camera"]["reprojection_rmse_m"]) < float(rmse_threshold_m)
+        ),
+    }
+
+
 def _default_calibration_dir() -> Path:
     return Path(__file__).resolve().parents[2] / "calibration"
 
@@ -319,17 +337,7 @@ def evaluate_rebuild_candidate(
         "click_repeatability_ok": repeatability_ok,
         "matched_count_plus_one": bool(len(candidate_ids) == len(baseline_ids) + 1),
         "no_previously_accepted_cone_lost_or_remapped": bool(candidate_ids[: len(baseline_ids)] == baseline_ids),
-        # A bridged candidate reports serialization consistency here, which
-        # would clear any residual bound unconditionally. Refuse to treat that
-        # as promotion evidence.
-        "residual_is_measurable": bool(
-            (candidate_solve.get("quality") or {}).get("residual_semantics") != "bridge_consistency"
-        ),
-        "rmse_under_threshold": bool(
-            float(candidate_solve["left_camera"]["reprojection_rmse_m"]) < float(rmse_threshold_m)
-            and float(candidate_solve["right_camera"]["reprojection_rmse_m"]) < float(rmse_threshold_m)
-            and (candidate_solve.get("quality") or {}).get("residual_semantics") != "bridge_consistency"
-        ),
+        **residual_evidence_gates(candidate_solve, rmse_threshold_m),
         "rmse_delta_within_threshold": bool(
             float(
                 candidate_solve["left_camera"]["reprojection_rmse_m"]
