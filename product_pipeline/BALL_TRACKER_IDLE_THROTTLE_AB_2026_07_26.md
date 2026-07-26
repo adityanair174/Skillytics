@@ -193,6 +193,44 @@ output/ab_idle_throttle/
 
 `python3 output/ab_idle_throttle/summarize.py B_legacy_i1_b0 A_throttled_i5_b5 C_i2_b5 D_i3_b5 E_i5_b10 F_i5_b13`
 
+## Revert validation on the release-candidate branch
+
+The A/B above ran on `main` + cherry-picks. The revert
+(`fix/ball-idle-throttle-revert`, branched from
+`feature/pilot-release-candidate`) was re-validated on the production lineage,
+same 3-second clip, fresh detections (no `--reuse-detections-from`), with a
+same-branch throttled control:
+
+| | ball_tracking_s | left raw | right raw | right post-filter | fused |
+|---|---|---|---|---|---|
+| **reverted (i=1, b=0)** | **259.2** | **76** | **37** | **36** | **38** |
+| control, throttled (i=5, b=5) | 169.5 | 76 | 30 | 29 | 38 |
+| PRE-era code @ `5b2d40c` (pre-throttle) | 277.8 | 76 | — | 36 | 38 |
+
+The revert reproduces the pre-throttle revision exactly (76 / 36 / 38), and the
+same-branch control reproduces the regression (30 raw / 29 post-filter),
+matching the original uncontrolled POST run. Note the release-candidate branch
+carries a third throttle change (`ad9587a`, "search again while `state is not
+None`") that was not in the A/B arms; the control confirms it does not change
+the outcome on this clip.
+
+**`fused` is 38, not 66.** 66 was `main`'s fusion logic in the A/B; the
+release-candidate branch's fusion gives 38, which is what both original
+reference runs reported. Fused is unchanged by the revert either way — on this
+clip left-camera coverage masks the right-camera loss, which is exactly why
+fused must not be used as the acceptance metric.
+
+Also green on the revert branch: 60 ball tests pass
+(`test_ball_track_manager_v2.py`, `test_ball_tracking.py`,
+`test_ball_static_object_filter.py`), `test_e2e_smoke.py` 6 passed, and the
+end-to-end pipeline run returned `status: ok` with all required outputs and
+readiness gates met. The two `bundle_quality` warnings
+(`team_labels_missing_on_touches`, `left_high_clamp_rate`) are identical in both
+arms and pre-existing.
+
+No retuning was attempted on this branch: `burst=13` is recall-neutral on this
+one clip only, which is not sufficient evidence for production.
+
 ## Limitations
 
 - One 3-second clip, one ground, no ball GT. Frame-level correctness was checked
