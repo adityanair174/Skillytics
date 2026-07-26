@@ -25,7 +25,8 @@ sys.path.insert(0, str(REPO_ROOT / "product_pipeline" / "src"))
 
 from product_pipeline.analytics_visuals import export_analytics_visuals
 from product_pipeline.ball_tracking import prepare_ball_timeline_for_display
-from product_pipeline.calibrate_field import load_field_spec
+from product_pipeline.calibrate_field import load_calibration_points_payload, load_field_spec
+from product_pipeline.calibration_evidence import build_accuracy_validation, parse_calibration_evidence
 from product_pipeline.field_map_export import (
     bridge_field_map_timeline,
     compute_production_readiness,
@@ -97,16 +98,26 @@ def _resolve_ball_display_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _carry_forward_calibration_validation(manifest: dict) -> tuple[bool, str]:
-    """Preserve a run's calibration accuracy verdict across a team-ID rerun.
+def _reevaluate_calibration_validation(manifest: dict) -> tuple[bool, str]:
+    """Re-derive the calibration accuracy verdict from the calibration source.
 
     Rerunning team identification changes which identities are scored, not the
-    calibration those identities are projected through. Recomputing readiness
-    with the defaults would silently downgrade an already-validated run to
-    unvalidated, so the prior verdict is carried forward verbatim.
+    calibration those identities are projected through -- so the verdict must
+    not be recomputed from defaults, which would silently downgrade a validated
+    run. Neither is the manifest's stored verdict trusted: it was written by an
+    older policy and copying it would let a stale ``validated: true`` survive a
+    rule change. The evidence is re-read and re-judged under current rules.
     """
-    accuracy = (manifest.get("distance_quality") or {}).get("calibration_accuracy_validation") or {}
-    return accuracy.get("validated") is True, str(accuracy.get("status", "unvalidated"))
+    calibration_path = (manifest.get("inputs") or {}).get("calibration_points")
+    if calibration_path:
+        try:
+            payload = load_calibration_points_payload(Path(calibration_path))
+            validation = build_accuracy_validation(parse_calibration_evidence(payload))
+            return validation["validated"] is True, str(validation["status"])
+        except (OSError, ValueError):
+            # An unreadable or malformed source cannot support a claim.
+            return False, "unvalidated"
+    return False, "unvalidated"
 
 
 def _load_or_prepare_ball_display_timeline(
@@ -296,7 +307,7 @@ def main(argv: List[str] | None = None) -> int:
     product_identity_ids = [
         int(gid) for gid, role in (result.get("team_map") or {}).items() if role in ("team_a", "team_b")
     ] or None
-    carried_validated, carried_status = _carry_forward_calibration_validation(manifest)
+    carried_validated, carried_status = _reevaluate_calibration_validation(manifest)
     production_readiness = compute_production_readiness(
         render_field_map_timeline,
         fps=fps,

@@ -19,6 +19,7 @@ from .calibrate_field import (
     solve_field_calibration_payload,
 )
 from .calibration_builder import load_cone_layout, save_calibration_points
+from .calibration_evidence import residual_is_measurable
 from .io_models import now_utc_iso
 
 
@@ -30,9 +31,9 @@ def residual_evidence_gates(candidate_solve: Dict[str, Any], rmse_threshold_m: f
     unconditionally. Folding that into the numeric gate would report the
     candidate as failing on magnitude, which is the opposite of what happened.
     """
-    is_bridged = (candidate_solve.get("quality") or {}).get("residual_semantics") == "bridge_consistency"
+    semantics = str((candidate_solve.get("quality") or {}).get("residual_semantics") or "")
     return {
-        "residual_is_measurable": not is_bridged,
+        "residual_is_measurable": residual_is_measurable(semantics),
         "rmse_under_threshold": bool(
             float(candidate_solve["left_camera"]["reprojection_rmse_m"]) < float(rmse_threshold_m)
             and float(candidate_solve["right_camera"]["reprojection_rmse_m"]) < float(rmse_threshold_m)
@@ -387,6 +388,10 @@ def evaluate_rebuild_candidate(
         failure_reasons.append("baseline_cone_mapping_changed")
     if not gate_results["rmse_under_threshold"]:
         failure_reasons.append("rmse_threshold_failed")
+    if not gate_results.get("residual_is_measurable", True):
+        # Distinct from a numeric failure: the residual is not a measurement at
+        # all, so no bound could have been meaningfully applied to it.
+        failure_reasons.append("residual_not_measurable")
     if not gate_results["rmse_delta_within_threshold"]:
         failure_reasons.append("rmse_delta_failed")
     if not gate_results["full_inlier_support"]:

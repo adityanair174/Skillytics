@@ -31,6 +31,7 @@ from product_pipeline.calibration_evidence import (
     build_evidence_warnings,
     build_in_sample_fit,
     parse_calibration_evidence,
+    residual_semantics,
     summarize_line_deviations,
     summarize_point_residuals,
 )
@@ -152,7 +153,9 @@ def _valid_held_out() -> dict:
         "status": "available",
         "independent_of_solve": True,
         "decision": "pass",
-        "evidence_artifacts": ["evidence/qf1_held_out_overlay.png"],
+        # Must resolve on disk; a path nobody can open is not evidence.
+        "evidence_artifacts": ["product_pipeline/calibration/qf1_clicks.json"],
+        "accepted_max_error_m": 1.0,
         "per_camera": {
             "left_camera": {"n": 12, "mean_m": 0.30, "median_m": 0.28, "p90_m": 0.45, "max_m": 0.52, "rmse_m": 0.33},
             "right_camera": {"n": 10, "mean_m": 0.35, "median_m": 0.33, "p90_m": 0.50, "max_m": 0.61, "rmse_m": 0.38},
@@ -445,6 +448,7 @@ def test_native_calibration_keeps_working_and_gains_no_bridge_key(field_spec):
     assert "bridge_consistency_rmse_m" not in result["left_camera"]
     assert "bridge_consistency_rmse_m" not in result["right_camera"]
     assert result["quality"]["residual_semantics"] == "in_sample_reprojection"
+    assert result["quality"]["evidence"]["correspondence_provenance"] == PROVENANCE_MEASURED
 
 
 @pytest.mark.skipif(not NATIVE_YAML.exists(), reason="native calibration fixture absent")
@@ -520,7 +524,7 @@ def test_never_attempting_validation_is_not_reported_as_rejection() -> None:
             {
                 EVIDENCE_KEY: build_evidence_payload(
                     correspondence_provenance=PROVENANCE_SYNTHETIC_BRIDGE,
-                    in_sample_fit=build_in_sample_fit({}),
+                    in_sample_fit=build_in_sample_fit({"left_camera": {"point_residuals_m": [0.2]}}),
                 )
             }
         )
@@ -535,3 +539,98 @@ def test_failed_attempt_is_reported_as_rejection() -> None:
     assessment = evaluate_held_out_validation({"status": "available"})
     assert assessment["attempted"] is True
     assert assessment["rejections"]
+
+
+# --------------------------------------------------------------------------
+# Hardened held-out acceptance
+# --------------------------------------------------------------------------
+
+
+def test_absurd_error_magnitudes_cannot_validate():
+    """999,999 m is a broken measurement, not a bad calibration."""
+    block = _valid_held_out()
+    block["accepted_max_error_m"] = 999999.0
+    for camera in block["per_camera"].values():
+        camera.update(
+            {"n": 3, "mean_m": 999999.0, "median_m": 999999.0, "p90_m": 999999.0, "max_m": 999999.0, "rmse_m": 999999.0}
+        )
+    validation = _validate_with(block)
+    assert validation["validated"] is False
+    assert "accepted_error_bound_physically_implausible" in validation["held_out_rejections"]
+    assert "left_camera_error_physically_implausible" in validation["held_out_rejections"]
+
+
+def test_nonexistent_evidence_artifact_cannot_validate():
+    block = _valid_held_out()
+    block["evidence_artifacts"] = ["evidence/does_not_exist_anywhere.png"]
+    validation = _validate_with(block)
+    assert validation["validated"] is False
+    assert "visual_evidence_not_found_on_disk" in validation["held_out_rejections"]
+
+
+def test_missing_error_bound_cannot_validate():
+    block = _valid_held_out()
+    del block["accepted_max_error_m"]
+    validation = _validate_with(block)
+    assert validation["validated"] is False
+    assert "no_accepted_error_bound" in validation["held_out_rejections"]
+
+
+def test_error_exceeding_declared_bound_cannot_validate():
+    block = _valid_held_out()
+    block["accepted_max_error_m"] = 0.4
+    validation = _validate_with(block)
+    assert validation["validated"] is False
+    assert "left_camera_exceeds_accepted_bound" in validation["held_out_rejections"]
+
+
+def test_v1_schema_can_never_yield_a_validated_verdict():
+    """v1 predates the acceptance requirements, so it cannot satisfy them."""
+    from product_pipeline.calibration_evidence import evaluate_held_out_validation
+
+    assessment = evaluate_held_out_validation(_valid_held_out(), schema_version=1)
+    assert assessment["accepted"] is False
+    assert "schema_predates_held_out_requirements" in assessment["rejections"]
+
+
+def test_v1_evidence_still_parses_for_its_in_sample_content():
+    parsed = parse_calibration_evidence(
+        {
+            EVIDENCE_KEY: {
+                "schema_version": 1,
+                "correspondence_provenance": PROVENANCE_MEASURED,
+                "in_sample_fit": {"left_camera": {"full_point_count": 0}},
+            }
+        }
+    )
+    assert parsed["schema_version"] == 1
+
+
+def test_unsupported_schema_version_is_rejected():
+    with pytest.raises(CalibrationEvidenceError, match="schema_version"):
+        parse_calibration_evidence(
+            {EVIDENCE_KEY: {"schema_version": 99, "correspondence_provenance": PROVENANCE_MEASURED}}
+        )
+
+
+def test_empty_bridged_evidence_is_rejected():
+    """A shell that satisfies the letter of the requirement supplies nothing."""
+    with pytest.raises(CalibrationEvidenceError, match="at least one real"):
+        parse_calibration_evidence(
+            {
+                EVIDENCE_KEY: build_evidence_payload(
+                    correspondence_provenance=PROVENANCE_SYNTHETIC_BRIDGE,
+                    in_sample_fit=build_in_sample_fit({}),
+                )
+            }
+        )
+
+
+def test_unknown_provenance_residual_is_not_measurable():
+    """Undeclared provenance must not pass a gate that tests measurability."""
+    from product_pipeline.calibration_evidence import residual_is_measurable
+
+    assert residual_semantics(PROVENANCE_UNKNOWN) == "unverified_provenance"
+    assert residual_is_measurable(residual_semantics(PROVENANCE_UNKNOWN)) is False
+    assert residual_is_measurable(residual_semantics(PROVENANCE_SYNTHETIC_BRIDGE)) is False
+    assert residual_is_measurable(residual_semantics(PROVENANCE_MEASURED)) is True

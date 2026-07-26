@@ -113,3 +113,13 @@ right_camera:
     - [37.250, 27.750]
     - [18.630, 6.940]
     - [18.630, 20.810]
+
+calibration_evidence:
+  schema_version: 2
+  # image_points are manually clicked cone/marker correspondences, not
+  # projections of field_points_m through the fitted homography. The non-zero
+  # solve residual is the observable proof: a bridged file reports ~1e-4 m.
+  correspondence_provenance: measured
+  held_out_validation:
+    status: unavailable
+    reason: No held-out current-pose truth exists for this calibration.

@@ -44,6 +44,12 @@ cones:
 field:
   length_m: 50.0
   width_m: 60.0
+calibration_evidence:
+  schema_version: 2
+  correspondence_provenance: measured
+  held_out_validation:
+    status: unavailable
+    reason: Fixture calibration; no held-out truth.
 left_camera:
   image_size_px:
     width_px: 240

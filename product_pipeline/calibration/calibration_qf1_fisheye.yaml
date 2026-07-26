@@ -241,7 +241,7 @@ right_camera:
   - - -552.8
     - 1016.96
 calibration_evidence:
-  schema_version: 1
+  schema_version: 2
   correspondence_provenance: synthetic_bridge
   bridge:
     generator: scripts/solve_qf1_calibration.py

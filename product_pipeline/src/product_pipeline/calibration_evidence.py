@@ -31,12 +31,26 @@ correspondence would invent information that was never measured.
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Sequence
 
 import numpy as np
 
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
 EVIDENCE_KEY = "calibration_evidence"
-EVIDENCE_SCHEMA_VERSION = 1
+# 2: held_out_validation gained mandatory acceptance requirements (independence,
+#    explicit decision, on-disk visual evidence, per-camera observations, and a
+#    declared error bound). A v1 block cannot express them, so v1 still parses
+#    for its in-sample evidence but can never yield a validated verdict.
+EVIDENCE_SCHEMA_VERSION = 2
+SUPPORTED_EVIDENCE_SCHEMA_VERSIONS = (1, 2)
+_HELD_OUT_MIN_SCHEMA_VERSION = 2
+
+# No calibration error on a football pitch can exceed the pitch diagonal; a
+# larger value is a broken measurement, not a bad calibration. Used only when
+# the caller cannot supply the real field diagonal.
+HELD_OUT_MAX_PLAUSIBLE_ERROR_M = 50.0
 
 PROVENANCE_MEASURED = "measured"
 PROVENANCE_SYNTHETIC_BRIDGE = "synthetic_bridge"
@@ -266,9 +280,14 @@ def parse_calibration_evidence(points_payload: Mapping[str, Any]) -> Dict[str, A
         raise CalibrationEvidenceError(f"{EVIDENCE_KEY} must be a mapping when present")
 
     schema_version = raw.get("schema_version")
-    if int(schema_version or 0) != EVIDENCE_SCHEMA_VERSION:
+    try:
+        parsed_version = int(schema_version)
+    except (TypeError, ValueError):
+        parsed_version = 0
+    if parsed_version not in SUPPORTED_EVIDENCE_SCHEMA_VERSIONS:
         raise CalibrationEvidenceError(
-            f"{EVIDENCE_KEY}.schema_version must be {EVIDENCE_SCHEMA_VERSION}; got {schema_version!r}"
+            f"{EVIDENCE_KEY}.schema_version must be one of "
+            f"{list(SUPPORTED_EVIDENCE_SCHEMA_VERSIONS)}; got {schema_version!r}"
         )
 
     provenance = str(raw.get("correspondence_provenance", "")).strip()
@@ -321,11 +340,25 @@ def parse_calibration_evidence(points_payload: Mapping[str, Any]) -> Dict[str, A
                     raise CalibrationEvidenceError(
                         f"{label}.n ({stats.get('n')!r}) disagrees with {count_key} ({declared!r})"
                     )
-    if provenance == PROVENANCE_SYNTHETIC_BRIDGE and in_sample is None:
-        raise CalibrationEvidenceError(
-            f"{EVIDENCE_KEY}: bridged calibrations must carry in_sample_fit evidence; "
-            "the bridged residual alone cannot describe calibration quality"
-        )
+    if provenance == PROVENANCE_SYNTHETIC_BRIDGE:
+        if in_sample is None:
+            raise CalibrationEvidenceError(
+                f"{EVIDENCE_KEY}: bridged calibrations must carry in_sample_fit evidence; "
+                "the bridged residual alone cannot describe calibration quality"
+            )
+        # An in_sample_fit whose populations are all empty is a shell that
+        # satisfies the letter of the requirement while supplying nothing.
+        observations = 0
+        for camera_key in _CAMERA_KEYS:
+            camera = in_sample.get(camera_key) or {}
+            for stat_key in ("point_residual_m", "line_deviation_m"):
+                stats = camera.get(stat_key) or {}
+                observations += int(stats.get("n") or 0)
+        if observations < 1:
+            raise CalibrationEvidenceError(
+                f"{EVIDENCE_KEY}: bridged calibrations must carry at least one real "
+                "in-sample observation; an empty in_sample_fit describes nothing"
+            )
 
     bridge = raw.get("bridge")
     if bridge is not None and not isinstance(bridge, Mapping):
@@ -333,7 +366,7 @@ def parse_calibration_evidence(points_payload: Mapping[str, Any]) -> Dict[str, A
 
     return {
         "declared": True,
-        "schema_version": EVIDENCE_SCHEMA_VERSION,
+        "schema_version": parsed_version,
         "correspondence_provenance": provenance,
         "bridge": dict(bridge) if bridge is not None else None,
         "in_sample_fit": dict(in_sample) if in_sample is not None else None,
@@ -341,7 +374,22 @@ def parse_calibration_evidence(points_payload: Mapping[str, Any]) -> Dict[str, A
     }
 
 
-def evaluate_held_out_validation(held_out: Mapping[str, Any]) -> Dict[str, Any]:
+def _artifact_exists(reference: str, repo_root: Path | None) -> bool:
+    """A path that does not resolve is not visual evidence."""
+    candidate = Path(reference)
+    if candidate.is_absolute():
+        return candidate.exists()
+    root = repo_root if repo_root is not None else _REPO_ROOT
+    return (root / candidate).exists()
+
+
+def evaluate_held_out_validation(
+    held_out: Mapping[str, Any],
+    *,
+    schema_version: int = EVIDENCE_SCHEMA_VERSION,
+    field_diagonal_m: float | None = None,
+    repo_root: Path | None = None,
+) -> Dict[str, Any]:
     """Decide whether a held-out block actually earns a validation claim.
 
     Fails closed. Declaring ``status: available`` is a statement of intent, not
@@ -358,6 +406,11 @@ def evaluate_held_out_validation(held_out: Mapping[str, Any]) -> Dict[str, Any]:
     if not attempted:
         return {"accepted": False, "attempted": False, "rejections": []}
 
+    # A v1 block predates every requirement below and cannot express them, so
+    # it can never be accepted -- only re-issued under the current schema.
+    if int(schema_version) < _HELD_OUT_MIN_SCHEMA_VERSION:
+        rejections.append("schema_predates_held_out_requirements")
+
     # Held-out means withheld from the solve. Evidence drawn from the same
     # observations that fit the homography is in-sample by definition.
     if held_out.get("independent_of_solve") is not True:
@@ -373,6 +426,29 @@ def evaluate_held_out_validation(held_out: Mapping[str, Any]) -> Dict[str, Any]:
         rejections.append("visual_evidence_missing")
     elif not all(isinstance(item, str) and item.strip() for item in artifacts):
         rejections.append("visual_evidence_malformed")
+    elif not all(_artifact_exists(item, repo_root) for item in artifacts):
+        # A path nobody can open is a citation, not evidence.
+        rejections.append("visual_evidence_not_found_on_disk")
+
+    # The bound the reviewer judged against must be recorded with the verdict,
+    # otherwise "pass" means only that somebody typed the word.
+    bound_raw = held_out.get("accepted_max_error_m")
+    bound: float | None = None
+    if bound_raw is None:
+        rejections.append("no_accepted_error_bound")
+    else:
+        try:
+            bound = float(bound_raw)
+        except (TypeError, ValueError):
+            bound = None
+        if bound is None or not math.isfinite(bound) or bound <= 0.0:
+            rejections.append("accepted_error_bound_invalid")
+            bound = None
+
+    ceiling = float(field_diagonal_m) if field_diagonal_m else HELD_OUT_MAX_PLAUSIBLE_ERROR_M
+    if bound is not None and bound > ceiling:
+        # Declaring a huge bound must not buy acceptance of a huge error.
+        rejections.append("accepted_error_bound_physically_implausible")
 
     per_camera = held_out.get("per_camera")
     if not isinstance(per_camera, Mapping):
@@ -392,6 +468,14 @@ def evaluate_held_out_validation(held_out: Mapping[str, Any]) -> Dict[str, Any]:
                 continue
             if int(camera.get("n") or 0) < 1:
                 rejections.append(f"{camera_key}_no_observations")
+                continue
+            observed_max = camera.get("max_m")
+            observed_max = float(observed_max) if observed_max is not None else None
+            if observed_max is not None:
+                if observed_max > ceiling:
+                    rejections.append(f"{camera_key}_error_physically_implausible")
+                elif bound is not None and observed_max > bound:
+                    rejections.append(f"{camera_key}_exceeds_accepted_bound")
 
     return {
         "accepted": not rejections,
@@ -401,13 +485,30 @@ def evaluate_held_out_validation(held_out: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def residual_semantics(correspondence_provenance: str) -> str:
-    """Name what a solve-time residual against the stored points actually means."""
+    """Name what a solve-time residual against the stored points actually means.
+
+    Undeclared provenance gets its own name. Calling it in-sample would assert
+    that the correspondences were measured, which is exactly the claim no
+    artifact supports, and would let it pass gates that test for measurability.
+    """
     if correspondence_provenance == PROVENANCE_SYNTHETIC_BRIDGE:
         return "bridge_consistency"
-    return "in_sample_reprojection"
+    if correspondence_provenance == PROVENANCE_MEASURED:
+        return "in_sample_reprojection"
+    return "unverified_provenance"
 
 
-def build_accuracy_validation(evidence: Mapping[str, Any]) -> Dict[str, Any]:
+def residual_is_measurable(semantics: str) -> bool:
+    """Only an explicitly measured residual can be compared against a bound."""
+    return semantics == "in_sample_reprojection"
+
+
+def build_accuracy_validation(
+    evidence: Mapping[str, Any],
+    *,
+    field_diagonal_m: float | None = None,
+    repo_root: Path | None = None,
+) -> Dict[str, Any]:
     """Derive the accuracy-validation status for a solved calibration.
 
     Held-out evidence is the only path to ``held_out_validated``. Everything
@@ -417,7 +518,12 @@ def build_accuracy_validation(evidence: Mapping[str, Any]) -> Dict[str, Any]:
     provenance = str(evidence.get("correspondence_provenance", PROVENANCE_UNKNOWN))
     held_out = evidence.get("held_out_validation") or {}
     in_sample = evidence.get("in_sample_fit")
-    held_out_assessment = evaluate_held_out_validation(held_out)
+    held_out_assessment = evaluate_held_out_validation(
+        held_out,
+        schema_version=int(evidence.get("schema_version") or EVIDENCE_SCHEMA_VERSION),
+        field_diagonal_m=field_diagonal_m,
+        repo_root=repo_root,
+    )
 
     if held_out_assessment["accepted"]:
         status = ACCURACY_HELD_OUT_VALIDATED
