@@ -210,6 +210,7 @@ def list_output_artifacts(
     settings: ApiSettings,
     job_id: str,
     include_download_urls: bool = True,
+    allowed_relative_paths: set[str] | None = None,
 ) -> List[Dict[str, str]]:
     prefix = f"{job_prefix(settings, job_id)}/outputs/"
     response = s3_client.list_objects_v2(Bucket=settings.bucket, Prefix=prefix)
@@ -217,6 +218,9 @@ def list_output_artifacts(
     for obj in response.get("Contents", []):
         key = str(obj.get("Key", ""))
         if not key or key.endswith("/"):
+            continue
+        relative_path = key[len(prefix) :] if key.startswith(prefix) else ""
+        if allowed_relative_paths is not None and relative_path not in allowed_relative_paths:
             continue
         name = key.split("/")[-1]
         row: Dict[str, str] = {
@@ -234,12 +238,78 @@ def list_output_artifacts(
     return sorted(out, key=lambda x: x["name"])
 
 
+ARTIFACT_ACCESS_POLICY_VERSION = "artifact_access/1.0.0"
+SUPPORTED_ARTIFACT_AUDIENCES = {"customer", "operator"}
+CUSTOMER_SAFE_ARTIFACTS = {"post_game_report_json": "post_game_report.json"}
+
+
+def _validate_artifact_audience(artifact_audience: str) -> str:
+    audience = str(artifact_audience).strip().lower()
+    if audience not in SUPPORTED_ARTIFACT_AUDIENCES:
+        allowed = ", ".join(sorted(SUPPORTED_ARTIFACT_AUDIENCES))
+        raise ValueError(f"artifact_audience must be one of: {allowed}")
+    return audience
+
+
+def _customer_artifact_relative_paths(manifest: Dict[str, Any] | None) -> set[str]:
+    access = _validated_artifact_access(manifest)
+    if access is None or access.get("sharing_allowed") is not True:
+        return set()
+    catalog = access["customer_artifacts"]
+
+    relative_paths: set[str] = set()
+    for artifact_key, canonical_path in CUSTOMER_SAFE_ARTIFACTS.items():
+        path = catalog.get(artifact_key)
+        if not isinstance(path, str) or not path.strip():
+            continue
+        configured_name = path.rstrip("/\\").replace("\\", "/").rsplit("/", 1)[-1]
+        if configured_name == canonical_path:
+            relative_paths.add(canonical_path)
+    return relative_paths
+
+
+def _validated_artifact_access(manifest: Dict[str, Any] | None) -> Dict[str, Any] | None:
+    access = (manifest or {}).get("artifact_access")
+    if not isinstance(access, dict):
+        return None
+    if access.get("policy_version") != ARTIFACT_ACCESS_POLICY_VERSION:
+        return None
+    if access.get("default_scope") != "operator_only":
+        return None
+    catalog = access.get("customer_artifacts")
+    if not isinstance(catalog, dict):
+        return None
+    return access
+
+
+def _manifest_for_audience(
+    manifest: Dict[str, Any] | None,
+    artifact_audience: str,
+) -> Dict[str, Any] | None:
+    if artifact_audience == "operator":
+        return manifest
+    access = _validated_artifact_access(manifest)
+    if access is None:
+        return None
+    access = dict(access)
+    access.pop("operator_artifacts", None)
+    allowed_paths = _customer_artifact_relative_paths(manifest)
+    access["customer_artifacts"] = {
+        artifact_key: canonical_path
+        for artifact_key, canonical_path in CUSTOMER_SAFE_ARTIFACTS.items()
+        if canonical_path in allowed_paths
+    }
+    return {"artifact_access": access}
+
+
 def read_job_status_bundle(
     s3_client: Any,
     settings: ApiSettings,
     job_id: str,
     include_download_urls: bool = True,
+    artifact_audience: str = "customer",
 ) -> Dict[str, Any] | None:
+    artifact_audience = _validate_artifact_audience(artifact_audience)
     status_key = f"{job_prefix(settings, job_id)}/job_status.json"
     status = _read_json_object(s3_client, settings.bucket, status_key)
     if status is None:
@@ -248,6 +318,14 @@ def read_job_status_bundle(
     manifest_key = f"{job_prefix(settings, job_id)}/outputs/run_manifest.json"
     manifest = _read_json_object(s3_client, settings.bucket, manifest_key)
 
+    allowed_relative_paths = None if artifact_audience == "operator" else _customer_artifact_relative_paths(manifest)
+    artifacts = list_output_artifacts(
+        s3_client=s3_client,
+        settings=settings,
+        job_id=job_id,
+        include_download_urls=include_download_urls,
+        allowed_relative_paths=allowed_relative_paths,
+    )
     return {
         "job_id": job_id,
         "status": status.get("status"),
@@ -255,13 +333,9 @@ def read_job_status_bundle(
         "detail": status.get("detail", {}),
         "status_s3_uri": f"s3://{settings.bucket}/{status_key}",
         "output_s3_uri": output_s3_uri(settings, job_id),
-        "artifacts": list_output_artifacts(
-            s3_client=s3_client,
-            settings=settings,
-            job_id=job_id,
-            include_download_urls=include_download_urls,
-        ),
-        "manifest": manifest,
+        "artifact_audience": artifact_audience,
+        "artifacts": artifacts,
+        "manifest": _manifest_for_audience(manifest, artifact_audience),
     }
 
 
@@ -274,7 +348,9 @@ def read_job_status_bundle_from_output_uri(
     output_s3_uri: str,
     presign_expiry_seconds: int = 3600,
     include_download_urls: bool = True,
+    artifact_audience: str = "customer",
 ) -> Dict[str, Any] | None:
+    artifact_audience = _validate_artifact_audience(artifact_audience)
     bucket, prefix = parse_output_uri(output_s3_uri)
     prefix = prefix.rstrip("/")
     status_key = f"{prefix}/job_status.json"
@@ -285,11 +361,16 @@ def read_job_status_bundle_from_output_uri(
     manifest_key = f"{prefix}/outputs/run_manifest.json"
     manifest = _read_json_object(s3_client, bucket, manifest_key)
 
-    list_response = s3_client.list_objects_v2(Bucket=bucket, Prefix=f"{prefix}/outputs/")
+    outputs_prefix = f"{prefix}/outputs/"
+    allowed_relative_paths = None if artifact_audience == "operator" else _customer_artifact_relative_paths(manifest)
+    list_response = s3_client.list_objects_v2(Bucket=bucket, Prefix=outputs_prefix)
     artifacts: List[Dict[str, str]] = []
     for obj in list_response.get("Contents", []):
         key = str(obj.get("Key", ""))
         if not key or key.endswith("/"):
+            continue
+        relative_path = key[len(outputs_prefix) :] if key.startswith(outputs_prefix) else ""
+        if allowed_relative_paths is not None and relative_path not in allowed_relative_paths:
             continue
         row: Dict[str, str] = {
             "name": key.split("/")[-1],
@@ -311,6 +392,7 @@ def read_job_status_bundle_from_output_uri(
         "detail": status.get("detail", {}),
         "status_s3_uri": f"s3://{bucket}/{status_key}",
         "output_s3_uri": f"s3://{bucket}/{prefix}",
+        "artifact_audience": artifact_audience,
         "artifacts": sorted(artifacts, key=lambda x: x["name"]),
-        "manifest": manifest,
+        "manifest": _manifest_for_audience(manifest, artifact_audience),
     }

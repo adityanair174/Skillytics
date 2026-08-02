@@ -17,6 +17,9 @@ REQUIRED_OUTPUTS = [
     "run_manifest.json",
 ]
 
+ARTIFACT_ACCESS_POLICY_VERSION = "artifact_access/1.0.0"
+CUSTOMER_SAFE_OUTPUT_KEYS = ("post_game_report_json",)
+
 
 def _write_json(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -28,6 +31,30 @@ def _write_csv(path: Path, rows: List[Dict[str, Any]], fieldnames: List[str]) ->
         writer.writeheader()
         for row in rows:
             writer.writerow({k: row.get(k) for k in fieldnames})
+
+
+def _build_artifact_access(
+    outputs: Dict[str, str],
+    post_game_report: Dict[str, Any] | None,
+) -> Dict[str, Any]:
+    report_scope = (post_game_report or {}).get("report_scope") or {}
+    sharing_allowed = report_scope.get("sharing_allowed") is True
+    reason_codes = [str(code) for code in report_scope.get("reason_codes") or [] if str(code)]
+    if post_game_report is None:
+        reason_codes = ["post_game_report_unavailable"]
+
+    customer_artifacts: Dict[str, str] = {}
+    if sharing_allowed:
+        customer_artifacts = {key: outputs[key] for key in CUSTOMER_SAFE_OUTPUT_KEYS if key in outputs}
+
+    return {
+        "policy_version": ARTIFACT_ACCESS_POLICY_VERSION,
+        "default_scope": "operator_only",
+        "operator_artifacts": dict(outputs),
+        "customer_artifacts": customer_artifacts,
+        "sharing_allowed": sharing_allowed,
+        "reason_codes": reason_codes,
+    }
 
 
 def _build_field_positions_timeline(
@@ -109,6 +136,7 @@ def export_output_bundle(
     ball_camera_tracks_raw: Dict[str, Any] | None = None,
     game_analytics: Dict[str, Any] | None = None,
     analytics_visuals: Dict[str, Any] | None = None,
+    post_game_report: Dict[str, Any] | None = None,
     team_identification: Dict[str, Any] | None = None,
     field_positions_camera_filter: str | None = None,
     field_positions_allowed_projection_qualities: Iterable[str] | None = None,
@@ -126,6 +154,7 @@ def export_output_bundle(
     metrics_csv_path = output_dir / "player_metrics.csv"
     metrics_json_path = output_dir / "player_metrics.json"
     manifest_path = output_dir / "run_manifest.json"
+    post_game_report_path = output_dir / "post_game_report.json"
     team_identification_path = output_dir / "team_identification.json"
 
     _write_json(left_path, left_detections)
@@ -232,6 +261,8 @@ def export_output_bundle(
         _write_json(analytics_path, game_analytics)
     if team_identification is not None:
         _write_json(team_identification_path, team_identification)
+    if post_game_report is not None:
+        _write_json(post_game_report_path, post_game_report)
 
     manifest["outputs"] = {
         "player_metrics_csv": str(metrics_csv_path),
@@ -275,7 +306,10 @@ def export_output_bundle(
         manifest["outputs"]["analytics_visuals_dir"] = str(analytics_visuals.get("directory"))
     if team_identification is not None:
         manifest["outputs"]["team_identification_json"] = str(team_identification_path)
+    if post_game_report is not None:
+        manifest["outputs"]["post_game_report_json"] = str(post_game_report_path)
     manifest["required_outputs"] = REQUIRED_OUTPUTS
+    manifest["artifact_access"] = _build_artifact_access(manifest["outputs"], post_game_report)
 
     _write_json(manifest_path, manifest)
 
@@ -306,4 +340,6 @@ def export_output_bundle(
         out["ball_timeline_display.json"] = str(ball_display_timeline_path)
     if team_identification is not None:
         out["team_identification.json"] = str(team_identification_path)
+    if post_game_report is not None:
+        out["post_game_report.json"] = str(post_game_report_path)
     return out

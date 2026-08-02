@@ -104,6 +104,13 @@ def test_export_analytics_visuals_writes_manifest_and_key_artifacts(tmp_path: Pa
     manifest_path = Path(result["manifest_path"])
     assert manifest_path.exists()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    expected_scope = {
+        "audience": "operator_debug",
+        "contains_raw_projection_values": True,
+        "customer_publishable": False,
+    }
+    assert manifest["artifact_scope"] == expected_scope
+    assert result["artifact_scope"] == expected_scope
     files = manifest["files"]
     for key in (
         "all_players_heatmap_png",

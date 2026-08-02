@@ -7,6 +7,15 @@ import yaml
 from product_pipeline.report_export import export_output_bundle
 
 
+def _post_game_report(*, sharing_allowed: bool) -> dict:
+    return {
+        "report_scope": {
+            "sharing_allowed": sharing_allowed,
+            "reason_codes": ([] if sharing_allowed else ["prototype_contract_not_customer_export"]),
+        }
+    }
+
+
 def test_default_config_enables_trust_aware_ball_display() -> None:
     config_path = Path(__file__).resolve().parents[1] / "configs" / "pipeline.default.yaml"
     config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
@@ -101,3 +110,64 @@ def test_export_output_bundle_writes_filtered_and_raw_ball_track_artifacts(tmp_p
     assert manifest["outputs"]["ball_tracks_left_raw_json"].endswith("ball_tracks_left_raw.json")
     assert outputs["ball_tracks_right.json"].endswith("ball_tracks_right.json")
     assert outputs["ball_tracks_right_raw.json"].endswith("ball_tracks_right_raw.json")
+
+
+def test_export_output_bundle_denies_customer_artifacts_but_keeps_operator_outputs(tmp_path: Path) -> None:
+    manifest: dict = {}
+    report = _post_game_report(sharing_allowed=False)
+
+    outputs = export_output_bundle(
+        output_dir=tmp_path,
+        left_detections={},
+        right_detections={},
+        global_track_map=[],
+        global_timeline={"frames": []},
+        player_metrics=[],
+        field_map_timeline=None,
+        field_map_overlay_path=None,
+        manifest=manifest,
+        post_game_report=report,
+    )
+
+    report_path = tmp_path / "post_game_report.json"
+    assert json.loads(report_path.read_text(encoding="utf-8")) == report
+    assert manifest["outputs"]["post_game_report_json"] == str(report_path)
+    assert outputs["post_game_report.json"] == str(report_path)
+    assert manifest["artifact_access"] == {
+        "policy_version": "artifact_access/1.0.0",
+        "default_scope": "operator_only",
+        "operator_artifacts": manifest["outputs"],
+        "customer_artifacts": {},
+        "sharing_allowed": False,
+        "reason_codes": ["prototype_contract_not_customer_export"],
+    }
+
+
+def test_export_output_bundle_shareable_report_only_allows_report_json(tmp_path: Path) -> None:
+    manifest: dict = {}
+    report = _post_game_report(sharing_allowed=True)
+    analytics_manifest = tmp_path / "analytics_visuals" / "analytics_visuals_manifest.json"
+
+    export_output_bundle(
+        output_dir=tmp_path,
+        left_detections={},
+        right_detections={},
+        global_track_map=[],
+        global_timeline={"frames": []},
+        player_metrics=[],
+        field_map_timeline={"frames": []},
+        field_map_overlay_path=tmp_path / "field_map_overlay.mp4",
+        manifest=manifest,
+        analytics_visuals={
+            "directory": str(analytics_manifest.parent),
+            "manifest_path": str(analytics_manifest),
+        },
+        post_game_report=report,
+    )
+
+    access = manifest["artifact_access"]
+    assert access["sharing_allowed"] is True
+    assert access["reason_codes"] == []
+    assert access["customer_artifacts"] == {"post_game_report_json": str(tmp_path / "post_game_report.json")}
+    assert "field_map_timeline_json" in access["operator_artifacts"]
+    assert "analytics_visuals_manifest_json" in access["operator_artifacts"]

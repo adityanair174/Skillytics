@@ -138,3 +138,9 @@ def test_team_rerun_resolves_relative_paths_against_the_repo_not_cwd(tmp_path, m
     # Resolvable from an unrelated CWD, so it reports QF-1's real status
     # instead of collapsing to "could not read".
     assert trust["calibration_accuracy_validation"]["status"] == "in_sample_only"
+
+
+def test_team_rerun_has_report_builder_available_at_runtime() -> None:
+    import scripts.rerun_team_identification as rerun
+
+    assert callable(rerun.build_post_game_report)

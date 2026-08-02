@@ -1612,6 +1612,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         ball_camera_tracks_raw=ball_camera_tracks_raw,
         game_analytics=game_analytics_result,
         analytics_visuals=analytics_visuals_info,
+        post_game_report=post_game_report,
         team_identification=team_identification_result
         if str(team_identification_result.get("status")) == "ok"
         else None,

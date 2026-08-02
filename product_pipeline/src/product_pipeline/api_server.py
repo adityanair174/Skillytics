@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import argparse
-from typing import Any, Dict
+from typing import Any, Dict, Literal
 
 from .api_service import (
     ApiSettings,
@@ -188,6 +188,7 @@ def create_app(
         job_id: str,
         output_s3_uri: str | None = None,
         include_download_urls: bool = True,
+        artifact_audience: Literal["customer", "operator"] = "customer",
     ) -> Dict[str, Any]:
         s3 = get_s3()
         settings_obj: ApiSettings = app.state.settings
@@ -198,6 +199,7 @@ def create_app(
                 output_s3_uri=output_s3_uri,
                 presign_expiry_seconds=settings_obj.presign_expiry_seconds,
                 include_download_urls=include_download_urls,
+                artifact_audience=artifact_audience,
             )
         else:
             bundle = read_job_status_bundle(
@@ -205,6 +207,7 @@ def create_app(
                 settings=settings_obj,
                 job_id=job_id,
                 include_download_urls=include_download_urls,
+                artifact_audience=artifact_audience,
             )
 
         if bundle is None:

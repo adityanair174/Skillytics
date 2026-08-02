@@ -49,6 +49,7 @@ from product_pipeline.pipeline_constants import (
     PROJECTION_QUALITY_DEGRADED,
     PROJECTION_QUALITY_EXACT,
 )
+from product_pipeline.post_game_report import build_post_game_report
 from product_pipeline.report_export import export_output_bundle
 from product_pipeline.run_game import (
     _apply_team_labels_to_detections,
@@ -497,6 +498,7 @@ def main(argv: List[str] | None = None) -> int:
         ball_camera_tracks=ball_camera_tracks,
         game_analytics=game_analytics_result,
         analytics_visuals=analytics_visuals_info,
+        post_game_report=regenerated_report,
         team_identification=result,
         field_positions_camera_filter=None,
         field_positions_allowed_projection_qualities={"exact", "degraded"},
