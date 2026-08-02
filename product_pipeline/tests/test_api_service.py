@@ -19,6 +19,7 @@ class FakeS3Client:
     def __init__(self) -> None:
         self.objects: dict[tuple[str, str], bytes] = {}
         self.presigned_requests: list[dict] = []
+        self.list_requests: list[dict] = []
 
     def generate_presigned_url(self, client_method: str, Params: dict, ExpiresIn: int) -> str:
         bucket = Params["Bucket"]
@@ -37,6 +38,7 @@ class FakeS3Client:
         return {"Body": BytesIO(self.objects[(Bucket, Key)])}
 
     def list_objects_v2(self, Bucket: str, Prefix: str) -> dict:
+        self.list_requests.append({"bucket": Bucket, "prefix": Prefix})
         contents = [
             {"Key": key} for (bucket, key) in self.objects.keys() if bucket == Bucket and key.startswith(Prefix)
         ]
@@ -218,6 +220,7 @@ def test_customer_catalog_fails_closed_for_legacy_manifest() -> None:
     assert customer["artifacts"] == []
     assert customer["manifest"] is None
     assert s3.presigned_requests == []
+    assert s3.list_requests == []
 
     operator = read_job_status_bundle(
         s3_client=s3,
@@ -260,6 +263,7 @@ def test_customer_catalog_is_empty_when_sharing_is_denied() -> None:
     assert customer["manifest"]["artifact_access"]["customer_artifacts"] == {}
     assert "operator_artifacts" not in customer["manifest"]["artifact_access"]
     assert s3.presigned_requests == []
+    assert s3.list_requests == []
 
 
 def test_api_rejects_unsupported_artifact_audience() -> None:

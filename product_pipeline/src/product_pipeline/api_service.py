@@ -9,6 +9,12 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List
 
+from .artifact_access import (
+    ARTIFACT_ACCESS_DEFAULT_SCOPE,
+    ARTIFACT_ACCESS_POLICY_VERSION,
+    CUSTOMER_SAFE_ARTIFACTS,
+    SUPPORTED_ARTIFACT_AUDIENCES,
+)
 from .job_worker import parse_s3_uri
 
 
@@ -213,34 +219,52 @@ def list_output_artifacts(
     allowed_relative_paths: set[str] | None = None,
 ) -> List[Dict[str, str]]:
     prefix = f"{job_prefix(settings, job_id)}/outputs/"
-    response = s3_client.list_objects_v2(Bucket=settings.bucket, Prefix=prefix)
+    return _list_artifacts(
+        s3_client=s3_client,
+        bucket=settings.bucket,
+        outputs_prefix=prefix,
+        presign_expiry_seconds=settings.presign_expiry_seconds,
+        include_download_urls=include_download_urls,
+        allowed_relative_paths=allowed_relative_paths,
+    )
+
+
+def _list_artifacts(
+    s3_client: Any,
+    bucket: str,
+    outputs_prefix: str,
+    presign_expiry_seconds: int,
+    include_download_urls: bool,
+    allowed_relative_paths: set[str] | None,
+) -> List[Dict[str, str]]:
+    # A denied or legacy customer request has an explicitly empty allowlist.
+    # Avoid listing the operator bundle when no artifact could be returned.
+    if allowed_relative_paths is not None and not allowed_relative_paths:
+        return []
+
+    response = s3_client.list_objects_v2(Bucket=bucket, Prefix=outputs_prefix)
     out: List[Dict[str, str]] = []
     for obj in response.get("Contents", []):
         key = str(obj.get("Key", ""))
         if not key or key.endswith("/"):
             continue
-        relative_path = key[len(prefix) :] if key.startswith(prefix) else ""
+        relative_path = key[len(outputs_prefix) :] if key.startswith(outputs_prefix) else ""
         if allowed_relative_paths is not None and relative_path not in allowed_relative_paths:
             continue
         name = key.split("/")[-1]
         row: Dict[str, str] = {
             "name": name,
             "key": key,
-            "s3_uri": f"s3://{settings.bucket}/{key}",
+            "s3_uri": f"s3://{bucket}/{key}",
         }
         if include_download_urls:
             row["download_url"] = s3_client.generate_presigned_url(
                 "get_object",
-                Params={"Bucket": settings.bucket, "Key": key},
-                ExpiresIn=int(settings.presign_expiry_seconds),
+                Params={"Bucket": bucket, "Key": key},
+                ExpiresIn=int(presign_expiry_seconds),
             )
         out.append(row)
     return sorted(out, key=lambda x: x["name"])
-
-
-ARTIFACT_ACCESS_POLICY_VERSION = "artifact_access/1.0.0"
-SUPPORTED_ARTIFACT_AUDIENCES = {"customer", "operator"}
-CUSTOMER_SAFE_ARTIFACTS = {"post_game_report_json": "post_game_report.json"}
 
 
 def _validate_artifact_audience(artifact_audience: str) -> str:
@@ -258,7 +282,7 @@ def _customer_artifact_relative_paths(manifest: Dict[str, Any] | None) -> set[st
     catalog = access["customer_artifacts"]
 
     relative_paths: set[str] = set()
-    for artifact_key, canonical_path in CUSTOMER_SAFE_ARTIFACTS.items():
+    for artifact_key, canonical_path in CUSTOMER_SAFE_ARTIFACTS:
         path = catalog.get(artifact_key)
         if not isinstance(path, str) or not path.strip():
             continue
@@ -274,7 +298,7 @@ def _validated_artifact_access(manifest: Dict[str, Any] | None) -> Dict[str, Any
         return None
     if access.get("policy_version") != ARTIFACT_ACCESS_POLICY_VERSION:
         return None
-    if access.get("default_scope") != "operator_only":
+    if access.get("default_scope") != ARTIFACT_ACCESS_DEFAULT_SCOPE:
         return None
     catalog = access.get("customer_artifacts")
     if not isinstance(catalog, dict):
@@ -296,7 +320,7 @@ def _manifest_for_audience(
     allowed_paths = _customer_artifact_relative_paths(manifest)
     access["customer_artifacts"] = {
         artifact_key: canonical_path
-        for artifact_key, canonical_path in CUSTOMER_SAFE_ARTIFACTS.items()
+        for artifact_key, canonical_path in CUSTOMER_SAFE_ARTIFACTS
         if canonical_path in allowed_paths
     }
     return {"artifact_access": access}
@@ -363,27 +387,14 @@ def read_job_status_bundle_from_output_uri(
 
     outputs_prefix = f"{prefix}/outputs/"
     allowed_relative_paths = None if artifact_audience == "operator" else _customer_artifact_relative_paths(manifest)
-    list_response = s3_client.list_objects_v2(Bucket=bucket, Prefix=outputs_prefix)
-    artifacts: List[Dict[str, str]] = []
-    for obj in list_response.get("Contents", []):
-        key = str(obj.get("Key", ""))
-        if not key or key.endswith("/"):
-            continue
-        relative_path = key[len(outputs_prefix) :] if key.startswith(outputs_prefix) else ""
-        if allowed_relative_paths is not None and relative_path not in allowed_relative_paths:
-            continue
-        row: Dict[str, str] = {
-            "name": key.split("/")[-1],
-            "key": key,
-            "s3_uri": f"s3://{bucket}/{key}",
-        }
-        if include_download_urls:
-            row["download_url"] = s3_client.generate_presigned_url(
-                "get_object",
-                Params={"Bucket": bucket, "Key": key},
-                ExpiresIn=int(presign_expiry_seconds),
-            )
-        artifacts.append(row)
+    artifacts = _list_artifacts(
+        s3_client=s3_client,
+        bucket=bucket,
+        outputs_prefix=outputs_prefix,
+        presign_expiry_seconds=presign_expiry_seconds,
+        include_download_urls=include_download_urls,
+        allowed_relative_paths=allowed_relative_paths,
+    )
 
     return {
         "job_id": status.get("job_id"),
@@ -393,6 +404,6 @@ def read_job_status_bundle_from_output_uri(
         "status_s3_uri": f"s3://{bucket}/{status_key}",
         "output_s3_uri": f"s3://{bucket}/{prefix}",
         "artifact_audience": artifact_audience,
-        "artifacts": sorted(artifacts, key=lambda x: x["name"]),
+        "artifacts": artifacts,
         "manifest": _manifest_for_audience(manifest, artifact_audience),
     }

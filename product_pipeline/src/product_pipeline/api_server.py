@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import argparse
-from typing import Any, Dict, Literal
+from typing import Any, Dict
 
 from .api_service import (
     ApiSettings,
@@ -16,6 +16,7 @@ from .api_service import (
     read_job_status_bundle_from_output_uri,
     write_job_status,
 )
+from .artifact_access import ArtifactAudience
 
 
 def _queued_status_payload(job_id: str, queue_message_id: str, queue_url: str) -> Dict[str, Any]:
@@ -188,7 +189,7 @@ def create_app(
         job_id: str,
         output_s3_uri: str | None = None,
         include_download_urls: bool = True,
-        artifact_audience: Literal["customer", "operator"] = "customer",
+        artifact_audience: ArtifactAudience = "customer",
     ) -> Dict[str, Any]:
         s3 = get_s3()
         settings_obj: ApiSettings = app.state.settings

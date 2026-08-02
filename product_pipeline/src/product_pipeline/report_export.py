@@ -5,6 +5,12 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
+from .artifact_access import (
+    ARTIFACT_ACCESS_DEFAULT_SCOPE,
+    ARTIFACT_ACCESS_POLICY_VERSION,
+    CUSTOMER_SAFE_OUTPUT_KEYS,
+)
+
 REQUIRED_OUTPUTS = [
     "player_metrics.csv",
     "player_metrics.json",
@@ -16,9 +22,6 @@ REQUIRED_OUTPUTS = [
     "global_overlay.mp4",
     "run_manifest.json",
 ]
-
-ARTIFACT_ACCESS_POLICY_VERSION = "artifact_access/1.0.0"
-CUSTOMER_SAFE_OUTPUT_KEYS = ("post_game_report_json",)
 
 
 def _write_json(path: Path, data: Any) -> None:
@@ -49,7 +52,7 @@ def _build_artifact_access(
 
     return {
         "policy_version": ARTIFACT_ACCESS_POLICY_VERSION,
-        "default_scope": "operator_only",
+        "default_scope": ARTIFACT_ACCESS_DEFAULT_SCOPE,
         "operator_artifacts": dict(outputs),
         "customer_artifacts": customer_artifacts,
         "sharing_allowed": sharing_allowed,
