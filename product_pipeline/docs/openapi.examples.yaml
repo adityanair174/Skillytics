@@ -137,6 +137,14 @@ paths:
           schema:
             type: boolean
           example: true
+        - in: query
+          name: artifact_audience
+          required: false
+          description: Customer is the safe default; operator is for trusted debug deployments only.
+          schema:
+            type: string
+            enum: [customer, operator]
+            default: customer
       responses:
         "200":
           description: Job status and outputs
@@ -147,25 +155,20 @@ paths:
                 status: SUCCEEDED
                 updated_at_utc: "2026-02-22T06:20:00.000000+00:00"
                 detail:
-                  queue_message_id: msg-123
-                status_s3_uri: s3://my-bucket/jobs/game_001/job_status.json
-                output_s3_uri: s3://my-bucket/jobs/game_001
-                artifacts:
-                  - name: field_map_overlay.mp4
-                    key: jobs/game_001/outputs/field_map_overlay.mp4
-                    s3_uri: s3://my-bucket/jobs/game_001/outputs/field_map_overlay.mp4
-                    download_url: https://s3-presigned-download
-                  - name: field_map_timeline.json
-                    key: jobs/game_001/outputs/field_map_timeline.json
-                    s3_uri: s3://my-bucket/jobs/game_001/outputs/field_map_timeline.json
-                    download_url: https://s3-presigned-download
-                  - name: run_manifest.json
-                    key: jobs/game_001/outputs/run_manifest.json
-                    s3_uri: s3://my-bucket/jobs/game_001/outputs/run_manifest.json
-                    download_url: https://s3-presigned-download
-                manifest:
                   counts:
                     player_metrics_rows: 20
+                status_s3_uri: s3://my-bucket/jobs/game_001/job_status.json
+                output_s3_uri: s3://my-bucket/jobs/game_001
+                artifact_audience: customer
+                artifacts: []
+                manifest:
+                  artifact_access:
+                    policy_version: artifact_access/1.0.0
+                    default_scope: operator_only
+                    customer_artifacts: {}
+                    sharing_allowed: false
+                    reason_codes:
+                      - prototype_contract_not_customer_export
         "404":
           description: Unknown job
           content:

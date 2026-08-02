@@ -517,7 +517,7 @@ rejection — absence of evidence is not evidence offered and refused.
 | Ceiling | Question it answers | Statistic | Value |
 | --- | --- | --- | --- |
 | Physical plausibility | Is this a measurement at all? | `max_m` | The real field diagonal (QF-1: **46.45 m** from 37.25 × 27.75), falling back to `HELD_OUT_MAX_PLAUSIBLE_ERROR_M` = 50 m only when the caller cannot supply it |
-| Production acceptance | Is this good enough to publish? | `mean_m` **only** | `HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M` = 1.0 m, versioned `calibration_accuracy_policy/2.0.0` |
+| Production acceptance | Is this good enough to publish? | `mean_m` **only** | `HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M` = 1.0 m, versioned `calibration_accuracy_policy/2.1.0` (including decoded visual evidence) |
 
 Plausibility is a sanity bound, not an accuracy judgement: it distinguishes a
 broken value from a bad calibration. Acceptance is the accuracy judgement.

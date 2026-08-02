@@ -85,6 +85,12 @@ runs keep report sharing disabled, so the customer catalog is empty. A future
 shareable run may expose the curated `post_game_report.json`; raw timelines,
 metrics, analytics PNGs/CSVs, and debug videos remain operator-only.
 
+The job-status API releases that customer allowlist only after the job status
+is exactly `SUCCEEDED`. Queued, running, and failed jobs return no customer
+artifacts even if an older or partially uploaded manifest exists at the same
+prefix. Customer `detail` is limited to safe message/count fields; the raw
+worker upload catalog remains operator-only.
+
 When ball tracking is available, `ball_timeline.json` remains the sanitized raw
 analytics record while `ball_timeline_display.json` is the promoted trust-aware
 product minimap input. Canonical runs and rerender helpers must not substitute
@@ -194,8 +200,10 @@ This order matters because a run can “finish” while still being analytically
 - `team_identification.json` is also presence-dependent; it is only written when seeded team identification finishes with status `ok`
 - the manifest is the main status surface for both humans and the worker/API flow
 - `GET /v1/jobs/{job_id}` defaults to the customer artifact audience and fails
-  closed when `artifact_access` is missing or denied; operators must request
-  `artifact_audience=operator` explicitly to receive raw outputs
+  closed before `SUCCEEDED` or when `artifact_access` is missing or denied;
+  trusted operator deployments must request `artifact_audience=operator`
+  explicitly to receive raw outputs and must enforce their own network/auth
+  boundary because the prototype API does not authenticate this mode
 - the manifest is also the stable import surface for `product-brain`; if its shape changes, the brain writer should be updated deliberately
 - exact ball-weight provenance is only guaranteed for runs produced after the 2026-04-06 manifest update
 - tests treat this artifact bundle as part of the living product contract

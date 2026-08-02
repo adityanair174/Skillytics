@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
@@ -9,6 +12,7 @@ from .artifact_access import (
     ARTIFACT_ACCESS_DEFAULT_SCOPE,
     ARTIFACT_ACCESS_POLICY_VERSION,
     CUSTOMER_SAFE_OUTPUT_KEYS,
+    build_operator_only_artifact_access,
 )
 
 REQUIRED_OUTPUTS = [
@@ -24,16 +28,31 @@ REQUIRED_OUTPUTS = [
 ]
 
 
+def _write_text_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
 def _write_json(path: Path, data: Any) -> None:
-    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    _write_text_atomic(path, json.dumps(data, indent=2))
 
 
 def _write_csv(path: Path, rows: List[Dict[str, Any]], fieldnames: List[str]) -> None:
-    with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({k: row.get(k) for k in fieldnames})
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=fieldnames)
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({k: row.get(k) for k in fieldnames})
+    _write_text_atomic(path, buffer.getvalue())
 
 
 def _build_artifact_access(
@@ -46,18 +65,28 @@ def _build_artifact_access(
     if post_game_report is None:
         reason_codes = ["post_game_report_unavailable"]
 
-    customer_artifacts: Dict[str, str] = {}
-    if sharing_allowed:
-        customer_artifacts = {key: outputs[key] for key in CUSTOMER_SAFE_OUTPUT_KEYS if key in outputs}
+    if not sharing_allowed:
+        return build_operator_only_artifact_access(outputs, reason_codes)
 
     return {
         "policy_version": ARTIFACT_ACCESS_POLICY_VERSION,
         "default_scope": ARTIFACT_ACCESS_DEFAULT_SCOPE,
         "operator_artifacts": dict(outputs),
-        "customer_artifacts": customer_artifacts,
-        "sharing_allowed": sharing_allowed,
+        "customer_artifacts": {key: outputs[key] for key in CUSTOMER_SAFE_OUTPUT_KEYS if key in outputs},
+        "sharing_allowed": True,
         "reason_codes": reason_codes,
     }
+
+
+def mark_output_bundle_updating(output_dir: Path, manifest: Dict[str, Any]) -> None:
+    """Publish a deny-first marker before rewriting an existing bundle."""
+    outputs = manifest.get("outputs")
+    operator_outputs = outputs if isinstance(outputs, dict) else {}
+    manifest["artifact_access"] = build_operator_only_artifact_access(
+        operator_outputs,
+        ["bundle_update_in_progress"],
+    )
+    _write_json(output_dir / "run_manifest.json", manifest)
 
 
 def _build_field_positions_timeline(
@@ -159,6 +188,12 @@ def export_output_bundle(
     manifest_path = output_dir / "run_manifest.json"
     post_game_report_path = output_dir / "post_game_report.json"
     team_identification_path = output_dir / "team_identification.json"
+
+    # The report is the customer-facing contract. Persist it once, first, and
+    # publish run_manifest.json last so a successful manifest never points at
+    # an older report. In-place reruns call mark_output_bundle_updating first.
+    if post_game_report is not None:
+        _write_json(post_game_report_path, post_game_report)
 
     _write_json(left_path, left_detections)
     _write_json(right_path, right_detections)
@@ -264,9 +299,6 @@ def export_output_bundle(
         _write_json(analytics_path, game_analytics)
     if team_identification is not None:
         _write_json(team_identification_path, team_identification)
-    if post_game_report is not None:
-        _write_json(post_game_report_path, post_game_report)
-
     manifest["outputs"] = {
         "player_metrics_csv": str(metrics_csv_path),
         "player_metrics_json": str(metrics_json_path),

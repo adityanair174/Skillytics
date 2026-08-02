@@ -50,7 +50,7 @@ from product_pipeline.pipeline_constants import (
     PROJECTION_QUALITY_EXACT,
 )
 from product_pipeline.post_game_report import build_post_game_report
-from product_pipeline.report_export import export_output_bundle
+from product_pipeline.report_export import export_output_bundle, mark_output_bundle_updating
 from product_pipeline.run_game import (
     _apply_team_labels_to_detections,
     _apply_team_labels_to_field_map_timeline,
@@ -472,13 +472,17 @@ def main(argv: List[str] | None = None) -> int:
         analytics_visuals_info,
     )
     report_path = run_dir / "post_game_report.json"
-    report_path.write_text(json.dumps(regenerated_report, indent=2) + "\n", encoding="utf-8")
     manifest["post_game_report"] = {
         "path": report_path.name,
         "schema_version": regenerated_report["schema_version"],
         "gate_policy_version": regenerated_report["gate_policy_version"],
         "status": regenerated_report["data_quality"]["status"],
     }
+
+    # Deny customer publication before replacing an existing report/manifest
+    # pair. If a later export step fails, the persisted manifest remains
+    # operator-only instead of authorizing a partially updated bundle.
+    mark_output_bundle_updating(run_dir, manifest)
 
     export_output_bundle(
         output_dir=run_dir,

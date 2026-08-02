@@ -333,6 +333,11 @@ and `undistort_mode: pinhole`. This is the current **operational wiring
 baseline** for integrated smoke and fused field-map runs. It is not a claim of
 held-out calibration accuracy.
 
+Calibration launch overrides are atomic: a config layer that changes any of
+`calibration_points`, `camera_intrinsics`, `undistort_mode`, or
+`fisheye_balance` must set all four. This prevents a raw or fisheye calibration
+from silently inheriting the default pinhole transform.
+
 For QF-1, use the complete fisheye tuple through the tracked profile:
 
 ```bash

@@ -12,7 +12,9 @@ from typing import Any, Dict, List
 from .artifact_access import (
     ARTIFACT_ACCESS_DEFAULT_SCOPE,
     ARTIFACT_ACCESS_POLICY_VERSION,
+    CUSTOMER_ARTIFACT_RELEASE_STATUS,
     CUSTOMER_SAFE_ARTIFACTS,
+    CUSTOMER_SAFE_STATUS_DETAIL_KEYS,
     SUPPORTED_ARTIFACT_AUDIENCES,
 )
 from .job_worker import parse_s3_uri
@@ -309,6 +311,7 @@ def _validated_artifact_access(manifest: Dict[str, Any] | None) -> Dict[str, Any
 def _manifest_for_audience(
     manifest: Dict[str, Any] | None,
     artifact_audience: str,
+    allowed_relative_paths: set[str] | None,
 ) -> Dict[str, Any] | None:
     if artifact_audience == "operator":
         return manifest
@@ -317,13 +320,36 @@ def _manifest_for_audience(
         return None
     access = dict(access)
     access.pop("operator_artifacts", None)
-    allowed_paths = _customer_artifact_relative_paths(manifest)
+    # Customer callers receive the same status-gated catalog as the artifact
+    # list. ``None`` is operator-only; for customers it therefore fails closed.
+    allowed_paths = allowed_relative_paths or set()
     access["customer_artifacts"] = {
         artifact_key: canonical_path
         for artifact_key, canonical_path in CUSTOMER_SAFE_ARTIFACTS
         if canonical_path in allowed_paths
     }
     return {"artifact_access": access}
+
+
+def _status_detail_for_audience(status: Dict[str, Any], artifact_audience: str) -> Dict[str, Any]:
+    detail = status.get("detail")
+    if not isinstance(detail, dict):
+        return {}
+    if artifact_audience == "operator":
+        return dict(detail)
+    return {key: detail[key] for key in CUSTOMER_SAFE_STATUS_DETAIL_KEYS if key in detail}
+
+
+def _allowed_artifact_paths_for_audience(
+    status: Dict[str, Any],
+    manifest: Dict[str, Any] | None,
+    artifact_audience: str,
+) -> set[str] | None:
+    if artifact_audience == "operator":
+        return None
+    if str(status.get("status", "")).strip().upper() != CUSTOMER_ARTIFACT_RELEASE_STATUS:
+        return set()
+    return _customer_artifact_relative_paths(manifest)
 
 
 def read_job_status_bundle(
@@ -342,7 +368,7 @@ def read_job_status_bundle(
     manifest_key = f"{job_prefix(settings, job_id)}/outputs/run_manifest.json"
     manifest = _read_json_object(s3_client, settings.bucket, manifest_key)
 
-    allowed_relative_paths = None if artifact_audience == "operator" else _customer_artifact_relative_paths(manifest)
+    allowed_relative_paths = _allowed_artifact_paths_for_audience(status, manifest, artifact_audience)
     artifacts = list_output_artifacts(
         s3_client=s3_client,
         settings=settings,
@@ -354,12 +380,12 @@ def read_job_status_bundle(
         "job_id": job_id,
         "status": status.get("status"),
         "updated_at_utc": status.get("updated_at_utc"),
-        "detail": status.get("detail", {}),
+        "detail": _status_detail_for_audience(status, artifact_audience),
         "status_s3_uri": f"s3://{settings.bucket}/{status_key}",
         "output_s3_uri": output_s3_uri(settings, job_id),
         "artifact_audience": artifact_audience,
         "artifacts": artifacts,
-        "manifest": _manifest_for_audience(manifest, artifact_audience),
+        "manifest": _manifest_for_audience(manifest, artifact_audience, allowed_relative_paths),
     }
 
 
@@ -386,7 +412,7 @@ def read_job_status_bundle_from_output_uri(
     manifest = _read_json_object(s3_client, bucket, manifest_key)
 
     outputs_prefix = f"{prefix}/outputs/"
-    allowed_relative_paths = None if artifact_audience == "operator" else _customer_artifact_relative_paths(manifest)
+    allowed_relative_paths = _allowed_artifact_paths_for_audience(status, manifest, artifact_audience)
     artifacts = _list_artifacts(
         s3_client=s3_client,
         bucket=bucket,
@@ -400,10 +426,10 @@ def read_job_status_bundle_from_output_uri(
         "job_id": status.get("job_id"),
         "status": status.get("status"),
         "updated_at_utc": status.get("updated_at_utc"),
-        "detail": status.get("detail", {}),
+        "detail": _status_detail_for_audience(status, artifact_audience),
         "status_s3_uri": f"s3://{bucket}/{status_key}",
         "output_s3_uri": f"s3://{bucket}/{prefix}",
         "artifact_audience": artifact_audience,
         "artifacts": artifacts,
-        "manifest": _manifest_for_audience(manifest, artifact_audience),
+        "manifest": _manifest_for_audience(manifest, artifact_audience, allowed_relative_paths),
     }

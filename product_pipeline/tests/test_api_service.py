@@ -1,6 +1,7 @@
 import json
 from io import BytesIO
 
+import pytest
 from product_pipeline.api_server import create_app
 from product_pipeline.api_service import (
     ApiSettings,
@@ -11,6 +12,7 @@ from product_pipeline.api_service import (
     presign_upload_targets,
     read_job_status_bundle,
     read_job_status_bundle_from_output_uri,
+    write_job_status,
     write_queued_status,
 )
 
@@ -143,6 +145,22 @@ def test_status_bundle_defaults_to_customer_catalog() -> None:
         detail={"queue_message_id": "msg-22"},
     )
     assert status_uri.endswith("/jobs/game_002/job_status.json")
+    write_job_status(
+        s3_client=s3,
+        bucket=settings.bucket,
+        key="jobs/game_002/job_status.json",
+        payload={
+            "job_id": job_id,
+            "status": "SUCCEEDED",
+            "updated_at_utc": "2026-08-02T00:00:00+00:00",
+            "detail": {
+                "message": "Pipeline complete.",
+                "counts": {"player_metrics_rows": 3},
+                "uploaded_outputs": ["s3://demo-bucket/jobs/game_002/outputs/player_metrics.json"],
+                "queue_url": "https://sqs.example/internal",
+            },
+        },
+    )
 
     report_path = "/worker/outputs/post_game_report.json"
     _put_completed_outputs(
@@ -167,9 +185,13 @@ def test_status_bundle_defaults_to_customer_catalog() -> None:
         include_download_urls=True,
     )
     assert bundle is not None
-    assert bundle["status"] == "QUEUED"
+    assert bundle["status"] == "SUCCEEDED"
     assert bundle["output_s3_uri"] == output_s3_uri(settings, job_id)
     assert bundle["artifact_audience"] == "customer"
+    assert bundle["detail"] == {
+        "message": "Pipeline complete.",
+        "counts": {"player_metrics_rows": 3},
+    }
     assert [row["key"] for row in bundle["artifacts"]] == ["jobs/game_002/outputs/post_game_report.json"]
     assert [request["key"] for request in s3.presigned_requests] == ["jobs/game_002/outputs/post_game_report.json"]
     assert "counts" not in bundle["manifest"]
@@ -186,6 +208,10 @@ def test_status_bundle_defaults_to_customer_catalog() -> None:
     )
     assert operator_bundle is not None
     assert operator_bundle["manifest"]["counts"]["player_metrics_rows"] == 3
+    assert operator_bundle["detail"]["uploaded_outputs"] == [
+        "s3://demo-bucket/jobs/game_002/outputs/player_metrics.json"
+    ]
+    assert operator_bundle["detail"]["queue_url"] == "https://sqs.example/internal"
     assert {
         "field_map_timeline.json",
         "field_map_overlay.mp4",
@@ -201,8 +227,62 @@ def test_status_bundle_defaults_to_customer_catalog() -> None:
         include_download_urls=True,
     )
     assert custom_bundle is not None
-    assert custom_bundle["status"] == "QUEUED"
+    assert custom_bundle["status"] == "SUCCEEDED"
+    assert "uploaded_outputs" not in custom_bundle["detail"]
     assert [row["key"] for row in custom_bundle["artifacts"]] == ["jobs/game_002/outputs/post_game_report.json"]
+
+
+@pytest.mark.parametrize("status", ["QUEUED", "RUNNING", "FAILED"])
+def test_customer_catalog_waits_for_success_even_when_stale_outputs_exist(status: str) -> None:
+    settings = ApiSettings(
+        queue_url="https://sqs.us-east-1.amazonaws.com/123/jobs",
+        bucket="demo-bucket",
+        region="us-east-1",
+    )
+    s3 = FakeS3Client()
+    write_job_status(
+        s3_client=s3,
+        bucket=settings.bucket,
+        key="jobs/game_002/job_status.json",
+        payload={
+            "job_id": "game_002",
+            "status": status,
+            "updated_at_utc": "2026-08-02T00:00:00+00:00",
+            "detail": {"queue_url": "internal", "error": "/private/worker/trace"},
+        },
+    )
+    _put_completed_outputs(
+        s3,
+        manifest={
+            "artifact_access": {
+                "policy_version": "artifact_access/1.0.0",
+                "default_scope": "operator_only",
+                "operator_artifacts": {"player_metrics_json": "/worker/outputs/player_metrics.json"},
+                "customer_artifacts": {"post_game_report_json": "/worker/outputs/post_game_report.json"},
+                "sharing_allowed": True,
+                "reason_codes": [],
+            }
+        },
+    )
+
+    customer = read_job_status_bundle(s3_client=s3, settings=settings, job_id="game_002")
+
+    assert customer is not None
+    assert customer["status"] == status
+    assert customer["detail"] == {}
+    assert customer["artifacts"] == []
+    assert customer["manifest"]["artifact_access"]["customer_artifacts"] == {}
+    assert s3.list_requests == []
+    assert s3.presigned_requests == []
+
+    operator = read_job_status_bundle(
+        s3_client=s3,
+        settings=settings,
+        job_id="game_002",
+        artifact_audience="operator",
+    )
+    assert operator is not None
+    assert operator["artifacts"]
 
 
 def test_customer_catalog_fails_closed_for_legacy_manifest() -> None:

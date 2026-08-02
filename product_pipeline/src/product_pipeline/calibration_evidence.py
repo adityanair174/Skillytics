@@ -68,7 +68,10 @@ HELD_OUT_MAX_PLAUSIBLE_ERROR_M = 50.0
 # median, p90, max and RMSE are RECORDED, never gated. Inferring a bound for
 # them would manufacture a policy the project never agreed to; each needs its
 # own approval against real held-out data before it can gate anything.
-ACCURACY_POLICY_VERSION = "calibration_accuracy_policy/2.0.0"
+# 2.1 requires cited visual media to decode successfully. Historical 2.0
+# verdicts used a suffix-and-size check and must remain distinguishable in
+# audit output from verdicts earned under the stricter evidence gate.
+ACCURACY_POLICY_VERSION = "calibration_accuracy_policy/2.1.0"
 ACCEPTANCE_STATISTIC = "mean_m"
 HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M = 1.0
 

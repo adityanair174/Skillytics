@@ -23,6 +23,12 @@ Never mix a calibration YAML from one row with the intrinsics or transform
 mode from another. A profile proving runtime compatibility does not prove
 calibration accuracy.
 
+The launcher enforces this tuple atomically. Any local config or profile that
+changes one of `calibration_points`, `camera_intrinsics`, `undistort_mode`, or
+`fisheye_balance` must explicitly set all four. Use `undistort_mode: none` and
+YAML null values for intrinsics/balance when a raw-space calibration needs no
+camera transform.
+
 Current tracked profiles
 
 - [qf1-fisheye.yaml](qf1-fisheye.yaml): QF-1 runtime wiring. Its declared

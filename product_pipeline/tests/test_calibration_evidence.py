@@ -639,6 +639,21 @@ def test_decodable_video_satisfies_the_visual_evidence_gate(tmp_path):
     assert validation["validated"] is True
 
 
+def test_decoded_visual_evidence_uses_the_stricter_accuracy_policy_version(tmp_path):
+    from product_pipeline.calibration_evidence import ACCURACY_POLICY_VERSION
+
+    artifact = tmp_path / "projection_overlay.png"
+    assert cv2.imwrite(str(artifact), np.full((24, 32, 3), 127, dtype=np.uint8))
+    block = _valid_held_out()
+    block["evidence_artifacts"] = [str(artifact)]
+
+    validation = _validate_with(block)
+
+    assert validation["validated"] is True
+    assert ACCURACY_POLICY_VERSION == "calibration_accuracy_policy/2.1.0"
+    assert validation["accuracy_policy_version"] == ACCURACY_POLICY_VERSION
+
+
 @pytest.mark.parametrize("bad", [2.9, True, "2.9", None, "two"])
 def test_fractional_and_boolean_schema_versions_are_rejected(bad):
     with pytest.raises(CalibrationEvidenceError, match="schema_version"):

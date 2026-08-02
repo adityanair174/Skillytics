@@ -26,6 +26,12 @@ DEFAULT_LAUNCH_CONFIG_PATH = PRODUCT_PIPELINE_ROOT / "configs" / "launch.default
 DEFAULT_LOCAL_LAUNCH_CONFIG_PATH = PRODUCT_PIPELINE_ROOT / "configs" / "local" / "launch.local.yaml"
 EXAMPLE_LOCAL_LAUNCH_CONFIG_PATH = PRODUCT_PIPELINE_ROOT / "configs" / "local" / "launch.local.example.yaml"
 DEFAULT_PROFILE_CONFIG_DIR = PRODUCT_PIPELINE_ROOT / "configs" / "profiles"
+CALIBRATION_PROFILE_KEYS = (
+    "calibration_points",
+    "camera_intrinsics",
+    "undistort_mode",
+    "fisheye_balance",
+)
 
 
 @dataclass(frozen=True)
@@ -80,10 +86,33 @@ def _load_yaml_dict(path: Path) -> dict[str, Any]:
     return payload
 
 
-def _merge_flat_config(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+def _merge_flat_config(
+    base: dict[str, Any],
+    override: dict[str, Any],
+    *,
+    source: Path | None = None,
+) -> dict[str, Any]:
+    changed_profile_keys = {
+        key for key in CALIBRATION_PROFILE_KEYS if key in override and override.get(key) != base.get(key)
+    }
+    if changed_profile_keys:
+        missing_profile_keys = [key for key in CALIBRATION_PROFILE_KEYS if key not in override]
+        if missing_profile_keys:
+            source_label = str(source) if source is not None else "launch override"
+            raise SystemExit(
+                "Calibration overrides are an atomic profile. "
+                f"{source_label} changes {', '.join(sorted(changed_profile_keys))} "
+                "but does not explicitly set: "
+                f"{', '.join(missing_profile_keys)}. Set calibration_points, "
+                "camera_intrinsics, undistort_mode, and fisheye_balance together "
+                "so image coordinates cannot inherit the wrong camera transform."
+            )
+
     merged = dict(base)
     for key, value in override.items():
-        if value is not None:
+        # Null is meaningful inside a complete calibration profile: raw/pinhole
+        # configurations can explicitly clear intrinsics or fisheye balance.
+        if value is not None or key in CALIBRATION_PROFILE_KEYS:
             merged[key] = value
     return merged
 
@@ -170,10 +199,11 @@ def load_launch_config(
             raise SystemExit(f"Launch config not found: {override_path}")
 
     override_config = _load_yaml_dict(override_path)
-    merged = _merge_flat_config(base_config, override_config)
+    merged = _merge_flat_config(base_config, override_config, source=override_path)
     if profile:
-        profile_config = _load_yaml_dict(_resolve_profile_config_path(resolved_root, profile))
-        merged = _merge_flat_config(merged, profile_config)
+        profile_path = _resolve_profile_config_path(resolved_root, profile)
+        profile_config = _load_yaml_dict(profile_path)
+        merged = _merge_flat_config(merged, profile_config, source=profile_path)
 
     missing = [key for key in ("left_video", "right_video", "calibration_points", "field_spec") if not merged.get(key)]
     if missing:

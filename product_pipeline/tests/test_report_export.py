@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import product_pipeline.report_export as report_export
+import pytest
 import yaml
 from product_pipeline.report_export import export_output_bundle
 
@@ -171,3 +173,96 @@ def test_export_output_bundle_shareable_report_only_allows_report_json(tmp_path:
     assert access["customer_artifacts"] == {"post_game_report_json": str(tmp_path / "post_game_report.json")}
     assert "field_map_timeline_json" in access["operator_artifacts"]
     assert "analytics_visuals_manifest_json" in access["operator_artifacts"]
+
+
+def test_export_output_bundle_persists_post_game_report_once(tmp_path: Path, monkeypatch) -> None:
+    report = _post_game_report(sharing_allowed=False)
+    report_writes: list[Path] = []
+    original_write_json = report_export._write_json
+
+    def recording_write_json(path: Path, data: object) -> None:
+        if path.name == "post_game_report.json":
+            report_writes.append(path)
+        original_write_json(path, data)
+
+    monkeypatch.setattr(report_export, "_write_json", recording_write_json)
+
+    report_export.export_output_bundle(
+        output_dir=tmp_path,
+        left_detections={},
+        right_detections={},
+        global_track_map=[],
+        global_timeline={"frames": []},
+        player_metrics=[],
+        field_map_timeline=None,
+        field_map_overlay_path=None,
+        manifest={},
+        post_game_report=report,
+    )
+
+    assert report_writes == [tmp_path / "post_game_report.json"]
+
+
+def test_mark_output_bundle_updating_denies_customer_access_atomically(tmp_path: Path) -> None:
+    manifest = {
+        "outputs": {
+            "post_game_report_json": str(tmp_path / "post_game_report.json"),
+            "player_metrics_json": str(tmp_path / "player_metrics.json"),
+        },
+        "artifact_access": {
+            "sharing_allowed": True,
+            "customer_artifacts": {"post_game_report_json": str(tmp_path / "post_game_report.json")},
+        },
+    }
+
+    report_export.mark_output_bundle_updating(tmp_path, manifest)
+
+    persisted = json.loads((tmp_path / "run_manifest.json").read_text(encoding="utf-8"))
+    assert persisted["artifact_access"] == manifest["artifact_access"]
+    assert persisted["artifact_access"]["sharing_allowed"] is False
+    assert persisted["artifact_access"]["customer_artifacts"] == {}
+    assert persisted["artifact_access"]["reason_codes"] == ["bundle_update_in_progress"]
+    assert persisted["artifact_access"]["operator_artifacts"] == manifest["outputs"]
+    assert list(tmp_path.glob(".run_manifest.json.*.tmp")) == []
+
+
+def test_failed_rerun_export_leaves_the_deny_first_manifest(tmp_path: Path, monkeypatch) -> None:
+    old_report = _post_game_report(sharing_allowed=True)
+    (tmp_path / "post_game_report.json").write_text(json.dumps(old_report), encoding="utf-8")
+    manifest = {
+        "outputs": {"post_game_report_json": str(tmp_path / "post_game_report.json")},
+        "artifact_access": {
+            "sharing_allowed": True,
+            "customer_artifacts": {"post_game_report_json": str(tmp_path / "post_game_report.json")},
+        },
+    }
+    report_export.mark_output_bundle_updating(tmp_path, manifest)
+
+    replacement_report = _post_game_report(sharing_allowed=False)
+    original_write_json = report_export._write_json
+
+    def fail_after_report(path: Path, data: object) -> None:
+        if path.name == "detections_left_tracks.json":
+            raise OSError("injected bundle-write failure")
+        original_write_json(path, data)
+
+    monkeypatch.setattr(report_export, "_write_json", fail_after_report)
+
+    with pytest.raises(OSError, match="injected bundle-write failure"):
+        report_export.export_output_bundle(
+            output_dir=tmp_path,
+            left_detections={},
+            right_detections={},
+            global_track_map=[],
+            global_timeline={"frames": []},
+            player_metrics=[],
+            field_map_timeline=None,
+            field_map_overlay_path=None,
+            manifest=manifest,
+            post_game_report=replacement_report,
+        )
+
+    persisted = json.loads((tmp_path / "run_manifest.json").read_text(encoding="utf-8"))
+    assert persisted["artifact_access"]["sharing_allowed"] is False
+    assert persisted["artifact_access"]["reason_codes"] == ["bundle_update_in_progress"]
+    assert json.loads((tmp_path / "post_game_report.json").read_text(encoding="utf-8")) == replacement_report
