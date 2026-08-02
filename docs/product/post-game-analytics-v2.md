@@ -5,7 +5,7 @@ status: proposed
 contract_version: 2.0.0
 gate_policy_version: 1.0.0
 insight_policy_version: 1.0.0
-updated: 2026-07-18
+updated: 2026-08-02
 ---
 
 # Post-Game Analytics V2
@@ -118,6 +118,23 @@ The pipeline must write:
 `<output_dir>/post_game_analytics_v2.json`
 
 The artifact is additive. Existing `player_metrics.json`, `game_analytics.json`, `team_identification.json`, `run_manifest.json`, and `analytics_visuals/` remain source artifacts until V2 is promoted.
+
+### Current implementation bridge
+
+The current canonical runtime writes `post_game_report.json` under
+`post_game_report/0.4.0` and records `run_manifest.artifact_access` under
+`artifact_access/1.0.0` while this V2 contract remains proposed.
+
+- `analytics_visuals/` is raw operator/debug evidence even when its files look
+  customer-ready. Its manifest explicitly sets `customer_publishable: false`.
+- `post_game_report.report_scope` is the only authority that may authorize a
+  customer artifact. File existence and `run_manifest.outputs` never do so.
+- The default customer API catalog fails closed for missing, legacy, or denied
+  access policies. Operators request `artifact_audience=operator` explicitly
+  when they need the complete raw bundle.
+- Even a future shareable run initially allowlists only the curated report
+  JSON. Raw metre-derived tables, heatmaps, leaderboards, timelines, and debug
+  videos remain excluded until a separately reviewed customer export exists.
 
 ### Version rules
 
