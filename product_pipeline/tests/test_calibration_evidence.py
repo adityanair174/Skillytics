@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 import yaml
 from product_pipeline.calibrate_field import (
@@ -588,6 +590,68 @@ def test_non_visual_artifacts_do_not_satisfy_the_evidence_gate(artifact):
     validation = _validate_with(block)
     assert validation["validated"] is False
     assert "visual_evidence_not_a_readable_image" in validation["held_out_rejections"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "contents"),
+    [
+        ("one_byte.png", b"x"),
+        ("truncated.jpg", b"\xff\xd8\xff\xe0\x00\x10JFIF"),
+        ("renamed_text.mp4", b"this is text, not a video"),
+    ],
+)
+def test_corrupt_visual_artifacts_do_not_satisfy_the_evidence_gate(tmp_path, filename, contents):
+    artifact = tmp_path / filename
+    artifact.write_bytes(contents)
+    block = _valid_held_out()
+    block["evidence_artifacts"] = [str(artifact)]
+
+    validation = _validate_with(block)
+
+    assert validation["validated"] is False
+    assert "visual_evidence_not_a_readable_image" in validation["held_out_rejections"]
+
+
+def test_decodable_image_satisfies_the_visual_evidence_gate(tmp_path):
+    artifact = tmp_path / "projection_overlay.png"
+    assert cv2.imwrite(str(artifact), np.full((24, 32, 3), 127, dtype=np.uint8))
+    block = _valid_held_out()
+    block["evidence_artifacts"] = [str(artifact)]
+
+    validation = _validate_with(block)
+
+    assert validation["validated"] is True
+
+
+def test_decodable_video_satisfies_the_visual_evidence_gate(tmp_path):
+    artifact = tmp_path / "projection_overlay.mp4"
+    writer = cv2.VideoWriter(str(artifact), cv2.VideoWriter_fourcc(*"mp4v"), 5.0, (32, 24))
+    try:
+        assert writer.isOpened()
+        writer.write(np.full((24, 32, 3), 127, dtype=np.uint8))
+    finally:
+        writer.release()
+    block = _valid_held_out()
+    block["evidence_artifacts"] = [str(artifact)]
+
+    validation = _validate_with(block)
+
+    assert validation["validated"] is True
+
+
+def test_decoded_visual_evidence_uses_the_stricter_accuracy_policy_version(tmp_path):
+    from product_pipeline.calibration_evidence import ACCURACY_POLICY_VERSION
+
+    artifact = tmp_path / "projection_overlay.png"
+    assert cv2.imwrite(str(artifact), np.full((24, 32, 3), 127, dtype=np.uint8))
+    block = _valid_held_out()
+    block["evidence_artifacts"] = [str(artifact)]
+
+    validation = _validate_with(block)
+
+    assert validation["validated"] is True
+    assert ACCURACY_POLICY_VERSION == "calibration_accuracy_policy/2.1.0"
+    assert validation["accuracy_policy_version"] == ACCURACY_POLICY_VERSION
 
 
 @pytest.mark.parametrize("bad", [2.9, True, "2.9", None, "two"])

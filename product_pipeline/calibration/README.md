@@ -2,20 +2,38 @@
 
 The canonical pipeline requires manual field-plane calibration for both cameras.
 
-## Current Baseline
+## Current Operational Baseline and Accuracy Status
 
-Use [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml) as the current working baseline.
+The canonical launcher currently uses
+[calibration_undistorted_8pt.yaml](calibration_undistorted_8pt.yaml), paired
+with [camera_intrinsics.json](camera_intrinsics.json) and
+`undistort_mode: pinhole`. Treat this as the **operational default A**, not as
+an accuracy-validated calibration.
 
-Observed solve quality on April 6, 2026:
-- current 10-point baseline: left/right RMSE `0.249m / 0.342m`, inlier ratio `1.0 / 1.0`
+Use [qf1-fisheye.yaml](../configs/profiles/qf1-fisheye.yaml) for QF-1. It
+keeps [calibration_qf1_fisheye.yaml](calibration_qf1_fisheye.yaml),
+[camera_intrinsics_fisheye_checkerboard_runtime.json](camera_intrinsics_fisheye_checkerboard_runtime.json),
+`undistort_mode: fisheye`, and `fisheye_balance: 0.0` together. QF-1 has real
+manual-click residuals, but they constrained the solve, so its accuracy state
+is `in_sample_only` and `validated: false`.
+
+[calibration_points.yaml](calibration_points.yaml) is the historical 10-point
+comparison/reference set. The opt-in
+[calibration-b profile](../configs/profiles/calibration-b.yaml) remains useful
+for candidate diagnostics. Neither is held-out validated. A file can be
+runtime-launchable and still be unfit for publishing metre-denominated claims.
+
+Historical solve-fit observations from April 6, 2026 (in-sample consistency,
+not predictive accuracy):
+- then-current 10-point reference: left/right RMSE `0.249m / 0.342m`, inlier ratio `1.0 / 1.0`
 - old 5-point seed: left/right RMSE `0.345m / 0.476m`, inlier ratio `1.0 / 1.0`
-- [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml): left/right RMSE `30.49m / 28.91m`, inlier ratio `0.31 / 0.31`
+- [calibration_points_16pt.yaml](calibration_points_16pt.yaml): left/right RMSE `30.49m / 28.91m`, inlier ratio `0.31 / 0.31`
 
 Important:
 - the 16-point set is a known degraded reference, not a fallback
 - more points are not automatically better
 - prefer `8-10` clean, guidance-consistent cones over a noisy wide set
-- the current `limited_width_coverage` warning is not about the visible top far sideline; the accepted 10-point baseline already uses `C01-C05`
+- the current `limited_width_coverage` warning is not about the visible top far sideline; the historical 10-point reference already uses `C01-C05`
 - the missing width coverage is the other field-width band, mainly the lower-row anchors `C10-C14` and `C16`
 
 ## Inputs
@@ -264,15 +282,21 @@ Use this candidate as a triage artifact, not an automatic promotion:
 - it is useful when the audit proves that a subset of clicked markers is self-consistent
 - it is especially helpful for dense marking-grid videos where a few ambiguous markers can otherwise poison the whole solve
 
-Promotion rule:
-- keep the current baseline until a candidate passes the audit gate
-- the audit only recommends promotion when:
+Candidate-screening audit criteria (not the publication gate):
+- keep the operational default until a candidate passes these geometric and
+  runtime screens
+- the audit only recommends a candidate for further validation when:
   - left supported-region median error is `<= 0.75m`
   - left supported-region p90 error is `<= 1.5m`
   - absolute signed x-bias is `<= 0.5m`
   - exact edge-saturated audit markers are `<= 2%`
   - lower-band markers are present and do not show one-sided drift
   - runtime image sizes match the calibration image sizes exactly
+
+These median/p90/bias criteria rank and reject calibration candidates. They do
+not earn `held_out_validated` and cannot unlock projection-derived product
+metrics. Publication still requires the independent held-out evidence contract
+below.
 
 ### Canonical Lower-Band Truth Workflow
 
@@ -438,7 +462,7 @@ Calibration YAMLs may carry a `calibration_evidence` block:
 
 ```yaml
 calibration_evidence:
-  schema_version: 1
+  schema_version: 2
   correspondence_provenance: synthetic_bridge   # or: measured
   in_sample_fit:
     thresholds: null
@@ -478,10 +502,9 @@ held_out_validation:
   status: available
   independent_of_solve: true        # withheld from the fit, not reused from it
   decision: pass                    # a human accepted the comparison
-  accepted_max_error_m: 0.8         # the bound that decision was made against
-  evidence_artifacts:               # real, non-empty image/video files
+  evidence_artifacts:               # real image/video files that actually decode
     - evidence/qf1_held_out_overlay.png
-  per_camera:                       # both cameras, each with n >= 1
+  per_camera:                       # both cameras, each with n >= 4
     left_camera:  {n: 12, mean_m: .., median_m: .., p90_m: .., max_m: .., rmse_m: ..}
     right_camera: {n: 10, mean_m: .., median_m: .., p90_m: .., max_m: .., rmse_m: ..}
 ```
@@ -494,7 +517,7 @@ rejection — absence of evidence is not evidence offered and refused.
 | Ceiling | Question it answers | Statistic | Value |
 | --- | --- | --- | --- |
 | Physical plausibility | Is this a measurement at all? | `max_m` | The real field diagonal (QF-1: **46.45 m** from 37.25 × 27.75), falling back to `HELD_OUT_MAX_PLAUSIBLE_ERROR_M` = 50 m only when the caller cannot supply it |
-| Production acceptance | Is this good enough to publish? | `mean_m` **only** | `HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M` = 1.0 m, versioned `calibration_accuracy_policy/2.0.0` |
+| Production acceptance | Is this good enough to publish? | `mean_m` **only** | `HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M` = 1.0 m, versioned `calibration_accuracy_policy/2.1.0` (including decoded visual evidence) |
 
 Plausibility is a sanity bound, not an accuracy judgement: it distinguishes a
 broken value from a bad calibration. Acceptance is the accuracy judgement.
@@ -552,11 +575,13 @@ and the verdict records `physical_plausibility_basis`
 
 ### Visual evidence
 
-`evidence_artifacts` must be regular, non-empty files with an image or video
-suffix (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`, `.tiff`, `.mp4`,
-`.mov`). A directory, a JSON blob, or a Markdown note satisfies "the path
-exists" while showing a reviewer nothing; the requirement exists so that
-somebody looked at a picture of the projection and accepted it.
+`evidence_artifacts` must be regular, non-empty files with a supported image or
+video suffix (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`, `.tiff`,
+`.mp4`, `.mov`) **and the media must actually decode**. Images must decode with
+positive dimensions; videos must open and yield at least one positive-dimension
+frame. Renaming text or truncated bytes to a media extension fails closed. A
+directory, JSON blob, Markdown note, or corrupt file cannot prove that somebody
+reviewed the projection.
 
 ### Accuracy states
 

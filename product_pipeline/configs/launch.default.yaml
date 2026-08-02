@@ -3,6 +3,9 @@ right_video:
 calibration_points: product_pipeline/calibration/calibration_undistorted_8pt.yaml
 field_spec: product_pipeline/calibration/field_37_25x27_75.yaml
 right_offset_frames: 0
+camera_intrinsics: product_pipeline/calibration/camera_intrinsics.json
+undistort_mode: pinhole
+fisheye_balance:
 identity_mode: geometry
 team_seeds:
 reuse_detections_from:

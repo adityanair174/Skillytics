@@ -1584,7 +1584,6 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         analytics_visuals_manifest=analytics_visuals_info,
     )
     post_game_report_path = args.output_dir / "post_game_report.json"
-    post_game_report_path.write_text(json.dumps(post_game_report, indent=2) + "\n", encoding="utf-8")
     timings["post_game_report"] = time.time() - t0
     manifest["post_game_report"] = {
         "path": post_game_report_path.name,
@@ -1612,6 +1611,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         ball_camera_tracks_raw=ball_camera_tracks_raw,
         game_analytics=game_analytics_result,
         analytics_visuals=analytics_visuals_info,
+        post_game_report=post_game_report,
         team_identification=team_identification_result
         if str(team_identification_result.get("status")) == "ok"
         else None,

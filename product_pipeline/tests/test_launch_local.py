@@ -29,11 +29,11 @@ right_video:
 calibration_points: product_pipeline/calibration/calibration_undistorted_8pt.yaml
 field_spec: product_pipeline/calibration/field_37_25x27_75.yaml
 right_offset_frames: 0
+camera_intrinsics: product_pipeline/calibration/camera_intrinsics.json
+undistort_mode: pinhole
+fisheye_balance:
 ball_weights: models/ball-rfdetr-base-phase2i.pth
 ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json
-camera_intrinsics:
-undistort_mode:
-fisheye_balance:
 skip_team_detection: false
 run_name_prefix: launch_smoke
 output_root: output
@@ -59,6 +59,7 @@ run_name_prefix: local_match
         repo_root / "data" / "test_clips" / "left.mp4",
         repo_root / "data" / "test_clips" / "right.mp4",
         repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml",
+        repo_root / "product_pipeline" / "calibration" / "camera_intrinsics.json",
         repo_root / "product_pipeline" / "calibration" / "field_37_25x27_75.yaml",
         repo_root / "product_pipeline" / "configs" / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json",
         repo_root / "models" / "ball-rfdetr-base-phase2i.pth",
@@ -88,13 +89,58 @@ def test_load_launch_config_merges_defaults_and_local_overrides(tmp_path: Path) 
         ).resolve()
     )
     assert config.ball_weights == (repo_root / "models" / "ball-small.pth").resolve()
-    assert config.camera_intrinsics is None
-    assert config.undistort_mode is None
+    assert (
+        config.camera_intrinsics
+        == (repo_root / "product_pipeline" / "calibration" / "camera_intrinsics.json").resolve()
+    )
+    assert config.undistort_mode == "pinhole"
     assert config.fisheye_balance is None
     assert config.identity_mode == "geometry"
     assert config.reuse_detections_from is None
     assert config.skip_team_detection is True
     assert config.output_root == (repo_root / "output").resolve()
+
+
+def test_load_launch_config_rejects_partial_calibration_profile_override(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    _write_yaml(
+        repo_root / "product_pipeline" / "configs" / "local" / "launch.local.yaml",
+        """left_video: data/test_clips/left.mp4
+right_video: data/test_clips/right.mp4
+calibration_points: product_pipeline/calibration/calibration_raw.yaml
+""",
+    )
+
+    with pytest.raises(SystemExit, match="Calibration overrides are an atomic profile") as excinfo:
+        launch_local.load_launch_config(repo_root)
+
+    message = str(excinfo.value)
+    assert "camera_intrinsics" in message
+    assert "undistort_mode" in message
+    assert "fisheye_balance" in message
+
+
+def test_load_launch_config_accepts_complete_raw_calibration_profile(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    raw_calibration = repo_root / "product_pipeline" / "calibration" / "calibration_raw.yaml"
+    raw_calibration.write_text("fixture", encoding="utf-8")
+    _write_yaml(
+        repo_root / "product_pipeline" / "configs" / "local" / "launch.local.yaml",
+        """left_video: data/test_clips/left.mp4
+right_video: data/test_clips/right.mp4
+calibration_points: product_pipeline/calibration/calibration_raw.yaml
+camera_intrinsics:
+undistort_mode: none
+fisheye_balance:
+""",
+    )
+
+    config = launch_local.load_launch_config(repo_root)
+
+    assert config.calibration_points == raw_calibration.resolve()
+    assert config.camera_intrinsics is None
+    assert config.undistort_mode == "none"
+    assert config.fisheye_balance is None
 
 
 def test_load_launch_config_defaults_to_portable_phase2i_alias(tmp_path: Path) -> None:
@@ -417,8 +463,11 @@ run_name_prefix: calibration_b
         default_config.calibration_points
         == (repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml").resolve()
     )
-    assert default_config.camera_intrinsics is None
-    assert default_config.undistort_mode is None
+    assert (
+        default_config.camera_intrinsics
+        == (repo_root / "product_pipeline" / "calibration" / "camera_intrinsics.json").resolve()
+    )
+    assert default_config.undistort_mode == "pinhole"
     assert default_config.fisheye_balance is None
 
     assert (

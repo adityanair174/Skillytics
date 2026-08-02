@@ -326,32 +326,62 @@ The current v1 brain keeps canonical decision pages in `brain/decisions/`, mirro
 
 ## Calibration Notes
 
-Use [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_undistorted_8pt.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_undistorted_8pt.yaml) as the current best runtime calibration for integrated smoke and fused field-map runs.
+The launcher default remains
+[calibration_undistorted_8pt.yaml](calibration/calibration_undistorted_8pt.yaml),
+explicitly paired with [camera_intrinsics.json](calibration/camera_intrinsics.json)
+and `undistort_mode: pinhole`. This is the current **operational wiring
+baseline** for integrated smoke and fused field-map runs. It is not a claim of
+held-out calibration accuracy.
 
-Keep [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml) as the older validated 10-point baseline for comparison and fallback.
+Calibration launch overrides are atomic: a config layer that changes any of
+`calibration_points`, `camera_intrinsics`, `undistort_mode`, or
+`fisheye_balance` must set all four. This prevents a raw or fisheye calibration
+from silently inheriting the default pinhole transform.
 
-Do not use [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml) for runtime. It is a known degraded solve.
+For QF-1, use the complete fisheye tuple through the tracked profile:
 
-The current calibration direction is undistorted 8-point projection plus dual-camera fused field-map rendering. The older 10-point baseline remains useful evidence, but it is no longer the live default.
+```bash
+./scripts/run_skillytics.sh --profile qf1-fisheye
+```
+
+That profile pairs
+[calibration_qf1_fisheye.yaml](calibration/calibration_qf1_fisheye.yaml) with
+[camera_intrinsics_fisheye_checkerboard_runtime.json](calibration/camera_intrinsics_fisheye_checkerboard_runtime.json),
+`undistort_mode: fisheye`, and `fisheye_balance: 0.0`. Its real manual-click
+residuals are `in_sample_only`; `validated` remains false until independent
+held-out truth is supplied and accepted.
+
+[calibration_points.yaml](calibration/calibration_points.yaml) is the historical
+10-point comparison/reference set, and
+[calibration_b_fisheye_10pt.yaml](calibration/calibration_b_fisheye_10pt.yaml)
+is an opt-in candidate profile. Neither carries accepted held-out validation.
+Do not use
+[calibration_points_16pt.yaml](calibration/calibration_points_16pt.yaml) for
+runtime; it is a known degraded solve.
+
+None of the checked-in default A, QF-1, historical 10-point, or calibration-B
+artifacts currently earns `held_out_validated`. Passing the solve-time RMSE
+guard or looking plausible on a minimap does not change that status. See the
+[Calibration Quality Evidence Contract](calibration/README.md#calibration-quality-evidence-contract).
 
 When player projections look biased on the field map, run the calibration QA workflow before touching detector logic:
 
 ```bash
 cd /Users/adityanair/Dev/skillytics/product_pipeline
 
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.calibration_debug \
+PYTHONPATH=src ../.vision/bin/python -m product_pipeline.calibration_debug \
   --left-video /abs/path/cam0.mp4 \
   --right-video /abs/path/cam1.mp4 \
   --frame-index 300 \
-  --calibration-points /Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_undistorted_8pt.yaml \
-  --field-spec /Users/adityanair/Dev/skillytics/product_pipeline/calibration/field_37_25x27_75.yaml \
+  --calibration-points calibration/calibration_undistorted_8pt.yaml \
+  --field-spec calibration/field_37_25x27_75.yaml \
   --out-dir /tmp/skillytics_calibration_debug \
   --detection-mode mock
 ```
 
 Detailed workflow:
-- [calibration/README.md](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/README.md)
-- 16-point audit artifact: [calibration_points_16pt.audit.json](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.audit.json)
+- [Calibration guide](calibration/README.md)
+- [16-point audit artifact](calibration/calibration_points_16pt.audit.json)
 
 ## Player Tracking Benchmark V1
 

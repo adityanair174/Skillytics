@@ -6,6 +6,11 @@ right_video: /abs/path/to/right.mp4
 calibration_points: product_pipeline/calibration/calibration_undistorted_8pt.yaml
 field_spec: product_pipeline/calibration/field_37_25x27_75.yaml
 right_offset_frames: 0
+# Keep these three fields paired with calibration_points. This default profile
+# uses pinhole-undistorted anchors; fisheye profiles replace the whole tuple.
+camera_intrinsics: product_pipeline/calibration/camera_intrinsics.json
+undistort_mode: pinhole
+fisheye_balance:
 # Seeds are identity-run-local. Use reid here only when the discovery pass that
 # produced the IDs also used reid; keep the same mode for the seeded product run.
 identity_mode: geometry

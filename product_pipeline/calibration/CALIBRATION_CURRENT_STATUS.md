@@ -2,6 +2,15 @@
 
 Last updated: 2026-05-16
 
+> **Historical operational decision — superseded for accuracy/readiness
+> semantics.** This page still explains why the launcher kept the 8-point
+> operational default in May 2026. Its point-fit, marker, and runtime-support
+> results are candidate-selection evidence, not accepted held-out truth. Use
+> the current
+> [Calibration Quality Evidence Contract](README.md#calibration-quality-evidence-contract)
+> for `validated`, readiness, and publication decisions. The 8-point default
+> remains operationally wired, but it is not held-out validated.
+
 ## 1) Executive summary
 
 Current decision: keep runtime default on `calibration_undistorted_8pt.yaml`.
@@ -16,7 +25,7 @@ Practical stance:
 - 10pt remains useful as a raw-space marker-audit reference.
 - Promotion decisions must be based on real/model-mode runtime evidence, not marker audit alone.
 
-## 2) Evidence table
+## 2) Historical evidence table (May 2026; not accuracy validation)
 
 | Validation layer | 8pt result | 10pt result | Immediate read |
 |---|---:|---:|---|

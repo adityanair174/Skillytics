@@ -7,6 +7,18 @@ This static client demonstrates the exact browser-side flow for the product pipe
 3. Create the queue job via `/v1/jobs`
 4. Poll `/v1/jobs/{job_id}` until `SUCCEEDED` or `FAILED`
 
+The status endpoint defaults to the customer artifact audience. It returns no
+customer artifacts before the job reaches `SUCCEEDED`, and then returns only
+the report artifacts explicitly authorized by `run_manifest.artifact_access`.
+Customer status detail is restricted to safe message/count fields. Current
+prototype reports authorize no customer artifacts.
+
+A trusted operator/debug deployment surface may request
+`/v1/jobs/{job_id}?artifact_audience=operator` to inspect the complete raw
+bundle and worker detail. The prototype API does not authenticate that audience
+itself, so do not expose operator mode on a customer-reachable network or use
+the operator catalog in a customer UI.
+
 For calibration-point generation from cone clicks, use:
 - `/Users/adityanair/Dev/skillytics/product_pipeline/web/calibration_tool/index.html`
 

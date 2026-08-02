@@ -21,7 +21,13 @@ These decisions are intentionally explicit and should be treated as default prod
 3. Gap interpolation is allowed up to 45 aligned frames.
 4. Gaps longer than 45 frames split trajectory segments.
 5. Jitter suppression and speed clamp are applied before accumulation.
-6. Calibration quality gate is hard fail when reprojection RMSE > 0.5m.
+6. The `0.5m` reprojection-RMSE hard fail is a solve/in-sample consistency
+   guard. Passing it does **not** validate calibration accuracy; bridged
+   correspondences can pass with a near-zero residual by construction.
+7. Projection-derived product metrics become publishable only after independent
+   held-out evidence earns `held_out_validated` under the versioned project
+   policy. See the
+   [Calibration Quality Evidence Contract](calibration/README.md#calibration-quality-evidence-contract).
 
 ## Deployment Path
 

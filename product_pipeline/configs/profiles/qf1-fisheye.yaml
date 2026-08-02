@@ -1,0 +1,5 @@
+calibration_points: product_pipeline/calibration/calibration_qf1_fisheye.yaml
+camera_intrinsics: product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json
+undistort_mode: fisheye
+fisheye_balance: 0.0
+run_name_prefix: qf1_fisheye

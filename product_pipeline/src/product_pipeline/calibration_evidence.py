@@ -34,6 +34,7 @@ import math
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Sequence
 
+import cv2
 import numpy as np
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -67,7 +68,10 @@ HELD_OUT_MAX_PLAUSIBLE_ERROR_M = 50.0
 # median, p90, max and RMSE are RECORDED, never gated. Inferring a bound for
 # them would manufacture a policy the project never agreed to; each needs its
 # own approval against real held-out data before it can gate anything.
-ACCURACY_POLICY_VERSION = "calibration_accuracy_policy/2.0.0"
+# 2.1 requires cited visual media to decode successfully. Historical 2.0
+# verdicts used a suffix-and-size check and must remain distinguishable in
+# audit output from verdicts earned under the stricter evidence gate.
+ACCURACY_POLICY_VERSION = "calibration_accuracy_policy/2.1.0"
 ACCEPTANCE_STATISTIC = "mean_m"
 HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M = 1.0
 
@@ -416,7 +420,9 @@ def parse_calibration_evidence(points_payload: Mapping[str, Any]) -> Dict[str, A
     }
 
 
-VISUAL_EVIDENCE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".mp4", ".mov"})
+_IMAGE_EVIDENCE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"})
+_VIDEO_EVIDENCE_SUFFIXES = frozenset({".mp4", ".mov"})
+VISUAL_EVIDENCE_SUFFIXES = _IMAGE_EVIDENCE_SUFFIXES | _VIDEO_EVIDENCE_SUFFIXES
 
 
 def _resolve_artifact(reference: str, repo_root: Path | None) -> Path:
@@ -428,20 +434,40 @@ def _resolve_artifact(reference: str, repo_root: Path | None) -> Path:
 
 
 def _artifact_is_visual_evidence(reference: str, repo_root: Path | None) -> bool:
-    """Visual evidence must be a real, non-empty image or video file.
+    """Visual evidence must decode as a non-empty image or video.
 
     A directory, a JSON blob, or a Markdown note satisfies "the path exists"
     while showing a reviewer nothing. The point of this requirement is that
     somebody looked at a picture of the projection and accepted it.
+
+    This is a trust gate, so media and filesystem failures are deliberately
+    total and fail closed rather than escaping into report generation.
     """
-    resolved = _resolve_artifact(reference, repo_root)
-    if not resolved.is_file():
-        return False
-    if resolved.suffix.lower() not in VISUAL_EVIDENCE_SUFFIXES:
-        return False
     try:
-        return resolved.stat().st_size > 0
-    except OSError:
+        resolved = _resolve_artifact(reference, repo_root)
+        if not resolved.is_file() or resolved.stat().st_size <= 0:
+            return False
+
+        suffix = resolved.suffix.lower()
+        if suffix in _IMAGE_EVIDENCE_SUFFIXES:
+            image = cv2.imread(str(resolved), cv2.IMREAD_UNCHANGED)
+            return bool(image is not None and image.ndim >= 2 and image.shape[0] > 0 and image.shape[1] > 0)
+        if suffix in _VIDEO_EVIDENCE_SUFFIXES:
+            capture = cv2.VideoCapture(str(resolved))
+            try:
+                if not capture.isOpened():
+                    return False
+                decoded, frame = capture.read()
+                return bool(
+                    decoded and frame is not None and frame.ndim >= 2 and frame.shape[0] > 0 and frame.shape[1] > 0
+                )
+            finally:
+                capture.release()
+        return False
+    except Exception:
+        # OpenCV may raise cv2.error for malformed containers/codecs while
+        # pathlib raises OSError/ValueError for unreadable paths. No malformed
+        # artifact should make validation itself fail open or crash.
         return False
 
 

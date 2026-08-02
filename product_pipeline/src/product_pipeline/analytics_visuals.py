@@ -852,9 +852,15 @@ def export_analytics_visuals(
         "visual_summaries": summaries,
     }
 
+    artifact_scope = {
+        "audience": "operator_debug",
+        "contains_raw_projection_values": True,
+        "customer_publishable": False,
+    }
     manifest = {
         "version": "analytics_visuals_v1",
         "directory": str(out_dir),
+        "artifact_scope": artifact_scope,
         "files": files,
         "summary": summary,
     }
@@ -866,6 +872,7 @@ def export_analytics_visuals(
         "version": "analytics_visuals_v1",
         "directory": str(out_dir),
         "manifest_path": str(manifest_path),
+        "artifact_scope": artifact_scope,
         "files": files,
         "summary": summary,
     }
