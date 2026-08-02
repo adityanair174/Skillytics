@@ -5,7 +5,32 @@ They do not replace `product_pipeline/configs/local/launch.local.yaml`; they are
 
 Usage
 - `./scripts/run_skillytics.sh --profile calibration-b`
+- `./scripts/run_skillytics.sh --profile qf1-fisheye`
 - `./scripts/run_skillytics.sh --config path/to/other.launch.yaml --profile calibration-b`
 
-Current tracked profile
-- `calibration-b.yaml`: opt-in runtime wiring for the promoted fisheye manual candidate B calibration.
+Coordinate-space contract
+
+- The no-profile launcher default is
+  [default A](../../calibration/calibration_undistorted_8pt.yaml) +
+  [pinhole intrinsics](../../calibration/camera_intrinsics.json) +
+  `undistort_mode: pinhole`.
+- `qf1-fisheye.yaml` pairs the QF-1 calibration with checkerboard fisheye
+  intrinsics, `undistort_mode: fisheye`, and `fisheye_balance: 0.0`.
+- `calibration-b.yaml` pairs candidate B with its own fisheye intrinsics and
+  the same fisheye transform settings.
+
+Never mix a calibration YAML from one row with the intrinsics or transform
+mode from another. A profile proving runtime compatibility does not prove
+calibration accuracy.
+
+Current tracked profiles
+
+- [qf1-fisheye.yaml](qf1-fisheye.yaml): QF-1 runtime wiring. Its declared
+  evidence is `in_sample_only`; `validated` is false.
+- [calibration-b.yaml](calibration-b.yaml): opt-in runtime wiring for manual
+  candidate B. Its earlier solve/audit evidence is candidate-screening
+  evidence, not accepted held-out truth.
+
+The default A, QF-1, historical 10-point, and calibration-B artifacts do not
+currently claim `held_out_validated`. See the
+[calibration evidence contract](../../calibration/README.md#calibration-quality-evidence-contract).

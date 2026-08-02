@@ -3,6 +3,14 @@
 Date: 2026-05-15
 Scope: clarify baseline ambiguity between `calibration_undistorted_8pt.yaml` and `calibration_points.yaml` without changing runtime behavior.
 
+> **Historical operational decision — superseded for accuracy/readiness
+> semantics.** This page remains the record of why the launcher did not switch
+> calibration files in May 2026. Its A/B criteria screen candidates; they do
+> not earn `held_out_validated`. Use the current
+> [Calibration Quality Evidence Contract](README.md#calibration-quality-evidence-contract)
+> for readiness and publication. The operational 8-point default is retained
+> without claiming held-out accuracy.
+
 ## 1) What calibration files currently exist
 
 Primary checked-in calibration point sets in `product_pipeline/calibration/`:
@@ -85,9 +93,11 @@ Require side-by-side evidence on the same clips, same camera geometry, same runt
 5. Stability checks
    - Confirm no regressions in support-region error distribution and no new edge-saturation/pathological outliers.
 
-## 6) Recommended promotion criteria
+## 6) Historical candidate-screening criteria (not the publication gate)
 
-Promote only if a candidate is consistently superior and safe across audit + runtime checks.
+These checks were written to choose a stronger operational candidate across
+audit + runtime comparisons. They do not validate predictive accuracy or
+authorize publishing projection-derived metrics.
 
 Minimum gate (derived from calibration README promotion guidance):
 
@@ -134,9 +144,13 @@ Why:
 
 - It is the current launcher default in `product_pipeline/configs/launch.default.yaml`.
 - It is aligned with current runtime documentation in `product_pipeline/README.md`.
+- This guidance selects a coordinate-space/runtime profile only; it does not
+  assert `held_out_validated`.
 
 Use `product_pipeline/calibration/calibration_points.yaml` as comparison/reference baseline for calibration QA, forensics, and promotion experiments.
 
 ---
 
-Decision status: No runtime default change in this document. This page resolves operator ambiguity by documenting current default and evidence gates for any future promotion.
+Decision status: the no-runtime-change decision remains in effect. The
+accuracy/readiness interpretation of its evidence is superseded by the current
+held-out evidence contract.

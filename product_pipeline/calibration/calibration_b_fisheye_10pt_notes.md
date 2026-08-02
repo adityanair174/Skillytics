@@ -1,5 +1,10 @@
 # Calibration B opt-in runtime notes
 
+> **Accuracy status:** runtime-launchable, but not held-out validated. The
+> manual points and the Game4 A/B windows below are candidate-screening and
+> operational evidence. They do not establish predictive metric accuracy and
+> do not unlock projection-derived product claims.
+
 Selection
 - Launcher profile: `calibration-b`
 - Canonical command: `./scripts/run_skillytics.sh --profile calibration-b`
@@ -22,8 +27,10 @@ Validation scope & operational caveats
   installation, not to any match. It is valid for every game on that installation
   ONLY while the cameras are not moved or refocused. If the mounting changes, both A
   and B must be recalibrated from fresh marking frames.
-- End-to-end validated on saved game4 detections via the real runtime resolver
-  (`run_game._resolve_projection_config`); minimap output is physically plausible.
+- End-to-end runtime wiring was exercised on saved Game4 detections via the real
+  runtime resolver (`run_game._resolve_projection_config`); the resulting minimap
+  was visually plausible in that operator review. This is not independent
+  held-out calibration validation.
   See `output/calibration_b_profile_minimap/` and
   `scripts/render_b_profile_minimap.py`.
 
