@@ -130,23 +130,60 @@ whitespace validation. It does not run model inference or overwrite outputs.
 
 **Research, not product**
 
-- Roughly 48 modules inside `product_pipeline/src/product_pipeline/` are
-  research and evaluation tooling that no product entry point imports —
-  `bootstrap_*`, `evaluate_*`, `export_*`, `sweep_*`, `mine_*`, `serve_*`,
-  `compare_*`. They are how ball-tracker and player-identity changes get
-  validated against GT packs, so they are deliberately kept, but they are not
-  part of the shipped path.
+- `product_pipeline/src/product_pipeline/research/` — 43 modules that no
+  product entry point imports: GT pack construction, benchmark evaluation,
+  parameter sweeps, hard-negative mining, labelling servers, review/export
+  helpers. Invoke as `python -m product_pipeline.research.<module>`.
 
-**Legacy, kept for history only**
+  Kept deliberately. Ball-tracker and player-identity changes are only
+  meaningful when measured against GT packs, so deleting this would leave the
+  promoted checkpoints with no way to prove a successor is better.
 
-- `pipelines/`, `multi-cam-tracker/`, `metric_conversion/`, `notebooks/` — no
-  product code references these and none has changed since early 2026. The
-  stitching pipeline in particular is explicitly out of scope.
+  Note the boundary is import reachability, not naming. `calibration_debug`,
+  `calibration_forensics`, `calibration_rebuild`, `calibration_from_clicks` and
+  `projection_audit` sound like research but stay at top level because `cli.py`
+  exposes them as product subcommands and `onboard_game` uses them.
 
 **Not in git**
 
 - Model weights, raw video, output bundles, datasets and local launch profiles.
-  Large captures and archived legacy code live under `~/Desktop/Footy-videos-Adi`.
+  Large captures live under `~/Desktop/Footy-videos-Adi`.
+- `pipelines/`, `multi-cam-tracker/`, `metric_conversion/` and `notebooks/`
+  were removed from version control (recoverable from history at `de5bbc8`).
+  Untracked local files under those paths survive on the original machine.
+  **`notebooks/` still holds the Colab notebooks used to train the ball
+  checkpoints, and they exist nowhere else** — an unresolved backup gap.
+
+## What each root file is
+
+| File | Purpose |
+|---|---|
+| `README.md` | this page |
+| `AGENTS.md`, `AGENT_CONTEXT.md` | conventions for AI agents working in the repo |
+| `PROJECT_MAP.md` | detailed directory-by-directory map |
+| `REPO_HEALTH_REPORT.md` | repo health notes; also the sentinel file `validate_pipeline_health.sh` checks to confirm it is running from the repo root |
+| `SKILLYTICS_PRODUCT_PIPELINE.skill.md` | top-level Codex skill definition |
+| `requirements.txt` / `requirements-dev.txt` | runtime and development pins |
+| `ruff.toml` | lint and format contract enforced by the gate |
+| `.env.gbrain.example` | template for gBrain embedding credentials |
+
+Superseded planning documents live in [docs/archive/](docs/archive/README.md).
+
+## Known gaps
+
+Recorded so they are not rediscovered from scratch:
+
+- **No CI.** There is no `.github/`. `validate_pipeline_health.sh` is a good
+  gate that nothing runs automatically.
+- **Docker image is incomplete.** It is the worker image and does not copy
+  `models/`, so the container cannot ball-track or run ReID.
+- **No GPU path.** Torch reports MPS available, but no device is selected, so
+  inference runs on CPU and is far from realtime.
+- **Cloud API is scaffolding.** `api_server` + `job_worker` need an S3 bucket,
+  an SQS queue and AWS credentials. `product_pipeline/README.md` lists
+  multi-tenant auth hardening as out of scope.
+- **`main` is behind.** Use `feature/pilot-release-candidate`.
+- **Ball training notebooks are unbacked-up** (see above).
 
 ## Decision history
 
@@ -155,8 +192,8 @@ whitespace validation. It does not run model inference or overwrite outputs.
 
 ## Codex skill
 
-Top-level skill file: `SKILLYTICS_PRODUCT_PIPELINE.skill.md`. Installable bundle
-in `skills/skillytics-product-pipeline`:
+Skill definition: `SKILLYTICS_PRODUCT_PIPELINE.skill.md`. Installable bundle in
+`skills/skillytics-product-pipeline`:
 
 ```bash
 ./scripts/install_codex_skill.sh
