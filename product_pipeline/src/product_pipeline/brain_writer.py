@@ -8,10 +8,9 @@ import subprocess
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import yaml
-
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BRAIN_ROOT_NAME = "brain"
@@ -388,6 +387,26 @@ def _format_float(value: Any, digits: int = 3) -> str:
         return str(value)
 
 
+_RESIDUAL_LABELS = {
+    "bridge_consistency": "bridge-consistency, not accuracy",
+    "in_sample_reprojection": "in-sample",
+}
+
+
+def _residual_semantics_label(distance_quality: Mapping[str, Any] | None) -> str:
+    """Describe what a rolled-up residual measured.
+
+    Manifests written before the calibration evidence contract carry no
+    semantics field. They are labelled ``unverified-semantics`` rather than
+    being retroactively presented as accuracy evidence, because nothing in
+    those artifacts establishes which kind of residual was recorded.
+    """
+    semantics = (distance_quality or {}).get("calibration_gate_semantics")
+    if not semantics:
+        return "unverified-semantics"
+    return _RESIDUAL_LABELS.get(str(semantics), str(semantics))
+
+
 def _format_pct(value: Any, digits: int = 1) -> str:
     if value is None:
         return "n/a"
@@ -455,9 +474,11 @@ def _manifest_summary_line(record: RunRecord) -> str:
     summary = (
         f"`{record.slug}` used `{Path(str(manifest.get('inputs', {}).get('calibration_points', 'unknown'))).name}` "
         f"with `{manifest.get('settings', {}).get('model_name', 'unknown-model')}`. "
-        f"Calibration gate {'passed' if calibration.get('calibration_gate_passed') else 'failed'} "
-        f"at left RMSE `{_format_float(calibration.get('left_rmse_m'))}m` and right RMSE "
-        f"`{_format_float(calibration.get('right_rmse_m'))}m`. "
+        f"Calibration residual gate {'passed' if calibration.get('calibration_gate_passed') else 'failed'} "
+        f"at left `{_format_float(calibration.get('left_rmse_m'))}m` and right "
+        f"`{_format_float(calibration.get('right_rmse_m'))}m` "
+        f"(`{_residual_semantics_label(calibration)}`; accuracy "
+        f"`{(calibration.get('calibration_accuracy_validation') or {}).get('status', 'unknown')}`). "
         f"It produced `{counts.get('global_player_ids', 'n/a')}` global player IDs and "
         f"`{counts.get('player_metrics_rows', 'n/a')}` player metric rows."
     )
@@ -492,6 +513,7 @@ def render_run_page(repo_root: Path, record: RunRecord) -> str:
         outputs.get("field_map_timeline_json"),
         outputs.get("field_map_overlay_mp4"),
         outputs.get("ball_timeline_json"),
+        outputs.get("ball_timeline_display_json"),
         outputs.get("game_analytics_json"),
     ):
         artifact_link = _maybe_relative_artifact_link(page_path, repo_root, artifact)
@@ -602,7 +624,9 @@ def _best_float(values: Iterable[Any]) -> str:
 def render_calibration_history(repo_root: Path, records: Sequence[RunRecord]) -> str:
     grouped: dict[str, list[RunRecord]] = defaultdict(list)
     for record in records:
-        calibration_path = _normalize_repo_pathish(repo_root, record.manifest.get("inputs", {}).get("calibration_points", "unknown"))
+        calibration_path = _normalize_repo_pathish(
+            repo_root, record.manifest.get("inputs", {}).get("calibration_points", "unknown")
+        )
         grouped[calibration_path].append(record)
 
     rows = [
@@ -613,9 +637,7 @@ def render_calibration_history(repo_root: Path, records: Sequence[RunRecord]) ->
     for calibration_path in sorted(grouped):
         entries = sorted(grouped[calibration_path], key=lambda record: (record.created_at, record.slug))
         warning_free = sum(
-            1
-            for entry in entries
-            if not (entry.manifest.get("distance_quality", {}).get("quality_warnings", []) or [])
+            1 for entry in entries if not (entry.manifest.get("distance_quality", {}).get("quality_warnings", []) or [])
         )
         rows.append(
             "| `{name}` | {runs} | {left}m | {right}m | {warning_free} | `{latest}` |".format(
@@ -632,7 +654,7 @@ def render_calibration_history(repo_root: Path, records: Sequence[RunRecord]) ->
                 name=Path(calibration_path).name,
                 runs=_list_block(
                     [
-                        f"`{entry.slug}` | left `{_format_float(entry.manifest.get('distance_quality', {}).get('left_rmse_m'))}m` | right `{_format_float(entry.manifest.get('distance_quality', {}).get('right_rmse_m'))}m` | warnings `{', '.join(entry.manifest.get('distance_quality', {}).get('quality_warnings', []) or []) or 'none'}`"
+                        f"`{entry.slug}` | left `{_format_float(entry.manifest.get('distance_quality', {}).get('left_rmse_m'))}m` | right `{_format_float(entry.manifest.get('distance_quality', {}).get('right_rmse_m'))}m` | residual `{_residual_semantics_label(entry.manifest.get('distance_quality'))}` | warnings `{', '.join(entry.manifest.get('distance_quality', {}).get('quality_warnings', []) or []) or 'none'}`"
                         for entry in reversed(entries)
                     ]
                 ),
@@ -678,7 +700,11 @@ def render_model_history(repo_root: Path, records: Sequence[RunRecord]) -> str:
     for model_name in sorted(player_models):
         entries = sorted(player_models[model_name], key=lambda record: (record.created_at, record.slug))
         calibration_names = _unique(
-            Path(_normalize_repo_pathish(repo_root, entry.manifest.get("inputs", {}).get("calibration_points", "unknown"))).name
+            Path(
+                _normalize_repo_pathish(
+                    repo_root, entry.manifest.get("inputs", {}).get("calibration_points", "unknown")
+                )
+            ).name
             for entry in entries
         )
         player_rows.append(
@@ -692,12 +718,12 @@ def render_model_history(repo_root: Path, records: Sequence[RunRecord]) -> str:
     for model_name in sorted(ball_models):
         entries = sorted(ball_models[model_name], key=lambda record: (record.created_at, record.slug))
         config_paths = _unique(
-            _normalize_repo_pathish(repo_root, entry.manifest.get("ball_tracking", {}).get("config_path", "not-recorded"))
+            _normalize_repo_pathish(
+                repo_root, entry.manifest.get("ball_tracking", {}).get("config_path", "not-recorded")
+            )
             for entry in entries
         )
-        ball_rows.append(
-            f"| `{model_name}` | {len(entries)} | `{entries[-1].slug}` | `{', '.join(config_paths)}` |"
-        )
+        ball_rows.append(f"| `{model_name}` | {len(entries)} | `{entries[-1].slug}` | `{', '.join(config_paths)}` |")
 
     compiled_truth = "\n\n".join(
         [
@@ -938,7 +964,9 @@ def render_decision_index_page(repo_root: Path, decisions: Sequence[DecisionReco
 def render_index_page(repo_root: Path, records: Sequence[RunRecord], decisions: Sequence[DecisionRecord]) -> str:
     brain_root = brain_root_for(repo_root)
     run_links = [
-        _markdown_link(brain_root / "index.md", brain_root / "sources" / "pipeline-runs" / f"{record.slug}.md", record.slug)
+        _markdown_link(
+            brain_root / "index.md", brain_root / "sources" / "pipeline-runs" / f"{record.slug}.md", record.slug
+        )
         for record in sorted(records, key=lambda item: (item.created_at, item.slug), reverse=True)
     ]
     decision_links = [
@@ -959,7 +987,7 @@ def render_index_page(repo_root: Path, records: Sequence[RunRecord], decisions: 
                 [
                     f"`decision_pages`: `{len(decisions)}`",
                     f"`pipeline_run_pages`: `{len(records)}`",
-                    f"`rollup_pages`: `3`",
+                    "`rollup_pages`: `3`",
                     f"`wiki_mirror_pages`: `{len(WIKI_MIRROR_ALLOWLIST)}`",
                 ]
             ),
@@ -967,9 +995,21 @@ def render_index_page(repo_root: Path, records: Sequence[RunRecord], decisions: 
             "## Rollups\n\n"
             + _list_block(
                 [
-                    _markdown_link(brain_root / "index.md", brain_root / "concepts" / "calibration-history.md", "brain/concepts/calibration-history.md"),
-                    _markdown_link(brain_root / "index.md", brain_root / "concepts" / "model-history.md", "brain/concepts/model-history.md"),
-                    _markdown_link(brain_root / "index.md", brain_root / "concepts" / "benchmark-history.md", "brain/concepts/benchmark-history.md"),
+                    _markdown_link(
+                        brain_root / "index.md",
+                        brain_root / "concepts" / "calibration-history.md",
+                        "brain/concepts/calibration-history.md",
+                    ),
+                    _markdown_link(
+                        brain_root / "index.md",
+                        brain_root / "concepts" / "model-history.md",
+                        "brain/concepts/model-history.md",
+                    ),
+                    _markdown_link(
+                        brain_root / "index.md",
+                        brain_root / "concepts" / "benchmark-history.md",
+                        "brain/concepts/benchmark-history.md",
+                    ),
                 ]
             ),
             "## Run Pages\n\n" + _list_block(run_links),
@@ -1015,7 +1055,8 @@ def render_log_page(records: Sequence[RunRecord]) -> str:
                 f"## {record.created_at or 'unknown-date'} | `{record.slug}`",
                 "",
                 f"- Source: `{record.manifest_rel}`",
-                f"- Calibration RMSE: left `{_format_float(calibration.get('left_rmse_m'))}m`, right `{_format_float(calibration.get('right_rmse_m'))}m`.",
+                f"- Calibration residual (`{_residual_semantics_label(calibration)}`): left "
+                f"`{_format_float(calibration.get('left_rmse_m'))}m`, right `{_format_float(calibration.get('right_rmse_m'))}m`.",
                 "",
             ]
         )
@@ -1147,7 +1188,6 @@ def sync_memory(
         import_gbrain(resolved_root, embed_stale=embed_stale)
     except SystemExit as exc:
         message = str(exc)
-        missing_tool = "Missing required tool for gBrain import" in message
         missing_key = "OPENAI_API_KEY is required for gBrain embeddings." in message
         if (missing_key and allow_missing_embedding_key) or (allow_missing_gbrain and not missing_key):
             gbrain_status = "skipped"
@@ -1181,7 +1221,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     sync_parser = sub.add_parser("sync-memory", help="Refresh generated brain pages and then refresh gBrain")
-    sync_parser.add_argument("--manifest", type=Path, default=None, help="Optional manifest path to record before refreshing gBrain")
+    sync_parser.add_argument(
+        "--manifest", type=Path, default=None, help="Optional manifest path to record before refreshing gBrain"
+    )
     sync_parser.add_argument(
         "--no-embed-stale",
         action="store_true",

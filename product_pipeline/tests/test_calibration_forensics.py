@@ -117,4 +117,3 @@ right_camera:
     assert report["overlap_analysis"]["corrupted_shared_cone_ids"] == ["C01", "C05", "C06"]
     assert report["overlap_analysis"]["aligned_shared_cone_ids"] == ["C02", "C03", "C04"]
     assert report["conclusion"]["status"] == "reject_suspect_artifact"
-

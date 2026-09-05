@@ -4,6 +4,19 @@ Decision: **promote phase2i weights with the 4x8+exit_gate config and the
 static-object post-filter stack** as the production ball tracker. User-reviewed
 on benchmark videos and a virgin holdout clip pair; approved 2026-07-04.
 
+Canonical product wiring now uses the ignored repo-relative checkpoint alias
+`models/ball-rfdetr-base-phase2i.pth` for the human-facing local launcher and
+the promoted 4x8 exit-gate config below. The low-level `run_game` interface
+remains opt-in via `--ball-weights` for portable/cloud and player-only callers;
+when enabled without an explicit config it resolves the promoted recipe.
+The product path now applies the two general post-filters before camera fusion:
+long-window static-object suppression followed by bounded short-excursion
+suppression. It applies them identically to fresh and reused per-camera tracks,
+persists the unfiltered `ball_tracks_*_raw.json` inputs for no-inference audit
+and reuse, and records removal evidence in `run_manifest.json`. The
+recording-specific confirmed-static-location list remains benchmark-only and
+must never be applied globally or to an unrelated game.
+
 ## Production stack
 
 | Layer | Artifact |
@@ -79,16 +92,16 @@ holdout numbers, sparse-label these clips with
 ```bash
 # benchmark a candidate (per clip; caffeinate or the Mac will sleep mid-run)
 DYLD_LIBRARY_PATH=/opt/homebrew/opt/expat/lib PYTORCH_ENABLE_MPS_FALLBACK=1 \
-PYTHONPATH=product_pipeline/src caffeinate -i .vision/bin/python -m product_pipeline.run_ball_track_v2 \
+PYTHONPATH=product_pipeline/src caffeinate -i .vision/bin/python -m product_pipeline.research.run_ball_track_v2 \
   --input-video data/test_videos/paired_benchmark_v2/<clip>.mp4 \
   --weights <checkpoint> --config-json product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json \
   --output-dir <out> --run-tag <tag> --no-annotated-video
 
 # score against corrected GT (apply post filters first, then)
-PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.evaluate_ball_track_v2_gt \
+PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.evaluate_ball_track_v2_gt \
   --coco-json <filtered_coco> --meta-json <meta> --gt-json data_output/ball_track_v2_gt/paired_benchmark_v2/gt_labels/<clip>.gt.json
 
 # render a watchable review video from saved detections (no GPU)
-PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.render_ball_track_v2_review \
+PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.render_ball_track_v2_review \
   --input-video <clip.mp4> --coco-json <coco> --gt-json <gt> --out-video <out.mp4>
 ```

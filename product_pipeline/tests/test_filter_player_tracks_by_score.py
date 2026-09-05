@@ -1,4 +1,4 @@
-from product_pipeline.filter_player_tracks_by_score import (
+from product_pipeline.research.filter_player_tracks_by_score import (
     _track_mean_scores,
     filter_low_score_tracks,
 )
@@ -34,9 +34,7 @@ def test_filter_drops_low_mean_track_only():
     assert report["dropped_track_ids"] == [2]
     assert report["removed_detection_count"] == 2
     # only track 1 remains across frames
-    remaining_ids = {
-        t["local_track_id"] for f in filtered["frames"] for t in f["tracks"]
-    }
+    remaining_ids = {t["local_track_id"] for f in filtered["frames"] for t in f["tracks"]}
     assert remaining_ids == {1}
 
 

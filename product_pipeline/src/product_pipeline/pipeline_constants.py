@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-
 PROJECTION_QUALITY_EXACT = "exact"
 PROJECTION_QUALITY_DEGRADED = "degraded"
 PROJECTION_QUALITY_UNSUPPORTED = "unsupported"

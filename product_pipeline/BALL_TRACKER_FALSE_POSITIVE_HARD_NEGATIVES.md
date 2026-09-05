@@ -27,7 +27,7 @@ Upload the generated `~/Desktop/skillytics_repo.zip` to Drive and set `FORCE_REF
 ```bash
 cd /Users/adityanair/Dev/skillytics
 
-PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.mine_ball_track_v2_hard_negatives \
+PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.mine_ball_track_v2_hard_negatives \
   --manifest-json data_output/ball_track_v2_gt/paired_benchmark_v2_phase2g_finer_tiling_4x8_strict_no_ball_json_2026_06_28/manifest.json \
   --out-dir data_output/ball_track_v2_hard_negatives/phase2g_4x8_strict_no_ball_oof_2026_06_28 \
   --visibility out_of_frame \
@@ -48,7 +48,7 @@ Outputs:
 ## Mine Both OOF And Occluded
 
 ```bash
-PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.mine_ball_track_v2_hard_negatives \
+PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.mine_ball_track_v2_hard_negatives \
   --manifest-json data_output/ball_track_v2_gt/paired_benchmark_v2_phase2g_finer_tiling_4x8_strict_no_ball_json_2026_06_28/manifest.json \
   --out-dir data_output/ball_track_v2_hard_negatives/phase2g_4x8_strict_no_ball_non_visible_2026_06_28 \
   --visibility non_visible \

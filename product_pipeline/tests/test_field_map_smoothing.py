@@ -1,4 +1,5 @@
 """Tests for velocity-limited EMA smoothing of rendered minimap positions."""
+
 from __future__ import annotations
 
 from product_pipeline.field_map_export import smooth_field_map_timeline
@@ -55,7 +56,6 @@ def test_raw_positions_preserved():
 
 def test_zero_lag_smoothing_calms_jitter_without_trailing() -> None:
     import numpy as np
-
     from product_pipeline.field_map_export import smooth_field_map_timeline
 
     rng = np.random.default_rng(7)
@@ -70,16 +70,19 @@ def test_zero_lag_smoothing_calms_jitter_without_trailing() -> None:
         }
         for i in range(90)
     ]
-    smoothed = smooth_field_map_timeline(
-        {"frames": frames}, fps=30.0, max_speed_mps=11.0, alpha=0.2, zero_lag=True
-    )
+    smoothed = smooth_field_map_timeline({"frames": frames}, fps=30.0, max_speed_mps=11.0, alpha=0.2, zero_lag=True)
 
     def steps(gid):
-        xs = [(f["players"][0 if gid == 1 else 1]["x_m"], f["players"][0 if gid == 1 else 1]["y_m"]) for f in smoothed["frames"]]
+        xs = [
+            (f["players"][0 if gid == 1 else 1]["x_m"], f["players"][0 if gid == 1 else 1]["y_m"])
+            for f in smoothed["frames"]
+        ]
         return [float(np.hypot(b[0] - a[0], b[1] - a[1])) for a, b in zip(xs, xs[1:])]
 
     raw_steps = [
-        float(np.hypot(b["players"][0]["x_m"] - a["players"][0]["x_m"], b["players"][0]["y_m"] - a["players"][0]["y_m"]))
+        float(
+            np.hypot(b["players"][0]["x_m"] - a["players"][0]["x_m"], b["players"][0]["y_m"] - a["players"][0]["y_m"])
+        )
         for a, b in zip(frames, frames[1:])
     ]
     assert np.mean(steps(1)) < 0.35 * np.mean(raw_steps), "standing-player jitter must collapse"

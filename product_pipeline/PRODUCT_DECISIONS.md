@@ -7,6 +7,9 @@ These decisions are intentionally explicit and should be treated as default prod
 1. Canonical path is two-camera batch (`left` + `right`) with no stitching.
 2. Detection/tracking stack is RF-DETR + ByteTrack per camera.
 3. Global identity is cross-camera association in shared metric field space.
+   Geometry remains the default mode. When ReID is explicitly selected, the
+   validated recipe is OSNet de-crossing at `0.20` with guarded handoff overlap
+   refinement enabled.
 4. Player distance is computed in meters on field-plane coordinates.
 5. Output contract is JSON + CSV + overlay MP4 (+ field positions timeline).
 6. Team identification is seeded and match-local when a seed JSON is supplied; no-seed runs skip team ID instead of silently falling back to unsupervised clustering.
@@ -18,7 +21,13 @@ These decisions are intentionally explicit and should be treated as default prod
 3. Gap interpolation is allowed up to 45 aligned frames.
 4. Gaps longer than 45 frames split trajectory segments.
 5. Jitter suppression and speed clamp are applied before accumulation.
-6. Calibration quality gate is hard fail when reprojection RMSE > 0.5m.
+6. The `0.5m` reprojection-RMSE hard fail is a solve/in-sample consistency
+   guard. Passing it does **not** validate calibration accuracy; bridged
+   correspondences can pass with a near-zero residual by construction.
+7. Projection-derived product metrics become publishable only after independent
+   held-out evidence earns `held_out_validated` under the versioned project
+   policy. See the
+   [Calibration Quality Evidence Contract](calibration/README.md#calibration-quality-evidence-contract).
 
 ## Deployment Path
 

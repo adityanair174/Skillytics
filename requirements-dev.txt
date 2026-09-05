@@ -1,0 +1,4 @@
+-r requirements.txt
+
+# Repository quality gate.
+ruff==0.16.0

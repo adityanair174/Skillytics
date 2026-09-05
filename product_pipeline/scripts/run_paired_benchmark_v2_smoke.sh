@@ -90,7 +90,7 @@ BASELINE_SUMMARY="${WORKSPACE_ROOT}/data_output/ball_track_v2_gt/paired_benchmar
 GT_LABELS="${WORKSPACE_ROOT}/data_output/ball_track_v2_gt/paired_benchmark_v2/gt_labels"
 
 mkdir -p "${GT_WORKSPACE}"
-"${PYTHON_EXEC}" -m product_pipeline.reuse_ball_track_v2_gt_pack_labels \
+"${PYTHON_EXEC}" -m product_pipeline.research.reuse_ball_track_v2_gt_pack_labels \
   --source-manifest-json "${BASELINE_MANIFEST}" \
   --out-dir "${GT_WORKSPACE}" \
   --run-root "${RUN_ROOT}" \
@@ -112,11 +112,11 @@ manifest_path.write_text(json.dumps(manifest, indent=2))
 print("eval clips:", [c["clip_id"] for c in manifest["clips"]])
 PY
 
-"${PYTHON_EXEC}" -m product_pipeline.evaluate_ball_track_v2_gt_pack \
+"${PYTHON_EXEC}" -m product_pipeline.research.evaluate_ball_track_v2_gt_pack \
   --manifest-json "${GT_WORKSPACE}/manifest.json"
 
 COMPARE_JSON="${GT_WORKSPACE}/gt_pack_summary.compare_vs_baseline.json"
-"${PYTHON_EXEC}" -m product_pipeline.compare_ball_track_v2_gt_pack_summaries \
+"${PYTHON_EXEC}" -m product_pipeline.research.compare_ball_track_v2_gt_pack_summaries \
   --baseline-summary-json "${BASELINE_SUMMARY}" \
   --candidate-summary-json "${GT_WORKSPACE}/gt_pack_summary.json" \
   --out-json "${COMPARE_JSON}"

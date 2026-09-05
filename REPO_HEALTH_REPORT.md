@@ -4,6 +4,49 @@ Date: 2026-05-15
 Repo: /Users/adityanair/Dev/skillytics
 Scope reviewed: AGENT_CONTEXT.md, PROJECT_MAP.md, root/product_pipeline/calibration/output/data_output READMEs, canonical launch/runtime scripts, calibration/stitching/tracking/minimap files, experiment/evidence folders.
 
+## 2026-07-25 Release-Candidate Update
+
+Repository engineering status: **clean release candidate, subject to final branch
+push/review**.
+
+- consolidated branch: `feature/pilot-release-candidate`
+- supported Python scope: `product_pipeline/src` and `product_pipeline/tests`
+- Ruff lint: pass
+- Ruff format check: pass
+- complete product-pipeline suite: **423 passed**
+- website production build: pass
+- canonical validation entrypoint: `./scripts/validate_pipeline_health.sh`
+- tiny video fixtures: tracked, making the integration suite reproducible from a
+  clean checkout
+- machine-specific launch profiles and local worktree/website backup folders:
+  ignored by explicit patterns
+
+Pipeline product status: **not yet cleared for an unattended pilot delivery**.
+Repository cleanliness and testability are complete, but current match evidence
+still records material empirical blockers:
+
+- the latest Game4 90-second manifest fails the player-presence and maximum-gap
+  production gates (`mean_presence_ratio=0.8888`,
+  `worst_presence_ratio=0.3014`, `longest_gap_frames=920`)
+- its projection clamp rates are `19.33%` left and `10.91%` right, both above
+  the `2%` per-camera target
+- the newer-pose lower-band reconstruction is promising (`0.34m` median,
+  `0.78m` p90), but those 11 points are in-sample; no held-out current-pose
+  lower-band truth pack exists, so the candidate is not promotable yet
+- ReID remains an evidence-backed opt-in mode; a third independently labeled
+  game is still required before replacing geometry as the global default
+
+Recommended next technical sequence:
+
+1. run the release-candidate health gate on every checkout
+2. capture a fresh representative pilot clip with the intended camera geometry
+3. repair/revalidate calibration coverage and coordinate-space consistency until
+   both clamp rates pass
+4. rerun tracking/identity continuity and require all production-readiness gates
+   before calling the pipeline pilot-ready
+
+The historical May 15 audit follows below for traceability.
+
 ## 1) What is currently working
 
 1. Canonical local launch path is defined and wired:

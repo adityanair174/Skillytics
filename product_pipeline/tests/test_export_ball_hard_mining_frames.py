@@ -3,8 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
-from product_pipeline.export_ball_hard_mining_frames import (
+from product_pipeline.research.export_ball_hard_mining_frames import (
     core_miss_and_hard_neg,
     export_hard_mining_frames,
 )
@@ -25,8 +24,7 @@ def _gt():
 def _coco(ball_frames):
     images = [{"id": fi, "frame_index": fi, "width": 80, "height": 60} for fi in range(5)]
     annotations = [
-        {"id": i, "image_id": fi, "category_id": 1, "bbox": [10, 10, 4, 4]}
-        for i, fi in enumerate(ball_frames)
+        {"id": i, "image_id": fi, "category_id": 1, "bbox": [10, 10, 4, 4]} for i, fi in enumerate(ball_frames)
     ]
     return {"images": images, "annotations": annotations, "categories": [{"id": 1, "name": "ball"}]}
 
@@ -48,13 +46,9 @@ def test_export_writes_frames_and_manifest(tmp_path: Path):
     video_root.mkdir(parents=True)
 
     (gt_dir / f"{clip}.gt.json").write_text(json.dumps(_gt()), encoding="utf-8")
-    (runs_dir / "detections_coco_hybrid_moderate.json").write_text(
-        json.dumps(_coco([1, 4])), encoding="utf-8"
-    )
+    (runs_dir / "detections_coco_hybrid_moderate.json").write_text(json.dumps(_coco([1, 4])), encoding="utf-8")
 
-    writer = cv2.VideoWriter(
-        str(video_root / f"{clip}.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 5.0, (80, 60)
-    )
+    writer = cv2.VideoWriter(str(video_root / f"{clip}.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 5.0, (80, 60))
     for index in range(5):
         writer.write(np.full((60, 80, 3), 30 + index * 40, dtype=np.uint8))
     writer.release()

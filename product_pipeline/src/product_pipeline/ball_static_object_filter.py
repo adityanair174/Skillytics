@@ -9,22 +9,21 @@ ceiling (0.36) exempts confident detections, and a real dead ball scores
 
 This module implements the validated post-hoc rule (2026-07-02, full
 paired_benchmark_v2 pack): cluster detection centers on a coarse pixel grid,
-then kill any cluster that
+then use qualifying clusters as conservative spatial seeds. A seed must:
 
-  * has at least ``min_hits`` detections,
-  * spans at least ``min_frame_span`` frames first-to-last, and
-  * stays within ``max_position_span_px`` of total positional wander.
+  * have at least ``min_hits`` detections,
+  * span at least ``min_frame_span`` frames first-to-last, and
+  * stay within ``max_position_span_px`` of total positional wander.
+
+After a seed qualifies, a single non-recursive pass also removes detections
+within ``seed_expansion_radius_px`` of its centroid. This closes coarse-grid
+boundary leaks without allowing recovered points to seed a chain along a real
+moving-ball trajectory.
 
 On the benchmark pack this removed 2,583 stationary detections (one dead ball
 per ground plus several unreviewed static objects), halved non-visible
 false-positive frames (246 -> 123), and exposed ~0.2 of position-agnostic
 recall inflation (dead balls were counted as hits on visible frames).
-
-Known caveat: clustering is per grid cell, so a static object sitting on a
-cell boundary splits into adjacent clusters. In practice each half still
-clears the thresholds (observed on prokick_game1_cam1), but a leak is
-possible if one half falls below ``min_hits``; lower ``cell_px``/``min_hits``
-if that is ever observed.
 
 CLI usage (writes a filtered copy, never mutates the input):
 
@@ -32,10 +31,12 @@ CLI usage (writes a filtered copy, never mutates the input):
       --coco-json .../detections_coco_<tag>.json \
       --out-json  .../detections_coco_<tag>.static_filtered.json
 """
+
 from __future__ import annotations
 
 import argparse
 import json
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -58,6 +59,10 @@ class StaticObjectFilterConfig:
     min_frame_span: int = 300
     min_frame_span_fraction: float = 0.5
     max_position_span_px: float = 8.0
+    # One-pass Chebyshev radius around a proven seed centroid. Four pixels is
+    # deliberately tighter than the eight-pixel seed wander ceiling: it
+    # recovers quantization-boundary members without discovering new objects.
+    seed_expansion_radius_px: float = 4.0
 
 
 def find_static_point_indices(
@@ -77,12 +82,10 @@ def find_static_point_indices(
         cells.setdefault(key, []).append(idx)
         all_frames.append(frame)
     observed_range = (max(all_frames) - min(all_frames)) if all_frames else 0
-    required_span = max(
-        config.min_frame_span, int(config.min_frame_span_fraction * observed_range)
-    )
+    required_span = max(config.min_frame_span, int(config.min_frame_span_fraction * observed_range))
 
     static_indices: Set[int] = set()
-    clusters: List[Dict[str, Any]] = []
+    seed_clusters: List[Dict[str, Any]] = []
     for members in cells.values():
         if len(members) < config.min_hits:
             continue
@@ -93,17 +96,73 @@ def find_static_point_indices(
         frame_span = frames[-1] - frames[0]
         if position_span <= config.max_position_span_px and frame_span >= required_span:
             static_indices.update(members)
-            clusters.append(
+            center_x = sum(xs) / len(xs)
+            center_y = sum(ys) / len(ys)
+            seed_clusters.append(
                 {
-                    "center_xy": [round(sum(xs) / len(xs), 1), round(sum(ys) / len(ys), 1)],
-                    "hits": len(members),
-                    "frame_span": int(frame_span),
-                    "first_frame": int(frames[0]),
-                    "median_frame": int(frames[len(frames) // 2]),
-                    "last_frame": int(frames[-1]),
-                    "position_span_px": round(float(position_span), 2),
+                    "members": list(members),
+                    "center_x": float(center_x),
+                    "center_y": float(center_y),
+                    "seed_summary": {
+                        "center_xy": [round(center_x, 1), round(center_y, 1)],
+                        "hits": len(members),
+                        "frame_span": int(frame_span),
+                        "first_frame": int(frames[0]),
+                        "median_frame": int(frames[len(frames) // 2]),
+                        "last_frame": int(frames[-1]),
+                        "position_span_px": round(float(position_span), 2),
+                    },
                 }
             )
+
+    # Expand only from proven seed centroids. Expanded points are never added
+    # to the seed list, so this cannot recursively walk across nearby points.
+    expansion_radius = max(0.0, float(config.seed_expansion_radius_px))
+    expanded_by_cluster: List[List[int]] = [[] for _ in seed_clusters]
+    if expansion_radius > 0.0:
+        for point_index, (cx, cy, _frame) in enumerate(points):
+            if point_index in static_indices:
+                continue
+            candidates: List[Tuple[float, int]] = []
+            for cluster_index, seed in enumerate(seed_clusters):
+                distance = max(
+                    abs(float(cx) - seed["center_x"]),
+                    abs(float(cy) - seed["center_y"]),
+                )
+                if distance <= expansion_radius:
+                    candidates.append((distance, cluster_index))
+            if not candidates:
+                continue
+            _, cluster_index = min(candidates)
+            static_indices.add(point_index)
+            expanded_by_cluster[cluster_index].append(point_index)
+
+    clusters: List[Dict[str, Any]] = []
+    for seed, expanded_members in zip(seed_clusters, expanded_by_cluster):
+        seed_members = seed["members"]
+        members = seed_members + expanded_members
+        xs = [points[i][0] for i in members]
+        ys = [points[i][1] for i in members]
+        frames = sorted(points[i][2] for i in members)
+        position_span = max(max(xs) - min(xs), max(ys) - min(ys))
+        seed_summary = seed["seed_summary"]
+        clusters.append(
+            {
+                "center_xy": [round(sum(xs) / len(xs), 1), round(sum(ys) / len(ys), 1)],
+                "hits": len(members),
+                "frame_span": int(frames[-1] - frames[0]),
+                "first_frame": int(frames[0]),
+                "median_frame": int(frames[len(frames) // 2]),
+                "last_frame": int(frames[-1]),
+                "position_span_px": round(float(position_span), 2),
+                "seed_center_xy": seed_summary["center_xy"],
+                "seed_hits": len(seed_members),
+                "seed_frame_span": seed_summary["frame_span"],
+                "seed_position_span_px": seed_summary["position_span_px"],
+                "expanded_hits": len(expanded_members),
+                "expansion_radius_px": expansion_radius,
+            }
+        )
     clusters.sort(key=lambda c: -c["hits"])
     return static_indices, clusters
 
@@ -129,6 +188,8 @@ def filter_coco_detections(
         "config": asdict(config),
         "input_annotations": len(annotations),
         "removed_annotations": len(annotations) - len(kept),
+        "removed_seed_annotations": sum(cluster["seed_hits"] for cluster in clusters),
+        "removed_expanded_annotations": sum(cluster["expanded_hits"] for cluster in clusters),
         "static_clusters": clusters,
     }
     return filtered, report
@@ -149,8 +210,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cell-px", type=int, default=StaticObjectFilterConfig.cell_px)
     parser.add_argument("--min-hits", type=int, default=StaticObjectFilterConfig.min_hits)
     parser.add_argument("--min-frame-span", type=int, default=StaticObjectFilterConfig.min_frame_span)
+    parser.add_argument("--max-position-span-px", type=float, default=StaticObjectFilterConfig.max_position_span_px)
     parser.add_argument(
-        "--max-position-span-px", type=float, default=StaticObjectFilterConfig.max_position_span_px
+        "--seed-expansion-radius-px",
+        type=float,
+        default=StaticObjectFilterConfig.seed_expansion_radius_px,
     )
     return parser
 
@@ -162,6 +226,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         min_hits=int(args.min_hits),
         min_frame_span=int(args.min_frame_span),
         max_position_span_px=float(args.max_position_span_px),
+        seed_expansion_radius_px=float(args.seed_expansion_radius_px),
     )
     coco = json.loads(args.coco_json.read_text())
     filtered, report = filter_coco_detections(coco, config)
@@ -213,6 +278,39 @@ def filter_confirmed_static_locations(
     return filtered, removed
 
 
+def find_short_excursion_indices(
+    points: Sequence[Tuple[float, float, int]],
+    jump_px_per_frame: float = 180.0,
+    max_excursion_detections: int = 3,
+) -> Set[int]:
+    """Return indices belonging to short, interior teleport excursions.
+
+    The returned indices refer to ``points`` in its original order.  Sorting is
+    internal so callers can use this helper with COCO annotations or product
+    per-frame ball tracks without first reshaping either payload.
+    """
+    ordered = sorted(range(len(points)), key=lambda idx: int(points[idx][2]))
+    segments: List[List[int]] = []
+    previous: Tuple[float, float, int] | None = None
+    for point_index in ordered:
+        cx, cy, frame = points[point_index]
+        if previous is not None:
+            gap = max(1, int(frame) - int(previous[2]))
+            distance = ((cx - previous[0]) ** 2 + (cy - previous[1]) ** 2) ** 0.5
+            if distance > float(jump_px_per_frame) * gap:
+                segments.append([])
+        if not segments:
+            segments.append([])
+        segments[-1].append(point_index)
+        previous = (cx, cy, int(frame))
+
+    removed: Set[int] = set()
+    for segment_index, segment in enumerate(segments):
+        if 0 < segment_index < len(segments) - 1 and len(segment) <= int(max_excursion_detections):
+            removed.update(segment)
+    return removed
+
+
 def filter_track_excursions(
     coco: Dict[str, Any],
     jump_px_per_frame: float = 180.0,
@@ -229,24 +327,145 @@ def filter_track_excursions(
     """
     id_to_frame = {im["id"]: int(im["frame_index"]) for im in coco.get("images", [])}
     anns = sorted(coco.get("annotations", []), key=lambda a: id_to_frame[a["image_id"]])
-    segments: List[List[Dict[str, Any]]] = []
-    prev = None
+    points: List[Tuple[float, float, int]] = []
     for ann in anns:
         x, y, w, h = ann["bbox"]
-        cx, cy, f = x + w / 2.0, y + h / 2.0, id_to_frame[ann["image_id"]]
-        if prev is not None:
-            gap = max(1, f - prev[2])
-            dist = ((cx - prev[0]) ** 2 + (cy - prev[1]) ** 2) ** 0.5
-            if dist > jump_px_per_frame * gap:
-                segments.append([])
-        if not segments:
-            segments.append([])
-        segments[-1].append(ann)
-        prev = (cx, cy, f)
-    removed_ids = set()
-    for i, seg in enumerate(segments):
-        if 0 < i < len(segments) - 1 and len(seg) <= max_excursion_detections:
-            removed_ids.update(a["id"] for a in seg)
+        points.append(
+            (
+                x + w / 2.0,
+                y + h / 2.0,
+                id_to_frame[ann["image_id"]],
+            )
+        )
+    removed_indices = find_short_excursion_indices(
+        points,
+        jump_px_per_frame=jump_px_per_frame,
+        max_excursion_detections=max_excursion_detections,
+    )
     filtered = dict(coco)
-    filtered["annotations"] = [a for a in anns if a["id"] not in removed_ids]
-    return filtered, len(removed_ids)
+    filtered["annotations"] = [
+        annotation for annotation_index, annotation in enumerate(anns) if annotation_index not in removed_indices
+    ]
+    return filtered, len(removed_indices)
+
+
+def _product_track_center(frame: Dict[str, Any]) -> Tuple[float, float] | None:
+    center = frame.get("raw_center_px") or frame.get("center_px")
+    if not isinstance(center, Sequence) or isinstance(center, (str, bytes)) or len(center) < 2:
+        return None
+    try:
+        cx, cy = float(center[0]), float(center[1])
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(cx) or not math.isfinite(cy):
+        return None
+    return cx, cy
+
+
+def filter_product_ball_tracks(
+    ball_tracks: Dict[str, Any],
+    static_config: StaticObjectFilterConfig = StaticObjectFilterConfig(),
+    *,
+    jump_px_per_frame: float = 180.0,
+    max_excursion_detections: int = 3,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Apply the general Phase2i post-filters to product ball-track frames.
+
+    This is the product-pipeline adapter for the already validated COCO
+    filters.  It never drops timeline rows or detector metadata: rejected rows
+    remain present, are marked ``ball_detected=False``, and retain their pixel,
+    box, score, projection, and original-source evidence.  The caller can also
+    persist the unmodified input payload as a raw audit artifact.
+
+    Human-confirmed per-recording static locations are deliberately excluded;
+    only the general long-window static-object rule and bounded short-excursion
+    rule are applied here.
+    """
+    frames = [dict(frame) for frame in ball_tracks.get("frames", [])]
+    detected_row_indices: List[int] = []
+    points: List[Tuple[float, float, int]] = []
+    unfilterable_frame_indices: List[int] = []
+
+    for row_index, frame in enumerate(frames):
+        if not bool(frame.get("ball_detected")):
+            continue
+        center = _product_track_center(frame)
+        frame_index = int(frame.get("frame_index", row_index))
+        if center is None:
+            unfilterable_frame_indices.append(frame_index)
+            continue
+        detected_row_indices.append(row_index)
+        points.append((center[0], center[1], frame_index))
+
+    static_point_indices, static_clusters = find_static_point_indices(points, static_config)
+    static_row_indices = {detected_row_indices[point_index] for point_index in static_point_indices}
+
+    remaining_point_indices = [
+        point_index for point_index in range(len(points)) if point_index not in static_point_indices
+    ]
+    remaining_points = [points[point_index] for point_index in remaining_point_indices]
+    excursion_remaining_indices = find_short_excursion_indices(
+        remaining_points,
+        jump_px_per_frame=jump_px_per_frame,
+        max_excursion_detections=max_excursion_detections,
+    )
+    excursion_row_indices = {
+        detected_row_indices[remaining_point_indices[remaining_index]]
+        for remaining_index in excursion_remaining_indices
+    }
+
+    def reject(row_index: int, reason: str) -> None:
+        row = frames[row_index]
+        row["ball_detected_before_post_filter"] = bool(row.get("ball_detected"))
+        row["post_filter_original_source"] = row.get("source")
+        row["post_filter_rejection_reason"] = reason
+        row["ball_detected"] = False
+        row["source"] = f"rejected_{reason}"
+
+    for row_index in sorted(static_row_indices):
+        reject(row_index, "static_object")
+    for row_index in sorted(excursion_row_indices):
+        reject(row_index, "short_excursion")
+
+    removed_static_frames = sorted(
+        int(frames[row_index].get("frame_index", row_index)) for row_index in static_row_indices
+    )
+    removed_excursion_frames = sorted(
+        int(frames[row_index].get("frame_index", row_index)) for row_index in excursion_row_indices
+    )
+    input_detected_frames = sum(1 for frame in ball_tracks.get("frames", []) if bool(frame.get("ball_detected")))
+    output_detected_frames = sum(1 for frame in frames if bool(frame.get("ball_detected")))
+    sample_limit = 25
+    report: Dict[str, Any] = {
+        "schema_version": 1,
+        "filter_order": ["static_object", "short_excursion"],
+        "confirmed_location_filter_applied": False,
+        "config": {
+            "static_object": asdict(static_config),
+            "short_excursion": {
+                "jump_px_per_frame": float(jump_px_per_frame),
+                "max_excursion_detections": int(max_excursion_detections),
+            },
+        },
+        "input_detected_frames": int(input_detected_frames),
+        "filterable_detected_frames": len(points),
+        "unfilterable_detected_frames": len(unfilterable_frame_indices),
+        "unfilterable_frame_index_sample": unfilterable_frame_indices[:sample_limit],
+        "removed_static_object_frames": len(static_row_indices),
+        "removed_static_seed_frames": sum(int(cluster["seed_hits"]) for cluster in static_clusters),
+        "removed_static_expanded_frames": sum(int(cluster["expanded_hits"]) for cluster in static_clusters),
+        "removed_short_excursion_frames": len(excursion_row_indices),
+        "removed_total_frames": len(static_row_indices) + len(excursion_row_indices),
+        "output_detected_frames": int(output_detected_frames),
+        "static_clusters": static_clusters,
+        "removed_static_frame_index_sample": removed_static_frames[:sample_limit],
+        "removed_short_excursion_frame_index_sample": removed_excursion_frames[:sample_limit],
+        "removed_frame_samples_truncated": (
+            len(removed_static_frames) > sample_limit or len(removed_excursion_frames) > sample_limit
+        ),
+    }
+
+    filtered = dict(ball_tracks)
+    filtered["frames"] = frames
+    filtered["post_filter"] = report
+    return filtered, report

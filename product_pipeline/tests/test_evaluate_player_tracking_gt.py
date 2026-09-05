@@ -104,9 +104,7 @@ def test_evaluate_run_reports_detection_identity_and_continuity_metrics(tmp_path
                 },
                 {
                     "frame_index": 2,
-                    "players": [
-                        {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [4, 0, 14, 10]}
-                    ],
+                    "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [4, 0, 14, 10]}],
                 },
                 {"frame_index": 3, "status": "todo", "players": []},
             ],
@@ -178,15 +176,11 @@ def test_evaluate_run_can_score_identity_with_global_player_id(tmp_path: Path):
             "frames": [
                 {
                     "frame_index": 0,
-                    "players": [
-                        {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [0, 0, 10, 10]}
-                    ],
+                    "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [0, 0, 10, 10]}],
                 },
                 {
                     "frame_index": 1,
-                    "players": [
-                        {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [2, 0, 12, 10]}
-                    ],
+                    "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [2, 0, 12, 10]}],
                 },
             ],
         },
@@ -306,9 +300,7 @@ def test_evaluate_run_counts_bad_iou_as_miss_and_false_positive(tmp_path: Path):
             "frames": [
                 {
                     "frame_index": 0,
-                    "players": [
-                        {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [0, 0, 10, 10]}
-                    ],
+                    "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [0, 0, 10, 10]}],
                 }
             ]
         },

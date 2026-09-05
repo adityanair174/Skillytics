@@ -28,9 +28,7 @@ class StitchSettings:
             "max_size_ratio": float(self.max_size_ratio),
             "min_tracklet_frames": int(self.min_tracklet_frames),
             "max_appearance_distance": (
-                float(self.max_appearance_distance)
-                if self.max_appearance_distance is not None
-                else None
+                float(self.max_appearance_distance) if self.max_appearance_distance is not None else None
             ),
             "appearance_weight": float(self.appearance_weight),
         }
@@ -284,9 +282,7 @@ def _candidate_pairs(
                     "gap_frames": int(gap),
                     "center_distance_px": float(dist),
                     "size_ratio": float(size_ratio),
-                    "appearance_distance": (
-                        float(appearance_distance) if appearance_distance is not None else None
-                    ),
+                    "appearance_distance": (float(appearance_distance) if appearance_distance is not None else None),
                     "score": float(
                         dist_norm
                         + 0.25 * gap_norm
@@ -388,9 +384,7 @@ def stitch_player_tracks_json(
     if settings.max_appearance_distance is not None and features is None:
         resolved_video = video_path or Path(str(payload.get("video_meta", {}).get("source_path", "")))
         if not resolved_video.exists():
-            raise FileNotFoundError(
-                "Appearance-aware stitching requires --video or video_meta.source_path."
-            )
+            raise FileNotFoundError("Appearance-aware stitching requires --video or video_meta.source_path.")
         features = build_tracklet_appearance_features(
             payload,
             resolved_video,

@@ -2,8 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-
-from product_pipeline.evaluate_player_tracking_global_identity_oracle import (
+from product_pipeline.research.evaluate_player_tracking_global_identity_oracle import (
     evaluate_global_identity_oracle,
 )
 
@@ -52,16 +51,12 @@ def _gt():
             {
                 "frame_index": 0,
                 "status": "labeled",
-                "players": [
-                    {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 45]}
-                ],
+                "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 45]}],
             },
             {
                 "frame_index": 1,
                 "status": "labeled",
-                "players": [
-                    {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 45]}
-                ],
+                "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 45]}],
             },
         ]
     }
@@ -160,16 +155,12 @@ def test_oracle_floor_from_impure_local_track(tmp_path: Path):
             {
                 "frame_index": 0,
                 "status": "labeled",
-                "players": [
-                    {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 45]}
-                ],
+                "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 45]}],
             },
             {
                 "frame_index": 1,
                 "status": "labeled",
-                "players": [
-                    {"gt_id": "p02", "visibility": "visible", "bbox_xyxy": [50, 10, 70, 45]}
-                ],
+                "players": [{"gt_id": "p02", "visibility": "visible", "bbox_xyxy": [50, 10, 70, 45]}],
             },
         ]
     }

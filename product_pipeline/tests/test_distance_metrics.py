@@ -121,15 +121,11 @@ def test_gap_fill_interpolates_short_gaps() -> None:
         "frames": [
             {
                 "aligned_frame_index": 0,
-                "tracks": [
-                    {"camera_id": "left", "global_player_id": 1, "field_xy_m": [0.0, 0.0], "score": 1.0}
-                ],
+                "tracks": [{"camera_id": "left", "global_player_id": 1, "field_xy_m": [0.0, 0.0], "score": 1.0}],
             },
             {
                 "aligned_frame_index": 11,
-                "tracks": [
-                    {"camera_id": "left", "global_player_id": 1, "field_xy_m": [11.0, 0.0], "score": 1.0}
-                ],
+                "tracks": [{"camera_id": "left", "global_player_id": 1, "field_xy_m": [11.0, 0.0], "score": 1.0}],
             },
         ]
     }
@@ -160,15 +156,11 @@ def test_gap_over_limit_splits_segments_no_jump() -> None:
         "frames": [
             {
                 "aligned_frame_index": 0,
-                "tracks": [
-                    {"camera_id": "left", "global_player_id": 1, "field_xy_m": [0.0, 0.0], "score": 1.0}
-                ],
+                "tracks": [{"camera_id": "left", "global_player_id": 1, "field_xy_m": [0.0, 0.0], "score": 1.0}],
             },
             {
                 "aligned_frame_index": 61,
-                "tracks": [
-                    {"camera_id": "left", "global_player_id": 1, "field_xy_m": [61.0, 0.0], "score": 1.0}
-                ],
+                "tracks": [{"camera_id": "left", "global_player_id": 1, "field_xy_m": [61.0, 0.0], "score": 1.0}],
             },
         ]
     }
@@ -194,21 +186,15 @@ def test_jitter_rejection_by_min_step() -> None:
         "frames": [
             {
                 "aligned_frame_index": 0,
-                "tracks": [
-                    {"camera_id": "left", "global_player_id": 1, "field_xy_m": [0.0, 0.0], "score": 1.0}
-                ],
+                "tracks": [{"camera_id": "left", "global_player_id": 1, "field_xy_m": [0.0, 0.0], "score": 1.0}],
             },
             {
                 "aligned_frame_index": 1,
-                "tracks": [
-                    {"camera_id": "left", "global_player_id": 1, "field_xy_m": [0.01, 0.0], "score": 1.0}
-                ],
+                "tracks": [{"camera_id": "left", "global_player_id": 1, "field_xy_m": [0.01, 0.0], "score": 1.0}],
             },
             {
                 "aligned_frame_index": 2,
-                "tracks": [
-                    {"camera_id": "left", "global_player_id": 1, "field_xy_m": [0.02, 0.0], "score": 1.0}
-                ],
+                "tracks": [{"camera_id": "left", "global_player_id": 1, "field_xy_m": [0.02, 0.0], "score": 1.0}],
             },
         ]
     }
@@ -232,15 +218,11 @@ def test_speed_clamp_caps_unrealistic_jump() -> None:
         "frames": [
             {
                 "aligned_frame_index": 0,
-                "tracks": [
-                    {"camera_id": "left", "global_player_id": 1, "field_xy_m": [0.0, 0.0], "score": 1.0}
-                ],
+                "tracks": [{"camera_id": "left", "global_player_id": 1, "field_xy_m": [0.0, 0.0], "score": 1.0}],
             },
             {
                 "aligned_frame_index": 1,
-                "tracks": [
-                    {"camera_id": "left", "global_player_id": 1, "field_xy_m": [100.0, 0.0], "score": 1.0}
-                ],
+                "tracks": [{"camera_id": "left", "global_player_id": 1, "field_xy_m": [100.0, 0.0], "score": 1.0}],
             },
         ]
     }
@@ -265,9 +247,7 @@ def _timeline_from_positions(positions: list[tuple[int, float, float]]) -> dict:
         "frames": [
             {
                 "aligned_frame_index": frame,
-                "tracks": [
-                    {"camera_id": "left", "global_player_id": 1, "field_xy_m": [x, y], "score": 1.0}
-                ],
+                "tracks": [{"camera_id": "left", "global_player_id": 1, "field_xy_m": [x, y], "score": 1.0}],
             }
             for frame, x, y in positions
         ]

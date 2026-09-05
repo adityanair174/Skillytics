@@ -1,6 +1,5 @@
 import pytest
-
-from product_pipeline.sweep_ball_track_v2 import build_leaderboard, resolve_preset_names
+from product_pipeline.research.sweep_ball_track_v2 import build_leaderboard, resolve_preset_names
 
 
 def test_resolve_preset_names_defaults_to_all_presets():

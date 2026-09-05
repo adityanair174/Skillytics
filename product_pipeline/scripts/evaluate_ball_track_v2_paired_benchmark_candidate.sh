@@ -139,16 +139,16 @@ if [[ ${SKIP_BENCHMARK} -ne 1 ]]; then
     "${benchmark_args[@]}"
 fi
 
-"${PYTHON_EXEC}" -m product_pipeline.reuse_ball_track_v2_gt_pack_labels \
+"${PYTHON_EXEC}" -m product_pipeline.research.reuse_ball_track_v2_gt_pack_labels \
   --source-manifest-json "${BASELINE_MANIFEST}" \
   --out-dir "${GT_WORKSPACE}" \
   --run-root "${RUN_ROOT}" \
   --preset "${PRESET}"
 
-"${PYTHON_EXEC}" -m product_pipeline.evaluate_ball_track_v2_gt_pack \
+"${PYTHON_EXEC}" -m product_pipeline.research.evaluate_ball_track_v2_gt_pack \
   --manifest-json "${GT_WORKSPACE}/manifest.json"
 
-"${PYTHON_EXEC}" -m product_pipeline.compare_ball_track_v2_gt_pack_summaries \
+"${PYTHON_EXEC}" -m product_pipeline.research.compare_ball_track_v2_gt_pack_summaries \
   --baseline-summary-json "${BASELINE_SUMMARY}" \
   --candidate-summary-json "${GT_WORKSPACE}/gt_pack_summary.json"
 

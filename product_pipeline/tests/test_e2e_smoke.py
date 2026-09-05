@@ -2,7 +2,68 @@ import json
 from pathlib import Path
 
 import product_pipeline.run_game as run_game_module
-from product_pipeline.run_game import main
+import pytest
+from product_pipeline.run_game import build_parser, main
+
+
+def _minimal_run_args(tmp_path: Path):
+    root = Path(__file__).resolve().parents[1]
+    return build_parser().parse_args(
+        [
+            "--left-video",
+            str(root / "samples" / "tiny_left.mp4"),
+            "--right-video",
+            str(root / "samples" / "tiny_right.mp4"),
+            "--calibration-points",
+            str(root / "samples" / "tiny_calibration_points.yaml"),
+            "--field-spec",
+            str(root / "calibration" / "field_template.yaml"),
+            "--output-dir",
+            str(tmp_path / "out"),
+        ]
+    )
+
+
+def test_explicit_missing_ball_weights_fail_before_pipeline(tmp_path: Path) -> None:
+    args = _minimal_run_args(tmp_path)
+    args.ball_weights = tmp_path / "missing-phase2i.pth"
+
+    with pytest.raises(FileNotFoundError) as excinfo:
+        run_game_module._validate_inputs(args)
+
+    message = str(excinfo.value)
+    assert "explicitly enabled with --ball-weights" in message
+    assert "missing-phase2i.pth" in message
+    assert "player-only" in message
+
+
+def test_explicit_missing_ball_config_fails_before_pipeline(tmp_path: Path) -> None:
+    args = _minimal_run_args(tmp_path)
+    args.ball_config = tmp_path / "missing-ball-config.json"
+
+    with pytest.raises(FileNotFoundError) as excinfo:
+        run_game_module._validate_inputs(args)
+
+    message = str(excinfo.value)
+    assert "explicit --ball-config" in message
+    assert "missing-ball-config.json" in message
+    assert "4x8 exit-gate" in message
+
+
+def test_reid_missing_osnet_checkpoint_fails_before_output_creation(tmp_path: Path, monkeypatch) -> None:
+    args = _minimal_run_args(tmp_path)
+    args.identity_mode = "reid"
+
+    def missing_checkpoint(*, allow_download: bool):
+        assert allow_download is False
+        raise FileNotFoundError("OSNet checkpoint is not provisioned")
+
+    monkeypatch.setattr(run_game_module, "resolve_osnet_checkpoint", missing_checkpoint)
+
+    with pytest.raises(FileNotFoundError, match="not provisioned"):
+        run_game_module.run_pipeline(args)
+
+    assert not args.output_dir.exists()
 
 
 def test_e2e_smoke(tmp_path: Path) -> None:
@@ -46,7 +107,10 @@ def test_e2e_smoke(tmp_path: Path) -> None:
     assert manifest["distance_quality"]["player_projection_point_px"] == "bottom_center_px"
     assert "field_point_spread" in manifest["distance_quality"]
     assert "quality_warnings" in manifest["distance_quality"]
-    assert manifest["distance_quality"]["calibration_image_sizes_px"]["left_camera"] == {"width_px": 320, "height_px": 240}
+    assert manifest["distance_quality"]["calibration_image_sizes_px"]["left_camera"] == {
+        "width_px": 320,
+        "height_px": 240,
+    }
     assert manifest["distance_quality"]["runtime_video_sizes_px"]["left_camera"] == {"width_px": 320, "height_px": 240}
     assert manifest["distance_quality"]["calibration_image_size_matches_runtime"]["left_camera"] is True
     assert manifest["distance_quality"]["calibration_image_size_matches_runtime"]["right_camera"] is True
@@ -140,6 +204,7 @@ def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypat
     root = Path(__file__).resolve().parents[1]
     weights_path = tmp_path / "dummy_ball_weights.pth"
     weights_path.write_text("stub weights", encoding="utf-8")
+    ball_tracker_calls = []
 
     def fake_run_ball_tracking_single_camera(
         video_path: Path,
@@ -152,6 +217,7 @@ def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypat
         image_point_transform=None,
     ):
         del video_path, weights_path, model_name, homography_img_to_field, field_spec, config, image_point_transform
+        ball_tracker_calls.append(camera_id)
         return {
             "camera_id": camera_id,
             "fps": 30.0,
@@ -162,6 +228,9 @@ def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypat
                     "camera_id": camera_id,
                     "ball_detected": True,
                     "ball_xy_m": [10.0, 10.0],
+                    "center_px": [100.0, 100.0],
+                    "raw_center_px": [100.0, 100.0],
+                    "bbox_xyxy": [95.0, 95.0, 105.0, 105.0],
                     "score": 0.9,
                     "source": "detection",
                     "mode": "visible",
@@ -206,8 +275,49 @@ def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypat
     manifest = json.loads((out_dir / "run_manifest.json").read_text(encoding="utf-8"))
     assert manifest["ball_tracking"]["weights_path"] == str(weights_path)
     assert manifest["ball_tracking"]["model_name"] == "rfdetr-ball-provenance-test"
-    assert manifest["ball_tracking"]["config_path"].endswith("ball_track_v2.hybrid_moderate.json")
+    assert manifest["ball_tracking"]["config_path"].endswith(
+        "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
+    )
     assert manifest["outputs"]["ball_timeline_json"].endswith("ball_timeline.json")
+    assert manifest["ball_tracking"]["post_filter"]["input_source"] == "fresh_tracker"
+    assert manifest["ball_tracking"]["post_filter"]["applied_before_fusion"] is True
+    assert manifest["ball_tracking"]["post_filter"]["confirmed_location_filter_applied"] is False
+    assert manifest["ball_tracking"]["post_filter"]["totals"]["input_detected_frames"] == 2
+    assert manifest["ball_tracking"]["post_filter"]["totals"]["removed_total_frames"] == 0
+    assert manifest["outputs"]["ball_tracks_left_raw_json"].endswith("ball_tracks_left_raw.json")
+    assert (out_dir / "ball_tracks_left_raw.json").exists()
+    assert ball_tracker_calls == ["left", "right"]
+
+    reused_out_dir = tmp_path / "smoke_out_ball_reused"
+    reused_rc = main(
+        [
+            "--left-video",
+            str(root / "samples" / "tiny_left.mp4"),
+            "--right-video",
+            str(root / "samples" / "tiny_right.mp4"),
+            "--calibration-points",
+            str(root / "samples" / "tiny_calibration_points.yaml"),
+            "--field-spec",
+            str(root / "calibration" / "field_template.yaml"),
+            "--right-offset-frames",
+            "0",
+            "--detection-mode",
+            "mock",
+            "--skip-team-detection",
+            "--reuse-detections-from",
+            str(out_dir),
+            "--output-dir",
+            str(reused_out_dir),
+        ]
+    )
+    assert reused_rc == 0
+    assert ball_tracker_calls == ["left", "right"], "reuse must not rerun the detector"
+    reused_manifest = json.loads((reused_out_dir / "run_manifest.json").read_text(encoding="utf-8"))
+    reused_post_filter = reused_manifest["ball_tracking"]["post_filter"]
+    assert reused_post_filter["input_source"] == "reused_raw_audit"
+    assert reused_post_filter["input_artifacts"]["left"].endswith("ball_tracks_left_raw.json")
+    assert reused_manifest["ball_tracking"]["reused_from"] == str(out_dir)
+    assert (reused_out_dir / "ball_tracks_left_raw.json").exists()
 
 
 def test_e2e_smoke_writes_team_identification_artifacts(tmp_path: Path, monkeypatch) -> None:

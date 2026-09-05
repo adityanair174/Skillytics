@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from product_pipeline.export_player_tracking_mot_challenge import (
+from product_pipeline.research.export_player_tracking_mot_challenge import (
     export_clip_mot_challenge,
     export_pack_mot_challenge,
 )
@@ -125,8 +125,8 @@ def test_export_clip_mot_challenge_writes_gt_tracker_and_seqinfo(tmp_path: Path)
 
     gt_lines = (out_dir / "gt" / "clip_a" / "gt" / "gt.txt").read_text(encoding="utf-8").splitlines()
     tracker_lines = (
-        out_dir / "trackers" / "unit_candidate" / "data" / "clip_a.txt"
-    ).read_text(encoding="utf-8").splitlines()
+        (out_dir / "trackers" / "unit_candidate" / "data" / "clip_a.txt").read_text(encoding="utf-8").splitlines()
+    )
     det_lines = (out_dir / "gt" / "clip_a" / "det" / "det.txt").read_text(encoding="utf-8").splitlines()
     seqinfo = (out_dir / "gt" / "clip_a" / "seqinfo.ini").read_text(encoding="utf-8")
 

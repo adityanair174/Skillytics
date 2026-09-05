@@ -42,8 +42,7 @@ def load_cone_layout(path: Path) -> Dict[str, Any]:
         y_m = float(item.get("y_m"))
         if x_m < 0.0 or x_m > length_m or y_m < 0.0 or y_m > width_m:
             raise ValueError(
-                f"Cone {cone_id} is outside field bounds: "
-                f"({x_m}, {y_m}) not in [0,{length_m}]x[0,{width_m}]"
+                f"Cone {cone_id} is outside field bounds: ({x_m}, {y_m}) not in [0,{length_m}]x[0,{width_m}]"
             )
         cone_order.append(cone_id)
         cone_to_xy[cone_id] = [x_m, y_m]
@@ -130,15 +129,12 @@ def build_calibration_points_payload(
         only_left = sorted(left_ids - right_ids)
         only_right = sorted(right_ids - left_ids)
         raise ValueError(
-            "left_camera and right_camera cone IDs must match. "
-            f"Only in left: {only_left}. Only in right: {only_right}."
+            f"left_camera and right_camera cone IDs must match. Only in left: {only_left}. Only in right: {only_right}."
         )
 
     use_ids = [cid for cid in cone_order if cid in left_ids and cid in right_ids]
     if len(use_ids) < min_points:
-        raise ValueError(
-            f"Need at least {min_points} matched cone IDs across both cameras, got {len(use_ids)}."
-        )
+        raise ValueError(f"Need at least {min_points} matched cone IDs across both cameras, got {len(use_ids)}.")
 
     left_image_points = [left_points[cid] for cid in use_ids]
     right_image_points = [right_points[cid] for cid in use_ids]

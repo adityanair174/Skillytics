@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from product_pipeline.benchmark_ball_track_v2 import compare_summaries, summarize_run
+from product_pipeline.research.benchmark_ball_track_v2 import compare_summaries, summarize_run
 
 
 def _write_json(path: Path, payload):
@@ -38,9 +38,33 @@ def test_summarize_run_reports_gap_and_prediction_metrics(tmp_path: Path):
                 {"id": 5, "frame_index": 4},
             ],
             "annotations": [
-                {"image_id": 1, "score": 0.8, "track_id": 100001, "source": "detection", "mode": "visible", "search_mode": "local", "search_scope": "local"},
-                {"image_id": 2, "score": 0.6, "track_id": 100001, "source": "prediction", "mode": "short_occlusion", "search_mode": "predicted", "search_scope": "local"},
-                {"image_id": 5, "score": 0.9, "track_id": 100002, "source": "detection", "mode": "reacquire", "search_mode": "r0c1", "search_scope": "global_tiles_full_frame"},
+                {
+                    "image_id": 1,
+                    "score": 0.8,
+                    "track_id": 100001,
+                    "source": "detection",
+                    "mode": "visible",
+                    "search_mode": "local",
+                    "search_scope": "local",
+                },
+                {
+                    "image_id": 2,
+                    "score": 0.6,
+                    "track_id": 100001,
+                    "source": "prediction",
+                    "mode": "short_occlusion",
+                    "search_mode": "predicted",
+                    "search_scope": "local",
+                },
+                {
+                    "image_id": 5,
+                    "score": 0.9,
+                    "track_id": 100002,
+                    "source": "detection",
+                    "mode": "reacquire",
+                    "search_mode": "r0c1",
+                    "search_scope": "global_tiles_full_frame",
+                },
             ],
         },
     )

@@ -5,7 +5,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from product_pipeline.wiki_audit_verify import run_verification, verify_major_change_guard
+from product_pipeline.wiki_audit_verify import (
+    _is_externalized_reference,
+    run_verification,
+    verify_major_change_guard,
+)
 
 
 def test_repo_wiki_audit_contract() -> None:
@@ -46,3 +50,12 @@ def test_product_decisions_change_requires_adr_update() -> None:
         ]
     )
     assert any("ADR update" in error for error in errors)
+
+
+def test_externalized_artifacts_are_allowed_to_be_absent_from_clean_checkout(tmp_path: Path) -> None:
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir()
+
+    assert _is_externalized_reference(repo_root, repo_root / "data_output/benchmark/report.json")
+    assert _is_externalized_reference(repo_root, repo_root / "models/player-detector.pth")
+    assert not _is_externalized_reference(repo_root, repo_root / "product_pipeline/missing.py")

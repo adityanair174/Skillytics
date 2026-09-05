@@ -11,7 +11,7 @@ tags:
 wiki_title: Decision Register
 wiki_page_type: log
 wiki_status: canonical
-wiki_updated: 2026-04-06
+wiki_updated: 2026-07-19
 wiki_summary: Master register of major Skillytics decisions and their current status.
 wiki_source_paths:
 - wiki/audit/decisions/ADR-0001-canonical-two-camera-batch-no-stitching.md
@@ -20,6 +20,7 @@ wiki_source_paths:
 - wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record.md
 - wiki/audit/decisions/ADR-0005-seeded-guidance-calibration-workflow.md
 - wiki/audit/decisions/ADR-0006-review-gated-auto-audit-drafts.md
+- wiki/audit/decisions/ADR-0007-validated-opt-in-reid-recipe.md
 wiki_source_path: wiki/audit/decision-register.md
 ---
 
@@ -39,6 +40,7 @@ This page answers which decisions currently govern Skillytics and where their du
 | ADR-0004 | `paired_benchmark_v2` as benchmark of record | `benchmark` | `accepted` | [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]] |
 | ADR-0005 | Seeded-guidance calibration workflow | `process` | `accepted` | [[wiki/audit/decisions/ADR-0005-seeded-guidance-calibration-workflow]] |
 | ADR-0006 | Review-gated auto audit drafts | `process` | `accepted` | [[wiki/audit/decisions/ADR-0006-review-gated-auto-audit-drafts]] |
+| ADR-0007 | Validated opt-in ReID recipe | `model` | `accepted` | [[wiki/audit/decisions/ADR-0007-validated-opt-in-reid-recipe]] |
 
 ## Superseded Or Rejected Decisions
 

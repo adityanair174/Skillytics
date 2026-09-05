@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-
 from product_pipeline.run_game import _resolve_projection_config, main
 
 

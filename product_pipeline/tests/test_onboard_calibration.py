@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import numpy as np
 import cv2
+import numpy as np
 import pytest
 
 from product_pipeline import calibration_from_clicks as cfc
@@ -24,7 +24,7 @@ def _distort(norm_xy: np.ndarray, K: np.ndarray, D: np.ndarray) -> np.ndarray:
 def test_field_landmarks_default():
     lms = cfc.field_landmarks(cfc.FieldSpec())
     assert len(lms) == 10
-    left_goal_ws = {round(l["W"], 3) for l in lms if l["L"] == 0.0}
+    left_goal_ws = {round(landmark["W"], 3) for landmark in lms if landmark["L"] == 0.0}
     assert 12.125 in left_goal_ws and 15.625 in left_goal_ws  # 3.5m goal centered at 13.875
 
 
@@ -43,9 +43,11 @@ def test_solve_recovers_known_homography_through_fisheye():
     clicks = []
     for cam in ("cam0", "cam1"):
         for lm in cfc.field_landmarks(field):
-            up = H @ np.array([lm["L"], lm["W"], 1.0]); up = up[:2] / up[2]   # undistorted pixel
-            norm = Kinv @ np.array([up[0], up[1], 1.0]); norm = norm[:2] / norm[2]
-            raw = _distort(np.array([norm]), K, D)[0]                          # raw (distorted) pixel
+            up = H @ np.array([lm["L"], lm["W"], 1.0])
+            up = up[:2] / up[2]  # undistorted pixel
+            norm = Kinv @ np.array([up[0], up[1], 1.0])
+            norm = norm[:2] / norm[2]
+            raw = _distort(np.array([norm]), K, D)[0]  # raw (distorted) pixel
             clicks.append({"cam": cam, "L": lm["L"], "W": lm["W"], "u": float(raw[0]), "v": float(raw[1])})
 
     payload, audit = cfc.build_calibration_payload(clicks, intr, field)
@@ -71,7 +73,9 @@ def test_requires_both_cameras():
     field = cfc.FieldSpec()
     K = np.array([[800.0, 0, 960.0], [0, 800.0, 540.0], [0, 0, 1.0]])
     intr = _intrinsics(K, np.zeros(4))
-    clicks = [{"cam": "cam0", "L": lm["L"], "W": lm["W"], "u": 100.0 + i, "v": 200.0 + 2 * i}
-              for i, lm in enumerate(cfc.field_landmarks(field))]
+    clicks = [
+        {"cam": "cam0", "L": lm["L"], "W": lm["W"], "u": 100.0 + i, "v": 200.0 + 2 * i}
+        for i, lm in enumerate(cfc.field_landmarks(field))
+    ]
     with pytest.raises(ValueError):
         cfc.build_calibration_payload(clicks, intr, field)

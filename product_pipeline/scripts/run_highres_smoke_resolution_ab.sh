@@ -118,7 +118,7 @@ scale_1080p_labels() {
     echo "[dry-run] scale GT labels -> ${SCALED_GT_1080P}"
     return 0
   fi
-  "${PYTHON_EXEC}" -m product_pipeline.scale_ball_track_v2_gt_pack_labels \
+  "${PYTHON_EXEC}" -m product_pipeline.research.scale_ball_track_v2_gt_pack_labels \
     --source-manifest-json "${SOURCE_GT_4K}" \
     --out-dir "${SCALED_GT_1080P}" \
     --scale-x 0.4166666666666667 \
@@ -166,7 +166,7 @@ run_arm() {
       --no-draw-active-search \
       --no-draw-trace
 
-    "${PYTHON_EXEC}" -m product_pipeline.benchmark_ball_track_v2 \
+    "${PYTHON_EXEC}" -m product_pipeline.research.benchmark_ball_track_v2 \
       --meta-json "${meta_json}" \
       --coco-json "${coco_json}"
   done
@@ -183,13 +183,13 @@ eval_arm() {
     return 0
   fi
 
-  "${PYTHON_EXEC}" -m product_pipeline.reuse_ball_track_v2_gt_pack_labels \
+  "${PYTHON_EXEC}" -m product_pipeline.research.reuse_ball_track_v2_gt_pack_labels \
     --source-manifest-json "${source_manifest}" \
     --run-root "${run_root}" \
     --out-dir "${out_dir}" \
     --preset "${run_tag}"
 
-  "${PYTHON_EXEC}" -m product_pipeline.evaluate_ball_track_v2_gt_pack \
+  "${PYTHON_EXEC}" -m product_pipeline.research.evaluate_ball_track_v2_gt_pack \
     --manifest-json "${out_dir}/manifest.json"
 }
 

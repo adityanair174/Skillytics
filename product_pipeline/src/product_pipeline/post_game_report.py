@@ -13,10 +13,13 @@ from .distance_metrics import (
     SUSTAINED_SPEED_WINDOW_S,
 )
 
-
 REPORT_VERSION = "post_game_report_v2"
-SCHEMA_VERSION = "post_game_report/0.3.0"
-GATE_POLICY_VERSION = "post_game_report_gates/0.3.0"
+# 0.4.0: metre-denominated metrics (movement, distance, work rate, speed,
+# efforts, touches, possession, passing) now additionally require validated
+# calibration accuracy. Consumers pinned to 0.3.0 semantics will see metrics
+# withheld under calibration_accuracy_unvalidated that 0.3.0 published.
+SCHEMA_VERSION = "post_game_report/0.4.0"
+GATE_POLICY_VERSION = "post_game_report_gates/0.4.0"
 INSIGHT_POLICY_VERSION = "post_game_report_insights/0.1.0"
 COMPETITIVE_TEAM_IDS = {"team_a", "team_b"}
 MIN_PUBLISH_EXACT_PROJECTION_PCT = 80.0
@@ -41,20 +44,20 @@ MIN_SUSTAINED_SPEED_VALID_WINDOW_S = 5.0
 
 
 REASON_MESSAGES = {
-    "analytics_confidence_unverified": (
-        "The analytics confidence state was not explicitly verified."
-    ),
+    "analytics_confidence_unverified": ("The analytics confidence state was not explicitly verified."),
     "analytics_low_confidence": "Ball-derived analytics were marked low confidence for this run.",
     "analytics_unavailable": "Ball-derived analytics were not available for this run.",
+    "calibration_accuracy_unvalidated": (
+        "Field calibration accuracy has not been validated against held-out ground truth, "
+        "so distances and speeds derived from it cannot be published as measurements."
+    ),
     "calibration_gate_failed": "The field calibration quality gate did not pass.",
     "confirmed_players_unavailable": "No confirmed core outfield players were available.",
     "coverage_below_minimum": (
-        "The player was observed for too small a share of the analyzed period to "
-        "pass this metric's coverage gate."
+        "The player was observed for too small a share of the analyzed period to pass this metric's coverage gate."
     ),
     "coverage_unknown": (
-        "The player's observation coverage could not be computed, so coverage-gated "
-        "metrics are withheld."
+        "The player's observation coverage could not be computed, so coverage-gated metrics are withheld."
     ),
     "distance_speed_clamps_present": "Some movement steps hit the configured speed clamp.",
     "distance_unavailable": "Confirmed players do not have distance estimates.",
@@ -67,20 +70,14 @@ REASON_MESSAGES = {
         "is withheld and the cap event is recorded instead."
     ),
     "possession_coverage_insufficient": (
-        "Too little ball time was assigned to confirmed teams for a representative "
-        "possession split."
+        "Too little ball time was assigned to confirmed teams for a representative possession split."
     ),
-    "production_readiness_failed": (
-        "Player continuity did not pass the run's production-readiness gate."
-    ),
-    "projection_support_incomplete": (
-        "Exact field projection coverage is below the consumer publishing threshold."
-    ),
+    "production_readiness_failed": ("Player continuity did not pass the run's production-readiness gate."),
+    "projection_support_incomplete": ("Exact field projection coverage is below the consumer publishing threshold."),
     "speed_cap_saturation": "At least one reported peak speed reached the configured hard cap.",
     "speed_zones_unavailable": "Confirmed players do not have speed-zone distances.",
     "sustained_speed_unavailable": (
-        "A robust sustained-speed statistic cannot be derived from aggregate peak-speed "
-        "values alone."
+        "A robust sustained-speed statistic cannot be derived from aggregate peak-speed values alone."
     ),
     "sustained_windows_insufficient": (
         "Too little fully-observed window time exists for a reliable sustained top speed."
@@ -144,9 +141,7 @@ def _player_rows(player_metrics: Any) -> list[Dict[str, Any]]:
                 rows = candidate
                 break
         else:
-            if player_metrics and all(
-                isinstance(value, Mapping) for value in player_metrics.values()
-            ):
+            if player_metrics and all(isinstance(value, Mapping) for value in player_metrics.values()):
                 rows = list(player_metrics.values())
             else:
                 rows = []
@@ -220,9 +215,7 @@ def _possession_ball_coverage_pct(game_analytics: Mapping[str, Any] | None) -> f
     ball_frames = _number(summary.get("ball_detected_frames"))
     team_stats = game_analytics.get("team_stats") or game_analytics.get("team_stats_raw") or {}
     team_frames = sum(
-        _number(stats.get("possession_frames")) or 0.0
-        for stats in team_stats.values()
-        if isinstance(stats, Mapping)
+        _number(stats.get("possession_frames")) or 0.0 for stats in team_stats.values() if isinstance(stats, Mapping)
     )
     if ball_frames is None or ball_frames <= 0:
         return None
@@ -265,7 +258,23 @@ def _metric_eligibility(
 ) -> Dict[str, Dict[str, Any]]:
     production_ready = (run_manifest.get("production_readiness") or {}).get("passes") is True
     distance_quality = run_manifest.get("distance_quality") or {}
+    # Two independent conditions, deliberately not merged. The residual bound
+    # can be satisfied while accuracy remains unproven -- for bridged
+    # calibrations it always is -- and a reader deserves to know which one is
+    # missing. Every metric family below is a claim in metres, so both must
+    # hold before any of them is publishable.
     calibration_passed = distance_quality.get("calibration_gate_passed") is True
+    calibration_accuracy = distance_quality.get("calibration_accuracy_validation") or {}
+    calibration_accuracy_validated = calibration_accuracy.get("validated") is True
+
+    def _calibration_reasons() -> list[str]:
+        reasons: list[str] = []
+        if not calibration_passed:
+            reasons.append("calibration_gate_failed")
+        if not calibration_accuracy_validated:
+            reasons.append("calibration_accuracy_unvalidated")
+        return reasons
+
     projection = run_manifest.get("projection_support") or {}
     exact_pct = _number(projection.get("exact_pct"))
     clamp_events = _integer(distance_quality.get("distance_clamp_events_total")) or 0
@@ -282,8 +291,7 @@ def _metric_eligibility(
         movement_reasons.append("heatmap_unavailable")
     if trusted_positions <= 0:
         movement_reasons.append("trusted_positions_unavailable")
-    if not calibration_passed:
-        movement_reasons.append("calibration_gate_failed")
+    movement_reasons.extend(_calibration_reasons())
     if movement_reasons:
         movement = _eligibility("withheld", *movement_reasons)
     else:
@@ -292,9 +300,7 @@ def _metric_eligibility(
             directional_reasons.append("production_readiness_failed")
         if exact_pct is None or exact_pct < MIN_PUBLISH_EXACT_PROJECTION_PCT:
             directional_reasons.append("projection_support_incomplete")
-        movement = _eligibility(
-            "directional" if directional_reasons else "available", *directional_reasons
-        )
+        movement = _eligibility("directional" if directional_reasons else "available", *directional_reasons)
 
     has_distance = any(_number(row.get("distance_m")) is not None for row in confirmed_rows)
     distance_reasons: list[str] = []
@@ -302,8 +308,7 @@ def _metric_eligibility(
         distance_reasons.append("confirmed_players_unavailable")
     if not has_distance:
         distance_reasons.append("distance_unavailable")
-    if not calibration_passed:
-        distance_reasons.append("calibration_gate_failed")
+    distance_reasons.extend(_calibration_reasons())
     if distance_reasons:
         distance = _eligibility("withheld", *distance_reasons)
     else:
@@ -314,9 +319,7 @@ def _metric_eligibility(
             directional_reasons.append("projection_support_incomplete")
         if clamp_events > 0:
             directional_reasons.append("distance_speed_clamps_present")
-        distance = _eligibility(
-            "directional" if directional_reasons else "available", *directional_reasons
-        )
+        distance = _eligibility("directional" if directional_reasons else "available", *directional_reasons)
 
     cap_mps = _number((run_manifest.get("settings") or {}).get("max_speed_mps"))
     has_sustained_metric = any("sustained_top_speed_mps" in row for row in confirmed_rows)
@@ -327,18 +330,12 @@ def _metric_eligibility(
         # A cap hit withholds that PLAYER's value; the run-level metric only
         # dies when no confirmed player has an uncapped sustained value.
         metric_rows = [row for row in confirmed_rows if "sustained_top_speed_mps" in row]
-        cap_saturated = bool(metric_rows) and all(
-            row.get("top_speed_capped") is True for row in metric_rows
-        )
+        cap_saturated = bool(metric_rows) and all(row.get("top_speed_capped") is True for row in metric_rows)
     else:
         raw_peaks = [
-            value
-            for value in (_number(row.get("max_speed_mps")) for row in confirmed_rows)
-            if value is not None
+            value for value in (_number(row.get("max_speed_mps")) for row in confirmed_rows) if value is not None
         ]
-        cap_saturated = bool(
-            cap_mps is not None and any(value >= cap_mps - 1e-6 for value in raw_peaks)
-        )
+        cap_saturated = bool(cap_mps is not None and any(value >= cap_mps - 1e-6 for value in raw_peaks))
     robust_speed_available = any(
         _first_number(
             row.get("sustained_top_speed_mps"),
@@ -352,8 +349,7 @@ def _metric_eligibility(
     speed_reasons: list[str] = []
     if not robust_speed_available:
         speed_reasons.append("sustained_speed_unavailable")
-    if not calibration_passed:
-        speed_reasons.append("calibration_gate_failed")
+    speed_reasons.extend(_calibration_reasons())
     if cap_saturated:
         speed_reasons.append("speed_cap_saturation")
     if clamp_events > 0 and not has_sustained_metric:
@@ -370,15 +366,10 @@ def _metric_eligibility(
             directional_reasons.append("projection_support_incomplete")
         if clamp_events > 0:
             directional_reasons.append("distance_speed_clamps_present")
-        sustained_speed = _eligibility(
-            "directional" if directional_reasons else "available", *directional_reasons
-        )
+        sustained_speed = _eligibility("directional" if directional_reasons else "available", *directional_reasons)
 
     zone_keys = ("walk_distance_m", "jog_distance_m", "run_distance_m", "sprint_distance_m")
-    zones_available = any(
-        any(_number(row.get(key)) is not None for key in zone_keys)
-        for row in confirmed_rows
-    )
+    zones_available = any(any(_number(row.get(key)) is not None for key in zone_keys) for row in confirmed_rows)
     if not zones_available:
         speed_zones = _eligibility("withheld", "speed_zones_unavailable")
     elif distance["status"] == "withheld":
@@ -390,9 +381,7 @@ def _metric_eligibility(
 
     # Work rate (m/min of observed time) inherits the distance gates: it is
     # the same displacement signal divided by observed duration.
-    work_rate_available = any(
-        _number(row.get("distance_per_min_m")) is not None for row in confirmed_rows
-    )
+    work_rate_available = any(_number(row.get("distance_per_min_m")) is not None for row in confirmed_rows)
     if not work_rate_available:
         work_rate = _eligibility("withheld", "work_rate_unavailable")
     elif distance["status"] == "withheld":
@@ -406,8 +395,7 @@ def _metric_eligibility(
     # speeds only, so speed clamps do not taint them; calibration and
     # projection support still must hold.
     efforts_available = any(
-        _integer(row.get("accel_efforts_count")) is not None
-        or _integer(row.get("decel_efforts_count")) is not None
+        _integer(row.get("accel_efforts_count")) is not None or _integer(row.get("decel_efforts_count")) is not None
         for row in confirmed_rows
     )
     efforts_reasons: list[str] = []
@@ -415,8 +403,7 @@ def _metric_eligibility(
         efforts_reasons.append("confirmed_players_unavailable")
     if not efforts_available:
         efforts_reasons.append("efforts_unavailable")
-    if not calibration_passed:
-        efforts_reasons.append("calibration_gate_failed")
+    efforts_reasons.extend(_calibration_reasons())
     if efforts_reasons:
         physical_efforts = _eligibility("withheld", *efforts_reasons)
     else:
@@ -425,9 +412,7 @@ def _metric_eligibility(
             directional_reasons.append("production_readiness_failed")
         if exact_pct is None or exact_pct < MIN_PUBLISH_EXACT_PROJECTION_PCT:
             directional_reasons.append("projection_support_incomplete")
-        physical_efforts = _eligibility(
-            "directional" if directional_reasons else "available", *directional_reasons
-        )
+        physical_efforts = _eligibility("directional" if directional_reasons else "available", *directional_reasons)
 
     if not game_analytics:
         possession = _eligibility("withheld", "analytics_unavailable")
@@ -445,7 +430,10 @@ def _metric_eligibility(
         label_coverage = _touch_label_coverage_pct(game_analytics)
         possession_coverage = _possession_ball_coverage_pct(game_analytics)
 
-        common_reasons: list[str] = []
+        # Touches, and therefore possession and passing, are decided by
+        # ball-to-player proximity in metres. That distance comes from the same
+        # homography, so unvalidated calibration withholds them too.
+        common_reasons: list[str] = _calibration_reasons()
         if low_confidence is True:
             common_reasons.append("analytics_low_confidence")
         elif low_confidence is not False:
@@ -458,33 +446,21 @@ def _metric_eligibility(
             common_reasons.append("touch_team_labels_incomplete")
 
         touch_reasons = list(common_reasons)
-        touches = (
-            _eligibility("withheld", *touch_reasons)
-            if touch_reasons
-            else _eligibility("available")
-        )
+        touches = _eligibility("withheld", *touch_reasons) if touch_reasons else _eligibility("available")
 
         possession_reasons = list(common_reasons)
         if len(team_stats) < 2:
             possession_reasons.append("team_stats_unavailable")
         if possession_coverage is None or possession_coverage < MIN_POSSESSION_BALL_COVERAGE_PCT:
             possession_reasons.append("possession_coverage_insufficient")
-        possession = (
-            _eligibility("withheld", *possession_reasons)
-            if possession_reasons
-            else _eligibility("available")
-        )
+        possession = _eligibility("withheld", *possession_reasons) if possession_reasons else _eligibility("available")
 
         passing_reasons = list(common_reasons)
         if total_passes is None or total_passes <= 0:
             passing_reasons.append("no_pass_events")
         if unknown_passes > 0:
             passing_reasons.append("unknown_team_passes")
-        passing = (
-            _eligibility("withheld", *passing_reasons)
-            if passing_reasons
-            else _eligibility("available")
-        )
+        passing = _eligibility("withheld", *passing_reasons) if passing_reasons else _eligibility("available")
 
     return {
         "movement_heatmap": movement,
@@ -517,14 +493,16 @@ def _withhold_user_message(
             f"analysed period; this metric needs at least {gate_pct:.0f}%."
         )
     if "player_speed_cap_hit" in codes:
-        return (
-            "Withheld because the estimate hit the reliability cap; a capped value is not "
-            "shown as real performance."
-        )
+        return "Withheld because the estimate hit the reliability cap; a capped value is not shown as real performance."
     if "sustained_windows_insufficient" in codes:
+        return "Withheld because there was not enough uninterrupted tracking to estimate a reliable top speed."
+    # Checked last: player-specific causes are more actionable to a reader than
+    # a run-wide one, but a run-wide cause must still never withhold silently.
+    if "calibration_accuracy_unvalidated" in codes:
         return (
-            "Withheld because there was not enough uninterrupted tracking to estimate a "
-            "reliable top speed."
+            "Withheld because the pitch measurements for this run have not been checked "
+            "against independently measured ground truth, so distances and speeds cannot "
+            "be reported as accurate."
         )
     return None
 
@@ -537,11 +515,7 @@ def _metric_payload(
     user_message: str | None = None,
 ) -> Dict[str, Any]:
     codes = list(dict.fromkeys([*eligibility["reason_codes"], *player_reason_codes]))
-    status = (
-        "withheld"
-        if eligibility["status"] == "withheld" or player_reason_codes
-        else eligibility["status"]
-    )
+    status = "withheld" if eligibility["status"] == "withheld" or player_reason_codes else eligibility["status"]
     return {
         "status": status,
         "value": value if status != "withheld" else None,
@@ -560,9 +534,7 @@ def _effort_payload(
 ) -> Dict[str, Any]:
     """Effort counts carry their observation basis: a raw count is meaningless
     without knowing how much play it was drawn from."""
-    payload = _metric_payload(
-        count, "count", eligibility, player_reason_codes, user_message
-    )
+    payload = _metric_payload(count, "count", eligibility, player_reason_codes, user_message)
     rate = None
     if payload["value"] is not None and observed_time_s and observed_time_s > 0:
         rate = float(payload["value"]) * 600.0 / float(observed_time_s)
@@ -599,9 +571,7 @@ def _player_summaries(
                 if accuracy_pct is None and completed is not None:
                     accuracy_pct = 100.0 * completed / attempts
 
-        coverage_pct, coverage_basis = _player_coverage_pct(
-            row, analyzed_duration_s, aligned_frames
-        )
+        coverage_pct, coverage_basis = _player_coverage_pct(row, analyzed_duration_s, aligned_frames)
         movement_codes = _coverage_gate_codes(coverage_pct, "movement_heatmap")
         distance_codes = _coverage_gate_codes(coverage_pct, "distance")
         work_rate_codes = _coverage_gate_codes(coverage_pct, "work_rate")
@@ -614,10 +584,7 @@ def _player_summaries(
         if row.get("top_speed_capped") is True:
             speed_codes.append("player_speed_cap_hit")
         valid_window_s = _number(row.get("sustained_speed_valid_window_s"))
-        if (
-            valid_window_s is not None
-            and valid_window_s < MIN_SUSTAINED_SPEED_VALID_WINDOW_S
-        ):
+        if valid_window_s is not None and valid_window_s < MIN_SUSTAINED_SPEED_VALID_WINDOW_S:
             speed_codes.append("sustained_windows_insufficient")
 
         sustained_speed = _first_number(
@@ -633,17 +600,13 @@ def _player_summaries(
             "sprint_m": _number(row.get("sprint_distance_m")),
         }
         zones_status = eligibility["speed_zones"]["status"]
-        zone_reason_codes = list(
-            dict.fromkeys([*eligibility["speed_zones"]["reason_codes"], *zones_codes])
-        )
+        zone_reason_codes = list(dict.fromkeys([*eligibility["speed_zones"]["reason_codes"], *zones_codes]))
         if zones_status == "withheld" or zones_codes:
             zones_status = "withheld"
             zones = {key: None for key in zones}
 
         movement_status = eligibility["movement_heatmap"]["status"]
-        movement_reason_codes = list(
-            dict.fromkeys([*eligibility["movement_heatmap"]["reason_codes"], *movement_codes])
-        )
+        movement_reason_codes = list(dict.fromkeys([*eligibility["movement_heatmap"]["reason_codes"], *movement_codes]))
         if movement_status != "withheld" and movement_codes:
             movement_status = "withheld"
         heatmap_ref = visual_files.get(f"player_{gid}_heatmap_png")
@@ -651,16 +614,16 @@ def _player_summaries(
             heatmap_ref = None
 
         def gate_message(codes: Sequence[str], metric_key: str) -> str | None:
-            return _withhold_user_message(
-                codes, coverage_pct, COVERAGE_GATE_PCT.get(metric_key)
-            )
+            # Run-level reasons (e.g. unvalidated calibration) withhold the
+            # metric just as player-level coverage gates do, so both must be
+            # visible to the message builder or the withholding is unexplained.
+            merged = list(dict.fromkeys([*codes, *((eligibility.get(metric_key) or {}).get("reason_codes") or [])]))
+            return _withhold_user_message(merged, coverage_pct, COVERAGE_GATE_PCT.get(metric_key))
 
         summaries.append(
             {
                 "global_player_id": gid,
-                "display_label": (
-                    row.get("display_name") or row.get("player_name") or f"Player G:{gid}"
-                ),
+                "display_label": (row.get("display_name") or row.get("player_name") or f"Player G:{gid}"),
                 "team_id": row.get("team_id"),
                 "confirmed": True,
                 "coverage": {
@@ -681,9 +644,7 @@ def _player_summaries(
                         "status": movement_status,
                         "reason_codes": movement_reason_codes,
                         "user_message": (
-                            gate_message(movement_codes, "movement_heatmap")
-                            if movement_status == "withheld"
-                            else None
+                            gate_message(movement_codes, "movement_heatmap") if movement_status == "withheld" else None
                         ),
                     },
                     "distance": _metric_payload(
@@ -711,9 +672,7 @@ def _player_summaries(
                         "status": zones_status,
                         "reason_codes": zone_reason_codes,
                         "user_message": (
-                            gate_message(zones_codes, "speed_zones")
-                            if zones_status == "withheld"
-                            else None
+                            gate_message(zones_codes, "speed_zones") if zones_status == "withheld" else None
                         ),
                         **zones,
                     },
@@ -731,9 +690,7 @@ def _player_summaries(
                         gate_message(efforts_codes, "physical_efforts"),
                         _number(row.get("observed_time_s")),
                     ),
-                    "touches": _metric_payload(
-                        _number(row.get("touches")), "count", eligibility["touches"]
-                    ),
+                    "touches": _metric_payload(_number(row.get("touches")), "count", eligibility["touches"]),
                     "possession_time": _metric_payload(
                         _number(row.get("possession_time_s")), "s", eligibility["possession"]
                     ),
@@ -782,8 +739,7 @@ def _insight_cards(
                     f"{leader['metrics']['distance']['value']:.1f} m of tracked movement."
                 ),
                 "observation": (
-                    f"{leader['display_label']} recorded the highest eligible tracked movement "
-                    "in this report."
+                    f"{leader['display_label']} recorded the highest eligible tracked movement in this report."
                 ),
                 "why_it_matters": (
                     "Movement load is useful only when interpreted against role, minutes observed, "
@@ -812,13 +768,8 @@ def _insight_cards(
                 "type": "movement",
                 "status": "directional",
                 "title": "Movement patterns are directional",
-                "summary": (
-                    "Trusted position samples can show broad movement zones, but continuity "
-                    "is incomplete."
-                ),
-                "observation": (
-                    "Broad movement zones are visible, but continuity is incomplete."
-                ),
+                "summary": ("Trusted position samples can show broad movement zones, but continuity is incomplete."),
+                "observation": ("Broad movement zones are visible, but continuity is incomplete."),
                 "why_it_matters": (
                     "A directional map can focus video review without proving that positioning was "
                     "good, bad, intentional, or role-appropriate."
@@ -854,9 +805,7 @@ def _insight_cards(
                         "status": "available",
                         "title": "Possession balance",
                         "summary": f"{leader_team} held {pct:.1f}% of verified team possession.",
-                        "observation": (
-                            f"{leader_team} held {pct:.1f}% of verified team possession."
-                        ),
+                        "observation": (f"{leader_team} held {pct:.1f}% of verified team possession."),
                         "why_it_matters": (
                             "Possession balance identifies sequences worth reviewing, but does not "
                             "explain why the balance occurred."
@@ -949,11 +898,7 @@ def build_post_game_report(
     production = run_manifest.get("production_readiness") or {}
     projection = run_manifest.get("projection_support") or {}
     distance_quality = run_manifest.get("distance_quality") or {}
-    analytics_quality = (
-        (game_analytics or {}).get("quality")
-        or run_manifest.get("analytics_quality")
-        or {}
-    )
+    analytics_quality = (game_analytics or {}).get("quality") or run_manifest.get("analytics_quality") or {}
 
     statuses = {entry["status"] for entry in eligibility.values()}
     if production.get("passes") is True and "available" in statuses:
@@ -984,6 +929,10 @@ def build_post_game_report(
         },
         "projection": {
             "calibration_gate_passed": distance_quality.get("calibration_gate_passed") is True,
+            "calibration_gate_semantics": distance_quality.get("calibration_gate_semantics"),
+            "calibration_accuracy_status": (distance_quality.get("calibration_accuracy_validation") or {}).get(
+                "status", "unvalidated"
+            ),
             "exact_pct": _number(projection.get("exact_pct")),
             "degraded_pct": _number(projection.get("degraded_pct")),
             "unsupported_pct": _number(projection.get("unsupported_pct")),
@@ -998,12 +947,8 @@ def build_post_game_report(
             "team_possession_coverage_of_ball_pct": _possession_ball_coverage_pct(game_analytics),
         },
         "caps": {
-            "top_speed_capped_players": sum(
-                1 for row in confirmed_rows if row.get("top_speed_capped") is True
-            ),
-            "accel_capped_players": sum(
-                1 for row in confirmed_rows if row.get("accel_capped") is True
-            ),
+            "top_speed_capped_players": sum(1 for row in confirmed_rows if row.get("top_speed_capped") is True),
+            "accel_capped_players": sum(1 for row in confirmed_rows if row.get("accel_capped") is True),
         },
     }
     match = _match_metadata(run_manifest)
@@ -1041,8 +986,7 @@ def build_post_game_report(
             "gates_pct": dict(COVERAGE_GATE_PCT),
             "sustained_speed_min_valid_window_s": MIN_SUSTAINED_SPEED_VALID_WINDOW_S,
             "cap_policy": (
-                "values that hit a report cap are withheld from display and recorded "
-                "in the player's quality block"
+                "values that hit a report cap are withheld from display and recorded in the player's quality block"
             ),
         },
         "metric_definitions": {
@@ -1106,9 +1050,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         run_manifest=_read_json(run_manifest_path),
         player_metrics=_read_json(player_metrics_path),
         game_analytics=_read_json(game_analytics_path) if game_analytics_path.is_file() else None,
-        analytics_visuals_manifest=(
-            _read_json(analytics_visuals_path) if analytics_visuals_path.is_file() else None
-        ),
+        analytics_visuals_manifest=(_read_json(analytics_visuals_path) if analytics_visuals_path.is_file() else None),
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

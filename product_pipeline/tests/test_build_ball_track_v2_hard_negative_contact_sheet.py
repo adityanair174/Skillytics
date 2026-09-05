@@ -3,8 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
-from product_pipeline.build_ball_track_v2_hard_negative_contact_sheet import build_contact_sheets
+from product_pipeline.research.build_ball_track_v2_hard_negative_contact_sheet import build_contact_sheets
 
 
 def test_build_contact_sheets_creates_review_jpeg_and_summary(tmp_path: Path) -> None:

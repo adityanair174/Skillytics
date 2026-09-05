@@ -11,7 +11,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from product_pipeline import brain_writer
 
-
 SOURCE_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -53,11 +52,7 @@ def _parse_frontmatter(text: str) -> dict[str, object]:
 def test_bootstrap_builds_expected_brain_pages(tmp_path: Path) -> None:
     repo_root = _copy_repo_fixtures(tmp_path)
     expected_decision_records = len(
-        [
-            path
-            for path in (SOURCE_REPO_ROOT / "brain" / "decisions").glob("*.md")
-            if path.name != "index.md"
-        ]
+        [path for path in (SOURCE_REPO_ROOT / "brain" / "decisions").glob("*.md") if path.name != "index.md"]
     )
 
     changed = brain_writer.bootstrap_brain(repo_root)
@@ -169,11 +164,15 @@ def test_record_run_handles_missing_optional_sections(tmp_path: Path) -> None:
             "run_manifest_json": "output/minimal_run/run_manifest.json",
             "player_metrics_csv": "output/minimal_run/player_metrics.csv",
             "player_metrics_json": "output/minimal_run/player_metrics.json",
+            "ball_timeline_display_json": "output/minimal_run/ball_timeline_display.json",
         },
     }
     manifest_path = repo_root / "evidence" / "pipeline-runs" / "minimal_run" / "run_manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    display_path = repo_root / "output" / "minimal_run" / "ball_timeline_display.json"
+    display_path.parent.mkdir(parents=True, exist_ok=True)
+    display_path.write_text("[]\n", encoding="utf-8")
 
     brain_writer.record_run(repo_root, manifest_path)
 
@@ -182,6 +181,7 @@ def test_record_run_handles_missing_optional_sections(tmp_path: Path) -> None:
     assert "`minimal_run` used `calibration_points.yaml`" in page_text
     assert "evidence/pipeline-runs/minimal_run/run_manifest.json" in page_text
     assert "output/minimal_run/player_metrics.csv" not in page_text
+    assert "output/minimal_run/ball_timeline_display.json" in page_text
 
 
 def test_collect_run_records_prefers_evidence_over_output_by_slug(tmp_path: Path) -> None:
@@ -428,3 +428,17 @@ def test_sync_memory_records_manifest_then_imports_gbrain(tmp_path: Path, monkey
     assert calls == ["record", "import"]
     assert result["gbrain_status"] == "ok"
     assert result["brain_changed_files"] == ["brain/sources/pipeline-runs/demo.md"]
+
+
+def test_residual_label_marks_historical_manifests_as_unverified() -> None:
+    """Requirement: do not retro-label old rollups as accuracy evidence."""
+    from product_pipeline.brain_writer import _residual_semantics_label
+
+    # Historical manifest: recorded an RMSE, never recorded what it measured.
+    assert _residual_semantics_label({"left_rmse_m": 0.0}) == "unverified-semantics"
+    assert _residual_semantics_label({}) == "unverified-semantics"
+    assert _residual_semantics_label(None) == "unverified-semantics"
+
+    # New manifests carry the semantics and are labelled honestly.
+    assert "not accuracy" in _residual_semantics_label({"calibration_gate_semantics": "bridge_consistency"})
+    assert _residual_semantics_label({"calibration_gate_semantics": "in_sample_reprojection"}) == "in-sample"

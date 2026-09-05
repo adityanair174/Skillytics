@@ -12,7 +12,6 @@ import numpy as np
 from .io_models import FieldSpec
 from .team_detection import TEAM_ANALYTICS_IDS, color_for_player_assignment
 
-
 # Leaderboards are a product surface for PLAYERS: rows must belong to a
 # trusted team identity and carry enough truly-observed time to rank fairly
 # against fully-tracked players. Gates are a share of the analyzed period so
@@ -59,10 +58,7 @@ def _pitch_canvas(
 ) -> np.ndarray:
     width_px = int(round(field_spec.length_m * pixels_per_meter)) + 2 * margin_px
     height_px = (
-        int(round(field_spec.width_m * pixels_per_meter))
-        + 2 * margin_px
-        + int(extra_top_px)
-        + int(extra_bottom_px)
+        int(round(field_spec.width_m * pixels_per_meter)) + 2 * margin_px + int(extra_top_px) + int(extra_bottom_px)
     )
     canvas = np.full((height_px, width_px, 3), PITCH_BG, dtype=np.uint8)
     field_tl = (margin_px, margin_px + extra_top_px)
@@ -388,7 +384,16 @@ def _write_possession_chart(path: Path, game_analytics: Dict[str, Any] | None) -
 
     quality = game_analytics.get("quality") or {}
     warnings = ", ".join(str(w) for w in quality.get("warnings", [])) or "none"
-    cv2.putText(canvas, f"quality warnings: {warnings[:95]}", (32, height - 28), cv2.FONT_HERSHEY_SIMPLEX, 0.46, TEXT_MUTED, 1, cv2.LINE_AA)
+    cv2.putText(
+        canvas,
+        f"quality warnings: {warnings[:95]}",
+        (32, height - 28),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.46,
+        TEXT_MUTED,
+        1,
+        cv2.LINE_AA,
+    )
     cv2.imwrite(str(path), canvas)
 
 
@@ -418,7 +423,16 @@ def _write_touch_sequence(
     for gid in gids:
         y = 90 + lanes[gid] * lane_h
         cv2.line(canvas, (left, y), (right, y), GRID, 1)
-        cv2.putText(canvas, _player_label(gid, metrics_by_gid)[:24], (28, y + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.44, TEXT, 1, cv2.LINE_AA)
+        cv2.putText(
+            canvas,
+            _player_label(gid, metrics_by_gid)[:24],
+            (28, y + 5),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.44,
+            TEXT,
+            1,
+            cv2.LINE_AA,
+        )
     for event in events:
         gid = int(event["player_id"])
         frame = int(event.get("aligned_frame_index", 0))
@@ -472,9 +486,27 @@ def _write_pass_map(
     subtitle = f"{drawable}/{len(events)} passes with field coordinates"
     _draw_title(canvas, "Pass Map", subtitle)
     if not events:
-        cv2.putText(canvas, "No trusted pass events were produced.", (28, 76), cv2.FONT_HERSHEY_SIMPLEX, 0.48, TEXT_MUTED, 1, cv2.LINE_AA)
+        cv2.putText(
+            canvas,
+            "No trusted pass events were produced.",
+            (28, 76),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.48,
+            TEXT_MUTED,
+            1,
+            cv2.LINE_AA,
+        )
     elif drawable == 0:
-        cv2.putText(canvas, "Pass events exist, but this run lacks pass coordinate fields.", (28, 76), cv2.FONT_HERSHEY_SIMPLEX, 0.48, TEXT_MUTED, 1, cv2.LINE_AA)
+        cv2.putText(
+            canvas,
+            "Pass events exist, but this run lacks pass coordinate fields.",
+            (28, 76),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.48,
+            TEXT_MUTED,
+            1,
+            cv2.LINE_AA,
+        )
     cv2.imwrite(str(path), canvas)
     return {"pass_count": int(len(events)), "drawable_pass_count": int(drawable)}
 
@@ -570,11 +602,7 @@ def _rows_passing_coverage_gate(
     gate_pct: float,
 ) -> List[Dict[str, Any]]:
     if analyzed_duration_s is not None and analyzed_duration_s > 0:
-        return [
-            row
-            for row in rows
-            if 100.0 * _coverage_time_s(row) / analyzed_duration_s >= gate_pct
-        ]
+        return [row for row in rows if 100.0 * _coverage_time_s(row) / analyzed_duration_s >= gate_pct]
     return [row for row in rows if _coverage_time_s(row) >= MIN_RATE_DURATION_S]
 
 
@@ -679,9 +707,7 @@ def export_analytics_visuals(
         trusted_rows, analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["distance"]
     )
     low_coverage_total = len(trusted_rows) - len(distance_rows)
-    distance_gate_label = _coverage_gate_label(
-        analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["distance"]
-    )
+    distance_gate_label = _coverage_gate_label(analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["distance"])
     trust_subtitle = (
         f"Team players {distance_gate_label} - "
         f"{excluded_total} untrusted identities hidden (refs/keepers/unassigned)"
@@ -700,9 +726,7 @@ def export_analytics_visuals(
     )
     files["distance_leaderboard_png"] = str(distance_path)
 
-    speed_rows = _rows_passing_coverage_gate(
-        trusted_rows, analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["speed"]
-    )
+    speed_rows = _rows_passing_coverage_gate(trusted_rows, analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["speed"])
     has_sustained = any("sustained_top_speed_mps" in row for row in speed_rows)
     if has_sustained:
         # A capped sustained value is a recorded event, never a chartable
@@ -710,9 +734,7 @@ def export_analytics_visuals(
         speed_rows = [row for row in speed_rows if row.get("top_speed_capped") is not True]
     speed_key = "sustained_top_speed_mps" if has_sustained else "max_speed_mps"
     speed_title = "Top Speed (1s sustained)" if has_sustained else "Max Speed Leaderboard"
-    speed_gate_label = _coverage_gate_label(
-        analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["speed"]
-    )
+    speed_gate_label = _coverage_gate_label(analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["speed"])
     speed_path = out_dir / "max_speed_leaderboard.png"
     _write_bar_chart(
         speed_path,
@@ -722,8 +744,7 @@ def export_analytics_visuals(
         unit="m/s",
         metrics_by_gid=metrics_by_gid,
         subtitle=(
-            f"Team players {speed_gate_label}, capped values withheld - "
-            f"{excluded_total} untrusted identities hidden"
+            f"Team players {speed_gate_label}, capped values withheld - {excluded_total} untrusted identities hidden"
         ),
     )
     files["max_speed_leaderboard_png"] = str(speed_path)
@@ -735,9 +756,7 @@ def export_analytics_visuals(
         )
         if row.get("distance_per_min_m") is not None
     ]
-    rate_gate_label = _coverage_gate_label(
-        analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["work_rate"]
-    )
+    rate_gate_label = _coverage_gate_label(analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["work_rate"])
     work_rate_path = out_dir / "work_rate_leaderboard.png"
     _write_bar_chart(
         work_rate_path,
@@ -780,7 +799,15 @@ def export_analytics_visuals(
     _write_csv(
         touch_csv,
         touch_rows,
-        ["aligned_frame_index", "segment_end_frame", "segment_length_frames", "player_id", "ball_xy_m", "player_xy_m", "distance_m"],
+        [
+            "aligned_frame_index",
+            "segment_end_frame",
+            "segment_length_frames",
+            "player_id",
+            "ball_xy_m",
+            "player_xy_m",
+            "distance_m",
+        ],
     )
     _write_csv(
         pass_csv,
@@ -811,9 +838,7 @@ def export_analytics_visuals(
         "coverage_gates": {
             "analyzed_duration_s": analyzed_duration_s,
             "gates_pct": dict(LEADERBOARD_COVERAGE_GATE_PCT),
-            "fallback_min_observed_s": (
-                None if analyzed_duration_s else MIN_RATE_DURATION_S
-            ),
+            "fallback_min_observed_s": (None if analyzed_duration_s else MIN_RATE_DURATION_S),
         },
         "excluded_identity_counts": excluded_counts,
         "trusted_position_count": int(len(all_points)),
@@ -827,9 +852,15 @@ def export_analytics_visuals(
         "visual_summaries": summaries,
     }
 
+    artifact_scope = {
+        "audience": "operator_debug",
+        "contains_raw_projection_values": True,
+        "customer_publishable": False,
+    }
     manifest = {
         "version": "analytics_visuals_v1",
         "directory": str(out_dir),
+        "artifact_scope": artifact_scope,
         "files": files,
         "summary": summary,
     }
@@ -841,6 +872,7 @@ def export_analytics_visuals(
         "version": "analytics_visuals_v1",
         "directory": str(out_dir),
         "manifest_path": str(manifest_path),
+        "artifact_scope": artifact_scope,
         "files": files,
         "summary": summary,
     }

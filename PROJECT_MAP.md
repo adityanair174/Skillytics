@@ -183,6 +183,7 @@ Required output artifacts (per `product_pipeline/README.md`):
 
 Conditional outputs:
 - `ball_timeline.json` (if ball path enabled)
+- `ball_timeline_display.json` (promoted product minimap timeline)
 - `game_analytics.json`
 - `team_identification.json` (seeded team flow)
 
@@ -219,8 +220,8 @@ Paired benchmark run:
 - `./scripts/run_ball_track_v2_paired_benchmark_v2.sh --weights ...`
 
 GT pack lifecycle:
-- bootstrap: `python -m product_pipeline.bootstrap_ball_track_v2_gt_pack ...`
-- evaluate: `python -m product_pipeline.evaluate_ball_track_v2_gt_pack ...`
+- bootstrap: `python -m product_pipeline.research.bootstrap_ball_track_v2_gt_pack ...`
+- evaluate: `python -m product_pipeline.research.evaluate_ball_track_v2_gt_pack ...`
 
 API mode:
 - `./product_pipeline/scripts/run_api.sh`

@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from product_pipeline.associate_player_tracking_gt_pack_global_ids import (
+from product_pipeline.research.associate_player_tracking_gt_pack_global_ids import (
     associate_gt_pack_global_ids,
 )
 

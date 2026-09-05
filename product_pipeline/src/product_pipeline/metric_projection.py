@@ -102,9 +102,7 @@ def make_image_point_transform(
                 (width, height),
                 np.eye(3, dtype=np.float64),
                 balance=float(
-                    fisheye_balance
-                    if fisheye_balance is not None
-                    else (camera_intrinsics or {}).get("balance", 0.0)
+                    fisheye_balance if fisheye_balance is not None else (camera_intrinsics or {}).get("balance", 0.0)
                 ),
             )
         return ImagePointTransform(mode="fisheye", K=K, dist=dist, P=P)
@@ -225,10 +223,7 @@ def annotate_on_field_player_candidates(
 
             clamp_distance = _projection_clamp_distance_m(track)
             x_u, y_u = float(unclamped[0]), float(unclamped[1])
-            in_field_unclamped = (
-                0.0 <= x_u <= float(field_spec.length_m)
-                and 0.0 <= y_u <= float(field_spec.width_m)
-            )
+            in_field_unclamped = 0.0 <= x_u <= float(field_spec.length_m) and 0.0 <= y_u <= float(field_spec.width_m)
             detection_off_field = bool(
                 clamp_distance is None
                 or clamp_distance > max_clamp
@@ -350,7 +345,27 @@ def build_projection_support_reference(
         undistort_mode = "pinhole" if undistort else "none"
     for camera_key in ("left_camera", "right_camera"):
         camera_payload = calibration_points_payload.get(camera_key) or {}
-        image_points = np.asarray(camera_payload.get("image_points") or [], dtype=np.float32)
+        support_points = camera_payload.get("support_image_points")
+        try:
+            has_support_points = support_points is not None and len(support_points) > 0
+        except TypeError as exc:
+            raise ValueError(f"{camera_key}.support_image_points must be a list of [x, y] points.") from exc
+        point_source = "support_image_points" if has_support_points else "image_points"
+        try:
+            image_points = np.asarray(camera_payload.get(point_source) or [], dtype=np.float32)
+        except (TypeError, ValueError) as exc:
+            if point_source == "support_image_points":
+                raise ValueError(
+                    f"{camera_key}.support_image_points must be a rectangular list of [x, y] points."
+                ) from exc
+            raise
+        if point_source == "support_image_points":
+            valid_shape = image_points.ndim == 2 and image_points.shape[0] >= 3 and image_points.shape[1] == 2
+            if not valid_shape or not np.all(np.isfinite(image_points)):
+                raise ValueError(f"{camera_key}.support_image_points must contain at least three finite [x, y] points.")
+            support_hull = cv2.convexHull(image_points.reshape(-1, 1, 2))
+            if support_hull.shape[0] < 3 or abs(cv2.contourArea(support_hull)) <= 1e-6:
+                raise ValueError(f"{camera_key}.support_image_points must contain at least three non-collinear points.")
         if image_points.shape[0] < 3:
             continue
         transform = (image_point_transforms_by_camera or {}).get(camera_key)
@@ -371,6 +386,8 @@ def build_projection_support_reference(
             "hull_px": hull,
             "max_anchor_y_px": float(np.max(image_points[:, 1])),
             "min_anchor_y_px": float(np.min(image_points[:, 1])),
+            "point_source": point_source,
+            "point_count": int(image_points.shape[0]),
             "coordinate_space": coordinate_space,
             "undistortion_applied": False,
             "undistort_mode": "none",
@@ -404,17 +421,16 @@ def classify_projection_support(
     if inside_anchor_hull and below_anchor_band_px <= float(exact_below_anchor_px):
         quality = PROJECTION_QUALITY_EXACT
         support_score = 1.0
-    elif (
-        inside_anchor_hull
-        and below_anchor_band_px <= float(degraded_below_anchor_px)
-    ) or (
-        (not inside_anchor_hull)
-        and signed_distance_px >= -float(degraded_hull_distance_px)
+    elif (inside_anchor_hull and below_anchor_band_px <= float(degraded_below_anchor_px)) or (
+        (not inside_anchor_hull) and signed_distance_px >= -float(degraded_hull_distance_px)
     ):
         quality = PROJECTION_QUALITY_DEGRADED
         if inside_anchor_hull:
             overflow_px = max(0.0, below_anchor_band_px - float(exact_below_anchor_px))
-            support_score = max(0.5, 1.0 - (overflow_px / max(float(degraded_below_anchor_px) - float(exact_below_anchor_px), 1.0)) * 0.5)
+            support_score = max(
+                0.5,
+                1.0 - (overflow_px / max(float(degraded_below_anchor_px) - float(exact_below_anchor_px), 1.0)) * 0.5,
+            )
         else:
             outside_px = max(0.0, -signed_distance_px)
             support_score = max(0.25, 0.75 - (outside_px / max(float(degraded_hull_distance_px), 1.0)) * 0.5)
@@ -618,8 +634,7 @@ def summarize_projection_support(
                 if unclamped_xy:
                     clamp_delta_m = float(
                         np.linalg.norm(
-                            np.asarray(unclamped_xy, dtype=np.float64)
-                            - np.asarray(field_xy, dtype=np.float64)
+                            np.asarray(unclamped_xy, dtype=np.float64) - np.asarray(field_xy, dtype=np.float64)
                         )
                     )
                     if clamp_delta_m > _CLAMP_DELTA_THRESHOLD_M:
@@ -643,8 +658,7 @@ def summarize_projection_support(
         )
         stats.pop("support_score_sum", None)
         stats["by_depth_band"] = {
-            band_name: _finalize_band_stats(band_stats)
-            for band_name, band_stats in stats["by_depth_band"].items()
+            band_name: _finalize_band_stats(band_stats) for band_name, band_stats in stats["by_depth_band"].items()
         }
         per_camera[camera_id] = stats
 
@@ -691,8 +705,7 @@ def summarize_projection_support(
             risk_flags.append("left_camera_exact_rate_gap")
 
     global_depth_bands = {
-        band_name: _finalize_band_stats(band_stats)
-        for band_name, band_stats in global_depth_bands.items()
+        band_name: _finalize_band_stats(band_stats) for band_name, band_stats in global_depth_bands.items()
     }
     weaker_camera_gap_pct = None
     if left_exact_pct is not None and right_exact_pct is not None:

@@ -2,17 +2,17 @@ from __future__ import annotations
 
 from collections import Counter, deque
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Tuple
 
 import cv2
 import numpy as np
 
 from .io_models import FieldSpec
 from .pipeline_constants import (
-    FIELD_MAP_TRUST_STATE_BEST_BY_WEIGHT_DISAGREEMENT,
-    FIELD_MAP_TRUST_STATE_SINGLE_CAMERA_EXACT,
     FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED,
     FIELD_MAP_FUSION_MODE_SINGLE_CAMERA_FILTERED,
+    FIELD_MAP_TRUST_STATE_BEST_BY_WEIGHT_DISAGREEMENT,
+    FIELD_MAP_TRUST_STATE_SINGLE_CAMERA_EXACT,
     FUSION_DECISION_BEST_BY_WEIGHT,
     FUSION_DECISION_FUSED_AGREE,
     FUSION_DECISION_LEFT_ONLY,
@@ -25,11 +25,163 @@ from .pipeline_constants import (
     camera_only_fusion_decision,
     classify_field_map_trust_state,
 )
-from .team_detection import color_for_player_assignment
+from .team_detection import (
+    GOALKEEPER,
+    TEAM_A,
+    TEAM_B,
+    UNASSIGNED,
+    color_for_player_assignment,
+)
+
+_TEAM_LEGEND_LABELS = (
+    (TEAM_A, "Team A"),
+    (TEAM_B, "Team B"),
+    (GOALKEEPER, "Goalkeeper"),
+    (UNASSIGNED, "Unassigned"),
+)
+
+
+def validate_product_team_render_info(info: Mapping[str, Any]) -> None:
+    if str(info.get("render_style")) != "product":
+        raise RuntimeError("Seeded team render did not use render_style='product'")
+    legend = info.get("team_legend")
+    if not isinstance(legend, Mapping) or not bool(legend.get("requested")) or not bool(legend.get("enabled")):
+        raise RuntimeError("Seeded team render did not emit an enabled product team legend")
+    roles = legend.get("roles")
+    if not isinstance(roles, list):
+        raise RuntimeError("Seeded team render returned invalid team legend metadata")
+    role_map = {
+        str(row.get("team_id")): row for row in roles if isinstance(row, Mapping) and row.get("team_id") is not None
+    }
+    expected_labels = {team_id: label for team_id, label in _TEAM_LEGEND_LABELS}
+    missing = {TEAM_A, TEAM_B} - set(role_map)
+    if missing:
+        raise RuntimeError("Seeded team render legend is missing: " + ", ".join(sorted(missing)))
+    for team_id in (TEAM_A, TEAM_B):
+        actual_label = str(role_map[team_id].get("label"))
+        if actual_label != expected_labels[team_id]:
+            raise RuntimeError(
+                f"Seeded team render legend has the wrong {team_id} label: "
+                f"{actual_label!r} != {expected_labels[team_id]!r}"
+            )
+        actual_color = [int(value) for value in role_map[team_id].get("color_bgr", [])]
+        expected_color = list(color_for_player_assignment(0, team_id))
+        if actual_color != expected_color:
+            raise RuntimeError(
+                f"Seeded team render legend has the wrong {team_id} color: {actual_color!r} != {expected_color!r}"
+            )
 
 
 def _color_for_player(global_id: int, team_id: str | None) -> Tuple[int, int, int]:
     return color_for_player_assignment(int(global_id), str(team_id) if team_id is not None else None)
+
+
+def _team_legend_entries(
+    frames: Iterable[Dict[str, Any]],
+    *,
+    allowed_projection_qualities: set[str],
+    allowed_trust_states: set[str] | None,
+) -> List[Dict[str, Any]]:
+    """Return canonical legend entries for roles that can appear in the render."""
+    present_roles: set[str] = set()
+    supported_roles = {team_id for team_id, _label in _TEAM_LEGEND_LABELS}
+    for frame in frames:
+        for player in frame.get("players", []):
+            projection_quality = str(player.get("projection_quality") or PROJECTION_QUALITY_EXACT)
+            if projection_quality not in allowed_projection_qualities:
+                continue
+            trust_state = str(
+                player.get("trust_state")
+                or classify_field_map_trust_state(
+                    player.get("projection_quality"),
+                    player.get("fusion_decision"),
+                )
+            )
+            if allowed_trust_states is not None and trust_state not in allowed_trust_states:
+                continue
+            team_id = str(player.get("team_id") or "")
+            if team_id in supported_roles:
+                present_roles.add(team_id)
+
+    return [
+        {
+            "team_id": team_id,
+            "label": label,
+            "color_bgr": color_for_player_assignment(0, team_id),
+        }
+        for team_id, label in _TEAM_LEGEND_LABELS
+        if team_id in present_roles
+    ]
+
+
+def _draw_team_legend(canvas: np.ndarray, entries: List[Dict[str, Any]]) -> None:
+    """Draw a compact, wrapping role legend inside the bottom field margin."""
+    if not entries:
+        return
+
+    height_px, width_px = canvas.shape[:2]
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = 0.42
+    text_thickness = 1
+    dot_radius = 4
+    dot_text_gap = 5
+    item_gap = 12
+    side_padding = 8
+    row_step = 17
+    max_row_width = max(1, width_px - (2 * side_padding))
+
+    measured: List[Tuple[Dict[str, Any], int, int]] = []
+    for entry in entries:
+        (text_width, text_height), _baseline = cv2.getTextSize(
+            str(entry["label"]),
+            font,
+            font_scale,
+            text_thickness,
+        )
+        item_width = (2 * dot_radius) + dot_text_gap + int(text_width)
+        measured.append((entry, item_width, int(text_height)))
+
+    rows: List[List[Tuple[Dict[str, Any], int, int]]] = [[]]
+    row_widths = [0]
+    for item in measured:
+        proposed_width = row_widths[-1] + (item_gap if rows[-1] else 0) + item[1]
+        if rows[-1] and proposed_width > max_row_width:
+            rows.append([item])
+            row_widths.append(item[1])
+        else:
+            rows[-1].append(item)
+            row_widths[-1] = proposed_width
+
+    final_baseline_y = height_px - 12
+    first_baseline_y = final_baseline_y - (len(rows) - 1) * row_step
+    panel_left = width_px - side_padding - max(row_widths) - 6
+    panel_top = first_baseline_y - max(item[2] for item in measured) - 5
+    cv2.rectangle(
+        canvas,
+        (max(2, panel_left), max(2, panel_top)),
+        (width_px - 2, min(height_px - 2, final_baseline_y + 5)),
+        (28, 31, 29),
+        -1,
+    )
+
+    for row_index, (row, row_width) in enumerate(zip(rows, row_widths)):
+        baseline_y = first_baseline_y + row_index * row_step
+        x = max(side_padding, width_px - side_padding - row_width)
+        for entry, item_width, text_height in row:
+            dot_center = (x + dot_radius, baseline_y - max(2, text_height // 2))
+            color = tuple(int(channel) for channel in entry["color_bgr"])
+            cv2.circle(canvas, dot_center, dot_radius, color, -1)
+            cv2.putText(
+                canvas,
+                str(entry["label"]),
+                (x + (2 * dot_radius) + dot_text_gap, baseline_y),
+                font,
+                font_scale,
+                (245, 245, 245),
+                text_thickness,
+                cv2.LINE_AA,
+            )
+            x += item_width + item_gap
 
 
 def _camera_weight(camera_id: str, camera_rmse_m: Dict[str, float] | None) -> float:
@@ -84,7 +236,11 @@ def _fuse_frame_tracks(
     unsupported_count = 0
     for gid in sorted(grouped.keys()):
         obs = grouped[gid]
-        exact_obs = [row for row in obs if str(row.get("projection_quality") or PROJECTION_QUALITY_EXACT) == PROJECTION_QUALITY_EXACT]
+        exact_obs = [
+            row
+            for row in obs
+            if str(row.get("projection_quality") or PROJECTION_QUALITY_EXACT) == PROJECTION_QUALITY_EXACT
+        ]
         degraded_obs = [row for row in obs if str(row.get("projection_quality")) == PROJECTION_QUALITY_DEGRADED]
 
         if len(exact_obs) > 1:
@@ -220,7 +376,11 @@ def build_field_map_timeline(
         )
 
     active_cameras = 1 if camera_filter else 2
-    mode = FIELD_MAP_FUSION_MODE_SINGLE_CAMERA_FILTERED if camera_filter else FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED
+    mode = (
+        FIELD_MAP_FUSION_MODE_SINGLE_CAMERA_FILTERED
+        if camera_filter
+        else FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED
+    )
     return {
         "alignment": global_timeline.get("alignment", {}),
         "frames": frames_out,
@@ -432,6 +592,8 @@ def compute_production_readiness(
     teleport_distance_m: float = 8.0,
     teleport_window_s: float = 1.0,
     identity_filter: Iterable[int] | None = None,
+    calibration_validated: bool = False,
+    calibration_validation_status: str = "unvalidated",
 ) -> Dict[str, Any]:
     """Score the render timeline against the production-minimap gates.
 
@@ -480,6 +642,11 @@ def compute_production_readiness(
         "presence": worst_presence is not None and worst_presence >= float(min_presence_ratio),
         "max_gap": longest_gap <= int(max_gap_s * fps),
         "teleports": teleports == 0,
+        # Identity continuity says nothing about whether the metres those
+        # identities are placed at are correct. Without held-out calibration
+        # evidence the positions are unvalidated, so readiness is withheld
+        # rather than inferred from tracking quality alone.
+        "calibration_validated": bool(calibration_validated),
     }
     return {
         "frames_evaluated": int(total),
@@ -495,6 +662,7 @@ def compute_production_readiness(
             "teleport_distance_m": float(teleport_distance_m),
         },
         "gates": gates,
+        "calibration_validation": str(calibration_validation_status),
         "passes": all(gates.values()),
         "per_identity": per_identity,
     }
@@ -523,9 +691,7 @@ def compute_render_coverage_stats(field_map_timeline: Dict[str, Any]) -> Dict[st
         "mean_total_groups_per_frame": round(mean_total_groups, 4),
         "mean_rendered_fraction": round(mean_rendered_fraction, 4),
         "frames_below_half_rendered_fraction": int(sum(1 for value in rendered_fractions if value < 0.5)),
-        "frames_below_two_thirds_rendered_fraction": int(
-            sum(1 for value in rendered_fractions if value < (2.0 / 3.0))
-        ),
+        "frames_below_two_thirds_rendered_fraction": int(sum(1 for value in rendered_fractions if value < (2.0 / 3.0))),
     }
 
 
@@ -546,7 +712,9 @@ def field_map_timeline_to_track_timeline(field_map_timeline: Dict[str, Any]) -> 
                     "fusion_decision": str(player.get("fusion_decision") or FUSION_DECISION_UNSUPPORTED),
                     "trust_state": str(
                         player.get("trust_state")
-                        or classify_field_map_trust_state(player.get("projection_quality"), player.get("fusion_decision"))
+                        or classify_field_map_trust_state(
+                            player.get("projection_quality"), player.get("fusion_decision")
+                        )
                     ),
                     "team_id": player.get("team_id"),
                     "team_assignment_source": player.get("team_assignment_source"),
@@ -786,24 +954,44 @@ def export_field_map_overlay(
     bridgeable_trust_states: Iterable[str] | None = None,
     pitch_style: str = "pipeline",
     render_style: str = "debug",
+    ball_trail_frames: int | None = None,
+    ball_display_max_speed_mps: float | None = None,
 ) -> Dict[str, Any]:
-    # "product": every drawn dot is solid and confidently styled — no "?" or
-    # "!" trust suffixes, no faded ghosts. Uncertainty handling belongs to the
-    # timeline filters/bridging that decide WHAT to draw, not to the dot style.
+    # "product": player dots are solid and confidently styled — no "?" or "!"
+    # suffixes and no faded player ghosts. The separate ball display timeline
+    # may deliberately request a hollow marker for an auditable uncertain hit.
     product_style = str(render_style) == "product"
     frames = field_map_timeline.get("frames", [])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     allowed = {str(value) for value in (allowed_projection_qualities or (PROJECTION_QUALITY_EXACT,))}
     allowed_trust = {str(value) for value in allowed_trust_states} if allowed_trust_states is not None else None
     bridgeable_trust = (
-        {str(value) for value in bridgeable_trust_states}
-        if bridgeable_trust_states is not None
-        else None
+        {str(value) for value in bridgeable_trust_states} if bridgeable_trust_states is not None else None
     )
     trail_frames = max(1, int(trail_frames))
+    # Product callers that omit ball-specific arguments must still inherit the
+    # promoted ball contract rather than the player's longer/slower trail.
+    resolved_ball_trail_frames = (
+        (15 if product_style else trail_frames) if ball_trail_frames is None else max(1, int(ball_trail_frames))
+    )
+    effective_ball_display_max_speed_mps = (
+        (35.0 if product_style else display_max_speed_mps)
+        if ball_display_max_speed_mps is None
+        else float(ball_display_max_speed_mps)
+    )
     display_hold_frames = max(0, int(display_hold_frames))
     display_fade_frames = max(0, int(display_fade_frames))
     max_persist_gap_frames = display_hold_frames + display_fade_frames
+
+    team_legend_entries = (
+        _team_legend_entries(
+            frames,
+            allowed_projection_qualities=allowed,
+            allowed_trust_states=allowed_trust,
+        )
+        if product_style
+        else []
+    )
 
     base = _build_field_canvas(
         field_spec=field_spec,
@@ -811,6 +999,7 @@ def export_field_map_overlay(
         margin_px=int(margin_px),
         pitch_style=pitch_style,
     )
+    _draw_team_legend(base, team_legend_entries)
     h, w = base.shape[:2]
 
     writer = cv2.VideoWriter(
@@ -829,20 +1018,30 @@ def export_field_map_overlay(
             if bf.get("ball_detected"):
                 ball_by_frame[int(bf.get("aligned_frame_index", -1))] = bf
 
+    # Store frame index with each point so "trail_frames" is an age in video
+    # frames, not merely a count of intermittent detections.
     track_histories: Dict[int, Dict[str, Any]] = {}
-    ball_trail: deque[Tuple[int, int]] = deque(maxlen=trail_frames)
+    ball_trail: deque[Tuple[int, int, int]] = deque(maxlen=resolved_ball_trail_frames)
     last_ball_pixel: Tuple[int, int] | None = None
-    last_ball_frame: int = -1
-    last_ball_xy: Tuple[float, float] | None = None
-    last_ball_source: str = "detection"
+    last_ball_trail_frame: int = -1
+    last_ball_trail_xy: Tuple[float, float] | None = None
     ball_gap_frames: int = 0  # frames since last real/interpolated ball position
     _BALL_GHOST_MAX_FRAMES = 12  # show ghost dot for up to this many frames after last known position
     ghost_player_frames = 0
     ghost_player_fade_frames = 0
     history_speed_resets = 0
     ball_trail_resets = 0
+    ball_explicit_trail_reset_frames = 0
+    ball_uncertain_frames = 0
+    player_trail_points_appended = 0
+    player_trail_points_expired = 0
+    ball_trail_points_appended = 0
+    ball_trail_points_expired = 0
+    ball_trail_reset_reasons: Counter[str] = Counter()
+    ball_uncertainty_reasons: Counter[str] = Counter()
 
     for frame_i, frame in enumerate(frames):
+        aligned_idx = int(frame.get("aligned_frame_index", frame_i))
         canvas = base.copy()
         players = frame.get("players", [])
         visible_players: List[Dict[str, Any]] = []
@@ -871,7 +1070,7 @@ def export_field_map_overlay(
             state = track_histories.setdefault(
                 gid,
                 {
-                    "pts": deque(maxlen=trail_frames),
+                    "pts": deque(),
                     "last_seen": -1,
                     "last_real_frame": -1,
                     "last_real_xy": None,
@@ -887,9 +1086,9 @@ def export_field_map_overlay(
                 and display_max_speed_mps > 0.0
                 and previous_real_frame >= 0
                 and previous_real_xy is not None
-                and frame_i - previous_real_frame > 1
+                and aligned_idx - previous_real_frame > 1
             ):
-                dt_s = float(frame_i - previous_real_frame) / max(float(fps), 1e-6)
+                dt_s = float(aligned_idx - previous_real_frame) / max(float(fps), 1e-6)
                 dist_m = float(
                     np.linalg.norm(
                         np.asarray([float(player["x_m"]), float(player["y_m"])], dtype=np.float64)
@@ -899,9 +1098,10 @@ def export_field_map_overlay(
                 if dt_s > 0.0 and (dist_m / dt_s) > float(display_max_speed_mps):
                     state["pts"].clear()
                     history_speed_resets += 1
-            state["pts"].append((px, py))
-            state["last_seen"] = frame_i
-            state["last_real_frame"] = frame_i
+            state["pts"].append((aligned_idx, px, py))
+            player_trail_points_appended += 1
+            state["last_seen"] = aligned_idx
+            state["last_real_frame"] = aligned_idx
             state["last_real_xy"] = (float(player["x_m"]), float(player["y_m"]))
             state["last_real_px"] = (px, py)
             state["last_bridgeable"] = _is_display_bridgeable(
@@ -912,9 +1112,12 @@ def export_field_map_overlay(
             state["team_id"] = player.get("team_id")
 
         for gid, hist in track_histories.items():
-            if int(frame_i - int(hist["last_seen"])) > trail_frames:
+            while hist["pts"] and aligned_idx - int(hist["pts"][0][0]) >= trail_frames:
+                hist["pts"].popleft()
+                player_trail_points_expired += 1
+            if int(aligned_idx - int(hist["last_seen"])) > trail_frames:
                 continue
-            pts = list(hist["pts"])
+            pts = [(px, py) for _frame_idx, px, py in hist["pts"]]
             if len(pts) >= 2:
                 # Resolve per frame: roles are time-windowed (keeper slots), so a
                 # cached first-seen color would freeze a stale role.
@@ -981,7 +1184,7 @@ def export_field_map_overlay(
                 last_real_px = hist.get("last_real_px")
                 if last_real_frame < 0 or last_real_px is None:
                     continue
-                gap_frames = int(frame_i - last_real_frame)
+                gap_frames = int(aligned_idx - last_real_frame)
                 if gap_frames <= 0 or gap_frames > max_persist_gap_frames:
                     continue
                 alpha = _display_persist_alpha(
@@ -1009,52 +1212,95 @@ def export_field_map_overlay(
                 cv2.circle(canvas, last_real_px, radius + 2, ring, 1)
 
         # Draw ball trail — always visible; ghost dot shown for up to _BALL_GHOST_MAX_FRAMES after last hit
-        aligned_idx = int(frame.get("aligned_frame_index", -1))
+        while ball_trail and aligned_idx - int(ball_trail[0][0]) >= resolved_ball_trail_frames:
+            ball_trail.popleft()
+            ball_trail_points_expired += 1
+        if not ball_trail and last_ball_trail_frame >= 0:
+            last_ball_trail_frame = -1
+            last_ball_trail_xy = None
         ball_frame = ball_by_frame.get(aligned_idx)
+        ball_frame_pixel: Tuple[int, int] | None = None
         if ball_frame:
             bx_m, by_m = ball_frame["ball_xy_m"]
             current_ball_xy = (float(bx_m), float(by_m))
-            reset_ball_trail = False
-            if last_ball_frame >= 0:
-                gap_since_ball = int(aligned_idx - last_ball_frame)
-                if gap_since_ball > _BALL_GHOST_MAX_FRAMES:
-                    reset_ball_trail = True
+            trail_eligible = ball_frame.get("display_trail_eligible") is not False
+            explicit_trail_reset = bool(ball_frame.get("display_trail_reset"))
+            reset_reason: str | None = None
+            if explicit_trail_reset:
+                ball_explicit_trail_reset_frames += 1
+                reset_reason = str(
+                    ball_frame.get("display_trail_reset_reason")
+                    or ("trail_ineligible" if not trail_eligible else "display_request")
+                )
+            elif not trail_eligible:
+                reset_reason = "trail_ineligible"
+            elif last_ball_trail_frame >= 0:
+                gap_since_ball = int(aligned_idx - last_ball_trail_frame)
+                if gap_since_ball > 1:
+                    reset_reason = "missing_frame_gap"
                 elif (
-                    display_max_speed_mps is not None
-                    and display_max_speed_mps > 0.0
-                    and gap_since_ball > 1
-                    and last_ball_xy is not None
+                    effective_ball_display_max_speed_mps is not None
+                    and effective_ball_display_max_speed_mps > 0.0
+                    and gap_since_ball >= 1
+                    and last_ball_trail_xy is not None
                 ):
                     dt_s = float(gap_since_ball) / max(float(fps), 1e-6)
                     dist_m = float(
                         np.linalg.norm(
                             np.asarray(current_ball_xy, dtype=np.float64)
-                            - np.asarray(last_ball_xy, dtype=np.float64)
+                            - np.asarray(last_ball_trail_xy, dtype=np.float64)
                         )
                     )
-                    if dt_s > 0.0 and (dist_m / dt_s) > float(display_max_speed_mps):
-                        reset_ball_trail = True
-                if reset_ball_trail:
-                    ball_trail.clear()
+                    if dt_s > 0.0 and (dist_m / dt_s) > float(effective_ball_display_max_speed_mps):
+                        reset_reason = "speed"
+
+            if reset_reason is not None:
+                if ball_trail:
                     ball_trail_resets += 1
+                    ball_trail_reset_reasons[reset_reason] += 1
+                ball_trail.clear()
+                last_ball_trail_frame = -1
+                last_ball_trail_xy = None
+
             bpx, bpy = _field_to_pixel(bx_m, by_m, field_spec, margin_px, pixels_per_meter)
-            ball_trail.append((bpx, bpy))
-            last_ball_pixel = (bpx, bpy)
-            last_ball_frame = aligned_idx
-            last_ball_xy = current_ball_xy
-            last_ball_source = str(ball_frame.get("source", "detection"))
-            ball_gap_frames = 0
+            ball_frame_pixel = (bpx, bpy)
+            if trail_eligible:
+                ball_trail.append((aligned_idx, bpx, bpy))
+                ball_trail_points_appended += 1
+                last_ball_trail_frame = aligned_idx
+                last_ball_trail_xy = current_ball_xy
+                last_ball_pixel = (bpx, bpy)
+                ball_gap_frames = 0
+            else:
+                ball_uncertain_frames += 1
+                ball_uncertainty_reasons[str(ball_frame.get("display_trust") or "trail_ineligible")] += 1
+                # Show the uncertain point on this frame only. Persisting it as
+                # a ghost would make an explicitly untrusted jump look stable.
+                ball_gap_frames += 1
         else:
             ball_gap_frames += 1
 
         # Always draw the trail if we have points
         if len(ball_trail) >= 2:
-            cv2.polylines(canvas, [np.asarray(list(ball_trail), dtype=np.int32)], False, (255, 255, 255), 2)
+            trail_pixels = [(px, py) for _frame_idx, px, py in ball_trail]
+            cv2.polylines(
+                canvas,
+                [np.asarray(trail_pixels, dtype=np.int32)],
+                False,
+                (255, 255, 255),
+                2,
+            )
 
-        if ball_frame and last_ball_pixel:
-            bpx, bpy = last_ball_pixel
-            is_interp = last_ball_source == "interpolated"
-            if is_interp:
+        if ball_frame and ball_frame_pixel:
+            bpx, bpy = ball_frame_pixel
+            is_interp = str(ball_frame.get("source", "detection")) == "interpolated"
+            is_uncertain = ball_frame.get("display_trail_eligible") is False
+            if is_uncertain:
+                # An uncertain projection remains visible for operator context,
+                # but a hollow marker makes clear that it is excluded from the
+                # trusted trail.
+                cv2.circle(canvas, (bpx, bpy), 7, (0, 165, 255), 2)
+            elif is_interp:
                 # Interpolated: filled dot + dashed ring to indicate estimated position
                 cv2.circle(canvas, (bpx, bpy), 4, (200, 200, 200), -1)
                 cv2.circle(canvas, (bpx, bpy), 6, (30, 180, 255), 1)
@@ -1098,8 +1344,22 @@ def export_field_map_overlay(
         "frames": len(frames),
         "fps": float(fps),
         "trail_frames": trail_frames,
+        "ball_trail_frames": resolved_ball_trail_frames,
         "pixels_per_meter": float(pixels_per_meter),
         "pitch_style": str(pitch_style),
+        "render_style": str(render_style),
+        "team_legend": {
+            "requested": bool(product_style),
+            "enabled": bool(team_legend_entries),
+            "roles": [
+                {
+                    "team_id": str(entry["team_id"]),
+                    "label": str(entry["label"]),
+                    "color_bgr": [int(channel) for channel in entry["color_bgr"]],
+                }
+                for entry in team_legend_entries
+            ],
+        },
         "allowed_projection_qualities": sorted(allowed),
         "allowed_trust_states": sorted(allowed_trust) if allowed_trust is not None else None,
         "display_smoothing": {
@@ -1107,10 +1367,26 @@ def export_field_map_overlay(
             "hold_frames": int(display_hold_frames),
             "fade_frames": int(display_fade_frames),
             "max_speed_mps": float(display_max_speed_mps) if display_max_speed_mps is not None else None,
+            "ball_max_speed_mps": (
+                float(effective_ball_display_max_speed_mps)
+                if effective_ball_display_max_speed_mps is not None
+                else None
+            ),
+            "ball_trail_frames": int(resolved_ball_trail_frames),
             "bridgeable_trust_states": sorted(bridgeable_trust) if bridgeable_trust is not None else None,
             "ghost_player_frames": int(ghost_player_frames),
             "ghost_player_fade_frames": int(ghost_player_fade_frames),
             "history_speed_resets": int(history_speed_resets),
+            "player_trail_points_appended": int(player_trail_points_appended),
+            "player_trail_points_expired": int(player_trail_points_expired),
+            "player_trail_points_remaining": int(sum(len(history["pts"]) for history in track_histories.values())),
             "ball_trail_resets": int(ball_trail_resets),
+            "ball_explicit_trail_reset_frames": int(ball_explicit_trail_reset_frames),
+            "ball_uncertain_frames": int(ball_uncertain_frames),
+            "ball_trail_points_appended": int(ball_trail_points_appended),
+            "ball_trail_points_expired": int(ball_trail_points_expired),
+            "ball_trail_points_remaining": int(len(ball_trail)),
+            "ball_trail_reset_reasons": dict(sorted(ball_trail_reset_reasons.items())),
+            "ball_uncertainty_reasons": dict(sorted(ball_uncertainty_reasons.items())),
         },
     }

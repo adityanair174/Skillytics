@@ -78,23 +78,16 @@ def parse_job_message(body: str) -> PipelineJob:
     if not isinstance(input_payload, dict):
         raise ValueError("input must be an object")
 
-    left_video = str(
-        input_payload.get("left_video_s3_uri") or input_payload.get("left_video", "")
-    ).strip()
-    right_video = str(
-        input_payload.get("right_video_s3_uri") or input_payload.get("right_video", "")
-    ).strip()
+    left_video = str(input_payload.get("left_video_s3_uri") or input_payload.get("left_video", "")).strip()
+    right_video = str(input_payload.get("right_video_s3_uri") or input_payload.get("right_video", "")).strip()
     calibration = str(
         input_payload.get("calibration_points_s3_uri") or input_payload.get("calibration_points", "")
     ).strip()
-    field_spec = str(
-        input_payload.get("field_spec_s3_uri") or input_payload.get("field_spec", "")
-    ).strip()
+    field_spec = str(input_payload.get("field_spec_s3_uri") or input_payload.get("field_spec", "")).strip()
 
     if not left_video or not right_video or not calibration or not field_spec:
         raise ValueError(
-            "input must include left_video_s3_uri, right_video_s3_uri, "
-            "calibration_points_s3_uri, and field_spec_s3_uri"
+            "input must include left_video_s3_uri, right_video_s3_uri, calibration_points_s3_uri, and field_spec_s3_uri"
         )
 
     right_offset = int(input_payload.get("right_offset_frames", 0))

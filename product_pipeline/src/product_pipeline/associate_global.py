@@ -18,9 +18,7 @@ def build_alignment_plan(
 
     aligned = min(left_frame_count - left_start, right_frame_count - right_start)
     if aligned <= 0:
-        raise ValueError(
-            "No overlapping aligned frames. Adjust right_offset_frames or verify video lengths."
-        )
+        raise ValueError("No overlapping aligned frames. Adjust right_offset_frames or verify video lengths.")
 
     return AlignmentPlan(
         left_start_frame=left_start,
@@ -126,7 +124,7 @@ def _build_global_track_map(
     mutual_matches: List[Tuple[int, int, int, float]],
 ) -> List[Dict[str, Any]]:
     pair_stats: Dict[Tuple[int, int], Tuple[int, float]] = {
-        (l, r): (c, d) for (l, r, c, d) in mutual_matches
+        (left_id, right_id): (count, distance) for (left_id, right_id, count, distance) in mutual_matches
     }
 
     left_inv: Dict[int, int] = {gid: ltid for ltid, gid in left_to_global.items()}
@@ -250,9 +248,7 @@ def associate_global_tracks(
     distance_threshold_m: float,
     min_matches: int,
 ) -> Dict[str, Any]:
-    evidence: Dict[Tuple[int, int], Dict[str, Any]] = defaultdict(
-        lambda: {"count": 0, "distances": [], "frames": []}
-    )
+    evidence: Dict[Tuple[int, int], Dict[str, Any]] = defaultdict(lambda: {"count": 0, "distances": [], "frames": []})
 
     left_track_ids: set[int] = set()
     right_track_ids: set[int] = set()

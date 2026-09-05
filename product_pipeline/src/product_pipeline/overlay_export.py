@@ -42,7 +42,10 @@ def _draw_tracks(frame: np.ndarray, tracks: list[dict], camera_name: str) -> Non
             label = f"G:{int(gid)} L:{local_id}"
         elif class_name == "sports ball":
             color = (30, 180, 255)
-            label = f"BALL L:{local_id}"
+            # This is the generic player's detector/ByteTrack output. The
+            # minimap consumes the separate BallTrackV2 timeline, so never
+            # imply that this raw 2D candidate was accepted for projection.
+            label = f"BALL CANDIDATE L:{local_id}"
         else:
             color = (180, 180, 180)
             label = f"{class_name} L:{local_id}"
@@ -142,7 +145,9 @@ def export_global_overlay(
     }
 
 
-def _fit_into_canvas(frame: np.ndarray, width: int, height: int, fill: Tuple[int, int, int] = (18, 20, 19)) -> np.ndarray:
+def _fit_into_canvas(
+    frame: np.ndarray, width: int, height: int, fill: Tuple[int, int, int] = (18, 20, 19)
+) -> np.ndarray:
     canvas = np.full((height, width, 3), fill, dtype=np.uint8)
     h, w = frame.shape[:2]
     if h <= 0 or w <= 0:

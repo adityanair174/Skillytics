@@ -58,11 +58,13 @@ def _smooth_positions(points: List[np.ndarray], window: int = 5) -> List[np.ndar
 
     arr = np.stack(points, axis=0)  # (N, 2)
     half = window // 2
-    padded = np.vstack([
-        np.repeat(arr[0:1], half, axis=0),
-        arr,
-        np.repeat(arr[-1:], half, axis=0),
-    ])
+    padded = np.vstack(
+        [
+            np.repeat(arr[0:1], half, axis=0),
+            arr,
+            np.repeat(arr[-1:], half, axis=0),
+        ]
+    )
     kernel = np.ones(window) / window
     smoothed_x = np.convolve(padded[:, 0], kernel, mode="valid")
     smoothed_y = np.convolve(padded[:, 1], kernel, mode="valid")
@@ -84,9 +86,7 @@ def _fuse_observations_by_frame(
             if gid is None or not xy:
                 continue
             score = float(track.get("score", 0.0))
-            by_gid[int(gid)][aligned_idx].append(
-                (np.asarray(xy, dtype=np.float64), str(track["camera_id"]), score)
-            )
+            by_gid[int(gid)][aligned_idx].append((np.asarray(xy, dtype=np.float64), str(track["camera_id"]), score))
 
     fused: Dict[int, List[Tuple[int, np.ndarray, bool]]] = {}
     for gid, frame_map in by_gid.items():
@@ -107,8 +107,8 @@ def _fuse_observations_by_frame(
                     w = cam_w * conf_w
                     weighted_sum += w * xy
                     total_w += w
-                fused_xy = weighted_sum / total_w if total_w > 0 else np.mean(
-                    np.stack([o[0] for o in observations]), axis=0
+                fused_xy = (
+                    weighted_sum / total_w if total_w > 0 else np.mean(np.stack([o[0] for o in observations]), axis=0)
                 )
             else:
                 fused_xy = np.mean(np.stack([o[0] for o in observations]), axis=0)
@@ -175,8 +175,7 @@ def compute_player_metrics_with_quality(
 
     camera_rmse = camera_rmse_m or {}
     support_by_gid = {
-        int(row["global_player_id"]): str(row.get("camera_support", "unknown"))
-        for row in global_track_map
+        int(row["global_player_id"]): str(row.get("camera_support", "unknown")) for row in global_track_map
     }
 
     fused = _fuse_observations_by_frame(
@@ -226,9 +225,9 @@ def compute_player_metrics_with_quality(
         decel_efforts = 0
 
         # Speed zone accumulators (distance in each zone)
-        walk_m = 0.0    # < 2 m/s
-        jog_m = 0.0     # 2-4 m/s
-        run_m = 0.0     # 4-6 m/s
+        walk_m = 0.0  # < 2 m/s
+        jog_m = 0.0  # 2-4 m/s
+        run_m = 0.0  # 4-6 m/s
         sprint_m = 0.0  # > 6 m/s
 
         for segment in segments:
@@ -238,9 +237,7 @@ def compute_player_metrics_with_quality(
             # speed and acceleration.
             stage1 = _median_filter_xy(points)
             smoothed = _smooth_positions(stage1, window=5)
-            smoothed_segment = [
-                (segment[idx][0], smoothed[idx], segment[idx][2]) for idx in range(len(segment))
-            ]
+            smoothed_segment = [(segment[idx][0], smoothed[idx], segment[idx][2]) for idx in range(len(segment))]
 
             seg_speeds: List[float] = []
             seg_steps: List[float] = []

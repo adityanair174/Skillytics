@@ -1,0 +1,152 @@
+{
+  "decision": "Promote OSNet 0.20 plus guarded handoff refinement as the default recipe inside explicit ReID mode; keep geometry as the overall run_game identity default.",
+  "evaluation_date": "2026-07-19",
+  "source_commit_before_default_change": "ce9d719",
+  "promotion_gate": {
+    "global_idf1_min": 0.9,
+    "global_switches_max": 30,
+    "cross_camera_conflict_rate_max": 0.02
+  },
+  "settings": {
+    "identity_mode": "reid",
+    "split_feature": "osnet",
+    "split_change_threshold": 0.2,
+    "split_persistence": 2,
+    "split_window": 8,
+    "handoff_overlap_trim_enabled": true,
+    "tail_consistency_guard_enabled": true
+  },
+  "datasets": {
+    "game4": {
+      "status": "existing_labeled_regression_set",
+      "left_detections_sha256": "cdc1774fb56fb2f32688e16db849d97599ca0e09a0aaa53f9ac76c3ed8858d63",
+      "right_detections_sha256": "f21505d7f2cb380cf4e6b99ab157ef9d8959c1325b9b4c528e8b8f7557e3620f",
+      "cam0_gt_sha256": "349e9639436c29012f86d219efc01e8826cf1db6073ec78620cb57aff9eb09d2",
+      "cam1_gt_sha256": "61168f796bd77c407aa12b752d3dc55b9930c738551f163be41234ff72a9df8b"
+    },
+    "qf2": {
+      "status": "candidate_blind_high_confidence_provisional_identity_gt",
+      "left_detections_sha256": "5985c24b206250c33419a6807db13a0a54f39009311b1e0b49211fbea983887d",
+      "right_detections_sha256": "1fdf30ad0425000bff1e041e1b6b0ca0c30d22e44f3276414addcb68404aea4c",
+      "cam0_gt_sha256": "cff30a999331dd4d48cf05f836c51192f26422b3fd4f71625ce46e91d72c1d4c",
+      "cam1_gt_sha256": "e71584bb298dacaa53cedda27491aef3f6a6f0d8dccc66f99f0ef5beb1ffab9d",
+      "scored_high_confidence_boxes": 1049,
+      "medium_or_unknown_boxes_converted_to_ignore_regions": 827,
+      "ignore_overlap_threshold": 0.8,
+      "warning": "Identity-only diagnostic GT. It is not frozen detector GT and must not support a detector precision/recall claim."
+    },
+    "qf1_10s": {
+      "status": "unscored",
+      "reason": "Both GT files contain only todo frames and zero labeled boxes; visual smoke evidence is not an IDF1 promotion result."
+    }
+  },
+  "results": {
+    "game4": {
+      "osnet_0_30_handoff_on": {
+        "global_idf1": 0.8962892483349191,
+        "global_switches": 26,
+        "cross_camera_conflicts": 2,
+        "shared_gt_frames": 165,
+        "conflict_rate": 0.012121212121212121,
+        "oracle_idf1": 0.9638439581351095,
+        "global_identity_count": 30
+      },
+      "osnet_0_20_handoff_off": {
+        "global_idf1": 0.9134157944814462,
+        "global_switches": 29,
+        "cross_camera_conflicts": 2,
+        "shared_gt_frames": 165,
+        "conflict_rate": 0.012121212121212121,
+        "oracle_idf1": 0.9714557564224549,
+        "global_identity_count": 38
+      },
+      "osnet_0_20_handoff_on": {
+        "global_idf1": 0.9295908658420552,
+        "global_switches": 28,
+        "cross_camera_conflicts": 1,
+        "shared_gt_frames": 165,
+        "conflict_rate": 0.006060606060606061,
+        "oracle_idf1": 0.9714557564224549,
+        "global_identity_count": 39,
+        "handoffs_trimmed": 3,
+        "passes_promotion_gate": true
+      }
+    },
+    "qf2": {
+      "osnet_0_30_handoff_on": {
+        "global_idf1": 0.9217306757413708,
+        "global_switches": 31,
+        "cross_camera_conflicts": 10,
+        "shared_gt_frames": 361,
+        "conflict_rate": 0.027700831024930747,
+        "oracle_idf1": 0.9645114244044726,
+        "global_identity_count": 30
+      },
+      "osnet_0_20_handoff_off": {
+        "global_idf1": 0.9363150218765192,
+        "global_switches": 22,
+        "cross_camera_conflicts": 3,
+        "shared_gt_frames": 361,
+        "conflict_rate": 0.008310249307479225,
+        "oracle_idf1": 0.9693728731161886,
+        "global_identity_count": 46
+      },
+      "osnet_0_20_handoff_on": {
+        "global_idf1": 0.9586776859504132,
+        "global_switches": 22,
+        "cross_camera_conflicts": 3,
+        "shared_gt_frames": 361,
+        "conflict_rate": 0.008310249307479225,
+        "oracle_idf1": 0.9693728731161886,
+        "global_identity_count": 46,
+        "handoffs_trimmed": 2,
+        "passes_promotion_gate": true
+      }
+    }
+  },
+  "fragmentation_audit": {
+    "game4": {
+      "osnet_0_30_global_ids_under_15_total_camera_frames": 7,
+      "osnet_0_20_global_ids_under_15_total_camera_frames": 16
+    },
+    "qf2": {
+      "osnet_0_30_global_ids_under_15_total_camera_frames": 7,
+      "osnet_0_20_global_ids_under_15_total_camera_frames": 24
+    },
+    "product_filters": {
+      "active_field_map_min_track_frames": 15,
+      "core_player_min_frames": 45
+    },
+    "interpretation": "The increased raw global-ID count is dominated by sub-15-frame splitter leftovers. They are excluded from active minimap players and do not satisfy the core-player portrait/analytics gate."
+  },
+  "full_default_path_reproduction": {
+    "run_dir": "output/qf2_reid_holdout_v1/qf2_90s_reid_default_osnet_th020_handoff_v1",
+    "gt_eval_dir": "output/qf2_reid_holdout_v1/provisional_identity_gt_v2_high_confidence/qf2_90s_reid_default_osnet_th020_handoff_v1",
+    "command_contract": "The run selected only --identity-mode reid; no split-feature, split-threshold, or handoff override was passed.",
+    "resolved_settings": {
+      "split_feature": "osnet",
+      "split_change_threshold": 0.2,
+      "handoff_overlap_trim_enabled": true
+    },
+    "rendered_videos": {
+      "field_map_overlay.mp4": {"frames": 2700, "fps": 30.0, "duration_s": 90.0},
+      "field_map_overlay_debug.mp4": {"frames": 2700, "fps": 30.0, "duration_s": 90.0},
+      "global_overlay.mp4": {"frames": 2700, "fps": 30.0, "duration_s": 90.0},
+      "review_combo_overlay.mp4": {"frames": 2700, "fps": 30.0, "duration_s": 90.0}
+    },
+    "identity_gate": {
+      "global_idf1": 0.9586776859504132,
+      "global_switches": 22,
+      "cross_camera_conflicts": 3,
+      "shared_gt_frames": 361,
+      "conflict_rate": 0.008310249307479225,
+      "passes": true
+    }
+  },
+  "scope_limits": [
+    "This promotes the recipe used after --identity-mode reid is explicitly selected; it does not change the overall geometry identity-mode default.",
+    "QF2 is tuning data after this sweep and its high-confidence GT remains provisional.",
+    "The evidence supports identity association only; detector and ball-model weights were unchanged.",
+    "A third fully labeled game is still required before considering ReID as the overall identity default."
+  ]
+}

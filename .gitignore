@@ -33,6 +33,10 @@ Thumbs.db
 *.pt
 *.onnx
 
+# Tiny deterministic fixtures required by the hermetic test suite.
+!product_pipeline/samples/tiny_left.mp4
+!product_pipeline/samples/tiny_right.mp4
+
 # Large image files (keep calibration images, exclude debug/renders)
 data/**/debug*/
 data/calibration_new/
@@ -57,7 +61,8 @@ data/**/*.avi
 *.swp
 *~
 .env.gbrain.local
-product_pipeline/configs/local/launch.local.yaml
+product_pipeline/configs/local/launch.*.yaml
+!product_pipeline/configs/local/launch.local.example.yaml
 
 # Local archives and generated outputs
 _archive/
@@ -69,6 +74,7 @@ _archive/
 !/data_output/README.md
 product_pipeline/output/
 .claude/worktrees/
+.codex/worktrees/
 product_pipeline/web/*.zip
 
 # Local datasets, videos, and training workspaces
@@ -78,14 +84,24 @@ data/Phone Videos (Tricks)/
 data/Turf Videos (Tricks)/
 data/datasets/
 datasets/
-models/
+# Ignore the contents of /models (weights), not the directory itself, so the
+# provenance/restore doc can be re-included below. A bare "/models" excludes the
+# directory and git will not descend into it, making any negation unreachable.
+/models/*
+# Weights stay untracked, but the provenance/restore doc must be in git or the
+# offsite backup location and its checksums are undiscoverable on a fresh clone.
+!/models/README.md
 product_pipeline/Markings/
 
-# Local research / legacy workspaces kept outside the canonical pipeline
+# Local research / legacy workspaces kept outside the canonical pipeline.
+# Untracked local files under these paths survive; only the git copies were
+# removed. notebooks/ in particular still holds the Colab notebooks used to
+# train the ball checkpoints and exists nowhere else -- do not delete blindly.
 metric_conversion/
 notebooks/
 pipelines/
-src/
+multi-cam-tracker/
+/src/
 third_party/
 
 # Keep the canonical pipeline source visible to git.
@@ -126,6 +142,7 @@ product_pipeline/src/product_pipeline.egg-info/
 node_modules/
 frontend/node_modules/
 website/node_modules/
+website/node_modules
 .next/
 dist/
 build/
@@ -144,6 +161,7 @@ build/
 hermes-agent/
 gbrain/
 .gbrain/
+.worktrees/
 
 # Generated calibration/review artifacts
 product_pipeline/calibration/generated_lower_anchor_guides/**/*.png
@@ -159,6 +177,7 @@ scripts/_game4_overlay/
 
 # Backups
 website_v1_backup/
+website/design-backup-*/
 
 # Large media/model artifacts
 *.mp4
@@ -172,6 +191,10 @@ website_v1_backup/
 *.onnx
 *.engine
 *.npz
+
+# Keep the tiny, repository-owned integration fixtures tracked.
+!product_pipeline/samples/tiny_left.mp4
+!product_pipeline/samples/tiny_right.mp4
 
 # Claude local worktrees
 .claude/

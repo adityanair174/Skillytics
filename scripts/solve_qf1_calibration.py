@@ -13,12 +13,20 @@ Outputs:
 """
 from __future__ import annotations
 import json
+import sys
 import numpy as np
 import cv2
 import yaml
 from pathlib import Path
 
 ROOT = Path("/Users/adityanair/Dev/skillytics")
+sys.path.insert(0, str(ROOT / "product_pipeline" / "src"))
+
+from product_pipeline.calibration_evidence import (  # noqa: E402
+    PROVENANCE_SYNTHETIC_BRIDGE,
+    build_evidence_payload,
+    build_in_sample_fit,
+)
 CAL = ROOT / "product_pipeline/calibration"
 FIELD_L, FIELD_W = 37.25, 27.75
 intr = json.loads((CAL / "camera_intrinsics_fisheye_checkerboard_runtime.json").read_text())
@@ -117,6 +125,7 @@ payload = {
 }
 
 print("==== QF-1 calibration solve ====")
+in_sample_by_camera: dict[str, dict[str, list[float]]] = {}
 for cam, cam_key in CAMS.items():
     H, Hi, full, full_und, line_fits = solve(cam)
     errs = [float(np.hypot(*(proj(Hi, (u, v)) - np.array([L, W])))) for (L, W, _, _), (u, v) in zip(full, full_und)]
@@ -125,22 +134,38 @@ for cam, cam_key in CAMS.items():
         print(f"    ({L:7.3f},{W:6.3f}) raw({ru:4d},{rv:4d})  err={e:5.3f} m")
     if errs:
         print(f"    full-point mean={np.mean(errs):.3f}  max={np.max(errs):.3f} m")
+    line_devs: list[float] = []
     for key, (wl, il, und) in sorted(line_fits.items()):
         vals = np.array([proj(Hi, p) for p in und])
         dev = np.abs(vals[:, 1] - key[1]) if key[0] == "W" else np.abs(vals[:, 0] - key[1])
+        line_devs.extend(float(value) for value in dev)
         print(f"    line {key[0]}={key[1]:<7} n={len(und):2d} mean|dev|={dev.mean():.3f} max={dev.max():.3f} m")
 
-    (CAL / f"calibration_qf1_{cam}.json").write_text(json.dumps({
-        "camera": cam, "homography_image_to_field": Hi.tolist(),
-        "coordinate_space": "fisheye_undistorted_balance_0.000",
-        "undistort_mode": "fisheye", "fisheye_balance": 0.0,
-        "intrinsics_reference_path": "product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json",
-        "clicked_points_path": "product_pipeline/calibration/qf1_clicks.json",
-        "solve_method": "normalized point+line DLT",
-        "full_point_mean_error_m": float(np.mean(errs)) if errs else None,
-        "full_point_max_error_m": float(np.max(errs)) if errs else None,
-        "created_from_manual_clicks": True,
-    }, indent=2))
+    # Retain the residuals that the real observations produced. These are the
+    # only quality numbers this solve can honestly report; the bridged
+    # correspondences written below cannot express error of any kind.
+    in_sample_by_camera[cam_key] = {
+        "point_residuals_m": [float(value) for value in errs],
+        "line_deviations_m": line_devs,
+    }
+
+    (CAL / f"calibration_qf1_{cam}.json").write_text(
+        json.dumps(
+            {
+                "camera": cam, "homography_image_to_field": Hi.tolist(),
+                "coordinate_space": "fisheye_undistorted_balance_0.000",
+                "undistort_mode": "fisheye", "fisheye_balance": 0.0,
+                "intrinsics_reference_path": "product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json",
+                "clicked_points_path": "product_pipeline/calibration/qf1_clicks.json",
+                "solve_method": "normalized point+line DLT",
+                "full_point_mean_error_m": float(np.mean(errs)) if errs else None,
+                "full_point_max_error_m": float(np.max(errs)) if errs else None,
+                "created_from_manual_clicks": True,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
 
     img_pts = []
     for L, W in BRIDGE_FP:
@@ -150,7 +175,32 @@ for cam, cam_key in CAMS.items():
         "image_size_px": {"width_px": 1920, "height_px": 1080},
         "image_points": img_pts,
         "field_points_m": [[float(L), float(W)] for L, W in BRIDGE_FP],
+        # The point+line solve is constrained by every manual field-line
+        # click, not only the synthetic bridge correspondences above. Preserve
+        # that real observed image coverage for projection-support gating.
+        "support_image_points": [
+            [round(float(u), 2), round(float(v), 2)]
+            for u, v in undistort(
+                [(c["u"], c["v"]) for c in clicks if c["cam"] == cam],
+                cam_key,
+            )
+        ],
     }
+
+payload["calibration_evidence"] = build_evidence_payload(
+    correspondence_provenance=PROVENANCE_SYNTHETIC_BRIDGE,
+    bridge={
+        "generator": "scripts/solve_qf1_calibration.py",
+        "solver": "normalized point+line DLT",
+        "clicks_path": "product_pipeline/calibration/qf1_clicks.json",
+        "note": (
+            "image_points are H-projections of field_points_m. A residual "
+            "measured against them describes serialization consistency, not "
+            "calibration accuracy."
+        ),
+    },
+    in_sample_fit=build_in_sample_fit(in_sample_by_camera),
+)
 
 out = CAL / "calibration_qf1_fisheye.yaml"
 out.write_text(yaml.safe_dump(payload, sort_keys=False))

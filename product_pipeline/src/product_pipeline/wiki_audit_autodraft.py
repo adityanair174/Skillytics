@@ -17,7 +17,6 @@ from .wiki_audit_verify import (
     collect_changed_paths,
 )
 
-
 DRAFT_ROOT = REPO_ROOT / "wiki" / "audit" / "drafts"
 AUDIT_INDEX = "wiki/audit/index.md"
 PRODUCT_CHANGE_LOG = "wiki/audit/product-change-log.md"
@@ -215,7 +214,9 @@ def build_title(has_product_major: bool, has_infra_major: bool, has_decision_tri
     return "Auto Audit Draft For " + " + ".join(kind.title() for kind in kinds) + " Change"
 
 
-def build_slug(changed_paths: list[str], has_product_major: bool, has_infra_major: bool, has_decision_trigger: bool) -> str:
+def build_slug(
+    changed_paths: list[str], has_product_major: bool, has_infra_major: bool, has_decision_trigger: bool
+) -> str:
     parts: list[str] = []
     if has_product_major:
         parts.append("product")
@@ -279,7 +280,11 @@ def build_draft_markdown(
     target_logs = "\n".join(f"- {_wikilink(path)}" for path in plan.target_logs) or "- none"
     suggested_pages = "\n".join(f"- {_wikilink(path)}" for path in plan.suggested_pages)
     changed_paths = "\n".join(_link_for_path(path) for path in plan.changed_paths)
-    adr_line = "- write or update an ADR under [[wiki/audit/decisions]]" if plan.requires_adr else "- ADR likely not required unless this change resets a locked default"
+    adr_line = (
+        "- write or update an ADR under [[wiki/audit/decisions]]"
+        if plan.requires_adr
+        else "- ADR likely not required unless this change resets a locked default"
+    )
 
     return f"""---
 title: {plan.title}
@@ -404,7 +409,11 @@ def main(argv: list[str] | None = None) -> int:
 
     plan = classify_changed_paths(changed_paths)
     if not plan.is_major:
-        print(json.dumps({"status": "skipped", "reason": "no major change detected", "changed_paths": changed_paths}, indent=2))
+        print(
+            json.dumps(
+                {"status": "skipped", "reason": "no major change detected", "changed_paths": changed_paths}, indent=2
+            )
+        )
         return 0
 
     generated_at = datetime.now()

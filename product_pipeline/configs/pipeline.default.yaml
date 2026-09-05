@@ -15,12 +15,44 @@ association:
   distance_threshold_m: 1.8
   min_matches: 3
 
+# Promoted product default (2026-07-18). Ball measurements are sanitised after
+# per-frame camera fusion. Rejected observations remain gaps; interpolation
+# cannot resurrect known-bad positions.
+ball_fusion:
+  interpolate_max_gap_frames: 0
+  fuse_agreeing_detections: true
+  agreement_tolerance_m: 1.5
+  max_speed_mps: 35.0
+  max_projection_clamp_distance_m: 0.75
+
+# Promoted product default (2026-07-18). Analytics continue to consume the
+# unsmoothed, sanitised ball timeline while the minimap uses this trust-aware
+# display-only stabilisation.
+ball_display:
+  trail_frames: 15
+  smoothing_passes: 2
+  max_speed_mps: 35.0
+  camera_switch_reset_speed_mps: 20.0
+  camera_disagreement_max_m: 1.5
+  max_projection_clamp_distance_m: 0.75
+  edge_score_min: 0.50
+
 # Used when run_game is invoked with --identity-mode reid (de-cross split +
 # OSNet appearance merge; geometry association stays the default mode).
 identity:
+  # Refine a dying outgoing ID whose replacement begins with repeated
+  # bbox/field agreement and then continues. Validated with the selected OSNet
+  # recipe on labeled Game4 and candidate-blind high-confidence QF2 GT.
+  handoff_overlap_trim_enabled: true
+  handoff_overlap_trim_max_old_tail_frames: 15
+  handoff_overlap_trim_min_old_history_frames: 15
+  handoff_overlap_trim_min_new_continuation_frames: 15
+  handoff_overlap_trim_min_start_close_frames: 2
+  handoff_overlap_trim_bbox_ioa_min: 0.50
+  handoff_overlap_trim_field_distance_max_m: 1.50
   split_enabled: true
-  split_feature: torso
-  split_change_threshold: 0.35
+  split_feature: osnet
+  split_change_threshold: 0.20
   split_persistence: 2
   split_window: 8
   merge_feature: osnet
@@ -32,6 +64,13 @@ identity:
   field_distance_max_m: 2.5
   appearance_weight: 0.6
   min_cooccurrence_frames: 3
+  # Prevent transitive unions and sustained track-tail identity swaps from
+  # assigning simultaneous players to one ID. Verified goal-zone candidates
+  # alone may use the relaxed keeper distance gate.
+  cluster_cross_camera_distance_max_m: 2.5
+  cluster_cross_camera_min_cooccurrence_frames: 3
+  cluster_cross_camera_tail_bad_fraction_min: 0.05
+  cluster_cross_camera_tail_min_consecutive_bad_frames: 15
 
 distance_metrics:
   fusion_mode: confidence_weighted

@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f4f0e8" />
+    <meta
+      name="description"
+      content="Skillytics turns your small-sided football match into one useful next move — measured from two ordinary sideline cameras."
+    />
+    <meta property="og:title" content="Skillytics — Find your next move" />
+    <meta
+      property="og:description"
+      content="A player-first matchbook for people who want to understand their game and come back better next time."
+    />
+    <meta property="og:type" content="website" />
+    <title>Skillytics — Find your next move</title>
+
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%2318152d'/%3E%3Cpath d='M20 4 32 16 20 28 8 16Z' fill='%23c9ff38'/%3E%3Cpath d='m20 14 12 12-12 12L8 26Z' fill='%23ff7358'/%3E%3C/svg%3E"
+    />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" src="./src/main.js"></script>
+  </head>
+
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <div class="paper-noise" aria-hidden="true"></div>
+
+    <header class="site-header" data-site-header>
+      <nav class="site-nav shell" aria-label="Primary navigation">
+        <a class="brand" href="#top" aria-label="Skillytics home">
+          <span class="brand__mark" aria-hidden="true"><i></i><b></b></span>
+          <span class="brand__word">Skillytics</span>
+          <span class="brand__sub">The matchbook</span>
+        </a>
+
+        <button
+          class="nav-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="primary-links"
+          aria-label="Open navigation"
+          data-menu-toggle
+        >
+          <span>Menu</span>
+          <i aria-hidden="true"><b></b><b></b></i>
+        </button>
+
+        <div class="nav-links" id="primary-links" data-nav-links>
+          <a href="#goal">Choose a goal</a>
+          <a href="#story">The matchbook</a>
+          <a href="#people">For players</a>
+        </div>
+
+        <a class="button button--small button--ink nav-cta" href="#access">Join the pilot <span aria-hidden="true">↗</span></a>
+      </nav>
+    </header>
+
+    <div class="signal-strip" aria-hidden="true">
+      <div class="signal-strip__track">
+        <span>No wearables</span><i>✳</i><span>No public rankings</span><i>✳</i><span>One next move</span><i>✳</i><span>Built for people who play</span><i>✳</i>
+        <span>No wearables</span><i>✳</i><span>No public rankings</span><i>✳</i><span>One next move</span><i>✳</i><span>Built for people who play</span><i>✳</i>
+      </div>
+    </div>
+
+    <main id="main-content">
+      <section class="hero" id="top">
+        <div class="shell hero__layout">
+          <div class="hero__copy" data-reveal>
+            <p class="eyebrow"><span class="eyebrow__dot"></span> The player-first match report <span>/</span> 2026 pilot</p>
+            <h1>Your last<br /><span>game is a clue.</span></h1>
+            <p class="hero__lede">
+              Skillytics turns two ordinary sideline cameras into a clearer way to improve. See where you were, what kept showing up, and the one thing worth trying next time.
+            </p>
+            <div class="hero__actions">
+              <a class="button button--ink" href="#goal">Choose my next move <span aria-hidden="true">↓</span></a>
+              <a class="text-link" href="#story">See a player story <span aria-hidden="true">↗</span></a>
+            </div>
+            <p class="hero__note"><span>for the ones who</span> play after work, between plans, and because the game still matters.</p>
+          </div>
+
+          <div class="hero__stage" data-reveal>
+            <div class="stage-spark stage-spark--one" aria-hidden="true">+07</div>
+            <div class="stage-spark stage-spark--two" aria-hidden="true">next</div>
+            <div class="passport-shadow" aria-hidden="true"></div>
+            <article class="passport" data-passport>
+              <div class="passport__topline"><span>Player passport</span><span>01 / 01</span></div>
+              <div class="passport__identity">
+                <div class="passport__number">07</div>
+                <div>
+                  <span class="passport__tiny">THIS COULD BE</span>
+                  <h2>YOU</h2>
+                </div>
+              </div>
+              <div class="passport__goal">
+                <span>Next move</span>
+                <strong data-passport-goal>Run with a reason.</strong>
+              </div>
+              <div class="passport__map" role="img" aria-label="Sample player movement map: a bright path crosses a small-sided football pitch">
+                <span class="pitch-mark pitch-mark--half"></span>
+                <span class="pitch-mark pitch-mark--circle"></span>
+                <span class="pitch-mark pitch-mark--box pitch-mark--box-left"></span>
+                <span class="pitch-mark pitch-mark--box pitch-mark--box-right"></span>
+                <span class="map-trail map-trail--one"></span>
+                <span class="map-trail map-trail--two"></span>
+                <span class="map-dot map-dot--cyan map-dot--one"></span>
+                <span class="map-dot map-dot--orange map-dot--two"></span>
+                <span class="map-player">07</span>
+                <span class="map-ball">●</span>
+              </div>
+              <div class="passport__metrics">
+                <div><span>distance</span><strong>9.2 <em>km</em></strong></div>
+                <div><span>top speed</span><strong>26.4 <em>km/h</em></strong></div>
+                <div><span>evidence</span><strong>real <em>run</em></strong></div>
+              </div>
+              <div class="passport__foot"><span>sample player story</span><span>measured from footage ↗</span></div>
+            </article>
+            <p class="stage-caption"><span>01</span> A matchbook for your next version.</p>
+          </div>
+        </div>
+
+        <div class="shell hero__footer" aria-hidden="true">
+          <span>scroll to start with a goal</span>
+          <span class="hero__footer-line"></span>
+          <span>two cameras / one honest picture</span>
+          <span>01—04</span>
+        </div>
+      </section>
+
+      <section class="section goal-lab" id="goal">
+        <div class="shell">
+          <div class="section-marker section-marker--light"><span>01</span> Make it yours</div>
+          <div class="goal-lab__heading">
+            <h2>What are you<br /><span>chasing next?</span></h2>
+            <p>
+              There is no single version of “better.” Pick the thing that has been on your mind. We’ll show you what the match can say about it.
+            </p>
+          </div>
+
+          <div class="goal-picker" data-goal-picker data-tone="energy">
+            <div class="goal-tabs" role="tablist" aria-label="Choose your next goal">
+              <button class="goal-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="goal-panel" data-goal-tab="energy">I want to last longer</button>
+              <button class="goal-tab" type="button" role="tab" aria-selected="false" aria-controls="goal-panel" data-goal-tab="involvement">I want to be found</button>
+              <button class="goal-tab" type="button" role="tab" aria-selected="false" aria-controls="goal-panel" data-goal-tab="bravery">I want to play braver</button>
+            </div>
+
+            <div class="goal-card" id="goal-panel" role="tabpanel" aria-label="Selected player goal" tabindex="0">
+              <div class="goal-card__copy">
+                <div class="goal-card__label"><span class="goal-card__dot"></span><span data-goal-kicker>The engine</span><small>sample player story</small></div>
+                <h3 data-goal-title>Run with a reason.</h3>
+                <p data-goal-copy>
+                  Your effort is more than a distance number. See where your legs took you, where they faded, and choose one repeatable target for the next match.
+                </p>
+                <p class="goal-card__quote" data-goal-quote>“I’m not chasing a bigger number. I’m chasing a better repeat.”</p>
+              </div>
+              <div class="goal-card__numbers" data-goal-metrics>
+                <div class="goal-metric"><span>distance</span><strong>9.2 <em>km</em></strong><small>sample match</small></div>
+                <div class="goal-metric"><span>top speed</span><strong>26.4 <em>km/h</em></strong><small>best burst</small></div>
+                <div class="goal-metric"><span>bursts</span><strong>14</strong><small>high-intensity runs</small></div>
+              </div>
+              <div class="goal-card__foot"><strong data-goal-action>Next move → Pick one repeatable run</strong><span data-goal-source>measured from two fixed views / no sensors</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section matchbook" id="story">
+        <div class="shell">
+          <div class="section-marker"><span>02</span> From game to goal</div>
+          <div class="matchbook__heading">
+            <h2>It starts with a match.<br /><span>It ends with a move.</span></h2>
+            <p>
+              We are not trying to turn your Tuesday night into a broadcast. We are trying to make the next one feel a little more intentional.
+            </p>
+          </div>
+
+          <div class="matchbook__grid">
+            <div class="beats" aria-label="How Skillytics turns a match into a personal next move">
+              <article class="beat beat--play">
+                <span class="beat__number">01</span>
+                <div><strong>Play</strong><p>Two fixed cameras. Your normal kit. No wearables, no setup theatre.</p></div>
+              </article>
+              <article class="beat beat--read">
+                <span class="beat__number">02</span>
+                <div><strong>Read</strong><p>We map movement and the ball onto the pitch, then pull out patterns worth looking at.</p></div>
+              </article>
+              <article class="beat beat--return">
+                <span class="beat__number">03</span>
+                <div><strong>Return</strong><p>You come back with one clear question — not a pile of numbers to admire once.</p></div>
+              </article>
+              <p class="beats__aside">The good stuff is not the score. It’s knowing what to try when the next game starts.</p>
+            </div>
+
+            <div class="story-window" data-replay-window>
+              <div class="story-window__topline"><span>Player 07 / sample match</span><button type="button" class="replay-toggle" data-replay-toggle aria-pressed="true"><i></i><span data-replay-label>Pause pattern</span></button></div>
+              <div class="story-window__body">
+                <div class="mini-pitch" role="img" aria-label="Animated sample movement map on a football pitch">
+                  <span class="mini-pitch__heat mini-pitch__heat--a"></span>
+                  <span class="mini-pitch__heat mini-pitch__heat--b"></span>
+                  <span class="mini-pitch__half"></span>
+                  <span class="mini-pitch__circle"></span>
+                  <span class="mini-pitch__box mini-pitch__box--left"></span>
+                  <span class="mini-pitch__box mini-pitch__box--right"></span>
+                  <span class="mini-pitch__trace"></span>
+                  <span class="mini-player mini-player--a">07</span>
+                  <span class="mini-player mini-player--b">11</span>
+                  <span class="mini-player mini-player--c">24</span>
+                  <span class="mini-ball">●</span>
+                </div>
+                <div class="story-window__note">
+                  <span class="window-label">The picture behind the number</span>
+                  <h3>Find the pattern you can actually use.</h3>
+                  <p>Every dot is a moment from a stored development run. Your report starts with what happened, then asks what you want to do with it.</p>
+                  <div class="evidence-thumb">
+                    <img src="../../assets/media/global_overlay_0300.jpg" alt="Sample computer-vision output with player and ball tracking overlays on a real pitch" />
+                    <span>actual pipeline output / dev run</span>
+                  </div>
+                </div>
+              </div>
+              <div class="story-window__timeline"><span>00:00</span><div class="timeline"><i data-replay-progress></i></div><span data-replay-time>18:24</span></div>
+              <p class="story-window__foot"><span>no mockup</span><span>calibrated field view</span><span>sample only / conditions matter</span></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section people" id="people">
+        <div class="shell">
+          <div class="section-marker"><span>03</span> The people bit</div>
+          <div class="people__heading">
+            <h2>You are not<br /><span>a leaderboard.</span></h2>
+            <p>Stats only matter when they give a real person something useful to do with them.</p>
+          </div>
+
+          <div class="persona-grid">
+            <article class="persona persona--lime">
+              <div class="persona__top"><span>01 / the engine</span><i aria-hidden="true">↗</i></div>
+              <div class="persona__avatar persona__avatar--dark" aria-hidden="true">↯</div>
+              <h3>“I want my effort to add up.”</h3>
+              <p>For the one who leaves the pitch empty and still wonders if they were in the right places.</p>
+              <a href="#goal" data-goal-link="energy">Chase work rate <span aria-hidden="true">↗</span></a>
+            </article>
+            <article class="persona persona--coral">
+              <div class="persona__top"><span>02 / the connector</span><i aria-hidden="true">↗</i></div>
+              <div class="persona__avatar" aria-hidden="true">+</div>
+              <h3>“I want to be easier to find.”</h3>
+              <p>For the one who makes the pass before anyone notices the run that made it possible.</p>
+              <a href="#goal" data-goal-link="involvement">Find your spaces <span aria-hidden="true">↗</span></a>
+            </article>
+            <article class="persona persona--violet">
+              <div class="persona__top"><span>03 / the late arrival</span><i aria-hidden="true">↗</i></div>
+              <div class="persona__avatar" aria-hidden="true">!</div>
+              <h3>“I want to trust the first idea.”</h3>
+              <p>For the one who sees the opening, waits one beat, then spends the rest of the game thinking about it.</p>
+              <a href="#goal" data-goal-link="bravery">Play with intent <span aria-hidden="true">↗</span></a>
+            </article>
+          </div>
+
+          <div class="people__callout"><span>Our goal</span><p>Help you replace “I think I…” with <strong>“next game, I will…”</strong></p></div>
+        </div>
+      </section>
+
+      <section class="closing" id="access">
+        <div class="shell">
+          <div class="closing__panel">
+            <div class="section-marker section-marker--light"><span>04</span> Start your matchbook</div>
+            <h2>Film one match.<br /><span>Find one next move.</span></h2>
+            <div class="closing__row">
+              <p>We’re inviting early players and small-sided teams into the pilot. Bring the game you already play. We’ll help you see it with a little more clarity.</p>
+              <a class="button button--lime" href="mailto:hello@skillytics.pro?subject=Skillytics%20pilot%20list">Get on the pilot list <span aria-hidden="true">↗</span></a>
+            </div>
+            <p class="closing__note">Two cameras / no sensors / player-first by design</p>
+            <span class="closing__scribble" aria-hidden="true">see you after the final whistle</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="shell site-footer__grid">
+        <a class="brand brand--footer" href="#top" aria-label="Skillytics home">
+          <span class="brand__mark" aria-hidden="true"><i></i><b></b></span>
+          <span class="brand__word">Skillytics</span>
+          <span class="brand__sub">The matchbook</span>
+        </a>
+        <p>Computer-vision match intelligence for people who play small-sided football.</p>
+        <div class="site-footer__links"><a href="#goal">Choose a goal</a><a href="#story">The matchbook</a><a href="mailto:hello@skillytics.pro">Contact</a></div>
+        <div class="site-footer__meta"><span>© <span data-current-year>2026</span> Skillytics</span><a href="#top">Back to top ↑</a></div>
+      </div>
+    </footer>
+  </body>
+</html>

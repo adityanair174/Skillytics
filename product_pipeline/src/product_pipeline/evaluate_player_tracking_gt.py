@@ -251,9 +251,7 @@ def _load_gt_frames(gt_json: Path) -> Tuple[Dict[int, Dict[str, Any]], Dict[str,
                     context=f"GT frame_index={frame_index} player[{player_idx}]",
                 )
             if visibility == "visible" and not bool(player.get("ignore", False)) and bbox is None:
-                raise ValueError(
-                    f"Visible GT player '{gt_id}' in frame_index={frame_index} requires bbox_xyxy."
-                )
+                raise ValueError(f"Visible GT player '{gt_id}' in frame_index={frame_index} requires bbox_xyxy.")
 
             players.append(
                 {
@@ -427,11 +425,7 @@ def _identity_summary(
     idfn = max(0, int(visible_gt_count) - int(idtp))
     id_precision = float(idtp / valid_identity_matches) if valid_identity_matches else 0.0
     id_recall = float(idtp / visible_gt_count) if visible_gt_count else 0.0
-    idf1 = (
-        float(2.0 * id_precision * id_recall / (id_precision + id_recall))
-        if (id_precision + id_recall) > 0
-        else 0.0
-    )
+    idf1 = float(2.0 * id_precision * id_recall / (id_precision + id_recall)) if (id_precision + id_recall) > 0 else 0.0
 
     return {
         "matched_detection_count": int(len(matches)),
@@ -450,8 +444,7 @@ def _identity_summary(
             "idf1": idf1,
             "greedy_pairs": greedy_pairs,
             "notes": (
-                "Approximate IDF1 from greedy GT/pred track assignment; "
-                "use TrackEval for formal MOTChallenge metrics."
+                "Approximate IDF1 from greedy GT/pred track assignment; use TrackEval for formal MOTChallenge metrics."
             ),
         },
         "players": player_rows,
@@ -554,11 +547,7 @@ def evaluate_run(
         else 0.0
     )
     recall = float(true_positive_count / visible_gt_count) if visible_gt_count else 0.0
-    f1 = (
-        float(2.0 * precision * recall / (precision + recall))
-        if (precision + recall) > 0
-        else 0.0
-    )
+    f1 = float(2.0 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
 
     miss_windows_by_gt: List[Dict[str, Any]] = []
     longest_miss_by_gt: Dict[str, int] = {}
@@ -673,10 +662,7 @@ def _print_report(report: Dict[str, Any]) -> None:
         f"idf1_approx={identity['identity_assignment_approx']['idf1']:.3f}"
     )
     if int(bbox["iou_stats"]["count"]) > 0:
-        print(
-            f"bbox_iou_mean={bbox['iou_stats']['mean']:.3f} "
-            f"iou@0.50={bbox['iou_at_0_50_count']}"
-        )
+        print(f"bbox_iou_mean={bbox['iou_stats']['mean']:.3f} iou@0.50={bbox['iou_at_0_50_count']}")
 
 
 def build_parser() -> argparse.ArgumentParser:

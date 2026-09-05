@@ -7,7 +7,7 @@ summary: Boundary between the separate ball-tracker program and the optional bal
 source_paths:
   - product_pipeline/README.md
   - product_pipeline/BALL_TRACKER_HYBRID_MODERATE.md
-  - product_pipeline/src/product_pipeline/run_ball_track_v2.py
+  - product_pipeline/src/product_pipeline/research/run_ball_track_v2.py
   - product_pipeline/src/product_pipeline/ball_track_manager_v2.py
   - product_pipeline/src/product_pipeline/ball_tracking.py
   - product_pipeline/src/product_pipeline/run_game.py
@@ -91,7 +91,7 @@ The integrated analytics layer now also depends on the seeded team-ID contract. 
 ## Important Files
 
 - [../../product_pipeline/BALL_TRACKER_HYBRID_MODERATE.md](../../product_pipeline/BALL_TRACKER_HYBRID_MODERATE.md)
-- [../../product_pipeline/src/product_pipeline/run_ball_track_v2.py](../../product_pipeline/src/product_pipeline/run_ball_track_v2.py)
+- [../../product_pipeline/src/product_pipeline/research/run_ball_track_v2.py](../../product_pipeline/src/product_pipeline/research/run_ball_track_v2.py)
 - [../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py)
 - [../../product_pipeline/src/product_pipeline/ball_tracking.py](../../product_pipeline/src/product_pipeline/ball_tracking.py)
 - [../../product_pipeline/src/product_pipeline/run_game.py](../../product_pipeline/src/product_pipeline/run_game.py)

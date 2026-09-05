@@ -12,9 +12,10 @@ in a sustained way. Each segment becomes a new local track id. Over-splitting a 
 is harmless to the identity ceiling (the oracle re-merges by dominant GT); the goal is only
 to stop a single id from spanning two players.
 
-The appearance feature here is the existing HSV torso histogram (``_extract_torso_feature``).
-It is deliberately pluggable: swapping in a learned ReID embedding is a drop-in replacement
-for ``_feature_at`` and is expected to catch same-team crossings this color feature cannot.
+The appearance feature defaults to the existing HSV torso histogram
+(``_extract_torso_feature``), with generic CNN and OSNet person-ReID embeddings available
+as opt-in alternatives. This keeps the measured torso baseline stable while allowing a
+like-for-like learned-ReID de-crossing experiment for same-team crossings.
 """
 
 from __future__ import annotations
@@ -87,9 +88,7 @@ class _CnnFeaturizer:
         size_hw: Tuple[int, int] = (256, 128),
     ) -> None:
         if backbone not in _CNN_BACKBONES:
-            raise ValueError(
-                f"Unsupported cnn backbone {backbone!r}; expected {sorted(_CNN_BACKBONES)}"
-            )
+            raise ValueError(f"Unsupported cnn backbone {backbone!r}; expected {sorted(_CNN_BACKBONES)}")
         import torch
         from torchvision import models
 
@@ -152,7 +151,15 @@ def _make_featurizer(feature: str, *, cnn_backbone: str, num_threads: int):
         return _torso_featurizer
     if feature == "cnn":
         return _CnnFeaturizer(cnn_backbone, num_threads=num_threads)
-    raise ValueError(f"Unsupported feature {feature!r}; expected 'torso' or 'cnn'")
+    if feature == "osnet":
+        # Imported lazily to avoid loading torch/OSNet for the frozen torso default.
+        # merge_player_tracklets_reid already owns the validated OSNet weights and
+        # preprocessing used by the downstream association stage; reusing it here
+        # makes the splitter/merger A/B genuinely like-for-like.
+        from product_pipeline.merge_player_tracklets_reid import _OsnetFeaturizer
+
+        return _OsnetFeaturizer(num_threads=num_threads)
+    raise ValueError(f"Unsupported feature {feature!r}; expected 'torso', 'cnn', or 'osnet'")
 
 
 def _track_boxes(payload: Dict[str, Any]) -> Dict[int, List[Tuple[int, List[float]]]]:
@@ -502,7 +509,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--manifest-json", type=Path, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
-    parser.add_argument("--feature", choices=["torso", "cnn"], default="torso")
+    parser.add_argument("--feature", choices=["torso", "cnn", "osnet"], default="torso")
     parser.add_argument("--cnn-backbone", choices=sorted(_CNN_BACKBONES), default="mobilenet_v3_small")
     parser.add_argument("--num-threads", type=int, default=4)
     parser.add_argument("--stride", type=int, default=3)

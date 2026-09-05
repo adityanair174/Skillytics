@@ -87,9 +87,10 @@ def _solve_seed_homographies(
     field_spec = load_field_spec(field_spec_path)
 
     layout_field = cone_layout["field"]
-    if abs(float(layout_field["length_m"]) - float(field_spec.length_m)) > 1e-6 or abs(
-        float(layout_field["width_m"]) - float(field_spec.width_m)
-    ) > 1e-6:
+    if (
+        abs(float(layout_field["length_m"]) - float(field_spec.length_m)) > 1e-6
+        or abs(float(layout_field["width_m"]) - float(field_spec.width_m)) > 1e-6
+    ):
         raise ValueError("Cone layout field dimensions must match the selected field spec")
 
     payload = build_calibration_points_payload(
@@ -288,13 +289,13 @@ def _draw_guide_image(
         status = cone["overall_status"]
         if status == "seed":
             color = (80, 220, 80)
-            label = f'{cone["cone_id"]} seed'
+            label = f"{cone['cone_id']} seed"
         elif status == "recommended":
             color = (50, 50, 255)
-            label = f'{cone["cone_id"]} click'
+            label = f"{cone['cone_id']} click"
         else:
             color = (0, 215, 255)
-            label = f'{cone["cone_id"]} edge'
+            label = f"{cone['cone_id']} edge"
 
         cv2.circle(image, (u, v), 11, color, 2)
         cv2.line(image, (u - 8, v), (u + 8, v), color, 2)
@@ -366,7 +367,9 @@ def _load_candidate_calibration_points(path: Path) -> Dict[str, Any]:
     return payload
 
 
-def _candidate_click_points_from_calibration_payload(payload: Dict[str, Any]) -> Dict[str, Dict[str, List[float]]] | None:
+def _candidate_click_points_from_calibration_payload(
+    payload: Dict[str, Any],
+) -> Dict[str, Dict[str, List[float]]] | None:
     left = payload.get("left_camera") or {}
     right = payload.get("right_camera") or {}
     left_image = left.get("image_points")
@@ -381,8 +384,7 @@ def _candidate_click_points_from_calibration_payload(payload: Dict[str, Any]) ->
         return None
     return {
         "left_camera": {
-            str(cone_id): [float(left_image[idx][0]), float(left_image[idx][1])]
-            for idx, cone_id in enumerate(left_ids)
+            str(cone_id): [float(left_image[idx][0]), float(left_image[idx][1])] for idx, cone_id in enumerate(left_ids)
         },
         "right_camera": {
             str(cone_id): [float(right_image[idx][0]), float(right_image[idx][1])]
@@ -469,7 +471,6 @@ def validate_candidate_clicks(
         length_m=float(field["length_m"]),
         width_m=float(field["width_m"]),
     )
-    cone_map = _guidance_cone_map(guidance_payload)
     suspicious_cones: List[Dict[str, Any]] = []
     per_cone: List[Dict[str, Any]] = []
     unclicked_recommended: List[str] = []
@@ -504,7 +505,9 @@ def validate_candidate_clicks(
             dx = float(point[0]) - float(predicted_uv[0])
             dy = float(point[1]) - float(predicted_uv[1])
             dist = float(np.sqrt(dx * dx + dy * dy))
-            warning_radius = float(camera_guide.get("warning_radius_px", guidance_payload["validation"]["warning_radius_px"]))
+            warning_radius = float(
+                camera_guide.get("warning_radius_px", guidance_payload["validation"]["warning_radius_px"])
+            )
             bad_radius = float(camera_guide.get("bad_radius_px", guidance_payload["validation"]["bad_radius_px"]))
 
             if dist <= warning_radius:
@@ -525,7 +528,10 @@ def validate_candidate_clicks(
             }
 
         if cone["overall_status"] == "recommended":
-            if cone_id not in candidate_click_points["left_camera"] or cone_id not in candidate_click_points["right_camera"]:
+            if (
+                cone_id not in candidate_click_points["left_camera"]
+                or cone_id not in candidate_click_points["right_camera"]
+            ):
                 unclicked_recommended.append(cone_id)
 
         if cone_bad:
@@ -645,7 +651,9 @@ def _build_parser() -> argparse.ArgumentParser:
     prepare.add_argument("--warning-radius-px", type=float, default=28.0)
     prepare.add_argument("--bad-radius-px", type=float, default=56.0)
 
-    validate = subparsers.add_parser("validate", help="Validate candidate clicks or calibration YAML against seed guidance.")
+    validate = subparsers.add_parser(
+        "validate", help="Validate candidate clicks or calibration YAML against seed guidance."
+    )
     validate.add_argument("--guidance-json", type=Path, required=True)
     validate.add_argument("--candidate-click-points", type=Path, default=None)
     validate.add_argument("--candidate-calibration-points", type=Path, default=None)

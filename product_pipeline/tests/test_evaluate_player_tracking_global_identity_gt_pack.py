@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from product_pipeline.evaluate_player_tracking_global_identity_gt_pack import (
+from product_pipeline.research.evaluate_player_tracking_global_identity_gt_pack import (
     evaluate_global_identity_pack,
 )
 
@@ -48,15 +48,11 @@ def _gt():
         "frames": [
             {
                 "frame_index": 0,
-                "players": [
-                    {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 50]}
-                ],
+                "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 50]}],
             },
             {
                 "frame_index": 1,
-                "players": [
-                    {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 50]}
-                ],
+                "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 50]}],
             },
         ],
     }

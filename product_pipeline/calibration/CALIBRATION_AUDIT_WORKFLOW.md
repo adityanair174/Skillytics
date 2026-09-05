@@ -97,9 +97,13 @@ Interpretation:
 - one or two high-error cones with otherwise stable fit = likely bad click or wrong ConeID assignment
 - many high-error cones or one-sided lower-band drift = calibration is not trustworthy
 
-## Thresholds
+## Candidate-screening thresholds
 
-Treat calibration as FAILED when either is true:
+The `audit` command measures the same clicks used to fit or screen the
+candidate. These thresholds reject weak geometry and guide re-clicking; they
+are **not** an accuracy-validation or publication gate.
+
+Treat a candidate screen as FAILED when either is true:
 - mean reprojection error > `1.0m`
 - lower-band mean reprojection error > `1.0m`
 
@@ -107,6 +111,19 @@ Practical guidance:
 - `<= 0.5m` mean error: strong
 - `0.5m - 1.0m`: usable but inspect overlays carefully
 - `> 1.0m`: fail and re-click / verify IDs
+
+## Publication gate
+
+Publishing metre-denominated metrics requires a separate held-out truth set:
+
+- the observations must be independent of the homography solve
+- both cameras must supply at least 4 held-out observations
+- the visual evidence must be a real image/video artifact that actually decodes
+- each camera's mean error must be `<= 1.0m` under the project-owned policy
+
+Only accepted evidence earns `held_out_validated`. A low in-sample mean, median,
+p90, or RMSE cannot substitute for that decision. See the
+[Calibration Quality Evidence Contract](README.md#calibration-quality-evidence-contract).
 
 ## Notes
 

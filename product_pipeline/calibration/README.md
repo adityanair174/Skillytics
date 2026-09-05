@@ -2,20 +2,38 @@
 
 The canonical pipeline requires manual field-plane calibration for both cameras.
 
-## Current Baseline
+## Current Operational Baseline and Accuracy Status
 
-Use [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml) as the current working baseline.
+The canonical launcher currently uses
+[calibration_undistorted_8pt.yaml](calibration_undistorted_8pt.yaml), paired
+with [camera_intrinsics.json](camera_intrinsics.json) and
+`undistort_mode: pinhole`. Treat this as the **operational default A**, not as
+an accuracy-validated calibration.
 
-Observed solve quality on April 6, 2026:
-- current 10-point baseline: left/right RMSE `0.249m / 0.342m`, inlier ratio `1.0 / 1.0`
+Use [qf1-fisheye.yaml](../configs/profiles/qf1-fisheye.yaml) for QF-1. It
+keeps [calibration_qf1_fisheye.yaml](calibration_qf1_fisheye.yaml),
+[camera_intrinsics_fisheye_checkerboard_runtime.json](camera_intrinsics_fisheye_checkerboard_runtime.json),
+`undistort_mode: fisheye`, and `fisheye_balance: 0.0` together. QF-1 has real
+manual-click residuals, but they constrained the solve, so its accuracy state
+is `in_sample_only` and `validated: false`.
+
+[calibration_points.yaml](calibration_points.yaml) is the historical 10-point
+comparison/reference set. The opt-in
+[calibration-b profile](../configs/profiles/calibration-b.yaml) remains useful
+for candidate diagnostics. Neither is held-out validated. A file can be
+runtime-launchable and still be unfit for publishing metre-denominated claims.
+
+Historical solve-fit observations from April 6, 2026 (in-sample consistency,
+not predictive accuracy):
+- then-current 10-point reference: left/right RMSE `0.249m / 0.342m`, inlier ratio `1.0 / 1.0`
 - old 5-point seed: left/right RMSE `0.345m / 0.476m`, inlier ratio `1.0 / 1.0`
-- [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml): left/right RMSE `30.49m / 28.91m`, inlier ratio `0.31 / 0.31`
+- [calibration_points_16pt.yaml](calibration_points_16pt.yaml): left/right RMSE `30.49m / 28.91m`, inlier ratio `0.31 / 0.31`
 
 Important:
 - the 16-point set is a known degraded reference, not a fallback
 - more points are not automatically better
 - prefer `8-10` clean, guidance-consistent cones over a noisy wide set
-- the current `limited_width_coverage` warning is not about the visible top far sideline; the accepted 10-point baseline already uses `C01-C05`
+- the current `limited_width_coverage` warning is not about the visible top far sideline; the historical 10-point reference already uses `C01-C05`
 - the missing width coverage is the other field-width band, mainly the lower-row anchors `C10-C14` and `C16`
 
 ## Inputs
@@ -26,6 +44,14 @@ Provide a calibration YAML with:
 - field dimensions in meters (`field.length_m`, `field.width_m`)
 
 Minimum: 4 point pairs per camera.
+
+Point-and-line solvers may also emit `support_image_points` per camera. These
+are manually observed field-line pixels in the same coordinate space as
+`image_points`; a non-empty set completely defines the projection trust hull
+and does not add synthetic point correspondences to the homography solve. It
+must contain at least three finite, non-collinear `[x, y]` points. Preserve this
+field when a calibration is bridged through synthetic correspondences,
+otherwise the runtime quality gate will discard real line-constraint coverage.
 
 For production with fixed cameras, target clean correspondences spread across near/mid/far field, but do not add a cone unless both cameras can place it confidently and the solve remains improved.
 
@@ -256,15 +282,21 @@ Use this candidate as a triage artifact, not an automatic promotion:
 - it is useful when the audit proves that a subset of clicked markers is self-consistent
 - it is especially helpful for dense marking-grid videos where a few ambiguous markers can otherwise poison the whole solve
 
-Promotion rule:
-- keep the current baseline until a candidate passes the audit gate
-- the audit only recommends promotion when:
+Candidate-screening audit criteria (not the publication gate):
+- keep the operational default until a candidate passes these geometric and
+  runtime screens
+- the audit only recommends a candidate for further validation when:
   - left supported-region median error is `<= 0.75m`
   - left supported-region p90 error is `<= 1.5m`
   - absolute signed x-bias is `<= 0.5m`
   - exact edge-saturated audit markers are `<= 2%`
   - lower-band markers are present and do not show one-sided drift
   - runtime image sizes match the calibration image sizes exactly
+
+These median/p90/bias criteria rank and reject calibration candidates. They do
+not earn `held_out_validated` and cannot unlock projection-derived product
+metrics. Publication still requires the independent held-out evidence contract
+below.
 
 ### Canonical Lower-Band Truth Workflow
 
@@ -411,3 +443,195 @@ Field coordinates use meters:
 - `x`: along field length (`0` to `length_m`)
 - `y`: along field width (`0` to `width_m`)
 - origin `(0,0)` is top-left of field
+
+## Calibration Quality Evidence Contract
+
+A homography scored against the same correspondences that produced it reports
+its own fit, not its accuracy. Three claims are kept separate and must never be
+substituted for one another.
+
+| Claim | What it measures | Can it support a readiness decision? |
+| --- | --- | --- |
+| `bridge_consistency` | Residual against synthetic points generated by projecting `field_points_m` through the fitted homography. | No. It is serialization consistency and collapses to ~1e-4 m by construction. |
+| `in_sample` | Residual against the real observations that constrained the solve. | No. Optimistically biased; it is a floor on error, not an estimate of it. |
+| `held_out` | Residual against observations withheld from the solve. | Yes. This is the only class that does. |
+
+### Declaring provenance
+
+Calibration YAMLs may carry a `calibration_evidence` block:
+
+```yaml
+calibration_evidence:
+  schema_version: 2
+  correspondence_provenance: synthetic_bridge   # or: measured
+  in_sample_fit:
+    thresholds: null
+    threshold_decision_required: true
+    left_camera:
+      full_point_count: 5
+      line_observation_count: 42
+      point_residual_m: {n: 5, mean_m: ..., median_m: ..., p90_m: ..., max_m: ..., rmse_m: ...}
+      line_deviation_m: {n: 42, ...}
+  held_out_validation:
+    status: unavailable
+    reason: No held-out current-pose truth exists for this calibration.
+```
+
+Rules:
+
+- A YAML with **no** block parses as `unknown` provenance. Absence of a
+  declaration is not a claim of measurement, so it is never upgraded to
+  `measured`.
+- A `synthetic_bridge` block **must** carry `in_sample_fit`; the bridged
+  residual alone cannot describe quality, so a bare declaration is rejected.
+- `support_image_points` define the projection trust hull **only**. They are
+  never consumed as correspondences: 64 of QF-1's 75 clicks are line-only
+  observations that fix one field coordinate, and treating them as full 2D
+  pairs would invent the unmeasured axis.
+- Point and line residual populations overlap by construction (a full point on
+  a field line also constrains that line). The two counts must not be summed.
+
+### Earning `held_out_validated`
+
+Held-out validation fails closed. Declaring `status: available` is a statement
+of intent, not evidence, so a block must satisfy **every** requirement below or
+it is rejected with named reasons:
+
+```yaml
+held_out_validation:
+  status: available
+  independent_of_solve: true        # withheld from the fit, not reused from it
+  decision: pass                    # a human accepted the comparison
+  evidence_artifacts:               # real image/video files that actually decode
+    - evidence/qf1_held_out_overlay.png
+  per_camera:                       # both cameras, each with n >= 4
+    left_camera:  {n: 12, mean_m: .., median_m: .., p90_m: .., max_m: .., rmse_m: ..}
+    right_camera: {n: 10, mean_m: .., median_m: .., p90_m: .., max_m: .., rmse_m: ..}
+```
+
+A block that never claims availability is recorded as *no attempt*, not as a
+rejection — absence of evidence is not evidence offered and refused.
+
+### Two ceilings, deliberately separate
+
+| Ceiling | Question it answers | Statistic | Value |
+| --- | --- | --- | --- |
+| Physical plausibility | Is this a measurement at all? | `max_m` | The real field diagonal (QF-1: **46.45 m** from 37.25 × 27.75), falling back to `HELD_OUT_MAX_PLAUSIBLE_ERROR_M` = 50 m only when the caller cannot supply it |
+| Production acceptance | Is this good enough to publish? | `mean_m` **only** | `HELD_OUT_MAX_ACCEPTED_MEAN_ERROR_M` = 1.0 m, versioned `calibration_accuracy_policy/2.1.0` (including decoded visual evidence) |
+
+Plausibility is a sanity bound, not an accuracy judgement: it distinguishes a
+broken value from a bad calibration. Acceptance is the accuracy judgement.
+
+### Which statistic controls acceptance
+
+**Mean error, and nothing else.** The repository's approved rule gates the mean
+(`scripts/calibration_audit.py --fail-mean-error-m 1.0`, applied as
+`mean_error > threshold`; `CALIBRATION_AUDIT_WORKFLOW.md`: "`> 1.0m`: fail").
+
+A 1.0 m bound on *maximum* error is a materially different and far stricter
+rule. `median_m`, `p90_m`, `max_m` and `rmse_m` are **recorded but never
+gated** — inferring a bound for any of them would manufacture a policy the
+project never agreed to. Each needs its own approval against real held-out data
+before it can gate anything. Every verdict records this explicitly:
+
+```json
+"unapproved_statistic_thresholds": {
+  "median_m": null, "p90_m": null, "max_m": null, "rmse_m": null
+}
+```
+
+### The payload does not choose its own threshold
+
+`accepted_max_error_m` is **not** required and **not** honoured. If present it
+is recorded as `payload_declared_bound_ignored` and has no effect in either
+direction — it can neither buy acceptance nor block it. What counts as
+publishable is a project decision, owned by the versioned policy
+(`policy.owner: "project"`).
+
+### Sufficient observations
+
+Each camera must independently supply at least
+`HELD_OUT_MIN_OBSERVATIONS_PER_CAMERA` = 4 held-out observations. This is a
+structural minimum rather than a tuned quality threshold: a planar homography
+has 8 degrees of freedom and is determined by 4 point correspondences, so fewer
+cannot constrain it. Each camera has its own homography, so validating one says
+nothing about the other.
+
+### Field geometry provenance
+
+The plausibility bound is auditable rather than an unexplained constant. Solve
+results and run manifests record:
+
+```json
+"calibration_field_geometry": {
+  "length_m": 37.25, "width_m": 27.75,
+  "diagonal_m": 46.450242195278165,
+  "diagonal_derivation": "hypot(length_m, width_m)"
+}
+```
+
+and the verdict records `physical_plausibility_basis`
+(`field_diagonal_m` or `generic_fallback`).
+
+### Visual evidence
+
+`evidence_artifacts` must be regular, non-empty files with a supported image or
+video suffix (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`, `.tiff`,
+`.mp4`, `.mov`) **and the media must actually decode**. Images must decode with
+positive dimensions; videos must open and yield at least one positive-dimension
+frame. Renaming text or truncated bytes to a media extension fails closed. A
+directory, JSON blob, Markdown note, or corrupt file cannot prove that somebody
+reviewed the projection.
+
+### Accuracy states
+
+| State | Meaning |
+| --- | --- |
+| `unvalidated` | No residual evidence and no accepted held-out validation. |
+| `unverified_residual` | Residuals exist but provenance is undeclared, so they cannot be attributed to a bridged, in-sample, or held-out population. |
+| `in_sample_only` | Provenance is declared and residuals are in-sample. Optimistically biased. |
+| `held_out_validated` | Independent held-out evidence was supplied and accepted. The only state that opens readiness. |
+
+### Numeric hygiene
+
+Residual populations must be finite and non-negative; a NaN, an infinity, or a
+negative distance is a broken measurement, not a small error, and is rejected
+rather than summarized. Persisted summaries must additionally satisfy every
+invariant a real distribution obeys:
+
+    median <= p90 <= max        mean <= rmse <= max
+
+They are also checked for agreement between `n` and the declared counts, and
+for reporting `null` rather than `0.0` on an empty population.
+
+### Schema versioning
+
+`calibration_evidence.schema_version` is currently `2`. Version `1` still
+parses for its in-sample content but can never yield a validated verdict,
+because it predates the held-out acceptance requirements and cannot express
+them. Version parsing is strict: `2.9` is not "version 2" and `true` is not
+`1` — both are rejected rather than truncated.
+
+### Thresholds
+
+`in_sample_fit.thresholds` is deliberately `null`. The existing `0.5 m` bound
+was chosen for a reprojection RMSE and carries no justification for a mean,
+p90, max, or line-deviation statistic — QF-1's right camera already shows an
+in-sample max of `0.662 m` against that bound. Gating on these numbers requires
+its own threshold decision made against real data.
+
+### Effect on readiness
+
+`production_readiness.gates.calibration_validated` is true only when held-out
+evidence exists. Identity continuity says nothing about whether the metres
+those identities sit at are correct, so unvalidated calibration withholds
+readiness and withholds every metre-denominated metric in the post-game report
+under `calibration_accuracy_unvalidated`. This is distinct from
+`calibration_gate_failed`, which means the residual bound was breached.
+
+### Historical artifacts
+
+Run manifests written before this contract carry no semantics field. Benchmark
+rollups label them `unverified-semantics` rather than restating them as
+accuracy evidence; the recorded `0.000m` entries in `benchmark-history.md` are
+bridged residuals, not measurements.

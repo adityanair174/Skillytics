@@ -1,5 +1,4 @@
 import numpy as np
-
 from product_pipeline.ball_track_manager_v2 import (
     BallCandidate,
     BallTrackConfig,
@@ -329,6 +328,59 @@ def test_cold_start_full_frame_fallback_acquires_ball_after_interval():
     assert manager.stats["fallback_frames"] == 1
 
 
+def test_idle_global_sweep_uses_initial_burst_before_cadence():
+    detector = FakeDetector({})
+    manager = _manager(
+        detector,
+        idle_global_sweep_interval=5,
+        idle_global_sweep_burst_frames=5,
+    )
+    frame = _frame()
+
+    debug_rows = []
+    for frame_index in range(11):
+        observation, debug = manager.step(frame, frame_index)
+        assert observation is None
+        debug_rows.append(debug)
+
+    assert len(detector.calls) == 7
+    assert manager.stats["global_sweeps"] == 7
+    assert manager.stats["idle_global_sweep_skips"] == 4
+    assert debug_rows[0]["search_scope"] == "global_tiles_roi"
+    assert all(row["search_scope"] == "global_tiles_roi" for row in debug_rows[:6])
+    assert all(row["search_scope"] == "idle_cadence_wait" for row in debug_rows[6:10])
+    assert debug_rows[10]["search_scope"] == "global_tiles_roi"
+
+
+def test_idle_global_sweep_confirms_ball_first_seen_after_burst():
+    global_roi = (0, 0, 300, 200)
+    detector = FakeDetector({})
+    manager = _manager(
+        detector,
+        idle_global_sweep_interval=5,
+        idle_global_sweep_burst_frames=5,
+    )
+    frame = _frame()
+
+    for frame_index in range(10):
+        observation, _ = manager.step(frame, frame_index)
+        assert observation is None
+
+    detector.detections_by_tile = {
+        global_roi: [
+            {"bbox_xyxy": [100, 60, 108, 68], "score": 0.88},
+        ]
+    }
+    first_hit, _ = manager.step(frame, 10)
+    second_hit, _ = manager.step(frame, 11)
+
+    assert first_hit is not None
+    assert first_hit.confirmed is False
+    assert second_hit is not None
+    assert second_hit.confirmed is True
+    assert second_hit.track_id == first_hit.track_id
+
+
 def test_full_frame_reacquire_recovers_same_track_after_roi_failure():
     base_roi = (0, 0, 150, 200)
     full_frame_roi = (0, 0, 300, 200)
@@ -384,7 +436,6 @@ def test_full_frame_reacquire_recovers_same_track_after_roi_failure():
 
 
 def test_cold_start_full_frame_probation_requires_second_confirmation():
-    base_roi = (0, 0, 150, 100)
     full_frame_roi = (0, 0, 300, 200)
     local_roi = (164, 64, 284, 184)
     detector = FakeDetector(
@@ -906,7 +957,6 @@ def test_continuity_gate_does_not_delay_normal_track_confirmation():
 
 
 def test_continuity_gate_rejects_teleport_after_confirmation():
-    global_roi = (0, 0, 300, 200)
     detector = FakeDetector({})
     manager = _manager(
         detector,
@@ -941,7 +991,6 @@ def test_continuity_gate_rejects_teleport_after_confirmation():
 
 
 def test_continuity_gate_low_score_resets_high_score_streak():
-    global_roi = (0, 0, 300, 200)
     detector = FakeDetector({})
     manager = _manager(
         detector,

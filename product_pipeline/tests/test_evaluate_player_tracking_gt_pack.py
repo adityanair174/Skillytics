@@ -95,15 +95,11 @@ def test_evaluate_gt_pack_summarizes_clips_groups_and_promotion_gate(tmp_path: P
             [
                 {
                     "frame_index": 0,
-                    "players": [
-                        {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 50]}
-                    ],
+                    "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 50]}],
                 },
                 {
                     "frame_index": 1,
-                    "players": [
-                        {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 50]}
-                    ],
+                    "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 50]}],
                 },
             ]
         ),
@@ -114,15 +110,11 @@ def test_evaluate_gt_pack_summarizes_clips_groups_and_promotion_gate(tmp_path: P
             [
                 {
                     "frame_index": 0,
-                    "players": [
-                        {"gt_id": "p02", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 50]}
-                    ],
+                    "players": [{"gt_id": "p02", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 50]}],
                 },
                 {
                     "frame_index": 1,
-                    "players": [
-                        {"gt_id": "p02", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 50]}
-                    ],
+                    "players": [{"gt_id": "p02", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 50]}],
                 },
             ]
         ),
@@ -250,9 +242,7 @@ def test_evaluate_gt_pack_can_pass_relaxed_gate(tmp_path: Path):
             [
                 {
                     "frame_index": 0,
-                    "players": [
-                        {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 50]}
-                    ],
+                    "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 50]}],
                 }
             ]
         ),
@@ -327,15 +317,11 @@ def test_evaluate_gt_pack_can_use_global_player_id_for_identity(tmp_path: Path):
             [
                 {
                     "frame_index": 0,
-                    "players": [
-                        {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 50]}
-                    ],
+                    "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [10, 10, 30, 50]}],
                 },
                 {
                     "frame_index": 1,
-                    "players": [
-                        {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 50]}
-                    ],
+                    "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [12, 10, 32, 50]}],
                 },
             ]
         ),

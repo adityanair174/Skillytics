@@ -326,7 +326,7 @@ for clip_id, label, scenario in CLIPS:
         [
             sys.executable,
             "-m",
-            "product_pipeline.run_ball_track_v2",
+            "product_pipeline.research.run_ball_track_v2",
             "--input-video",
             str(video),
             "--weights",
@@ -349,7 +349,7 @@ for clip_id, label, scenario in CLIPS:
         [
             sys.executable,
             "-m",
-            "product_pipeline.benchmark_ball_track_v2",
+            "product_pipeline.research.benchmark_ball_track_v2",
             "--meta-json",
             str(meta),
             "--coco-json",
@@ -378,7 +378,7 @@ subprocess.run(
     [
         sys.executable,
         "-m",
-        "product_pipeline.reuse_ball_track_v2_gt_pack_labels",
+        "product_pipeline.research.reuse_ball_track_v2_gt_pack_labels",
         "--source-manifest-json",
         str(baseline_manifest),
         "--out-dir",
@@ -408,7 +408,7 @@ subprocess.run(
     [
         sys.executable,
         "-m",
-        "product_pipeline.evaluate_ball_track_v2_gt_pack",
+        "product_pipeline.research.evaluate_ball_track_v2_gt_pack",
         "--manifest-json",
         str(candidate_manifest),
     ],
@@ -422,7 +422,7 @@ subprocess.run(
     [
         sys.executable,
         "-m",
-        "product_pipeline.compare_ball_track_v2_gt_pack_summaries",
+        "product_pipeline.research.compare_ball_track_v2_gt_pack_summaries",
         "--baseline-summary-json",
         str(baseline_summary),
         "--candidate-summary-json",

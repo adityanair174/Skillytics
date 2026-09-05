@@ -111,7 +111,7 @@ If the ball is genuinely visible but you cannot confidently box it, still mark i
 ```bash
 cd /Users/adityanair/Dev/skillytics/product_pipeline
 
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.evaluate_ball_track_v2_gt_pack \
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.evaluate_ball_track_v2_gt_pack \
   --manifest-json /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/highres_ball_benchmark_v1/manifest.json
 ```
 

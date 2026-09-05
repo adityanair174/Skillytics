@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from product_pipeline.serve_player_tracking_gt_labeler import PlayerGtLabelStore
+from product_pipeline.research.serve_player_tracking_gt_labeler import PlayerGtLabelStore
 
 
 def _write_json(path: Path, payload) -> None:

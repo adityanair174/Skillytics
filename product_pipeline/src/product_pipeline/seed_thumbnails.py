@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 from pathlib import Path
 from typing import Any, Dict, List
@@ -15,6 +16,20 @@ def _load_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _load_global_track_map(path: Path) -> List[Dict[str, Any]]:
+    with path.open("r", newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    return [
+        {
+            **row,
+            "global_player_id": int(row["global_player_id"]),
+            "left_track_id": (int(row["left_track_id"]) if row.get("left_track_id") not in {"", None} else None),
+            "right_track_id": (int(row["right_track_id"]) if row.get("right_track_id") not in {"", None} else None),
+        }
+        for row in rows
+    ]
+
+
 def _resize_with_padding(image: np.ndarray, width: int, height: int) -> np.ndarray:
     if image.size == 0:
         return np.zeros((height, width, 3), dtype=np.uint8)
@@ -26,31 +41,14 @@ def _resize_with_padding(image: np.ndarray, width: int, height: int) -> np.ndarr
     canvas = np.full((height, width, 3), 18, dtype=np.uint8)
     y1 = max(0, (height - target_h) // 2)
     x1 = max(0, (width - target_w) // 2)
-    canvas[y1:y1 + target_h, x1:x1 + target_w] = resized
+    canvas[y1 : y1 + target_h, x1 : x1 + target_w] = resized
     return canvas
 
 
 def build_seed_contact_sheet(run_dir: Path, out_dir: Path, thumb_width: int = 96, thumb_height: int = 144) -> Path:
     detections_left = _load_json(run_dir / "detections_left_tracks.json")
     detections_right = _load_json(run_dir / "detections_right_tracks.json")
-    with (run_dir / "global_track_map.csv").open("r", encoding="utf-8") as f:
-        header = f.readline().strip().split(",")
-        rows: List[Dict[str, Any]] = []
-        for line in f:
-            values = line.strip().split(",")
-            if len(values) != len(header):
-                continue
-            rows.append(dict(zip(header, values)))
-
-    global_track_map: List[Dict[str, Any]] = []
-    for row in rows:
-        global_track_map.append(
-            {
-                "global_player_id": int(row["global_player_id"]),
-                "left_track_id": int(row["left_track_id"]) if row.get("left_track_id") not in {"", None} else None,
-                "right_track_id": int(row["right_track_id"]) if row.get("right_track_id") not in {"", None} else None,
-            }
-        )
+    global_track_map = _load_global_track_map(run_dir / "global_track_map.csv")
 
     left_gid_to_lid, right_gid_to_lid = _build_global_to_local_maps(global_track_map)
     left_video = Path(str(detections_left.get("video_meta", {}).get("source_path", "")))
@@ -101,7 +99,9 @@ def build_seed_contact_sheet(run_dir: Path, out_dir: Path, thumb_width: int = 96
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Create a team seed contact sheet from an existing run output.")
-    parser.add_argument("--run", type=Path, required=True, help="Pipeline output directory with detections and global_track_map.")
+    parser.add_argument(
+        "--run", type=Path, required=True, help="Pipeline output directory with detections and global_track_map."
+    )
     parser.add_argument("--out", type=Path, required=True, help="Directory where the contact sheet should be written.")
     args = parser.parse_args(argv)
 

@@ -11,7 +11,7 @@ Scope:
 
 Experimental additive path:
 - single-camera tiled ball tracker with explicit occlusion/reacquire state machine
-- entrypoint: `python -m product_pipeline.run_ball_track_v2`
+- entrypoint: `python -m product_pipeline.research.run_ball_track_v2`
 - high-res ball tracker validation lane for the June 27 full-sensor capture:
   [HIGHRES_BALL_TRACKER_VALIDATION.md](/Users/adityanair/Dev/skillytics/product_pipeline/HIGHRES_BALL_TRACKER_VALIDATION.md)
 
@@ -31,14 +31,41 @@ python -m pip install -U pip
 python -m pip install -r requirements.txt
 ```
 
-2. Create your local launch profile:
+2. Make the promoted Phase2i RF-DETR Base checkpoint available at the stable,
+ignored local product alias:
+
+```bash
+models/ball-rfdetr-base-phase2i.pth
+```
+
+Copying the checkpoint or creating a symlink is fine. The canonical local
+launcher fails before processing with an actionable error when this configured
+alias is missing; model weights remain untracked and machine-local.
+
+For an explicit `identity_mode: reid` run, also provision the pinned OSNet-IBN
+checkpoint at:
+
+```bash
+models/osnet-ibn-x1-0-msmt17.pth
+```
+
+The required SHA-256 is
+`2aca54945043301c82fe1a08bb22b045adb0c210673cb8319f0d4f44778f0566`.
+The launcher verifies it before processing; geometry identity does not require
+this asset.
+
+3. Create your local launch profile:
 
 ```bash
 cp /Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.example.yaml \
   /Users/adityanair/Dev/skillytics/product_pipeline/configs/local/launch.local.yaml
 ```
 
-3. Edit `launch.local.yaml` with your current left/right video paths. If you want seeded Team A / Team B identification, also set `team_seeds:` to your seed JSON. Then run the canonical local launcher:
+4. Edit `launch.local.yaml` with your current left/right video paths and the
+   match-local `team_seeds:` JSON. A normal product launch requires these seeds
+   and verifies that both jersey teams reach the exported minimap and review
+   video. For the initial identity-discovery pass only, leave seeds empty and
+   set `skip_team_detection: true`. Then run the canonical local launcher:
 
 ```bash
 cd /Users/adityanair/Dev/skillytics
@@ -79,7 +106,8 @@ The canonical team-identification path is now seeded and match-local.
 
 Recommended workflow:
 
-1. run the canonical pipeline once to produce a normal output bundle with `global_player_id`s
+1. run an explicit identity-discovery pass with `skip_team_detection: true` to
+   produce an output bundle with `global_player_id`s
 2. generate a seed contact sheet:
 
 ```bash
@@ -94,13 +122,27 @@ python -m product_pipeline.seed_thumbnails \
    - optional `goalkeeper_global_ids`
    - optional `non_player_global_ids`
    - optional `holdout_labels`
-4. rerun the canonical pipeline with `--team-seeds /abs/path/team_seeds.json`
+4. set `reuse_detections_from:` to the discovery output directory and rerun
+   with the match-local seed JSON; the launcher reuses detections, recomputes
+   deterministic identity/team surfaces, and verifies the resulting identity map
+5. accept the product output only when `team_identification.status == ok`, both
+   team counts are non-zero, all sustained core players have a trusted team,
+   any supplied holdout labels score at least `0.90`, and both team roles occur
+   in the field-map timeline
+
+Seed IDs belong to the identity run that produced the contact sheet. If a
+launcher profile is used for both passes, keep `identity_mode` unchanged
+(`geometry` or `reid`); never apply ReID-derived seed IDs to a geometry run or
+vice versa.
 
 Minimal seed JSON:
 
 ```json
 {
   "match_label": "game4_prokick_90s",
+  "source_run": "/abs/path/output/game4_identity_discovery",
+  "source_identity_mode": "reid",
+  "source_global_track_map_sha256": "<sha256-of-discovery-global_track_map.csv>",
   "team_a_global_ids": [1, 7, 14],
   "team_b_global_ids": [3, 12, 19],
   "goalkeeper_global_ids": [22, 30],
@@ -124,7 +166,18 @@ Current behavior:
 - `team_a` and `team_b` seeds are required for the seeded path to run
 - goalkeeper and non-player IDs are excluded from team prototypes and team analytics
 - low-margin inferred labels can still render visually while being excluded from possession/pass rollups
-- no seed JSON means no team-identification artifact and no trusted team analytics surface
+- the human-facing launcher requires a seed JSON unless
+  `skip_team_detection: true` explicitly marks an identity-discovery/player-only
+  pass
+- the low-level `run_game` engine remains team-optional for calibration,
+  diagnostics, AWS, and other programmatic callers
+- seeded product launches require `source_run`, `source_identity_mode`, and
+  `source_global_track_map_sha256`; the launcher rejects stale discovery maps
+  before processing, then checks the regenerated map hash before acceptance
+- the product gate verifies both rendered team roles and their canonical colors
+  and labels in an explicitly product-style field-map legend
+- goalkeeper roles are reapplied after display bridging, and seeded outputs fail
+  if more than two keeper slots or identities are active at once
 
 Detailed canonical docs now live here:
 
@@ -154,8 +207,57 @@ Optional additive flags:
 - `--ball-proximity-m`
 - `--team-seeds`
 - `--skip-team-detection`
+- `--identity-mode reid`
+- `--identity-split-feature torso|cnn|osnet` (optional override; ReID default is `osnet`)
+- `--identity-split-change-threshold VALUE` (optional override; OSNet default is `0.20`)
+- `--no-identity-handoff-overlap-trim` (optional rollback; guarded refinement is enabled)
 
-If `--team-seeds` is not provided, the canonical run skips team identification entirely. It does not silently fall back to the older unsupervised jersey-color clustering path.
+The human-facing local launcher supplies the promoted Phase2i checkpoint alias
+and the `hybrid_moderate` 4x8 exit-gate tracker recipe by default. The low-level
+`run_game` entrypoint deliberately remains portable and player-only unless
+`--ball-weights` is supplied (or reusable per-camera ball tracks are present).
+When explicit ball weights are supplied without `--ball-config`, `run_game`
+uses the same promoted 4x8 exit-gate recipe.
+
+The promoted recipe runs the expensive 4x8 global ball search immediately and
+then every five no-ball frames. Once acquired, local tracking still runs every
+frame. This bounds cold-start/global-loss inference cost while limiting added
+acquisition latency to four frames.
+
+Camera overlays may also contain `BALL CANDIDATE` boxes from the generic COCO
+player detector. Those are raw 2D audit evidence; only the separate BallTrackV2
+timeline is fused, projected, and rendered on the minimap.
+
+The opt-in ReID path also suppresses short duplicate-box fragments when they coexist with a
+much longer track at the same image/field position. The thresholds deliberately preserve
+sustained overlapping tracks during real player crossings. Suppressed track IDs, frame
+counts, and evidence are recorded under `run_manifest.json -> identity.duplicate_suppression`.
+
+After de-crossing, guarded handoff refinement removes duplicate overlap samples
+from a dying outgoing ID when an incoming ID starts with repeated image/field agreement and
+then continues. A divergent outgoing tail is preserved under a fresh local ID rather than
+dropped. Mutual-unique matching and continuation checks limit ambiguity. It is enabled by
+default inside explicit ReID mode after a labeled Game4 plus candidate-blind QF2 A/B; use
+the negative CLI flag above for rollback. Per-camera evidence is recorded under
+`run_manifest.json -> identity.handoff_overlap_trim`.
+
+Before accepting each greedy ReID union, the pipeline also rechecks every simultaneously
+observed cross-camera member pair in the proposed cluster. A union is rejected when either
+the median field-space separation exceeds 2.5 m over at least three frames, or at least 5%
+of shared samples exceed that ceiling in a run of 15 consecutive aligned frames. The latter
+catches sustained track-tail identity swaps whose overall median still looks safe. Only link
+candidates that pass the goal-zone dwell, appearance, and geometry checks may use the relaxed
+9 m keeper ceiling. This prevents a valid cross-camera edge from transitively pulling a
+different same-kit fragment into the identity.
+Candidate-union rejection count, tail-only rejection count, distinct tail-member-pair count,
+and rejected-distance/run diagnostics are recorded under `run_manifest.json -> identity`.
+
+If `--team-seeds` is not provided, low-level `run_game` skips team
+identification entirely. It does not silently fall back to the older
+unsupervised jersey-color clustering path. The human-facing launcher is
+stricter: with `skip_team_detection: false`, missing seeds are a preflight
+error, and a seeded run is only successful when both teams reach the exported
+team artifact, field timeline, minimap, and review video.
 
 ## Skillytics Brain V1
 
@@ -224,32 +326,62 @@ The current v1 brain keeps canonical decision pages in `brain/decisions/`, mirro
 
 ## Calibration Notes
 
-Use [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_undistorted_8pt.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_undistorted_8pt.yaml) as the current best runtime calibration for integrated smoke and fused field-map runs.
+The launcher default remains
+[calibration_undistorted_8pt.yaml](calibration/calibration_undistorted_8pt.yaml),
+explicitly paired with [camera_intrinsics.json](calibration/camera_intrinsics.json)
+and `undistort_mode: pinhole`. This is the current **operational wiring
+baseline** for integrated smoke and fused field-map runs. It is not a claim of
+held-out calibration accuracy.
 
-Keep [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points.yaml) as the older validated 10-point baseline for comparison and fallback.
+Calibration launch overrides are atomic: a config layer that changes any of
+`calibration_points`, `camera_intrinsics`, `undistort_mode`, or
+`fisheye_balance` must set all four. This prevents a raw or fisheye calibration
+from silently inheriting the default pinhole transform.
 
-Do not use [/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.yaml) for runtime. It is a known degraded solve.
+For QF-1, use the complete fisheye tuple through the tracked profile:
 
-The current calibration direction is undistorted 8-point projection plus dual-camera fused field-map rendering. The older 10-point baseline remains useful evidence, but it is no longer the live default.
+```bash
+./scripts/run_skillytics.sh --profile qf1-fisheye
+```
+
+That profile pairs
+[calibration_qf1_fisheye.yaml](calibration/calibration_qf1_fisheye.yaml) with
+[camera_intrinsics_fisheye_checkerboard_runtime.json](calibration/camera_intrinsics_fisheye_checkerboard_runtime.json),
+`undistort_mode: fisheye`, and `fisheye_balance: 0.0`. Its real manual-click
+residuals are `in_sample_only`; `validated` remains false until independent
+held-out truth is supplied and accepted.
+
+[calibration_points.yaml](calibration/calibration_points.yaml) is the historical
+10-point comparison/reference set, and
+[calibration_b_fisheye_10pt.yaml](calibration/calibration_b_fisheye_10pt.yaml)
+is an opt-in candidate profile. Neither carries accepted held-out validation.
+Do not use
+[calibration_points_16pt.yaml](calibration/calibration_points_16pt.yaml) for
+runtime; it is a known degraded solve.
+
+None of the checked-in default A, QF-1, historical 10-point, or calibration-B
+artifacts currently earns `held_out_validated`. Passing the solve-time RMSE
+guard or looking plausible on a minimap does not change that status. See the
+[Calibration Quality Evidence Contract](calibration/README.md#calibration-quality-evidence-contract).
 
 When player projections look biased on the field map, run the calibration QA workflow before touching detector logic:
 
 ```bash
 cd /Users/adityanair/Dev/skillytics/product_pipeline
 
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.calibration_debug \
+PYTHONPATH=src ../.vision/bin/python -m product_pipeline.calibration_debug \
   --left-video /abs/path/cam0.mp4 \
   --right-video /abs/path/cam1.mp4 \
   --frame-index 300 \
-  --calibration-points /Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_undistorted_8pt.yaml \
-  --field-spec /Users/adityanair/Dev/skillytics/product_pipeline/calibration/field_37_25x27_75.yaml \
+  --calibration-points calibration/calibration_undistorted_8pt.yaml \
+  --field-spec calibration/field_37_25x27_75.yaml \
   --out-dir /tmp/skillytics_calibration_debug \
   --detection-mode mock
 ```
 
 Detailed workflow:
-- [calibration/README.md](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/README.md)
-- 16-point audit artifact: [calibration_points_16pt.audit.json](/Users/adityanair/Dev/skillytics/product_pipeline/calibration/calibration_points_16pt.audit.json)
+- [Calibration guide](calibration/README.md)
+- [16-point audit artifact](calibration/calibration_points_16pt.audit.json)
 
 ## Player Tracking Benchmark V1
 
@@ -257,7 +389,7 @@ Player detector/tracker changes should be evaluated before promotion.
 The lightweight V1 evaluator reads saved per-camera outputs from a product run and compares them against labeled player boxes/IDs:
 
 ```bash
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.bootstrap_player_tracking_gt_pack \
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.bootstrap_player_tracking_gt_pack \
   --run-dir /abs/path/output/game_001 \
   --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1 \
   --candidate-id rfdetr_large_bytetrack_baseline
@@ -280,7 +412,7 @@ PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pi
 Export false-positive, miss, and ID-switch review artifacts:
 
 ```bash
-PYTHONPATH=product_pipeline/src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.export_player_tracking_failure_review \
+PYTHONPATH=product_pipeline/src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.export_player_tracking_failure_review \
   --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
   --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/failure_review
 ```
@@ -290,7 +422,7 @@ Sweep ByteTrack settings over saved player candidate boxes:
 ```bash
 PYTHONPATH=product_pipeline/src \
   /Users/adityanair/Dev/skillytics/.vision/bin/python \
-  -m product_pipeline.sweep_player_tracker_candidates \
+  -m product_pipeline.research.sweep_player_tracker_candidates \
   --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
   --baseline-summary-json /abs/path/player_tracking_gt_pack_summary.json \
   --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/tracker_candidate_sweep
@@ -301,7 +433,7 @@ For a true detector-cache sweep, first export raw detector candidates once:
 ```bash
 PYTHONPATH=product_pipeline/src \
   /Users/adityanair/Dev/skillytics/.vision/bin/python \
-  -m product_pipeline.cache_player_detection_candidates \
+  -m product_pipeline.research.cache_player_detection_candidates \
   --video /abs/path/cam0.mp4 \
   --camera-id left \
   --out-json /abs/path/output/cam0_player_candidates.json
@@ -312,7 +444,7 @@ Sweep offline tracklet stitching over an evaluated pack:
 ```bash
 PYTHONPATH=product_pipeline/src \
   /Users/adityanair/Dev/skillytics/.vision/bin/python \
-  -m product_pipeline.sweep_player_tracklet_stitching \
+  -m product_pipeline.research.sweep_player_tracklet_stitching \
   --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
   --baseline-summary-json /abs/path/player_tracking_gt_pack_summary.json \
   --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/tracklet_stitching_sweep
@@ -324,7 +456,7 @@ videos:
 ```bash
 PYTHONPATH=product_pipeline/src \
   /Users/adityanair/Dev/skillytics/.vision/bin/python \
-  -m product_pipeline.sweep_player_tracklet_stitching \
+  -m product_pipeline.research.sweep_player_tracklet_stitching \
   --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
   --baseline-summary-json /abs/path/player_tracking_gt_pack_summary.json \
   --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/appearance_tracklet_stitching_sweep \
@@ -346,7 +478,7 @@ PYTHONPATH=product_pipeline/src \
 ```bash
 PYTHONPATH=product_pipeline/src \
   /Users/adityanair/Dev/skillytics/.vision/bin/python \
-  -m product_pipeline.evaluate_player_tracking_global_identity_gt_pack \
+  -m product_pipeline.research.evaluate_player_tracking_global_identity_gt_pack \
   --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json
 ```
 
@@ -355,7 +487,7 @@ Export cross-camera global-ID conflict review artifacts:
 ```bash
 PYTHONPATH=product_pipeline/src \
   /Users/adityanair/Dev/skillytics/.vision/bin/python \
-  -m product_pipeline.export_player_tracking_global_identity_review \
+  -m product_pipeline.research.export_player_tracking_global_identity_review \
   --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
   --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/global_identity_review
 ```
@@ -365,7 +497,7 @@ Measure the cross-camera identity ceiling (decide whether ReID can clear the gat
 ```bash
 PYTHONPATH=product_pipeline/src \
   /Users/adityanair/Dev/skillytics/.vision/bin/python \
-  -m product_pipeline.evaluate_player_tracking_global_identity_oracle \
+  -m product_pipeline.research.evaluate_player_tracking_global_identity_oracle \
   --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
   --out-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/player_tracking_global_identity_oracle_summary.json
 ```
@@ -395,7 +527,7 @@ Recompute product-style global IDs for a candidate manifest:
 ```bash
 PYTHONPATH=product_pipeline/src \
   /Users/adityanair/Dev/skillytics/.vision/bin/python \
-  -m product_pipeline.associate_player_tracking_gt_pack_global_ids \
+  -m product_pipeline.research.associate_player_tracking_gt_pack_global_ids \
   --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/candidate/manifest.json \
   --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/candidate_global_reassociated \
   --distance-threshold-m 1.8 \
@@ -405,7 +537,7 @@ PYTHONPATH=product_pipeline/src \
 Reuse the same GT labels for a candidate run:
 
 ```bash
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.reuse_player_tracking_gt_pack_labels \
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.reuse_player_tracking_gt_pack_labels \
   --source-manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
   --candidate-run-dir /abs/path/output/game_001_candidate_threshold_030 \
   --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1_candidate_threshold_030 \
@@ -415,21 +547,21 @@ PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pi
 Export still frames for labeling:
 
 ```bash
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.export_player_tracking_gt_frames \
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.export_player_tracking_gt_frames \
   --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json
 ```
 
 Serve the local labeling helper:
 
 ```bash
-PYTHONPATH=product_pipeline/src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.serve_player_tracking_gt_labeler \
+PYTHONPATH=product_pipeline/src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.serve_player_tracking_gt_labeler \
   --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json
 ```
 
 Compare a candidate pack against a baseline:
 
 ```bash
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.compare_player_tracking_gt_pack_summaries \
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.compare_player_tracking_gt_pack_summaries \
   --baseline-summary-json /abs/path/baseline_summary.json \
   --candidate-summary-json /abs/path/candidate_summary.json
 ```
@@ -437,7 +569,7 @@ PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pi
 Export MOTChallenge-style files for formal tracking metrics:
 
 ```bash
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.export_player_tracking_mot_challenge \
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.export_player_tracking_mot_challenge \
   --manifest-json /abs/path/data_output/player_tracking_gt/player_tracking_v1/manifest.json \
   --out-dir /abs/path/data_output/player_tracking_gt/player_tracking_v1/mot_challenge \
   --candidate-id rfdetr_large_bytetrack_baseline
@@ -475,7 +607,7 @@ and active-search boxes by default for cleaner overlays.
 Run it with:
 
 ```bash
-python -m product_pipeline.run_ball_track_v2 \
+python -m product_pipeline.research.run_ball_track_v2 \
   --input-video /abs/path/cam1_clip.mp4 \
   --weights /abs/path/checkpoint_best_ema.pth \
   --output-dir /abs/path/output/ball_v2
@@ -514,7 +646,7 @@ an explicit ball state machine:
 Benchmark a saved run with:
 
 ```bash
-python -m product_pipeline.benchmark_ball_track_v2 \
+python -m product_pipeline.research.benchmark_ball_track_v2 \
   --meta-json /abs/path/detections_meta_balltrack_v2.json \
   --coco-json /abs/path/detections_coco_balltrack_v2.json
 ```
@@ -522,7 +654,7 @@ python -m product_pipeline.benchmark_ball_track_v2 \
 Compare against a baseline:
 
 ```bash
-python -m product_pipeline.benchmark_ball_track_v2 \
+python -m product_pipeline.research.benchmark_ball_track_v2 \
   --baseline-meta-json /abs/path/baseline_meta.json \
   --baseline-coco-json /abs/path/baseline_coco.json \
   --meta-json /abs/path/candidate_meta.json \
@@ -532,7 +664,7 @@ python -m product_pipeline.benchmark_ball_track_v2 \
 Evaluate against lightweight GT labels:
 
 ```bash
-python -m product_pipeline.evaluate_ball_track_v2_gt \
+python -m product_pipeline.research.evaluate_ball_track_v2_gt \
   --meta-json /abs/path/detections_meta_balltrack_v2.json \
   --coco-json /abs/path/detections_coco_balltrack_v2.json \
   --gt-json /abs/path/ball_track_gt.json
@@ -574,7 +706,7 @@ You can also prepare them directly:
 Bootstrap the recommended paired GT workspace after those runs exist:
 
 ```bash
-python -m product_pipeline.bootstrap_ball_track_v2_gt_pack \
+python -m product_pipeline.research.bootstrap_ball_track_v2_gt_pack \
   --benchmark-set paired_benchmark_v2 \
   --out-dir /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/paired_benchmark_v2
 ```
@@ -582,7 +714,7 @@ python -m product_pipeline.bootstrap_ball_track_v2_gt_pack \
 Then evaluate the whole GT workspace:
 
 ```bash
-python -m product_pipeline.evaluate_ball_track_v2_gt_pack \
+python -m product_pipeline.research.evaluate_ball_track_v2_gt_pack \
   --manifest-json /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/paired_benchmark_v2/manifest.json
 ```
 
@@ -591,7 +723,7 @@ The GT workspace seeds sparse samples and per-camera focus windows around the cu
 Export GT still frames for easier labeling:
 
 ```bash
-python -m product_pipeline.export_ball_track_v2_gt_frames \
+python -m product_pipeline.research.export_ball_track_v2_gt_frames \
   --manifest-json /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/paired_benchmark_v2/manifest.json
 ```
 
@@ -655,17 +787,50 @@ Additional 2D map artifacts:
 
 Optional additive outputs when the right inputs are provided:
 - `ball_timeline.json`
+- `ball_timeline_display.json`
+- `ball_tracks_left.json` / `ball_tracks_right.json` (post-filter inputs used by fusion)
+- `ball_tracks_left_raw.json` / `ball_tracks_right_raw.json` (pre-filter audit/reuse inputs)
 - `game_analytics.json`
 - `team_identification.json`
 - `analytics_visuals/possession_summary.png`
 - `analytics_visuals/pass_map.png`
 - `analytics_visuals/passing_network.png`
 
+`ball_timeline.json` is the sanitized measurement/analytics record.
+`ball_timeline_display.json` is the zero-lag, trust-aware product timeline: it
+keeps uncertain projections auditable while preventing predictions, large
+projection clamps, camera disagreements, and gaps from forming a solid minimap
+trail. This is the promoted default whenever ball tracking is available; both
+the canonical launcher and direct `run_game` use it without an experiment flag.
+The raw sanitized timeline remains the analytics input and debug artifact. See
+[`docs/agent-playbooks/ball-minimap-stability-2026-07-18.md`](../docs/agent-playbooks/ball-minimap-stability-2026-07-18.md)
+for the validation contract and QF1/Game4 A/B evidence.
+
+Before fusion, product ball runs apply the general Phase2i long-window
+static-object filter and bounded short-excursion filter independently to each
+camera. Filtered rows remain in the canonical per-camera timelines with their
+original score, pixels, box, projection, and an explicit rejection reason. The
+separate raw artifacts preserve every pre-filter observation and are preferred
+when a later run reuses ball tracks, so thresholds can be replayed without
+rerunning the detector. Recording-specific confirmed-static-location lists are
+not applied by the general product path. Exact per-camera configs, counts,
+cluster evidence, and raw/filtered artifact paths are recorded under
+`run_manifest.json -> ball_tracking.post_filter`.
+
+Player trails likewise expire by aligned video-frame age rather than by the number of
+intermittent observations. A 30-frame trail therefore cannot draw a solid line across a long
+identity gap even when the implied average speed is plausible.
+
 When seeded team identification succeeds, these extra fields now appear in `player_metrics.csv/json`:
 - `team_id`
 - `team_assignment_source`
 - `team_assignment_margin`
 - `is_core_player`
+
+The product minimap also draws a compact legend for the team roles actually
+present in the render. Team A, Team B, goalkeeper, and any neutral unassigned
+role use the same fixed colors as their dots and trails. Teamless legacy and
+debug maps remain legend-free.
 
 `run_manifest.json` now also records a `team_identification` section so the difference between `ok`, `skipped_no_team_seeds`, and `skipped_by_flag` is explicit.
 

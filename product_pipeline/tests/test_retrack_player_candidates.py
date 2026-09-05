@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from product_pipeline.retrack_player_candidates import (
+from product_pipeline.research.retrack_player_candidates import (
     TrackerSettings,
     retrack_candidate_payload,
 )

@@ -37,8 +37,7 @@ def _camera_point_map(payload: Dict[str, Any], camera_key: str) -> Dict[str, Lis
     if not cone_ids or len(cone_ids) != len(image_points):
         raise ValueError(f"{camera_key} requires cone_ids aligned with image_points for forensics")
     return {
-        str(cone_id): [float(image_points[idx][0]), float(image_points[idx][1])]
-        for idx, cone_id in enumerate(cone_ids)
+        str(cone_id): [float(image_points[idx][0]), float(image_points[idx][1])] for idx, cone_id in enumerate(cone_ids)
     }
 
 
@@ -145,7 +144,9 @@ def _write_json(path: Path, payload: Any) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Generate calibration forensics report for a suspect calibration YAML.")
+    parser = argparse.ArgumentParser(
+        description="Generate calibration forensics report for a suspect calibration YAML."
+    )
     parser.add_argument("--baseline-calibration-points", type=Path, default=_default_baseline_points_path())
     parser.add_argument("--suspect-calibration-points", type=Path, default=_default_suspect_points_path())
     parser.add_argument("--field-spec", type=Path, default=_default_field_spec_path())

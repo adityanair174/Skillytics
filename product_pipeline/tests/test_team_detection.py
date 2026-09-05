@@ -17,6 +17,7 @@ from product_pipeline.team_detection import (
     TEAM_A,
     TEAM_B,
     _build_core_player_flags,
+    _build_global_to_local_maps,
     _extract_torso_feature,
     _extract_torso_histogram,
     _grey_world_normalize,
@@ -36,6 +37,23 @@ def test_sample_frame_indices_evenly_spaced() -> None:
 def test_sample_frame_indices_fewer_than_requested() -> None:
     indices = _sample_frame_indices(3, n_samples=10)
     assert indices == [0, 1, 2]
+
+
+def test_global_to_local_maps_include_every_reid_fragment() -> None:
+    left, right = _build_global_to_local_maps(
+        [
+            {
+                "global_player_id": 7,
+                "left_track_id": 10,
+                "right_track_id": 20,
+                "left_member_track_ids": "10|11|12",
+                "right_member_track_ids": [20, 21, 22],
+            }
+        ]
+    )
+
+    assert left == {7: [10, 11, 12]}
+    assert right == {7: [20, 21, 22]}
 
 
 def test_torso_histogram_and_feature_are_deterministic() -> None:
@@ -182,12 +200,60 @@ def test_detect_teams_seeded_assignment_flow(monkeypatch: pytest.MonkeyPatch, tm
     def _fake_collect(*args, **kwargs):
         del args, kwargs
         return {
-            1: [{"feature": feature_a, "weight": 1.0, "bbox_area_px2": 2400.0, "valid_mask_fraction": 0.9, "camera_id": "left"}],
-            2: [{"feature": feature_a2, "weight": 1.0, "bbox_area_px2": 2300.0, "valid_mask_fraction": 0.85, "camera_id": "left"}],
-            3: [{"feature": feature_b, "weight": 1.0, "bbox_area_px2": 2500.0, "valid_mask_fraction": 0.88, "camera_id": "left"}],
-            4: [{"feature": feature_b2, "weight": 1.0, "bbox_area_px2": 2200.0, "valid_mask_fraction": 0.82, "camera_id": "left"}],
-            5: [{"feature": feature_gk, "weight": 1.0, "bbox_area_px2": 2600.0, "valid_mask_fraction": 0.8, "camera_id": "left"}],
-            6: [{"feature": feature_np, "weight": 1.0, "bbox_area_px2": 1800.0, "valid_mask_fraction": 0.7, "camera_id": "left"}],
+            1: [
+                {
+                    "feature": feature_a,
+                    "weight": 1.0,
+                    "bbox_area_px2": 2400.0,
+                    "valid_mask_fraction": 0.9,
+                    "camera_id": "left",
+                }
+            ],
+            2: [
+                {
+                    "feature": feature_a2,
+                    "weight": 1.0,
+                    "bbox_area_px2": 2300.0,
+                    "valid_mask_fraction": 0.85,
+                    "camera_id": "left",
+                }
+            ],
+            3: [
+                {
+                    "feature": feature_b,
+                    "weight": 1.0,
+                    "bbox_area_px2": 2500.0,
+                    "valid_mask_fraction": 0.88,
+                    "camera_id": "left",
+                }
+            ],
+            4: [
+                {
+                    "feature": feature_b2,
+                    "weight": 1.0,
+                    "bbox_area_px2": 2200.0,
+                    "valid_mask_fraction": 0.82,
+                    "camera_id": "left",
+                }
+            ],
+            5: [
+                {
+                    "feature": feature_gk,
+                    "weight": 1.0,
+                    "bbox_area_px2": 2600.0,
+                    "valid_mask_fraction": 0.8,
+                    "camera_id": "left",
+                }
+            ],
+            6: [
+                {
+                    "feature": feature_np,
+                    "weight": 1.0,
+                    "bbox_area_px2": 1800.0,
+                    "valid_mask_fraction": 0.7,
+                    "camera_id": "left",
+                }
+            ],
         }
 
     monkeypatch.setattr(team_detection_module, "_collect_player_observations", _fake_collect)
@@ -210,22 +276,13 @@ def test_detect_teams_seeded_assignment_flow(monkeypatch: pytest.MonkeyPatch, tm
         encoding="utf-8",
     )
 
-    global_track_map = [
-        {"global_player_id": gid, "left_track_id": gid, "right_track_id": gid}
-        for gid in range(1, 8)
-    ]
-    player_metrics = [
-        {"global_player_id": gid, "frames_seen": 60 if gid != 7 else 10}
-        for gid in range(1, 8)
-    ]
+    global_track_map = [{"global_player_id": gid, "left_track_id": gid, "right_track_id": gid} for gid in range(1, 8)]
+    player_metrics = [{"global_player_id": gid, "frames_seen": 60 if gid != 7 else 10} for gid in range(1, 8)]
     polished_field_map_timeline = {
         "frames": [
             {
                 "aligned_frame_index": idx,
-                "players": [
-                    {"global_player_id": gid, "x_m": float(gid), "y_m": float(gid)}
-                    for gid in range(1, 7)
-                ],
+                "players": [{"global_player_id": gid, "x_m": float(gid), "y_m": float(gid)} for gid in range(1, 7)],
             }
             for idx in range(20)
         ]
@@ -296,9 +353,18 @@ def test_detect_teams_low_margin_unassigned_and_goal_zone_inference(
 
     def _fake_collect(*args, **kwargs):
         del args, kwargs
-        obs = lambda feature: [
-            {"feature": feature, "weight": 1.0, "bbox_area_px2": 2400.0, "valid_mask_fraction": 0.9, "camera_id": "left"}
-        ]
+
+        def obs(feature):
+            return [
+                {
+                    "feature": feature,
+                    "weight": 1.0,
+                    "bbox_area_px2": 2400.0,
+                    "valid_mask_fraction": 0.9,
+                    "camera_id": "left",
+                }
+            ]
+
         return {
             1: obs(feature_a),
             2: obs(feature_a2),
@@ -323,8 +389,7 @@ def test_detect_teams_low_margin_unassigned_and_goal_zone_inference(
     )
 
     global_track_map = [
-        {"global_player_id": gid, "left_track_id": gid, "right_track_id": gid}
-        for gid in (1, 2, 3, 4, 8, 9)
+        {"global_player_id": gid, "left_track_id": gid, "right_track_id": gid} for gid in (1, 2, 3, 4, 8, 9)
     ]
     player_metrics = [{"global_player_id": gid, "frames_seen": 60} for gid in (1, 2, 3, 4, 8, 9)]
     # gid 9 parks inside the left goal zone; everyone else lives at midfield.
@@ -373,17 +438,31 @@ def test_detect_teams_low_margin_unassigned_and_goal_zone_inference(
     assert result["summary"]["auto_goalkeeper_count"] == 1
 
 
-def test_detect_teams_warns_when_team_seed_parks_in_goal_zone(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_detect_teams_warns_when_team_seed_parks_in_goal_zone(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     feature_a = np.asarray([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
     feature_b = np.asarray([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
 
     def _fake_collect(*args, **kwargs):
         del args, kwargs
         return {
-            1: [{"feature": feature_a, "weight": 1.0, "bbox_area_px2": 2400.0, "valid_mask_fraction": 0.9, "camera_id": "left"}],
-            3: [{"feature": feature_b, "weight": 1.0, "bbox_area_px2": 2500.0, "valid_mask_fraction": 0.88, "camera_id": "left"}],
+            1: [
+                {
+                    "feature": feature_a,
+                    "weight": 1.0,
+                    "bbox_area_px2": 2400.0,
+                    "valid_mask_fraction": 0.9,
+                    "camera_id": "left",
+                }
+            ],
+            3: [
+                {
+                    "feature": feature_b,
+                    "weight": 1.0,
+                    "bbox_area_px2": 2500.0,
+                    "valid_mask_fraction": 0.88,
+                    "camera_id": "left",
+                }
+            ],
         }
 
     monkeypatch.setattr(team_detection_module, "_collect_player_observations", _fake_collect)
@@ -394,9 +473,7 @@ def test_detect_teams_warns_when_team_seed_parks_in_goal_zone(
         encoding="utf-8",
     )
 
-    global_track_map = [
-        {"global_player_id": gid, "left_track_id": gid, "right_track_id": gid} for gid in (1, 3)
-    ]
+    global_track_map = [{"global_player_id": gid, "left_track_id": gid, "right_track_id": gid} for gid in (1, 3)]
     player_metrics = [{"global_player_id": gid, "frames_seen": 60} for gid in (1, 3)]
     # Seeded team player 1 spends the whole clip at the right goal mouth.
     full_timeline = {
@@ -432,16 +509,25 @@ def test_detect_teams_warns_when_team_seed_parks_in_goal_zone(
     assert "seeded_team_player_high_goal_zone_dwell_g1" in result["warning_flags"]
 
 
-def test_detect_teams_warns_when_holdout_parks_in_goal_zone(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_detect_teams_warns_when_holdout_parks_in_goal_zone(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     feature_a = np.asarray([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
     feature_a2 = np.asarray([0.92, 0.08, 0.0, 0.0], dtype=np.float32)
     feature_b = np.asarray([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
 
     def _fake_collect(*args, **kwargs):
         del args, kwargs
-        obs = lambda f: [{"feature": f, "weight": 1.0, "bbox_area_px2": 2400.0, "valid_mask_fraction": 0.9, "camera_id": "left"}]
+
+        def obs(feature):
+            return [
+                {
+                    "feature": feature,
+                    "weight": 1.0,
+                    "bbox_area_px2": 2400.0,
+                    "valid_mask_fraction": 0.9,
+                    "camera_id": "left",
+                }
+            ]
+
         return {1: obs(feature_a), 3: obs(feature_b), 5: obs(feature_a2)}
 
     monkeypatch.setattr(team_detection_module, "_collect_player_observations", _fake_collect)
@@ -457,9 +543,7 @@ def test_detect_teams_warns_when_holdout_parks_in_goal_zone(
         ),
         encoding="utf-8",
     )
-    global_track_map = [
-        {"global_player_id": gid, "left_track_id": gid, "right_track_id": gid} for gid in (1, 3, 5)
-    ]
+    global_track_map = [{"global_player_id": gid, "left_track_id": gid, "right_track_id": gid} for gid in (1, 3, 5)]
     player_metrics = [{"global_player_id": gid, "frames_seen": 60} for gid in (1, 3, 5)]
     # Holdout 5 lives at the left goal mouth.
     full_timeline = {
@@ -505,18 +589,25 @@ def test_schedule_based_gk_inference_ignores_unelected_loiterer(
 
     def _fake_collect(*args, **kwargs):
         del args, kwargs
-        obs = lambda f: [{"feature": f, "weight": 1.0, "bbox_area_px2": 2400.0, "valid_mask_fraction": 0.9, "camera_id": "left"}]
+
+        def obs(feature):
+            return [
+                {
+                    "feature": feature,
+                    "weight": 1.0,
+                    "bbox_area_px2": 2400.0,
+                    "valid_mask_fraction": 0.9,
+                    "camera_id": "left",
+                }
+            ]
+
         return {1: obs(feature_a), 3: obs(feature_b), 7: obs(feature_c), 9: obs(feature_c)}
 
     monkeypatch.setattr(team_detection_module, "_collect_player_observations", _fake_collect)
 
     team_seeds_path = tmp_path / "team_seeds.json"
-    team_seeds_path.write_text(
-        json.dumps({"team_a_global_ids": [1], "team_b_global_ids": [3]}), encoding="utf-8"
-    )
-    global_track_map = [
-        {"global_player_id": gid, "left_track_id": gid, "right_track_id": gid} for gid in (1, 3, 7, 9)
-    ]
+    team_seeds_path.write_text(json.dumps({"team_a_global_ids": [1], "team_b_global_ids": [3]}), encoding="utf-8")
+    global_track_map = [{"global_player_id": gid, "left_track_id": gid, "right_track_id": gid} for gid in (1, 3, 7, 9)]
     player_metrics = [{"global_player_id": gid, "frames_seen": 60} for gid in (1, 3, 7, 9)]
     # Both 7 and 9 park in the left goal zone, but the schedule elected only 7.
     full_timeline = {
@@ -565,16 +656,25 @@ def test_schedule_based_gk_inference_ignores_unelected_loiterer(
     assert result["summary"]["active_goalkeeper_slot_count_max"] == 1
 
 
-def test_auto_goalkeeper_carries_appearance_base_team(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_auto_goalkeeper_carries_appearance_base_team(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     feature_a = np.asarray([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
     feature_a2 = np.asarray([0.92, 0.08, 0.0, 0.0], dtype=np.float32)
     feature_b = np.asarray([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
 
     def _fake_collect(*args, **kwargs):
         del args, kwargs
-        obs = lambda f: [{"feature": f, "weight": 1.0, "bbox_area_px2": 2400.0, "valid_mask_fraction": 0.9, "camera_id": "left"}]
+
+        def obs(feature):
+            return [
+                {
+                    "feature": feature,
+                    "weight": 1.0,
+                    "bbox_area_px2": 2400.0,
+                    "valid_mask_fraction": 0.9,
+                    "camera_id": "left",
+                }
+            ]
+
         return {1: obs(feature_a), 3: obs(feature_b), 9: obs(feature_a2)}
 
     monkeypatch.setattr(team_detection_module, "_collect_player_observations", _fake_collect)

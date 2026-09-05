@@ -15,6 +15,7 @@ Three steps, with one human-in-the-loop click step in the middle:
        Runs the canonical pipeline on a clip with the new calibration ->
        fused review_combo_overlay.mp4 (cam0 left, cam1 right, minimap below).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -63,6 +64,7 @@ def _detect_pair(video_dir: Path) -> Tuple[Path, Path]:
         if len(hits) > 1:
             print(f"  note: multiple {prefix}* videos, using {hits[0].name}")
         return hits[0]
+
     return find("cam0"), find("cam1")
 
 
@@ -78,7 +80,8 @@ def _probe(video: Path) -> Tuple[int, int, float]:
 def _extract_frame(video: Path, time_s: float, out_png: Path) -> None:
     subprocess.run(
         ["ffmpeg", "-nostdin", "-ss", str(time_s), "-i", str(video), "-frames:v", "1", "-y", str(out_png)],
-        check=True, capture_output=True,
+        check=True,
+        capture_output=True,
     )
 
 
@@ -94,10 +97,10 @@ def _point_options_html(field: cfc.FieldSpec) -> str:
     for lm in cfc.field_landmarks(field):
         opts.append(f'      <option value="F:{lm["L"]:g},{lm["W"]:g}">{lm["label"]}</option>')
     for val, label in [
-        (f"W:0", "Line only: far touchline W=0"),
+        ("W:0", "Line only: far touchline W=0"),
         (f"W:{W:g}", f"Line only: near touchline W={W:g}"),
-        (f"L:{L/2:g}", f"Line only: midline L={L/2:g}"),
-        (f"L:0", "Line only: left goal line L=0"),
+        (f"L:{L / 2:g}", f"Line only: midline L={L / 2:g}"),
+        ("L:0", "Line only: left goal line L=0"),
         (f"L:{L:g}", f"Line only: right goal line L={L:g}"),
     ]:
         opts.append(f'      <option value="{val}">{label}</option>')
@@ -133,20 +136,29 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     ]
     clicks_name = f"{game}_clicks.json"
     html = TEMPLATE.read_text()
-    html = (html.replace("__GAME__", game)
-                .replace("__CLICKS_NAME__", clicks_name)
-                .replace("__POINT_OPTIONS__", _point_options_html(field))
-                .replace("__FRAMES_JSON__", json.dumps(frames)))
+    html = (
+        html.replace("__GAME__", game)
+        .replace("__CLICKS_NAME__", clicks_name)
+        .replace("__POINT_OPTIONS__", _point_options_html(field))
+        .replace("__FRAMES_JSON__", json.dumps(frames))
+    )
     tool = fdir / f"{game}_field_click_tool.html"
     tool.write_text(html)
 
-    _manifest_path(game).write_text(json.dumps({
-        "game": game,
-        "left_video": str(left), "right_video": str(right),
-        "frame_time_s": args.time, "frame_no": frame_no,
-        "frames": {"cam0": str(left_png), "cam1": str(right_png)},
-        "field": {"length_m": field.length_m, "width_m": field.width_m, "goal_width_m": field.goal_width_m},
-    }, indent=2))
+    _manifest_path(game).write_text(
+        json.dumps(
+            {
+                "game": game,
+                "left_video": str(left),
+                "right_video": str(right),
+                "frame_time_s": args.time,
+                "frame_no": frame_no,
+                "frames": {"cam0": str(left_png), "cam1": str(right_png)},
+                "field": {"length_m": field.length_m, "width_m": field.width_m, "goal_width_m": field.goal_width_m},
+            },
+            indent=2,
+        )
+    )
 
     print(f"\nclick tool: {tool}")
     print("Open it, click landmarks in cam0 then cam1, then Download the clicks JSON.")
@@ -175,7 +187,9 @@ def cmd_build(args: argparse.Namespace) -> int:
         mx = a["full_point_max_error_m"]
         mean_s = f"{mean:.3f} m" if mean is not None else "n/a (lines only)"
         max_s = f"{mx:.3f} m" if mx is not None else ""
-        print(f"  {cam}: {a['full_points']} full pts, {a['line_groups']} line groups; reproj mean={mean_s} {('max='+max_s) if max_s else ''}")
+        print(
+            f"  {cam}: {a['full_points']} full pts, {a['line_groups']} line groups; reproj mean={mean_s} {('max=' + max_s) if max_s else ''}"
+        )
     print(f"wrote {out}")
     print(f"Then:  python -m product_pipeline.onboard_game run --game {game}")
     return 0
@@ -210,29 +224,64 @@ def cmd_run(args: argparse.Namespace) -> int:
     left_clip = clips_dir / f"{game}_cam0_{int(args.clip_dur)}s.mp4"
     right_clip = clips_dir / f"{game}_cam1_{int(args.clip_dur)}s.mp4"
     for src, dst in [(mani["left_video"], left_clip), (mani["right_video"], right_clip)]:
-        subprocess.run(["ffmpeg", "-nostdin", "-ss", str(clip_start), "-i", str(src), "-t", str(args.clip_dur),
-                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-an", "-y", str(dst)],
-                       check=True, capture_output=True)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-ss",
+                str(clip_start),
+                "-i",
+                str(src),
+                "-t",
+                str(args.clip_dur),
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "20",
+                "-an",
+                "-y",
+                str(dst),
+            ],
+            check=True,
+            capture_output=True,
+        )
 
     out_dir = Path(args.output_dir) if args.output_dir else OUTPUT_ROOT / f"{game}_onboarded"
     balls = _ball_defaults()
     argv = [
-        sys.executable, "-u", "-m", "product_pipeline.run_game",
-        "--left-video", str(left_clip), "--right-video", str(right_clip),
-        "--calibration-points", str(calib),
-        "--field-spec", str(args.field_spec or DEFAULT_FIELD_SPEC),
-        "--camera-intrinsics", str(CHECKERBOARD_INTRINSICS),
-        "--undistort-mode", "fisheye", "--fisheye-balance", "0.0",
-        "--output-dir", str(out_dir),
+        sys.executable,
+        "-u",
+        "-m",
+        "product_pipeline.run_game",
+        "--left-video",
+        str(left_clip),
+        "--right-video",
+        str(right_clip),
+        "--calibration-points",
+        str(calib),
+        "--field-spec",
+        str(args.field_spec or DEFAULT_FIELD_SPEC),
+        "--camera-intrinsics",
+        str(CHECKERBOARD_INTRINSICS),
+        "--undistort-mode",
+        "fisheye",
+        "--fisheye-balance",
+        "0.0",
+        "--output-dir",
+        str(out_dir),
     ]
     if balls["ball_weights"]:
         argv += ["--ball-weights", str(REPO_ROOT / balls["ball_weights"])]
     if balls["ball_config"]:
         argv += ["--ball-config", str(REPO_ROOT / balls["ball_config"])]
 
-    env = {**os.environ,
-           "DYLD_LIBRARY_PATH": EXPAT_DYLD + ":" + os.environ.get("DYLD_LIBRARY_PATH", ""),
-           "PYTHONPATH": str(PP / "src") + ":" + os.environ.get("PYTHONPATH", "")}
+    env = {
+        **os.environ,
+        "DYLD_LIBRARY_PATH": EXPAT_DYLD + ":" + os.environ.get("DYLD_LIBRARY_PATH", ""),
+        "PYTHONPATH": str(PP / "src") + ":" + os.environ.get("PYTHONPATH", ""),
+    }
 
     if args.dry_run:
         print("DRY RUN — would execute:\n  " + " ".join(argv))
@@ -256,7 +305,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     pp = sub.add_parser("prepare", help="extract frames + generate click tool")
     pp.add_argument("video_dir", nargs="?", help="dir containing cam0*/cam1* videos")
-    pp.add_argument("--left"); pp.add_argument("--right")
+    pp.add_argument("--left")
+    pp.add_argument("--right")
     pp.add_argument("--game", required=True)
     pp.add_argument("--time", type=float, default=120.0, help="timestamp (s) for the calibration frame")
     pp.add_argument("--length", type=float, default=37.25)

@@ -27,7 +27,7 @@ This note was auto-generated from `c3b1a1e9`. It is a draft helper, not an autho
 
 ## Changed Paths
 
-- [product_pipeline/src/product_pipeline/serve_ball_track_v2_gt_labeler.py](../../product_pipeline/src/product_pipeline/serve_ball_track_v2_gt_labeler.py)
+- [product_pipeline/src/product_pipeline/research/serve_ball_track_v2_gt_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_ball_track_v2_gt_labeler.py)
 
 ## Suggested Knowledge Pages
 

@@ -3,8 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
-from product_pipeline.export_player_tracking_gt_frames import export_gt_frames, export_gt_pack_frames
+from product_pipeline.research.export_player_tracking_gt_frames import export_gt_frames, export_gt_pack_frames
 
 
 def _write_json(path: Path, payload) -> None:
@@ -76,9 +75,7 @@ def _gt(clip_id: str):
             {
                 "frame_index": 0,
                 "status": "labeled",
-                "players": [
-                    {"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [5, 5, 20, 26]}
-                ],
+                "players": [{"gt_id": "p01", "visibility": "visible", "bbox_xyxy": [5, 5, 20, 26]}],
                 "notes": "seed frame",
             },
             {

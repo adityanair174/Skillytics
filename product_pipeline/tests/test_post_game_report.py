@@ -25,6 +25,7 @@ def _game4_like_manifest() -> dict:
         "runtime": {"args": {"output_dir": "output/game4_prokick_90s_production_v3"}},
         "distance_quality": {
             "calibration_gate_passed": True,
+            "calibration_accuracy_validation": {"validated": True},
             "distance_clamp_events_total": 63,
             "quality_warnings": ["limited_length_coverage"],
         },
@@ -42,9 +43,7 @@ def _game4_like_manifest() -> dict:
             "longest_gap_frames": 1124,
             "gates": {"presence": False, "max_gap": False, "teleports": True},
         },
-        "bundle_quality": {
-            "warnings": ["low_trusted_render_fraction", "implausible_pass_candidates_rejected"]
-        },
+        "bundle_quality": {"warnings": ["low_trusted_render_fraction", "implausible_pass_candidates_rejected"]},
     }
 
 
@@ -194,6 +193,7 @@ def test_publishable_ball_metrics_keep_zero_attempt_accuracy_unavailable() -> No
         "settings": {"max_speed_mps": 11.0, "identity": {"fps": 30.0}},
         "distance_quality": {
             "calibration_gate_passed": True,
+            "calibration_accuracy_validation": {"validated": True},
             "distance_clamp_events_total": 0,
         },
         "projection_support": {"exact_pct": 94.0},
@@ -280,7 +280,10 @@ def test_optional_analytics_and_visuals_are_safely_suppressed() -> None:
     manifest = {
         "alignment": {"aligned_frames": 300},
         "settings": {"identity": {"fps": 30.0}},
-        "distance_quality": {"calibration_gate_passed": True},
+        "distance_quality": {
+            "calibration_gate_passed": True,
+            "calibration_accuracy_validation": {"validated": True},
+        },
         "production_readiness": {"passes": True},
     }
     players = {
@@ -310,18 +313,10 @@ def test_cli_reads_available_artifacts_and_writes_report(tmp_path: Path) -> None
     run_dir = tmp_path / "run"
     visual_dir = run_dir / "analytics_visuals"
     visual_dir.mkdir(parents=True)
-    (run_dir / "run_manifest.json").write_text(
-        json.dumps(_game4_like_manifest()), encoding="utf-8"
-    )
-    (run_dir / "player_metrics.json").write_text(
-        json.dumps(_game4_like_players()["players"]), encoding="utf-8"
-    )
-    (run_dir / "game_analytics.json").write_text(
-        json.dumps(_game4_like_analytics()), encoding="utf-8"
-    )
-    (visual_dir / "analytics_visuals_manifest.json").write_text(
-        json.dumps(_visuals()), encoding="utf-8"
-    )
+    (run_dir / "run_manifest.json").write_text(json.dumps(_game4_like_manifest()), encoding="utf-8")
+    (run_dir / "player_metrics.json").write_text(json.dumps(_game4_like_players()["players"]), encoding="utf-8")
+    (run_dir / "game_analytics.json").write_text(json.dumps(_game4_like_analytics()), encoding="utf-8")
+    (visual_dir / "analytics_visuals_manifest.json").write_text(json.dumps(_visuals()), encoding="utf-8")
     out_path = tmp_path / "consumer" / "post_game_report.json"
 
     assert main(["--run-dir", str(run_dir), "--out", str(out_path)]) == 0
@@ -391,9 +386,7 @@ def test_partial_speed_cap_withholds_only_the_capped_player() -> None:
     payload["players"][0]["sustained_top_speed_raw_mps"] = 12.1
     payload["players"][0]["top_speed_capped"] = True
 
-    report = build_post_game_report(
-        _game4_like_manifest(), payload, _game4_like_analytics(), _visuals()
-    )
+    report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
 
     # One clean player keeps the run-level metric alive.
     assert report["metric_eligibility"]["sustained_speed"]["status"] == "directional"
@@ -418,6 +411,7 @@ def test_coverage_gates_withhold_low_coverage_player_metrics() -> None:
         "settings": {"max_speed_mps": 11.0, "identity": {"fps": 30.0}},
         "distance_quality": {
             "calibration_gate_passed": True,
+            "calibration_accuracy_validation": {"validated": True},
             "distance_clamp_events_total": 0,
         },
         "projection_support": {"exact_pct": 94.0},
@@ -500,7 +494,10 @@ def test_unknown_coverage_withholds_gated_metrics() -> None:
     manifest = {
         "alignment": {"aligned_frames": 1800},
         "settings": {"identity": {"fps": 30.0}},
-        "distance_quality": {"calibration_gate_passed": True},
+        "distance_quality": {
+            "calibration_gate_passed": True,
+            "calibration_accuracy_validation": {"validated": True},
+        },
         "projection_support": {"exact_pct": 94.0},
         "production_readiness": {"passes": True},
     }
@@ -533,9 +530,7 @@ def test_insufficient_sustained_windows_withhold_player_speed() -> None:
             row["observed_time_s"] = 72.9
     payload["players"][0]["sustained_speed_valid_window_s"] = 2.0
 
-    report = build_post_game_report(
-        _game4_like_manifest(), payload, _game4_like_analytics(), _visuals()
-    )
+    report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
 
     thin = report["players"][0]["metrics"]["sustained_top_speed"]
     assert thin["status"] == "withheld"
@@ -567,6 +562,7 @@ def test_withheld_metrics_carry_plain_language_user_message() -> None:
         "settings": {"max_speed_mps": 11.0, "identity": {"fps": 30.0}},
         "distance_quality": {
             "calibration_gate_passed": True,
+            "calibration_accuracy_validation": {"validated": True},
             "distance_clamp_events_total": 0,
         },
         "projection_support": {"exact_pct": 94.0},
@@ -613,7 +609,10 @@ def test_effort_counts_carry_observation_basis() -> None:
     manifest = {
         "alignment": {"aligned_frames": 108000},
         "settings": {"identity": {"fps": 30.0}},
-        "distance_quality": {"calibration_gate_passed": True},
+        "distance_quality": {
+            "calibration_gate_passed": True,
+            "calibration_accuracy_validation": {"validated": True},
+        },
         "projection_support": {"exact_pct": 94.0},
         "production_readiness": {"passes": True},
     }
@@ -648,14 +647,188 @@ def test_acceleration_magnitude_is_never_exposed() -> None:
         row["max_decel_mps2"] = -9.9
         row["accel_capped"] = False
 
-    report = build_post_game_report(
-        _game4_like_manifest(), payload, _game4_like_analytics(), _visuals()
-    )
+    report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
 
     dumped = json.dumps(report["players"])
     assert "max_accel_mps2" not in dumped
     assert "max_decel_mps2" not in dumped
     assert "8.7" not in dumped
-    assert (
-        "never displayed" in report["metric_definitions"]["acceleration_magnitude_policy"]
+    assert "never displayed" in report["metric_definitions"]["acceleration_magnitude_policy"]
+
+
+def _metric_manifest(distance_quality: dict) -> dict:
+    return {
+        "alignment": {"aligned_frames": 9000},
+        "settings": {"identity": {"fps": 30.0}},
+        "distance_quality": distance_quality,
+        "production_readiness": {"passes": True},
+        "projection_support": {"exact_pct": 95.0},
+    }
+
+
+def _metric_players() -> list[dict]:
+    return [
+        {
+            "global_player_id": 1,
+            "team_id": "team_a",
+            "is_core_player": True,
+            "observed_time_s": 290.0,
+            "distance_m": 800.0,
+            "distance_per_min_m": 160.0,
+            "sustained_top_speed_mps": 7.2,
+            "sustained_speed_valid_window_s": 60.0,
+            "accel_efforts_count": 10,
+            "decel_efforts_count": 5,
+        }
+    ]
+
+
+def test_unvalidated_calibration_withholds_every_metre_denominated_metric() -> None:
+    """Bridged/unvalidated calibration must not yield published distances."""
+    report = build_post_game_report(
+        _metric_manifest(
+            {
+                "calibration_gate_passed": True,
+                "calibration_gate_semantics": "bridge_consistency",
+                "calibration_accuracy_validation": {"status": "unvalidated", "validated": False},
+            }
+        ),
+        _metric_players(),
+        None,
+        _visuals(),
     )
+
+    metrics = report["players"][0]["metrics"]
+    for name in ("distance", "work_rate", "sustained_top_speed", "accel_efforts", "decel_efforts"):
+        assert metrics[name]["status"] == "withheld", name
+        assert "calibration_accuracy_unvalidated" in metrics[name]["reason_codes"], name
+        assert metrics[name]["value"] is None, name
+
+    # Run-level eligibility must agree with the per-player verdict.
+    eligibility = report["metric_eligibility"]
+    for name in ("distance", "sustained_speed", "physical_efforts"):
+        assert eligibility[name]["status"] == "withheld", name
+        assert "calibration_accuracy_unvalidated" in eligibility[name]["reason_codes"], name
+
+    # The residual bound was satisfied, so the report must not claim the gate
+    # failed -- only that accuracy is unproven.
+    assert "calibration_gate_failed" not in metrics["distance"]["reason_codes"]
+
+
+def test_unvalidated_calibration_reason_is_explained_in_plain_language() -> None:
+    report = build_post_game_report(
+        _metric_manifest(
+            {
+                "calibration_gate_passed": True,
+                "calibration_accuracy_validation": {"status": "unvalidated", "validated": False},
+            }
+        ),
+        _metric_players(),
+        None,
+        _visuals(),
+    )
+    # A withheld metric must never be silent: operators read reason codes,
+    # users read this sentence.
+    message = report["players"][0]["metrics"]["distance"]["user_message"]
+    assert message, "withheld metric must carry a plain-language user message"
+    assert "ground truth" in message
+    assert "calibration_accuracy_unvalidated" in report["metric_eligibility"]["distance"]["reason_codes"]
+
+
+def test_validated_calibration_restores_metric_publication() -> None:
+    """Control: the same inputs publish once accuracy is actually validated."""
+    report = build_post_game_report(
+        _metric_manifest(
+            {
+                "calibration_gate_passed": True,
+                "calibration_accuracy_validation": {"status": "held_out_validated", "validated": True},
+            }
+        ),
+        _metric_players(),
+        None,
+        _visuals(),
+    )
+    metrics = report["players"][0]["metrics"]
+    assert metrics["distance"]["status"] != "withheld"
+    assert "calibration_accuracy_unvalidated" not in metrics["distance"]["reason_codes"]
+
+
+def test_missing_calibration_accuracy_block_defaults_to_unvalidated() -> None:
+    """Legacy manifests predating the contract must not be assumed accurate."""
+    report = build_post_game_report(
+        _metric_manifest({"calibration_gate_passed": True}),
+        _metric_players(),
+        None,
+        _visuals(),
+    )
+    metrics = report["players"][0]["metrics"]
+    assert metrics["distance"]["status"] == "withheld"
+    assert "calibration_accuracy_unvalidated" in metrics["distance"]["reason_codes"]
+
+
+def test_unvalidated_calibration_withholds_touches_possession_and_passing() -> None:
+    """Touch detection is a proximity test in metres, so it inherits the gate."""
+    manifest = _metric_manifest(
+        {
+            "calibration_gate_passed": True,
+            "calibration_accuracy_validation": {"status": "unvalidated", "validated": False},
+        }
+    )
+    analytics = {
+        "quality": {"low_confidence": False, "team_stats_suppressed": False},
+        "summary": {
+            "total_touches": 400,
+            "total_passes": 120,
+            "unknown_team_passes": 0,
+            "labeled_touch_events": 400,
+            "ball_coverage_pct": 90.0,
+        },
+        "team_stats": {"team_a": {"possession_pct": 55.0}, "team_b": {"possession_pct": 45.0}},
+    }
+    report = build_post_game_report(manifest, _metric_players(), analytics, _visuals())
+
+    eligibility = report["metric_eligibility"]
+    for name in ("touches", "possession", "passing"):
+        assert eligibility[name]["status"] == "withheld", name
+        assert "calibration_accuracy_unvalidated" in eligibility[name]["reason_codes"], name
+
+    # Insight cards must not resurrect what the gates withheld.
+    assert not [card for card in report["insight_cards"] if card["type"] in {"possession", "passing"}]
+
+
+def test_validated_calibration_allows_touches_possession_and_passing() -> None:
+    manifest = _metric_manifest(
+        {
+            "calibration_gate_passed": True,
+            "calibration_accuracy_validation": {"status": "held_out_validated", "validated": True},
+        }
+    )
+    analytics = {
+        "quality": {"low_confidence": False, "team_stats_suppressed": False},
+        "summary": {
+            "total_touches": 400,
+            "total_passes": 120,
+            "unknown_team_passes": 0,
+            "labeled_touch_events": 400,
+            "ball_coverage_pct": 90.0,
+        },
+        "team_stats": {"team_a": {"possession_pct": 55.0}, "team_b": {"possession_pct": 45.0}},
+    }
+    report = build_post_game_report(manifest, _metric_players(), analytics, _visuals())
+    for name in ("touches", "possession", "passing"):
+        codes = report["metric_eligibility"][name]["reason_codes"]
+        assert "calibration_accuracy_unvalidated" not in codes, name
+
+
+def test_schema_and_gate_policy_versions_record_the_new_semantics() -> None:
+    """Consumers must be able to detect that gating semantics changed."""
+    from product_pipeline.post_game_report import GATE_POLICY_VERSION, SCHEMA_VERSION
+
+    assert SCHEMA_VERSION == "post_game_report/0.4.0"
+    assert GATE_POLICY_VERSION == "post_game_report_gates/0.4.0"
+
+    report = build_post_game_report(
+        _metric_manifest({"calibration_gate_passed": True}), _metric_players(), None, _visuals()
+    )
+    assert report["schema_version"] == SCHEMA_VERSION
+    assert report["gate_policy_version"] == GATE_POLICY_VERSION

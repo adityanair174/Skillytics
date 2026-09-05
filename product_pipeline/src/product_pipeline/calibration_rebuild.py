@@ -19,7 +19,26 @@ from .calibrate_field import (
     solve_field_calibration_payload,
 )
 from .calibration_builder import load_cone_layout, save_calibration_points
+from .calibration_evidence import residual_is_measurable
 from .io_models import now_utc_iso
+
+
+def residual_evidence_gates(candidate_solve: Dict[str, Any], rmse_threshold_m: float) -> Dict[str, bool]:
+    """Split "the residual means nothing" from "the residual is too large".
+
+    A bridged candidate scores its homography against points generated from
+    that same homography, so its RMSE is near zero and clears any bound
+    unconditionally. Folding that into the numeric gate would report the
+    candidate as failing on magnitude, which is the opposite of what happened.
+    """
+    semantics = str((candidate_solve.get("quality") or {}).get("residual_semantics") or "")
+    return {
+        "residual_is_measurable": residual_is_measurable(semantics),
+        "rmse_under_threshold": bool(
+            float(candidate_solve["left_camera"]["reprojection_rmse_m"]) < float(rmse_threshold_m)
+            and float(candidate_solve["right_camera"]["reprojection_rmse_m"]) < float(rmse_threshold_m)
+        ),
+    }
 
 
 def _default_calibration_dir() -> Path:
@@ -295,8 +314,12 @@ def evaluate_rebuild_candidate(
     prior_cone_drift_ok = True
     prior_cone_drift_violations: List[str] = []
     for cone_id in baseline_ids:
-        left_delta = float(candidate_left_fit[cone_id]["reprojection_error_m"] - baseline_left_fit[cone_id]["reprojection_error_m"])
-        right_delta = float(candidate_right_fit[cone_id]["reprojection_error_m"] - baseline_right_fit[cone_id]["reprojection_error_m"])
+        left_delta = float(
+            candidate_left_fit[cone_id]["reprojection_error_m"] - baseline_left_fit[cone_id]["reprojection_error_m"]
+        )
+        right_delta = float(
+            candidate_right_fit[cone_id]["reprojection_error_m"] - baseline_right_fit[cone_id]["reprojection_error_m"]
+        )
         per_cone_error_delta[cone_id] = {
             "left_error_delta_m": left_delta,
             "right_error_delta_m": right_delta,
@@ -315,17 +338,23 @@ def evaluate_rebuild_candidate(
         "click_repeatability_ok": repeatability_ok,
         "matched_count_plus_one": bool(len(candidate_ids) == len(baseline_ids) + 1),
         "no_previously_accepted_cone_lost_or_remapped": bool(candidate_ids[: len(baseline_ids)] == baseline_ids),
-        "rmse_under_threshold": bool(
-            float(candidate_solve["left_camera"]["reprojection_rmse_m"]) < float(rmse_threshold_m)
-            and float(candidate_solve["right_camera"]["reprojection_rmse_m"]) < float(rmse_threshold_m)
-        ),
+        **residual_evidence_gates(candidate_solve, rmse_threshold_m),
         "rmse_delta_within_threshold": bool(
-            float(candidate_solve["left_camera"]["reprojection_rmse_m"] - baseline_solve["left_camera"]["reprojection_rmse_m"]) <= float(rmse_delta_threshold_m)
-            and float(candidate_solve["right_camera"]["reprojection_rmse_m"] - baseline_solve["right_camera"]["reprojection_rmse_m"]) <= float(rmse_delta_threshold_m)
+            float(
+                candidate_solve["left_camera"]["reprojection_rmse_m"]
+                - baseline_solve["left_camera"]["reprojection_rmse_m"]
+            )
+            <= float(rmse_delta_threshold_m)
+            and float(
+                candidate_solve["right_camera"]["reprojection_rmse_m"]
+                - baseline_solve["right_camera"]["reprojection_rmse_m"]
+            )
+            <= float(rmse_delta_threshold_m)
         ),
         "full_inlier_support": bool(
             int(candidate_solve["left_camera"]["inliers"]) == int(candidate_solve["quality"]["matched_point_count"])
-            and int(candidate_solve["right_camera"]["inliers"]) == int(candidate_solve["quality"]["matched_point_count"])
+            and int(candidate_solve["right_camera"]["inliers"])
+            == int(candidate_solve["quality"]["matched_point_count"])
         ),
         "y_span_ratio_improved": bool(
             float(candidate_solve["quality"]["field_point_spread"]["y_span_ratio"])
@@ -359,6 +388,10 @@ def evaluate_rebuild_candidate(
         failure_reasons.append("baseline_cone_mapping_changed")
     if not gate_results["rmse_under_threshold"]:
         failure_reasons.append("rmse_threshold_failed")
+    if not gate_results.get("residual_is_measurable", True):
+        # Distinct from a numeric failure: the residual is not a measurement at
+        # all, so no bound could have been meaningfully applied to it.
+        failure_reasons.append("residual_not_measurable")
     if not gate_results["rmse_delta_within_threshold"]:
         failure_reasons.append("rmse_delta_failed")
     if not gate_results["full_inlier_support"]:

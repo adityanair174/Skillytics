@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from product_pipeline.bootstrap_ball_track_v2_gt_pack import (
+from product_pipeline.research.bootstrap_ball_track_v2_gt_pack import (
     DEFAULT_BENCHMARK_SET,
     ClipSpec,
     bootstrap_gt_pack,

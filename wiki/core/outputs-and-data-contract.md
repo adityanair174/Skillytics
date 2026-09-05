@@ -2,7 +2,7 @@
 title: Outputs And Data Contract
 page_type: workflow
 status: canonical
-updated: 2026-04-17
+updated: 2026-08-02
 summary: Stable meaning of the main artifacts produced by the canonical product run and how manifests feed the repo-local experiment brain.
 source_paths:
   - product_pipeline/README.md
@@ -59,8 +59,47 @@ Current canonical runs also produce:
 Optional additive outputs:
 
 - `ball_timeline.json`
+- `ball_timeline_display.json`
 - `game_analytics.json`
 - `team_identification.json`
+- `post_game_report.json`
+- `analytics_visuals/analytics_visuals_manifest.json`
+- heatmaps, distance/speed/work-rate charts, possession/passing charts, and
+  touch/pass CSVs under `analytics_visuals/`
+- `field_map_overlay_debug.mp4`
+- `review_combo_overlay.mp4`
+
+The files may exist even when a short or weak evidence window cannot support a
+customer-facing claim. `analytics_visuals/` is deliberately retained as raw
+operator/debug evidence; its manifest declares `audience: operator_debug`,
+`contains_raw_projection_values: true`, and `customer_publishable: false`.
+It does **not** decide publication eligibility. `post_game_report.json` is the
+single metric-gate authority, and consumers must never treat file presence as
+proof of reliable statistics.
+
+`run_manifest.json.artifact_access` enforces that separation. Policy
+`artifact_access/1.0.0` is default-deny: legacy `outputs` remain the
+backward-compatible operator catalog, while `customer_artifacts` contains only
+an explicit allowlist authorized by `post_game_report.report_scope`. Current
+runs keep report sharing disabled, so the customer catalog is empty. A future
+shareable run may expose the curated `post_game_report.json`; raw timelines,
+metrics, analytics PNGs/CSVs, and debug videos remain operator-only.
+
+The job-status API releases that customer allowlist only after the job status
+is exactly `SUCCEEDED`. Queued, running, and failed jobs return no customer
+artifacts even if an older or partially uploaded manifest exists at the same
+prefix. Customer `detail` is limited to safe message/count fields; the raw
+worker upload catalog remains operator-only.
+
+When ball tracking is available, `ball_timeline.json` remains the sanitized raw
+analytics record while `ball_timeline_display.json` is the promoted trust-aware
+product minimap input. Canonical runs and rerender helpers must not substitute
+the raw timeline into the product renderer.
+
+`field_map_overlay.mp4` interprets the configured player and ball trail lengths
+as aligned video-frame ages, not counts of intermittent observations. The
+manifest's field-map display summary records appended, expired, and remaining
+player-trail points so stale-line behavior can be audited.
 
 ## Manifest Semantics
 
@@ -76,6 +115,16 @@ Optional additive outputs:
 - hardware info
 - output paths
 - optional ball, team-identification, and game-analytics summaries
+- projection-support/trusted-render summaries
+- post-game report status and analytics-visual output paths
+- versioned `artifact_access` policy, operator catalog, customer allowlist, and
+  sharing reason codes
+
+For opt-in ReID runs, the `identity` section also records cluster-consistency
+candidate rejections, tail-only rejections, distinct violating member pairs,
+worst rejected distance/fraction/run evidence, and the default-on guarded
+overlap-handoff refinement. Divergent handoff tails are reported as reassigned
+local fragments rather than silently deleted.
 
 When ball tracking is enabled, the `ball_tracking` section now records provenance as well as counts:
 
@@ -150,6 +199,11 @@ This order matters because a run can “finish” while still being analytically
 - optional ball/game outputs are presence-dependent; do not assume they exist in every run
 - `team_identification.json` is also presence-dependent; it is only written when seeded team identification finishes with status `ok`
 - the manifest is the main status surface for both humans and the worker/API flow
+- `GET /v1/jobs/{job_id}` defaults to the customer artifact audience and fails
+  closed before `SUCCEEDED` or when `artifact_access` is missing or denied;
+  trusted operator deployments must request `artifact_audience=operator`
+  explicitly to receive raw outputs and must enforce their own network/auth
+  boundary because the prototype API does not authenticate this mode
 - the manifest is also the stable import surface for `product-brain`; if its shape changes, the brain writer should be updated deliberately
 - exact ball-weight provenance is only guaranteed for runs produced after the 2026-04-06 manifest update
 - tests treat this artifact bundle as part of the living product contract
