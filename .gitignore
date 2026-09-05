@@ -93,10 +93,14 @@ datasets/
 !/models/README.md
 product_pipeline/Markings/
 
-# Local research / legacy workspaces kept outside the canonical pipeline
+# Local research / legacy workspaces kept outside the canonical pipeline.
+# Untracked local files under these paths survive; only the git copies were
+# removed. notebooks/ in particular still holds the Colab notebooks used to
+# train the ball checkpoints and exists nowhere else -- do not delete blindly.
 metric_conversion/
 notebooks/
 pipelines/
+multi-cam-tracker/
 /src/
 third_party/
 
