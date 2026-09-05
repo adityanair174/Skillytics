@@ -84,7 +84,13 @@ data/Phone Videos (Tricks)/
 data/Turf Videos (Tricks)/
 data/datasets/
 datasets/
-/models
+# Ignore the contents of /models (weights), not the directory itself, so the
+# provenance/restore doc can be re-included below. A bare "/models" excludes the
+# directory and git will not descend into it, making any negation unreachable.
+/models/*
+# Weights stay untracked, but the provenance/restore doc must be in git or the
+# offsite backup location and its checksums are undiscoverable on a fresh clone.
+!/models/README.md
 product_pipeline/Markings/
 
 # Local research / legacy workspaces kept outside the canonical pipeline
@@ -151,6 +157,7 @@ build/
 hermes-agent/
 gbrain/
 .gbrain/
+.worktrees/
 
 # Generated calibration/review artifacts
 product_pipeline/calibration/generated_lower_anchor_guides/**/*.png
