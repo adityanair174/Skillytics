@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f4f0e8" />
+    <meta
+      name="description"
+      content="Skillytics turns the physical work of a football match into a personal digital field report."
+    />
+    <meta property="og:title" content="Skillytics — Field Report" />
+    <meta
+      property="og:description"
+      content="The work is physical. The proof is digital. A player-first match report for your next move."
+    />
+    <meta property="og:type" content="website" />
+    <title>Skillytics — Field Report</title>
+
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%2318152d'/%3E%3Cpath d='M20 3 37 20 20 37 3 20Z' fill='%23c9ff38'/%3E%3Cpath d='m20 12 8 8-8 8-8-8Z' fill='%23ff7358'/%3E%3C/svg%3E"
+    />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" src="./src/main.js"></script>
+  </head>
+
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <div class="paper-noise" aria-hidden="true"></div>
+
+    <header class="site-header" data-site-header>
+      <nav class="site-nav shell" aria-label="Primary navigation">
+        <a class="brand" href="../../" aria-label="Skillytics home">
+          <span class="brand__mark" aria-hidden="true"><i></i><b></b></span>
+          <span class="brand__word">Skillytics</span>
+          <span class="brand__sub">Field report / v2</span>
+        </a>
+
+        <button
+          class="nav-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="primary-links"
+          aria-label="Open navigation"
+          data-menu-toggle
+        >
+          <span>Menu</span>
+          <i aria-hidden="true"><b></b><b></b></i>
+        </button>
+
+        <div class="nav-links" id="primary-links" data-nav-links>
+          <a href="#method">The method</a>
+          <a href="#evidence">Your record</a>
+          <a href="#people">The individual</a>
+        </div>
+
+        <div class="header-actions">
+          <a class="version-link" href="../v1-matchbook/">View v1 <span aria-hidden="true">↗</span></a>
+          <a class="button button--small button--ink nav-cta" href="#access">Join the pilot <span aria-hidden="true">↗</span></a>
+        </div>
+      </nav>
+    </header>
+
+    <div class="rule-band" aria-hidden="true">
+      <div class="shell rule-band__inner">
+        <span>01 / physical trace</span>
+        <i></i>
+        <span>02 / calibrated field</span>
+        <i></i>
+        <span>03 / personal next move</span>
+        <i></i>
+        <span>report no. 0007</span>
+      </div>
+    </div>
+
+    <main id="main-content">
+      <section class="hero" id="top">
+        <div class="shell hero__layout">
+          <div class="hero__copy" data-reveal>
+            <p class="eyebrow"><span class="eyebrow__dot"></span> A player-first field report <span>/</span> 2026 pilot</p>
+            <h1>The work is<br /><span>physical.</span><br />The proof is<br /><em>digital.</em></h1>
+            <p class="hero__lede">
+              You play with your body. We turn what happened on the pitch into a personal record you can use — where you moved, what kept opening up, and what to carry into the next one.
+            </p>
+            <div class="hero__actions">
+              <a class="button button--ink" href="#method">See the translation <span aria-hidden="true">↓</span></a>
+              <a class="text-link" href="#access">Bring your match <span aria-hidden="true">↗</span></a>
+            </div>
+            <p class="hero__note"><span>for the ones who</span> play after work, between plans, and still want to get somewhere.</p>
+          </div>
+
+          <div class="hero__visual" data-reveal>
+            <article class="trace-board" aria-label="Sample translation from match footage to personal digital record">
+              <div class="trace-board__header">
+                <span>Skillytics / player 07</span>
+                <span>match 01 / field report</span>
+                <span>02 cameras / stored footage</span>
+              </div>
+
+              <div class="trace-board__split">
+                <section class="trace-pane trace-pane--physical">
+                  <div class="trace-pane__label"><span class="pane-index">A</span><span>the physical trace</span></div>
+                  <figure class="frame">
+                    <img src="../../assets/media/global_overlay_0300.jpg" alt="Sample computer-vision output with player and ball tracking overlays on a real pitch" />
+                    <span class="frame__corner frame__corner--tl" aria-hidden="true"></span>
+                    <span class="frame__corner frame__corner--br" aria-hidden="true"></span>
+                    <span class="frame__cross frame__cross--one" aria-hidden="true">+</span>
+                    <span class="frame__cross frame__cross--two" aria-hidden="true">+</span>
+                    <figcaption><span>left sideline / 19:42</span><span>raw match footage</span></figcaption>
+                  </figure>
+                </section>
+
+                <section class="trace-pane trace-pane--digital">
+                  <div class="trace-pane__label"><span class="pane-index">B</span><span>the digital record</span></div>
+                  <div class="field-map field-map--dark" role="img" aria-label="Sample calibrated football field map showing player 07 movement">
+                    <span class="field-map__half"></span>
+                    <span class="field-map__circle"></span>
+                    <span class="field-map__box field-map__box--left"></span>
+                    <span class="field-map__box field-map__box--right"></span>
+                    <span class="field-map__arc field-map__arc--left"></span>
+                    <span class="field-map__arc field-map__arc--right"></span>
+                    <svg class="field-map__svg" viewBox="0 0 200 150" aria-hidden="true">
+                      <path d="M21 120 C44 108 42 74 68 81 S101 123 125 93 142 40 177 33" />
+                      <path class="field-map__trace-secondary" d="M38 55 C61 37 77 52 94 43 S132 61 158 44" />
+                    </svg>
+                    <span class="field-map__heat field-map__heat--one"></span>
+                    <span class="field-map__heat field-map__heat--two"></span>
+                    <span class="field-map__player">07</span>
+                    <span class="field-map__ball">●</span>
+                    <span class="field-map__measure">calibrated / metres</span>
+                  </div>
+                  <p class="trace-pane__caption">movement, made legible</p>
+                </section>
+              </div>
+
+              <div class="trace-board__bridge" aria-hidden="true"><span>captured</span><i></i><span>translated</span><i></i><span>returned to you</span></div>
+
+              <div class="trace-board__metrics">
+                <div><span>distance</span><strong>9.2 <em>km</em></strong></div>
+                <div><span>top speed</span><strong>26.4 <em>km/h</em></strong></div>
+                <div><span>next target</span><strong>01 <em>move</em></strong></div>
+              </div>
+              <div class="trace-board__foot"><span>sample player record</span><span>conditions matter / no public ranking</span></div>
+            </article>
+            <div class="hero__visual-note"><span>Fig. 01</span><span>Your match, seen twice.</span><span>↘</span></div>
+          </div>
+        </div>
+
+        <div class="shell hero__footer" aria-hidden="true">
+          <span>scroll to follow the trace</span>
+          <span class="hero__footer-line"></span>
+          <span>one match / one honest picture</span>
+          <span>01—04</span>
+        </div>
+      </section>
+
+      <section class="section translation" id="method">
+        <div class="shell">
+          <div class="section-marker"><span>01</span> A simple translation</div>
+          <div class="section-heading">
+            <h2>A real match in.<br /><span>A useful mirror out.</span></h2>
+            <p>
+              The pitch is where the work happens. The report is where it becomes easier to notice, name, and act on.
+            </p>
+          </div>
+
+          <div class="translation-track">
+            <article class="translation-step translation-step--physical" data-reveal>
+              <div class="step-top"><span>01</span><i aria-hidden="true">◌</i></div>
+              <h3>You play</h3>
+              <p>Two ordinary sideline cameras capture the game you already play. No wearables. No performance theatre.</p>
+              <span class="step-caption">the body does the work</span>
+            </article>
+            <article class="translation-step translation-step--calibrated" data-reveal>
+              <div class="step-top"><span>02</span><i aria-hidden="true">⊕</i></div>
+              <h3>We translate</h3>
+              <p>Camera views become a calibrated field in metres, so movement can be read without losing the match around it.</p>
+              <span class="step-caption">the field holds the evidence</span>
+            </article>
+            <article class="translation-step translation-step--personal" data-reveal>
+              <div class="step-top"><span>03</span><i aria-hidden="true">↗</i></div>
+              <h3>You move forward</h3>
+              <p>You get a personal pattern and one next target — something to take back onto the pitch, not a score to compare.</p>
+              <span class="step-caption">the person chooses the next move</span>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section evidence" id="evidence">
+        <div class="shell">
+          <div class="section-marker section-marker--dark"><span>02</span> Keep the context</div>
+          <div class="section-heading section-heading--dark">
+            <h2>One moment.<br /><span>Two readings.</span></h2>
+            <p>
+              Footage keeps the human context. A field map makes the pattern legible. Skillytics holds both, because neither is the whole story on its own.
+            </p>
+          </div>
+
+          <div class="evidence-layout" data-evidence data-mode="digital">
+            <div class="evidence-card" data-reveal>
+              <div class="evidence-card__top">
+                <div class="evidence-tabs" role="tablist" aria-label="Choose how to view the sample evidence">
+                  <button class="evidence-tab" type="button" role="tab" aria-selected="false" aria-controls="evidence-stage" data-evidence-button="physical">Footage <span>01</span></button>
+                  <button class="evidence-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="evidence-stage" data-evidence-button="digital">Field map <span>02</span></button>
+                </div>
+                <span class="evidence-card__status"><i></i> sample / live view</span>
+              </div>
+
+              <div class="evidence-stage" id="evidence-stage">
+                <figure class="evidence-view evidence-view--physical" data-evidence-view="physical">
+                  <img src="../../assets/media/global_overlay_0300.jpg" alt="Sample match footage with tracking overlays" />
+                  <figcaption><span>the moment as it happened</span><span>two fixed views / stored frame</span></figcaption>
+                </figure>
+                <div class="evidence-view evidence-view--digital" data-evidence-view="digital">
+                  <div class="field-map field-map--large" role="img" aria-label="Sample player movement and ball path on a calibrated football field map">
+                    <span class="field-map__half"></span>
+                    <span class="field-map__circle"></span>
+                    <span class="field-map__box field-map__box--left"></span>
+                    <span class="field-map__box field-map__box--right"></span>
+                    <span class="field-map__arc field-map__arc--left"></span>
+                    <span class="field-map__arc field-map__arc--right"></span>
+                    <svg class="field-map__svg" viewBox="0 0 200 150" aria-hidden="true">
+                      <path d="M19 122 C40 114 41 69 67 83 S103 121 127 91 148 40 180 25" />
+                      <path class="field-map__trace-secondary" d="M31 57 C56 41 72 51 91 43 S130 57 160 40" />
+                    </svg>
+                    <span class="field-map__heat field-map__heat--one"></span>
+                    <span class="field-map__heat field-map__heat--two"></span>
+                    <span class="field-map__player">07</span>
+                    <span class="field-map__player field-map__player--second">11</span>
+                    <span class="field-map__ball">●</span>
+                    <span class="field-map__measure">x / metres</span>
+                  </div>
+                  <div class="evidence-view__legend"><span><i class="legend-dot legend-dot--lime"></i> player 07</span><span><i class="legend-dot legend-dot--coral"></i> ball</span><span><i class="legend-line"></i> movement trace</span></div>
+                </div>
+              </div>
+              <div class="evidence-card__foot"><span data-evidence-label>digital field record</span><span>sample only / conditions matter</span></div>
+            </div>
+
+            <div class="evidence-copy" data-reveal>
+              <p class="eyebrow eyebrow--dark"><span class="eyebrow__dot"></span> Context × pattern</p>
+              <h3 data-evidence-title>The map makes your movement easier to question.</h3>
+              <p data-evidence-copy>
+                Pull back from the noise. See the spaces you kept returning to, the runs that changed shape, and the moments worth watching again.
+              </p>
+              <div class="evidence-notes">
+                <div><span>what stays</span><strong>the match around the metric</strong></div>
+                <div><span>what changes</span><strong>a question you can take back</strong></div>
+              </div>
+              <p class="evidence-footnote">Toggle the view. The physical trace and digital record are the same moment, translated.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section player-record" id="people">
+        <div class="shell">
+          <div class="section-marker"><span>03</span> The individual record</div>
+          <div class="section-heading">
+            <h2>Stats don’t change you.<br /><span>A better question might.</span></h2>
+            <p>
+              Every player arrives with a different reason for wanting to improve. Your record should start there — with the person, not the league table.
+            </p>
+          </div>
+
+          <div class="record-layout">
+            <article class="report-sheet" data-reveal>
+              <div class="report-sheet__head">
+                <span>Personal field report</span>
+                <span>Player 07 / Match 01</span>
+              </div>
+              <div class="report-sheet__goal">
+                <span>your goal, first</span>
+                <strong>I want to last longer</strong>
+                <small>one useful direction for the next match</small>
+              </div>
+              <div class="report-row">
+                <span class="report-row__label">You moved</span>
+                <div><strong>9.2 <em>km</em></strong><small>total distance / sample match</small></div>
+              </div>
+              <div class="report-row">
+                <span class="report-row__label">You repeated</span>
+                <div><strong>14 <em>bursts</em></strong><small>high-intensity runs / sample match</small></div>
+              </div>
+              <div class="report-row">
+                <span class="report-row__label">Carry forward</span>
+                <div><strong>One repeatable run</strong><small>the next target is a behaviour, not a ranking</small></div>
+              </div>
+              <div class="report-sheet__foot"><span>field / calibrated / player-first</span><span class="report-stamp">useful</span></div>
+            </article>
+
+            <aside class="person-note" data-reveal>
+              <div class="person-note__pin" aria-hidden="true">+</div>
+              <p class="eyebrow">The person inside the footage</p>
+              <h3>You are not a data point waiting to be sorted.</h3>
+              <p>
+                You are someone with a reason: last longer, be easier to find, trust the first idea, make the next pass. Our job is to help you see the evidence behind that goal — then leave you with room to make it yours.
+              </p>
+              <a class="text-link" href="#access">Choose your next move <span aria-hidden="true">↗</span></a>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <section class="closing" id="access">
+        <div class="shell">
+          <div class="closing__panel" data-reveal>
+            <div class="section-marker section-marker--dark"><span>04</span> Start your field report</div>
+            <h2>Bring the match.<br /><span>Leave with a trace.</span></h2>
+            <div class="closing__row">
+              <p>
+                We’re inviting early players and small-sided teams into the pilot. Bring the game you already play. We’ll help you see the work, keep the context, and choose what comes next.
+              </p>
+              <a class="button button--lime" href="mailto:hello@skillytics.pro?subject=Skillytics%20field%20report%20pilot">Get on the pilot list <span aria-hidden="true">↗</span></a>
+            </div>
+            <div class="closing__meta"><span>two fixed cameras</span><i></i><span>calibrated field</span><i></i><span>one personal next move</span></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="shell site-footer__inner">
+        <a class="brand brand--footer" href="../../" aria-label="Skillytics home">
+          <span class="brand__mark" aria-hidden="true"><i></i><b></b></span>
+          <span class="brand__word">Skillytics</span>
+          <span class="brand__sub">Field report / v2</span>
+        </a>
+        <span class="site-footer__note">Built for people who play.</span>
+        <a class="site-footer__version" href="../">Version shelf <span aria-hidden="true">↗</span></a>
+        <span class="site-footer__copyright">© <span data-current-year>2026</span></span>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -3,28 +3,28 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#04070b" />
+    <meta name="theme-color" content="#f4f0e8" />
     <meta
       name="description"
-      content="Skillytics turns sideline footage into living match data — heatmaps, sprints, passes and player stats for grassroots football. No wearables required."
+      content="Skillytics turns your small-sided football match into one useful next move — measured from two ordinary sideline cameras."
     />
-    <meta property="og:title" content="Skillytics — See the game you actually played" />
+    <meta property="og:title" content="Skillytics — Find your next move" />
     <meta
       property="og:description"
-      content="Two sideline cameras in. Pro-level match intelligence out. Heatmaps, distance, sprints and passes for grassroots football."
+      content="A player-first matchbook for people who want to understand their game and come back better next time."
     />
     <meta property="og:type" content="website" />
-    <title>Skillytics — See the game you actually played</title>
+    <title>Skillytics — Find your next move</title>
 
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M20 2.8 31.2 14 20 25.2 8.8 14Z' fill='%23c8ff4d'/%3E%3Cpath d='m20 14.8 11.2 11.2L20 37.2 8.8 26Z' fill='%234de8ff'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%2318152d'/%3E%3Cpath d='M20 4 32 16 20 28 8 16Z' fill='%23c9ff38'/%3E%3Cpath d='m20 14 12 12-12 12L8 26Z' fill='%23ff7358'/%3E%3C/svg%3E"
     />
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Manrope:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
     <script type="module" src="/src/main.js"></script>
@@ -32,602 +32,268 @@
 
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
-
-    <!-- Liquid glass refraction lenses (Chromium gets true refraction, others fall back to blur) -->
-    <svg class="svg-defs" aria-hidden="true" focusable="false">
-      <defs>
-        <filter id="liquid-lens" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
-          <feTurbulence type="fractalNoise" baseFrequency="0.012 0.02" numOctaves="2" seed="92" result="noise" />
-          <feGaussianBlur in="noise" stdDeviation="1.6" result="soft" />
-          <feDisplacementMap in="SourceGraphic" in2="soft" scale="46" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
-        <filter id="liquid-lens-strong" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
-          <feTurbulence type="fractalNoise" baseFrequency="0.008 0.014" numOctaves="2" seed="7" result="noise" />
-          <feGaussianBlur in="noise" stdDeviation="2" result="soft" />
-          <feDisplacementMap in="SourceGraphic" in2="soft" scale="72" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
-      </defs>
-    </svg>
-
-    <div class="scroll-progress" aria-hidden="true"><i></i></div>
-
-    <div class="atmosphere" aria-hidden="true">
-      <div class="atmosphere__base"></div>
-      <div class="atmosphere__layer" data-depth="-260"><div class="atmosphere__orb atmosphere__orb--lime"></div></div>
-      <div class="atmosphere__layer" data-depth="210"><div class="atmosphere__orb atmosphere__orb--cyan"></div></div>
-      <div class="atmosphere__layer" data-depth="-150"><div class="atmosphere__orb atmosphere__orb--violet"></div></div>
-      <svg class="atmosphere__pitch" viewBox="0 0 1050 680" preserveAspectRatio="xMidYMid slice">
-        <g fill="none" stroke="currentColor" stroke-width="2">
-          <rect x="25" y="25" width="1000" height="630" rx="6" />
-          <line x1="525" y1="25" x2="525" y2="655" />
-          <circle cx="525" cy="340" r="91.5" />
-          <rect x="25" y="139" width="165" height="403" />
-          <rect x="860" y="139" width="165" height="403" />
-        </g>
-      </svg>
-      <div class="atmosphere__noise"></div>
-      <div class="atmosphere__vignette"></div>
-    </div>
+    <div class="paper-noise" aria-hidden="true"></div>
 
     <header class="site-header" data-site-header>
-      <div class="shell">
-        <nav class="nav glass glass--lens" data-glass aria-label="Primary navigation">
-          <a class="brand" href="#top" aria-label="Skillytics home">
-            <svg class="brand__mark" viewBox="0 0 40 40" aria-hidden="true">
-              <path class="brand__mark-a" d="M20 2.8 31.2 14 20 25.2 8.8 14 20 2.8Z" />
-              <path class="brand__mark-b" d="m20 14.8 11.2 11.2L20 37.2 8.8 26 20 14.8Z" />
-            </svg>
-            <span>Skillytics</span>
-          </a>
+      <nav class="site-nav shell" aria-label="Primary navigation">
+        <a class="brand" href="#top" aria-label="Skillytics home">
+          <span class="brand__mark" aria-hidden="true"><i></i><b></b></span>
+          <span class="brand__word">Skillytics</span>
+          <span class="brand__sub">The matchbook</span>
+        </a>
 
-          <button
-            class="nav__toggle"
-            type="button"
-            aria-expanded="false"
-            aria-controls="primary-links"
-            aria-label="Open navigation"
-            data-menu-toggle
-          >
-            <span></span>
-            <span></span>
-          </button>
+        <button
+          class="nav-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="primary-links"
+          aria-label="Open navigation"
+          data-menu-toggle
+        >
+          <span>Menu</span>
+          <i aria-hidden="true"><b></b><b></b></i>
+        </button>
 
-          <div class="nav__links" id="primary-links" data-nav-links>
-            <a href="#how">How it works</a>
-            <a href="#demo">Live demo</a>
-            <a href="#stats">Your stats</a>
-            <a href="#proof">Real footage</a>
-            <a href="#faq">FAQ</a>
-          </div>
+        <div class="nav-links" id="primary-links" data-nav-links>
+          <a href="#goal">Choose a goal</a>
+          <a href="#story">The matchbook</a>
+          <a href="#people">For players</a>
+        </div>
 
-          <a class="button button--primary button--compact nav__cta" href="#access">
-            Get early access
-          </a>
-        </nav>
-      </div>
+        <a class="button button--small button--ink nav-cta" href="#access">Join the pilot <span aria-hidden="true">↗</span></a>
+      </nav>
     </header>
 
+    <div class="signal-strip" aria-hidden="true">
+      <div class="signal-strip__track">
+        <span>No wearables</span><i>✳</i><span>No public rankings</span><i>✳</i><span>One next move</span><i>✳</i><span>Built for people who play</span><i>✳</i>
+        <span>No wearables</span><i>✳</i><span>No public rankings</span><i>✳</i><span>One next move</span><i>✳</i><span>Built for people who play</span><i>✳</i>
+      </div>
+    </div>
+
     <main id="main-content">
-      <!-- ============================== HERO ============================== -->
       <section class="hero" id="top">
         <div class="shell hero__layout">
-          <div class="hero__copy">
-            <p class="eyebrow" data-reveal>
-              <span class="eyebrow__dot"></span>
-              Match intelligence for grassroots football
+          <div class="hero__copy" data-reveal>
+            <p class="eyebrow"><span class="eyebrow__dot"></span> The player-first match report <span>/</span> 2026 pilot</p>
+            <h1>Your last<br /><span>game is a clue.</span></h1>
+            <p class="hero__lede">
+              Skillytics turns two ordinary sideline cameras into a clearer way to improve. See where you were, what kept showing up, and the one thing worth trying next time.
             </p>
-
-            <h1 data-reveal>
-              See the game you
-              <span class="text-liquid">actually played.</span>
-            </h1>
-
-            <p class="hero__lede" data-reveal>
-              Skillytics turns two sideline cameras into living match data — heatmaps, distance,
-              sprints and passes, mapped onto a real pitch in metres. No wearables. No GPS vests.
-              Just your game, measured like the pros.
-            </p>
-
-            <div class="hero__actions" data-reveal>
-              <a class="button button--primary" href="#demo">
-                Watch it work
-                <span aria-hidden="true">↓</span>
-              </a>
-              <a class="button button--glass glass" data-glass href="#access">
-                Get early access
-                <span aria-hidden="true">↗</span>
-              </a>
+            <div class="hero__actions">
+              <a class="button button--ink" href="#goal">Choose my next move <span aria-hidden="true">↓</span></a>
+              <a class="text-link" href="#story">See a player story <span aria-hidden="true">↗</span></a>
             </div>
-
-            <div class="hero__trust" data-reveal aria-label="How simple it is">
-              <span>No wearables</span>
-              <span>Works with two phones</span>
-              <span>Stats within hours</span>
-            </div>
+            <p class="hero__note"><span>for the ones who</span> play after work, between plans, and because the game still matters.</p>
           </div>
 
           <div class="hero__stage" data-reveal>
-            <div class="console glass glass--lens" data-glass data-tilt>
-              <div class="console__head">
-                <div class="console__status">
-                  <span class="status-light"></span>
-                  <span>Territory live · real match data</span>
-                </div>
-                <span class="console__frame mono" data-frame-readout>TERRITORY 50–50 · 0:00</span>
-              </div>
-
-              <div class="console__viewport">
-                <canvas data-hero-pitch aria-label="Animated territory portrait: two team influence blankets and player motion computed from real tracked match footage"></canvas>
-              </div>
-
-              <div class="console__metrics" aria-label="Real 90-second clip metrics">
+            <div class="stage-spark stage-spark--one" aria-hidden="true">+07</div>
+            <div class="stage-spark stage-spark--two" aria-hidden="true">next</div>
+            <div class="passport-shadow" aria-hidden="true"></div>
+            <article class="passport" data-passport>
+              <div class="passport__topline"><span>Player passport</span><span>01 / 01</span></div>
+              <div class="passport__identity">
+                <div class="passport__number">07</div>
                 <div>
-                  <span>Distance leader</span>
-                  <strong><span data-count="107" data-decimals="0">0</span> m</strong>
-                </div>
-                <div>
-                  <span>Top speed</span>
-                  <strong><span data-count="26.4" data-decimals="1">0</span> km/h</strong>
-                </div>
-                <div>
-                  <span>Exact fusion</span>
-                  <strong><span data-count="84.6" data-decimals="1">0</span>%</strong>
+                  <span class="passport__tiny">THIS COULD BE</span>
+                  <h2>YOU</h2>
                 </div>
               </div>
-            </div>
-
-            <div class="chip chip--float chip--players glass" data-glass aria-hidden="true">
-              <span class="chip__icon chip__icon--cyan">ID</span>
-              <span class="chip__text"><strong>Every player tracked</strong>Identity through time</span>
-            </div>
-
-            <div class="chip chip--float chip--ball glass" data-glass aria-hidden="true">
-              <span class="chip__icon chip__icon--lime">●</span>
-              <span class="chip__text"><strong>Ball locked</strong>Both cameras agree</span>
-            </div>
+              <div class="passport__goal">
+                <span>Next move</span>
+                <strong data-passport-goal>Run with a reason.</strong>
+              </div>
+              <div class="passport__map" role="img" aria-label="Sample player movement map: a bright path crosses a small-sided football pitch">
+                <span class="pitch-mark pitch-mark--half"></span>
+                <span class="pitch-mark pitch-mark--circle"></span>
+                <span class="pitch-mark pitch-mark--box pitch-mark--box-left"></span>
+                <span class="pitch-mark pitch-mark--box pitch-mark--box-right"></span>
+                <span class="map-trail map-trail--one"></span>
+                <span class="map-trail map-trail--two"></span>
+                <span class="map-dot map-dot--cyan map-dot--one"></span>
+                <span class="map-dot map-dot--orange map-dot--two"></span>
+                <span class="map-player">07</span>
+                <span class="map-ball">●</span>
+              </div>
+              <div class="passport__metrics">
+                <div><span>distance</span><strong>9.2 <em>km</em></strong></div>
+                <div><span>top speed</span><strong>26.4 <em>km/h</em></strong></div>
+                <div><span>evidence</span><strong>real <em>run</em></strong></div>
+              </div>
+              <div class="passport__foot"><span>sample player story</span><span>measured from footage ↗</span></div>
+            </article>
+            <p class="stage-caption"><span>01</span> A matchbook for your next version.</p>
           </div>
         </div>
 
-        <div class="shell hero__footnote" data-reveal>
-          <span>Built for 5-, 6- and 7-a-side football.</span>
-          <a href="#how">How it works <span aria-hidden="true">↓</span></a>
+        <div class="shell hero__footer" aria-hidden="true">
+          <span>scroll to start with a goal</span>
+          <span class="hero__footer-line"></span>
+          <span>two cameras / one honest picture</span>
+          <span>01—04</span>
         </div>
       </section>
 
-      <!-- ============================ MARQUEE ============================ -->
-      <div class="marquee" aria-hidden="true">
-        <div class="marquee__track">
-          <span>Distance covered</span><i>✦</i><span>Top speed</span><i>✦</i><span>Heatmaps</span><i>✦</i
-          ><span>Sprint counts</span><i>✦</i><span>Pass maps</span><i>✦</i><span>Touches</span><i>✦</i
-          ><span>Team shape</span><i>✦</i><span>Ball tracking</span><i>✦</i>
-          <span>Distance covered</span><i>✦</i><span>Top speed</span><i>✦</i><span>Heatmaps</span><i>✦</i
-          ><span>Sprint counts</span><i>✦</i><span>Pass maps</span><i>✦</i><span>Touches</span><i>✦</i
-          ><span>Team shape</span><i>✦</i><span>Ball tracking</span><i>✦</i>
-        </div>
-      </div>
-
-      <!-- ========================== HOW IT WORKS ========================= -->
-      <section class="section" id="how">
+      <section class="section goal-lab" id="goal">
         <div class="shell">
-          <div class="section__heading section__heading--split">
-            <div>
-              <p class="eyebrow" data-reveal><span class="eyebrow__index">01</span> How it works</p>
-              <h2 data-reveal>From sideline to insight in three steps.</h2>
-            </div>
-            <p class="section__intro" data-reveal>
-              You bring the game and two cameras. We bring the computer vision. Nobody wears
-              anything, nobody installs anything on the pitch.
+          <div class="section-marker section-marker--light"><span>01</span> Make it yours</div>
+          <div class="goal-lab__heading">
+            <h2>What are you<br /><span>chasing next?</span></h2>
+            <p>
+              There is no single version of “better.” Pick the thing that has been on your mind. We’ll show you what the match can say about it.
             </p>
           </div>
 
-          <div class="steps">
-            <article class="step glass glass--lens" data-glass data-reveal>
-              <div class="step__top">
-                <span class="step__num mono">01</span>
-                <svg viewBox="0 0 48 48" aria-hidden="true">
-                  <rect x="6" y="12" width="25" height="24" rx="5" />
-                  <path d="m31 20 11-6v20l-11-6" />
-                  <circle cx="18.5" cy="24" r="5" />
-                </svg>
-              </div>
-              <h3>Film it</h3>
-              <p>
-                Two phones or cameras on the sideline. Press record, play your game. No sensors,
-                no bibs, no setup drama.
-              </p>
-              <span class="step__tag mono">2 fixed views</span>
-            </article>
+          <div class="goal-picker" data-goal-picker data-tone="energy">
+            <div class="goal-tabs" role="tablist" aria-label="Choose your next goal">
+              <button class="goal-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="goal-panel" data-goal-tab="energy">I want to last longer</button>
+              <button class="goal-tab" type="button" role="tab" aria-selected="false" aria-controls="goal-panel" data-goal-tab="involvement">I want to be found</button>
+              <button class="goal-tab" type="button" role="tab" aria-selected="false" aria-controls="goal-panel" data-goal-tab="bravery">I want to play braver</button>
+            </div>
 
-            <article class="step glass glass--lens" data-glass data-reveal>
-              <div class="step__top">
-                <span class="step__num mono">02</span>
-                <svg viewBox="0 0 48 48" aria-hidden="true">
-                  <path d="M7 10h34v28H7z" />
-                  <path d="M24 10v28M7 24h34" />
-                  <circle cx="24" cy="24" r="6" />
-                  <circle cx="15" cy="18" r="2" class="fill-lime" />
-                  <circle cx="33" cy="30" r="2" class="fill-cyan" />
-                </svg>
+            <div class="goal-card" id="goal-panel" role="tabpanel" aria-label="Selected player goal" tabindex="0">
+              <div class="goal-card__copy">
+                <div class="goal-card__label"><span class="goal-card__dot"></span><span data-goal-kicker>The engine</span><small>sample player story</small></div>
+                <h3 data-goal-title>Run with a reason.</h3>
+                <p data-goal-copy>
+                  Your effort is more than a distance number. See where your legs took you, where they faded, and choose one repeatable target for the next match.
+                </p>
+                <p class="goal-card__quote" data-goal-quote>“I’m not chasing a bigger number. I’m chasing a better repeat.”</p>
               </div>
-              <h3>We measure it</h3>
-              <p>
-                Our vision pipeline maps every player and the ball onto a calibrated pitch —
-                positions in metres, identities carried through the whole match.
-              </p>
-              <span class="step__tag mono">Coordinates in metres</span>
-            </article>
-
-            <article class="step glass glass--lens" data-glass data-reveal>
-              <div class="step__top">
-                <span class="step__num mono">03</span>
-                <svg viewBox="0 0 48 48" aria-hidden="true">
-                  <path d="M10 7h22l6 6v28H10z" />
-                  <path d="M31 7v8h7M16 32l6-7 5 4 6-9" />
-                  <circle cx="16" cy="32" r="2" class="fill-lime" />
-                </svg>
+              <div class="goal-card__numbers" data-goal-metrics>
+                <div class="goal-metric"><span>distance</span><strong>9.2 <em>km</em></strong><small>sample match</small></div>
+                <div class="goal-metric"><span>top speed</span><strong>26.4 <em>km/h</em></strong><small>best burst</small></div>
+                <div class="goal-metric"><span>bursts</span><strong>14</strong><small>high-intensity runs</small></div>
               </div>
-              <h3>You relive it</h3>
-              <p>
-                Open your match dashboard hours later: heatmaps, distance, sprints and passes.
-                Settle the “I ran the most” debate with actual data.
-              </p>
-              <span class="step__tag mono">Stats within hours</span>
-            </article>
+              <div class="goal-card__foot"><strong data-goal-action>Next move → Pick one repeatable run</strong><span data-goal-source>measured from two fixed views / no sensors</span></div>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- =========================== LIVE DEMO =========================== -->
-      <section class="section section--demo" id="demo">
+      <section class="section matchbook" id="story">
         <div class="shell">
-          <div class="section__heading section__heading--split">
-            <div>
-              <p class="eyebrow" data-reveal><span class="eyebrow__index">02</span> Live demo</p>
-              <h2 data-reveal>Your match, replayed as data.</h2>
-            </div>
-            <p class="section__intro" data-reveal>
-              A live replay rendered from stored tracking output — every dot is a player, measured
-              in metres on a calibrated pitch. Switch views like a broadcast analyst.
+          <div class="section-marker"><span>02</span> From game to goal</div>
+          <div class="matchbook__heading">
+            <h2>It starts with a match.<br /><span>It ends with a move.</span></h2>
+            <p>
+              We are not trying to turn your Tuesday night into a broadcast. We are trying to make the next one feel a little more intentional.
             </p>
           </div>
 
-          <div class="demo glass glass--lens" data-glass data-reveal>
-            <div class="demo__stage">
-              <div class="demo__toolbar">
-                <div class="demo__tabs" role="tablist" aria-label="Replay view modes">
-                  <button
-                    class="demo__tab is-active"
-                    id="demo-tab-live"
-                    type="button"
-                    role="tab"
-                    aria-selected="true"
-                    data-mode-button="live"
-                  >
-                    Live replay
-                  </button>
-                  <button
-                    class="demo__tab"
-                    id="demo-tab-trails"
-                    type="button"
-                    role="tab"
-                    aria-selected="false"
-                    data-mode-button="trails"
-                  >
-                    Trails
-                  </button>
-                  <button
-                    class="demo__tab"
-                    id="demo-tab-heat"
-                    type="button"
-                    role="tab"
-                    aria-selected="false"
-                    data-mode-button="heat"
-                  >
-                    Heatmap
-                  </button>
+          <div class="matchbook__grid">
+            <div class="beats" aria-label="How Skillytics turns a match into a personal next move">
+              <article class="beat beat--play">
+                <span class="beat__number">01</span>
+                <div><strong>Play</strong><p>Two fixed cameras. Your normal kit. No wearables, no setup theatre.</p></div>
+              </article>
+              <article class="beat beat--read">
+                <span class="beat__number">02</span>
+                <div><strong>Read</strong><p>We map movement and the ball onto the pitch, then pull out patterns worth looking at.</p></div>
+              </article>
+              <article class="beat beat--return">
+                <span class="beat__number">03</span>
+                <div><strong>Return</strong><p>You come back with one clear question — not a pile of numbers to admire once.</p></div>
+              </article>
+              <p class="beats__aside">The good stuff is not the score. It’s knowing what to try when the next game starts.</p>
+            </div>
+
+            <div class="story-window" data-replay-window>
+              <div class="story-window__topline"><span>Player 07 / sample match</span><button type="button" class="replay-toggle" data-replay-toggle aria-pressed="true"><i></i><span data-replay-label>Pause pattern</span></button></div>
+              <div class="story-window__body">
+                <div class="mini-pitch" role="img" aria-label="Animated sample movement map on a football pitch">
+                  <span class="mini-pitch__heat mini-pitch__heat--a"></span>
+                  <span class="mini-pitch__heat mini-pitch__heat--b"></span>
+                  <span class="mini-pitch__half"></span>
+                  <span class="mini-pitch__circle"></span>
+                  <span class="mini-pitch__box mini-pitch__box--left"></span>
+                  <span class="mini-pitch__box mini-pitch__box--right"></span>
+                  <span class="mini-pitch__trace"></span>
+                  <span class="mini-player mini-player--a">07</span>
+                  <span class="mini-player mini-player--b">11</span>
+                  <span class="mini-player mini-player--c">24</span>
+                  <span class="mini-ball">●</span>
                 </div>
-                <span class="mono demo__readout" data-demo-readout>FRAME 0000</span>
-              </div>
-
-              <div class="demo__viewport">
-                <canvas data-demo-pitch aria-label="Interactive replay of match tracking data with live, trails and heatmap views"></canvas>
-              </div>
-            </div>
-
-            <aside class="demo__side">
-              <div class="demo__leaders">
-                <div class="demo__leaders-head">
-                  <h3>Match leaders</h3>
-                  <span class="mono">DISTANCE</span>
+                <div class="story-window__note">
+                  <span class="window-label">The picture behind the number</span>
+                  <h3>Find the pattern you can actually use.</h3>
+                  <p>Every dot is a moment from a stored development run. Your report starts with what happened, then asks what you want to do with it.</p>
+                  <div class="evidence-thumb">
+                    <img src="/assets/media/global_overlay_0300.jpg" alt="Sample computer-vision output with player and ball tracking overlays on a real pitch" />
+                    <span>actual pipeline output / dev run</span>
+                  </div>
                 </div>
-                <ol class="leaders" data-leaders></ol>
               </div>
-
-              <dl class="demo__facts">
-                <div><dt>Passes</dt><dd><span data-count="74">0</span></dd></div>
-                <div><dt>Touches</dt><dd><span data-count="112">0</span></dd></div>
-                <div><dt>Players tracked</dt><dd><span data-count="22">0</span></dd></div>
-                <div><dt>Frames aligned</dt><dd><span data-count="2436">0</span></dd></div>
-              </dl>
-            </aside>
+              <div class="story-window__timeline"><span>00:00</span><div class="timeline"><i data-replay-progress></i></div><span data-replay-time>18:24</span></div>
+              <p class="story-window__foot"><span>no mockup</span><span>calibrated field view</span><span>sample only / conditions matter</span></p>
+            </div>
           </div>
-
-          <p class="section__note" data-reveal>
-            <span>Real data</span>
-            This replay is rendered from tracking output produced by our pipeline on a development
-            run — not a hand-made animation.
-          </p>
         </div>
       </section>
 
-      <!-- =========================== YOUR STATS ========================== -->
-      <section class="section" id="stats">
+      <section class="section people" id="people">
         <div class="shell">
-          <div class="section__heading">
-            <p class="eyebrow" data-reveal><span class="eyebrow__index">03</span> Your stats</p>
-            <h2 data-reveal>Pro-level numbers, for your Sunday game.</h2>
-            <p class="section__intro" data-reveal>
-              Everything is measured on a calibrated pitch, so your numbers mean something —
-              metres, not pixels.
-            </p>
+          <div class="section-marker"><span>03</span> The people bit</div>
+          <div class="people__heading">
+            <h2>You are not<br /><span>a leaderboard.</span></h2>
+            <p>Stats only matter when they give a real person something useful to do with them.</p>
           </div>
 
-          <div class="bento">
-            <article class="bento__card bento__card--wide glass glass--lens" data-glass data-reveal>
-              <div class="bento__head">
-                <div>
-                  <span class="bento__kicker">Heatmap</span>
-                  <h3>Where you really played.</h3>
-                </div>
-                <span class="bento__badge mono" data-workrate-badge>FIELD SPACE</span>
-              </div>
-              <p>
-                Your positional footprint across the whole match — built from every tracked frame,
-                not a guess.
-              </p>
-              <canvas class="bento__heat" data-workrate aria-label="Real player heatmap and sprint map from a tracked match clip"></canvas>
+          <div class="persona-grid">
+            <article class="persona persona--lime">
+              <div class="persona__top"><span>01 / the engine</span><i aria-hidden="true">↗</i></div>
+              <div class="persona__avatar persona__avatar--dark" aria-hidden="true">↯</div>
+              <h3>“I want my effort to add up.”</h3>
+              <p>For the one who leaves the pitch empty and still wonders if they were in the right places.</p>
+              <a href="#goal" data-goal-link="energy">Chase work rate <span aria-hidden="true">↗</span></a>
             </article>
-
-            <article class="bento__card glass glass--lens" data-glass data-reveal>
-              <span class="bento__kicker">Distance</span>
-              <div class="bento__big"><span data-count="9.2" data-decimals="1">0</span><em>km</em></div>
-              <p>Total distance, per player, every match.</p>
-              <svg class="bento__spark" viewBox="0 0 160 40" aria-hidden="true">
-                <path d="M2 34 22 26 42 30 62 18 82 22 102 10 122 16 142 6 158 10" fill="none" stroke="url(#spark-grad)" stroke-width="2.5" stroke-linecap="round" />
-                <defs>
-                  <linearGradient id="spark-grad" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0" stop-color="#4de8ff" />
-                    <stop offset="1" stop-color="#c8ff4d" />
-                  </linearGradient>
-                </defs>
-              </svg>
+            <article class="persona persona--coral">
+              <div class="persona__top"><span>02 / the connector</span><i aria-hidden="true">↗</i></div>
+              <div class="persona__avatar" aria-hidden="true">+</div>
+              <h3>“I want to be easier to find.”</h3>
+              <p>For the one who makes the pass before anyone notices the run that made it possible.</p>
+              <a href="#goal" data-goal-link="involvement">Find your spaces <span aria-hidden="true">↗</span></a>
             </article>
-
-            <article class="bento__card glass glass--lens" data-glass data-reveal>
-              <span class="bento__kicker">Top speed</span>
-              <div class="bento__big"><span data-count="28.4" data-decimals="1">0</span><em>km/h</em></div>
-              <p>Peak sprint speed, straight from your trajectory.</p>
-              <div class="bento__gauge" aria-hidden="true"><i></i></div>
-            </article>
-
-            <article class="bento__card glass glass--lens" data-glass data-reveal>
-              <span class="bento__kicker">Pass accuracy</span>
-              <div class="bento__big"><span data-count="91.7" data-decimals="1">0</span><em>%</em></div>
-              <p>Completed passes, turnovers and who found who.</p>
-              <div class="bento__dots" aria-hidden="true">
-                <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="is-miss"></i><i></i><i class="is-miss"></i>
-              </div>
-            </article>
-
-            <article class="bento__card glass glass--lens" data-glass data-reveal>
-              <span class="bento__kicker">Sprints</span>
-              <div class="bento__big"><span data-count="14">0</span><em>bursts</em></div>
-              <p>Every burst above your sprint threshold, counted.</p>
-              <div class="bento__bars" aria-hidden="true">
-                <i style="--h: 40%"></i><i style="--h: 65%"></i><i style="--h: 30%"></i><i style="--h: 85%"></i>
-                <i style="--h: 55%"></i><i style="--h: 100%"></i><i style="--h: 45%"></i><i style="--h: 70%"></i>
-              </div>
+            <article class="persona persona--violet">
+              <div class="persona__top"><span>03 / the late arrival</span><i aria-hidden="true">↗</i></div>
+              <div class="persona__avatar" aria-hidden="true">!</div>
+              <h3>“I want to trust the first idea.”</h3>
+              <p>For the one who sees the opening, waits one beat, then spends the rest of the game thinking about it.</p>
+              <a href="#goal" data-goal-link="bravery">Play with intent <span aria-hidden="true">↗</span></a>
             </article>
           </div>
+
+          <div class="people__callout"><span>Our goal</span><p>Help you replace “I think I…” with <strong>“next game, I will…”</strong></p></div>
         </div>
       </section>
 
-      <!-- ========================== REAL FOOTAGE ========================= -->
-      <section class="section section--proof" id="proof">
+      <section class="closing" id="access">
         <div class="shell">
-          <div class="section__heading section__heading--split">
-            <div>
-              <p class="eyebrow" data-reveal><span class="eyebrow__index">04</span> Real footage</p>
-              <h2 data-reveal>Real pitches. Real outputs. No mockups.</h2>
+          <div class="closing__panel">
+            <div class="section-marker section-marker--light"><span>04</span> Start your matchbook</div>
+            <h2>Film one match.<br /><span>Find one next move.</span></h2>
+            <div class="closing__row">
+              <p>We’re inviting early players and small-sided teams into the pilot. Bring the game you already play. We’ll help you see it with a little more clarity.</p>
+              <a class="button button--lime" href="mailto:hello@skillytics.pro?subject=Skillytics%20pilot%20list">Get on the pilot list <span aria-hidden="true">↗</span></a>
             </div>
-            <p class="section__intro" data-reveal>
-              Everything below comes straight out of the pipeline from a stored development run —
-              the same overlays we use to judge our own quality.
-            </p>
-          </div>
-
-          <div class="proof glass glass--lens" data-glass data-reveal>
-            <div class="proof__toolbar">
-              <div class="proof__status">
-                <span class="status-light"></span>
-                <span>Pipeline output / dev run</span>
-              </div>
-              <div class="proof__tabs" role="tablist" aria-label="Output views">
-                <button
-                  class="proof__tab is-active"
-                  id="proof-tab-map"
-                  type="button"
-                  role="tab"
-                  aria-selected="true"
-                  aria-controls="proof-map"
-                  data-proof-button="map"
-                >
-                  Field map
-                </button>
-                <button
-                  class="proof__tab"
-                  id="proof-tab-camera"
-                  type="button"
-                  role="tab"
-                  aria-selected="false"
-                  aria-controls="proof-camera"
-                  data-proof-button="camera"
-                >
-                  Camera view
-                </button>
-              </div>
-            </div>
-
-            <div class="proof__viewport">
-              <figure
-                class="proof__panel is-active"
-                id="proof-map"
-                role="tabpanel"
-                aria-labelledby="proof-tab-map"
-                data-proof-panel="map"
-              >
-                <video
-                  src="/assets/media/field_map_overlay.mp4"
-                  poster="/assets/media/field_map_overlay_0300.jpg"
-                  autoplay
-                  muted
-                  loop
-                  playsinline
-                  aria-label="Calibrated top-down field map with live player trajectories from the pipeline"
-                ></video>
-              </figure>
-              <figure
-                class="proof__panel"
-                id="proof-camera"
-                role="tabpanel"
-                aria-labelledby="proof-tab-camera"
-                data-proof-panel="camera"
-                hidden
-              >
-                <img
-                  src="/assets/media/global_overlay_0300.jpg"
-                  alt="Two synchronized sideline camera views with player and ball tracking overlays"
-                />
-              </figure>
-            </div>
-
-            <p class="proof__nerds mono">
-              FOR THE NERDS — CAL RMSE L 0.23 m · R 0.17 m — MEDIAN CROSS-CAM AGREEMENT 0.18 m —
-              EXACT FUSION 84.6% — 2,436 ALIGNED FRAMES · STORED DEV RUN
-            </p>
-          </div>
-
-          <p class="section__note" data-reveal>
-            <span>Honest by design</span>
-            These figures describe one stored run, not guaranteed performance on every pitch.
-            Camera placement, lighting and occlusion all matter — every pilot ships with visible
-            overlays and error metrics so you can judge the output yourself.
-          </p>
-        </div>
-      </section>
-
-      <!-- ============================== CTA ============================== -->
-      <section class="section section--access" id="access">
-        <div class="shell">
-          <div class="cta glass glass--lens" data-glass data-reveal>
-            <div class="cta__orb" aria-hidden="true"></div>
-            <div class="cta__copy">
-              <p class="eyebrow"><span class="eyebrow__dot"></span> Early access</p>
-              <h2>Be first on the pitch.</h2>
-              <p>
-                We’re onboarding early pilot teams now. If you can point two cameras at your game,
-                we’ll turn it into match intelligence — and you’ll help shape what grassroots
-                analytics becomes.
-              </p>
-            </div>
-            <div class="cta__action">
-              <a class="button button--primary button--big" href="mailto:hello@skillytics.pro?subject=Skillytics%20early%20access">
-                Get early access
-                <span aria-hidden="true">↗</span>
-              </a>
-              <small>
-                Or email <a href="mailto:hello@skillytics.pro">hello@skillytics.pro</a>
-              </small>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ============================== FAQ ============================== -->
-      <section class="section section--faq" id="faq">
-        <div class="shell faq__grid">
-          <div>
-            <p class="eyebrow" data-reveal>Questions / Answers</p>
-            <h2 data-reveal>The practical details.</h2>
-          </div>
-          <div class="faq__list" data-faq>
-            <details class="faq__item glass" data-glass data-reveal open>
-              <summary>What do I need to record a match?<span aria-hidden="true">+</span></summary>
-              <p>
-                Two fixed cameras on the sideline — phones on tripods work. Stable views covering
-                the pitch, press record, play your game.
-              </p>
-            </details>
-            <details class="faq__item glass" data-glass data-reveal>
-              <summary>Do players have to wear anything?<span aria-hidden="true">+</span></summary>
-              <p>
-                No. No GPS vests, no sensors, no smartwatches. Everything is measured from the
-                footage alone.
-              </p>
-            </details>
-            <details class="faq__item glass" data-glass data-reveal>
-              <summary>When do I get my stats?<span aria-hidden="true">+</span></summary>
-              <p>
-                Skillytics processes footage after the match. Your dashboard is ready within hours
-                of the final whistle — not weeks.
-              </p>
-            </details>
-            <details class="faq__item glass" data-glass data-reveal>
-              <summary>Is it ready for every pitch?<span aria-hidden="true">+</span></summary>
-              <p>
-                Not yet — we’re in pilot stage. Camera placement, lighting and occlusion all affect
-                quality, which is why every pilot ships with visible overlays and error metrics so
-                you can judge the output yourself.
-              </p>
-            </details>
-            <details class="faq__item glass" data-glass data-reveal>
-              <summary>What does it cost?<span aria-hidden="true">+</span></summary>
-              <p>
-                Early pilots are priced case by case while we harden the product. Email
-                <a href="mailto:hello@skillytics.pro">hello@skillytics.pro</a> and tell us about
-                your game.
-              </p>
-            </details>
+            <p class="closing__note">Two cameras / no sensors / player-first by design</p>
+            <span class="closing__scribble" aria-hidden="true">see you after the final whistle</span>
           </div>
         </div>
       </section>
     </main>
 
     <footer class="site-footer">
-      <div class="shell footer__grid">
-        <a class="brand" href="#top" aria-label="Skillytics home">
-          <svg class="brand__mark" viewBox="0 0 40 40" aria-hidden="true">
-            <path class="brand__mark-a" d="M20 2.8 31.2 14 20 25.2 8.8 14 20 2.8Z" />
-            <path class="brand__mark-b" d="m20 14.8 11.2 11.2L20 37.2 8.8 26 20 14.8Z" />
-          </svg>
-          <span>Skillytics</span>
+      <div class="shell site-footer__grid">
+        <a class="brand brand--footer" href="#top" aria-label="Skillytics home">
+          <span class="brand__mark" aria-hidden="true"><i></i><b></b></span>
+          <span class="brand__word">Skillytics</span>
+          <span class="brand__sub">The matchbook</span>
         </a>
-
-        <p>Computer-vision match intelligence for grassroots small-sided football.</p>
-
-        <div class="footer__links">
-          <a href="#how">How it works</a>
-          <a href="#demo">Live demo</a>
-          <a href="#stats">Your stats</a>
-          <a href="#proof">Real footage</a>
-          <a href="#faq">FAQ</a>
-          <a href="mailto:hello@skillytics.pro">Contact</a>
-        </div>
-
-        <div class="footer__meta mono">
-          <span>© <span data-current-year>2026</span> Skillytics · Built in the open</span>
-          <a href="#top">Back to top ↑</a>
-        </div>
+        <p>Computer-vision match intelligence for people who play small-sided football.</p>
+        <div class="site-footer__links"><a href="#goal">Choose a goal</a><a href="#story">The matchbook</a><a href="mailto:hello@skillytics.pro">Contact</a></div>
+        <div class="site-footer__meta"><span>© <span data-current-year>2026</span> Skillytics</span><a href="#top">Back to top ↑</a></div>
       </div>
     </footer>
   </body>

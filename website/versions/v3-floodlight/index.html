@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#050605" />
+    <meta
+      name="description"
+      content="Skillytics helps footballers see the player they are becoming. Your game, made visible."
+    />
+    <meta property="og:title" content="Skillytics — See the player you're becoming" />
+    <meta
+      property="og:description"
+      content="Every match leaves clues. Skillytics helps you see them."
+    />
+    <meta property="og:type" content="website" />
+    <title>Skillytics — See the player you're becoming</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" src="/src/main.js"></script>
+    <script src="https://mcp.figma.com/mcp/html-to-design/capture.js" async></script>
+  </head>
+
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+
+    <svg class="svg-defs" aria-hidden="true" focusable="false">
+      <defs>
+        <filter id="liquid-lens" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.012 0.02" numOctaves="2" seed="92" result="noise" />
+          <feGaussianBlur in="noise" stdDeviation="1.6" result="soft" />
+          <feDisplacementMap in="SourceGraphic" in2="soft" scale="36" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </defs>
+    </svg>
+
+    <div class="scroll-progress" aria-hidden="true"><i></i></div>
+    <div class="pointer-glow" aria-hidden="true"></div>
+    <div class="site-grain" aria-hidden="true"></div>
+
+    <header class="site-header" data-site-header>
+      <div class="shell">
+        <nav class="nav glass" data-glass aria-label="Primary navigation">
+          <a class="brand" href="#top" aria-label="Skillytics home">
+            <svg class="brand__mark" viewBox="0 0 40 40" aria-hidden="true">
+              <path class="brand__mark-a" d="M20 2.8 31.2 14 20 25.2 8.8 14 20 2.8Z" />
+              <path class="brand__mark-b" d="m20 14.8 11.2 11.2L20 37.2 8.8 26 20 14.8Z" />
+            </svg>
+            <span>Skillytics</span>
+          </a>
+
+          <button
+            class="nav__toggle"
+            type="button"
+            aria-expanded="false"
+            aria-controls="primary-links"
+            aria-label="Open navigation"
+            data-menu-toggle
+          >
+            <span></span>
+            <span></span>
+          </button>
+
+          <div class="nav__links" id="primary-links" data-nav-links>
+            <a href="#belief">The idea</a>
+            <a href="#see">See your game</a>
+            <a href="#story">The long game</a>
+          </div>
+
+          <a class="button button--nav button--magnetic" href="#start">
+            Start playing <span aria-hidden="true">↗</span>
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <!-- ============================= OPENING ============================ -->
+      <section class="hero-story" id="top" data-hero-story>
+        <div class="hero-story__backdrop" aria-hidden="true">
+          <div class="hero-story__lights hero-story__lights--left"></div>
+          <div class="hero-story__lights hero-story__lights--right"></div>
+          <div class="hero-story__haze"></div>
+          <canvas class="hero-story__pitch" data-hero-pitch></canvas>
+          <div class="hero-story__scanline"></div>
+        </div>
+
+        <div class="hero-story__sticky shell">
+          <p class="hero-story__context mono" data-reveal>
+            <span class="eyebrow__dot"></span>
+            A different way to see the game
+          </p>
+
+          <div class="hero-story__thoughts" aria-live="off">
+            <p class="hero-story__thought hero-story__thought--one" data-thought data-start="-0.08" data-end="0.2">
+              You still<br />think about it.
+            </p>
+            <p class="hero-story__thought hero-story__thought--two" data-thought data-start="0.19" data-end="0.42" aria-hidden="true">
+              How good<br />could I have been?
+            </p>
+            <p class="hero-story__thought hero-story__thought--three" data-thought data-start="0.41" data-end="0.66" aria-hidden="true">
+              Maybe that’s<br />the wrong question.
+            </p>
+            <p class="hero-story__thought hero-story__thought--four" data-thought data-start="0.64" data-end="0.93" aria-hidden="true">
+              How good can<br /><em>you still become?</em>
+            </p>
+          </div>
+
+          <div class="hero-story__footer" data-reveal>
+            <span>Scroll to begin</span>
+            <span class="hero-story__scroll-line"></span>
+            <span data-story-readout>01 / 04</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== BELIEF ============================ -->
+      <section class="statement-section shell" id="belief">
+        <div class="section-marker mono" data-reveal>01 / THE DREAM</div>
+        <div class="statement-section__grid">
+          <div class="statement-section__main">
+            <h1 class="display display--statement" data-reveal>
+              Some dreams<br />
+              <em>never really leave.</em>
+            </h1>
+            <p class="body-copy body-copy--large" data-reveal>
+              You grow up. Life gets busier. Football moves from academy pitches to weekend games
+              under floodlights.
+            </p>
+          </div>
+          <div class="statement-section__aside" data-reveal>
+            <span class="statement-section__line"></span>
+            <p>
+              But somewhere inside, the question stays with you.<br />
+              <strong>How good could I actually become?</strong>
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================ INVISIBLE =========================== -->
+      <section class="verse-section shell" aria-labelledby="verse-title">
+        <div class="section-marker mono" data-reveal>02 / THE INVISIBLE PLAYER</div>
+        <div class="verse-section__inner">
+          <div class="verse-section__intro" data-reveal>
+            <p class="mono">You know the feeling.</p>
+            <h2 id="verse-title">You play.<br />You compete.</h2>
+          </div>
+          <div class="verse-section__words" data-reveal>
+            <p>You remember the goals.</p>
+            <p>You argue about the misses.</p>
+            <p class="verse-section__quiet">But you’ve never really<br />seen your game.</p>
+            <p class="verse-section__until">Until now.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== VISION ============================ -->
+      <section class="vision-section shell" id="see" aria-labelledby="vision-title">
+        <div class="vision-section__heading">
+          <div>
+            <div class="section-marker mono" data-reveal>03 / SEE YOURSELF DIFFERENTLY</div>
+            <h2 class="display display--vision" id="vision-title" data-reveal>
+              Watch your game<br /><em>become visible.</em>
+            </h2>
+          </div>
+          <p class="body-copy" data-reveal>
+            The runs nobody noticed. The spaces you created. The areas you owned. The moments you
+            changed the game.
+          </p>
+        </div>
+
+        <div class="vision-stage glass glass--lens" data-glass data-tilt data-reveal>
+          <div class="vision-stage__head">
+            <div>
+              <span class="status-light"></span>
+              <span>ONE MATCH · MADE VISIBLE</span>
+            </div>
+            <span class="mono" data-match-readout>FRAME 0000</span>
+          </div>
+          <div class="vision-stage__canvas-wrap">
+            <canvas
+              data-match-pitch
+              aria-label="Replay of tracked player movement across a football pitch"
+            ></canvas>
+            <div class="vision-stage__annotation vision-stage__annotation--top">
+              <span class="annotation-line"></span>
+              <span class="mono">THE SPACE YOU MADE</span>
+            </div>
+            <div class="vision-stage__annotation vision-stage__annotation--bottom">
+              <span class="mono">YOUR GAME LEAVES CLUES</span>
+              <span class="annotation-line"></span>
+            </div>
+          </div>
+          <div class="vision-stage__foot">
+            <span>MOTION REPLAY</span>
+            <span class="vision-stage__legend"><i class="legend-dot legend-dot--lime"></i> your side <i class="legend-dot legend-dot--cyan"></i> the game</span>
+            <span class="mono">MATCH TIMELINE</span>
+          </div>
+        </div>
+
+        <div class="vision-section__closing" data-reveal>
+          <p class="display display--small">Not to judge the player you were.</p>
+          <p class="display display--small"><em>To build the player you could become.</em></p>
+        </div>
+      </section>
+
+      <!-- ============================ PROGRESSION ========================= -->
+      <section class="progression-section shell" id="story" aria-labelledby="story-title">
+        <div class="section-marker mono" data-reveal>04 / THE LONG GAME</div>
+        <div class="progression-section__heading">
+          <h2 class="display display--progression" id="story-title" data-reveal>
+            One match is a memory.<br />
+            <em>Twenty matches become a story.</em>
+          </h2>
+          <p class="body-copy" data-reveal>
+            Your game changes slowly. A run becomes sharper. A weakness becomes instinct. You may
+            not notice it happening. Skillytics does.
+          </p>
+        </div>
+
+        <div class="matchline" data-reveal>
+          <div class="matchline__rail"><i></i></div>
+          <article class="matchline__moment matchline__moment--start">
+            <span class="matchline__number mono">01</span>
+            <div>
+              <span class="mono">FIRST NIGHT · MAY 14</span>
+              <h3>A starting point.</h3>
+              <p>You only know what you remember.</p>
+            </div>
+          </article>
+          <article class="matchline__moment matchline__moment--middle">
+            <span class="matchline__number mono">08</span>
+            <div>
+              <span class="mono">EIGHT MATCHES IN</span>
+              <h3>The pattern appears.</h3>
+              <p>The spaces you find start to feel like yours.</p>
+            </div>
+          </article>
+          <article class="matchline__moment matchline__moment--end">
+            <span class="matchline__number mono">20</span>
+            <div>
+              <span class="mono">A SEASON OF YOU</span>
+              <h3>A signature takes shape.</h3>
+              <p>Your football story starts talking back.</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ============================== IDENTITY ========================== -->
+      <section class="identity-section shell" aria-labelledby="identity-title">
+        <div class="identity-section__copy">
+          <div class="section-marker mono" data-reveal>05 / PLAYER IDENTITY</div>
+          <h2 class="display display--identity" id="identity-title" data-reveal>
+            Your game<br /><em>has a signature.</em>
+          </h2>
+          <p class="body-copy" data-reveal>
+            No two players move the same way. Think the same way. Find space the same way. Over
+            time, Skillytics helps reveal yours.
+          </p>
+        </div>
+
+        <div class="passport glass glass--lens" data-glass data-reveal>
+          <div class="passport__top">
+            <span class="mono">PLAYER / 07</span>
+            <span class="mono">SKILLYTICS / 2026</span>
+          </div>
+          <div class="passport__visual" aria-hidden="true">
+            <div class="passport__orbit passport__orbit--one"></div>
+            <div class="passport__orbit passport__orbit--two"></div>
+            <div class="passport__pulse"></div>
+            <span class="passport__ghost">07</span>
+            <svg viewBox="0 0 360 220" preserveAspectRatio="none">
+              <path d="M-8 178 C62 116 82 193 134 126 S214 49 255 128 306 190 368 77" />
+              <path d="M-8 145 C47 201 90 87 145 139 S219 178 257 101 319 76 368 142" />
+              <path d="M-8 102 C54 66 83 143 133 87 S207 105 252 72 315 128 368 55" />
+            </svg>
+          </div>
+          <div class="passport__identity">
+            <strong>THE SPACE FINDER</strong>
+            <span>Midfield · right foot · always moving</span>
+          </div>
+          <div class="passport__stats">
+            <div><span>Matches</span><strong data-count="20">0</strong></div>
+            <div><span>Distance</span><strong><span data-count="184">0</span><small>km</small></strong></div>
+            <div><span>Signature</span><strong>01</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================== REAL GAME ========================= -->
+      <section class="real-section shell" aria-labelledby="real-title">
+        <div class="real-section__media" data-reveal>
+          <img
+            src="/assets/media/global_overlay_0300.jpg"
+            alt="Tracked players and movement traces over a real football pitch"
+            loading="lazy"
+          />
+          <div class="real-section__media-wash"></div>
+          <span class="real-section__media-label mono">REAL PITCH · REAL OUTPUT</span>
+        </div>
+        <div class="real-section__copy">
+          <div class="section-marker mono" data-reveal>06 / THE EVIDENCE</div>
+          <h2 class="display display--real" id="real-title" data-reveal>
+            Every match<br /><em>leaves clues.</em>
+          </h2>
+          <p class="body-copy" data-reveal>
+            The goal nobody recorded properly. The run that opened the game. The moment you keep
+            replaying on the walk home.
+          </p>
+          <p class="real-section__aside body-copy" data-reveal>
+            Skillytics gives you another way to see yourself.
+          </p>
+        </div>
+      </section>
+
+      <!-- =============================== CTA ============================== -->
+      <section class="finale" id="start" aria-labelledby="finale-title">
+        <div class="finale__pitch" aria-hidden="true">
+          <span class="finale__line finale__line--box"></span>
+          <span class="finale__line finale__line--half"></span>
+          <span class="finale__circle"></span>
+          <span class="finale__player"></span>
+          <span class="finale__ball"></span>
+        </div>
+        <div class="finale__lights" aria-hidden="true"></div>
+        <div class="finale__content shell">
+          <p class="section-marker mono" data-reveal>THE NEXT MATCH IS YOURS</p>
+          <h2 class="display display--finale" id="finale-title" data-reveal>
+            Your best football<br /><em>may still be ahead of you.</em>
+          </h2>
+          <p class="finale__come" data-reveal>Come find out.</p>
+          <a class="button button--primary button--large button--magnetic" href="mailto:hello@skillytics.com" data-reveal>
+            Start your Skillytics journey <span aria-hidden="true">↗</span>
+          </a>
+          <p class="finale__note mono" data-reveal>Your game. Your story. Your next match.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer shell">
+      <a class="brand" href="#top" aria-label="Skillytics home">
+        <svg class="brand__mark" viewBox="0 0 40 40" aria-hidden="true">
+          <path class="brand__mark-a" d="M20 2.8 31.2 14 20 25.2 8.8 14 20 2.8Z" />
+          <path class="brand__mark-b" d="m20 14.8 11.2 11.2L20 37.2 8.8 26 20 14.8Z" />
+        </svg>
+        <span>Skillytics</span>
+      </a>
+      <p>Built for people who never stopped loving the game.</p>
+      <div class="site-footer__links">
+        <a href="mailto:hello@skillytics.com">Contact</a>
+        <span>© <span data-current-year>2026</span> Skillytics</span>
+      </div>
+    </footer>
+  </body>
+</html>

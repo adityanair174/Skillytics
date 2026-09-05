@@ -1,0 +1,1310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Skillytics — Your Game. Quantified.</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:ital,wght@0,300;0,400;0,500;0,600;1,300&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    /* ── Variables ─────────────────────────────── */
+    :root {
+      --bg:       #080808;
+      --surface:  #111111;
+      --border:   #1c1c1c;
+      --border-hi:#2e2e2e;
+      --white:    #ffffff;
+      --g100:     #e4e4e4;
+      --g300:     #a0a0a0;
+      --g500:     #555555;
+      --g700:     #2a2a2a;
+      --display:  'Bebas Neue', sans-serif;
+      --body:     'Inter', sans-serif;
+      --mono:     'Space Mono', monospace;
+      --expo:     cubic-bezier(0.16, 1, 0.3, 1);
+      --smooth:   cubic-bezier(0.65, 0, 0.35, 1);
+    }
+
+    /* ── Reset ──────────────────────────────────── */
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+    html { cursor:none; scroll-behavior:smooth; }
+    body {
+      background: var(--bg);
+      color: var(--white);
+      font-family: var(--body);
+      font-weight: 400;
+      line-height: 1.6;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color:inherit; text-decoration:none; }
+    img, svg { display:block; }
+
+    /* ── Grain overlay ───────────────────────────── */
+    body::before {
+      content:'';
+      position:fixed; inset:0;
+      z-index:9998;
+      pointer-events:none;
+      opacity:0.04;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)'/%3E%3C/svg%3E");
+      background-size: 200px;
+      animation: grainShift 8s steps(1) infinite;
+    }
+    @keyframes grainShift {
+      0%   { background-position: 0 0; }
+      10%  { background-position: -15% -10%; }
+      20%  { background-position: 10% 5%; }
+      30%  { background-position: -5% 15%; }
+      40%  { background-position: 20% -5%; }
+      50%  { background-position: -10% 10%; }
+      60%  { background-position: 5% -15%; }
+      70%  { background-position: -20% 5%; }
+      80%  { background-position: 15% 10%; }
+      90%  { background-position: -5% -20%; }
+      100% { background-position: 0 0; }
+    }
+
+    /* ── Custom Cursor ───────────────────────────── */
+    #c-dot, #c-ring {
+      position:fixed; pointer-events:none; z-index:9999;
+      transform:translate(-50%,-50%);
+      border-radius:50%;
+    }
+    #c-dot {
+      width:5px; height:5px;
+      background:var(--white);
+      transition: opacity 0.3s, transform 0.2s;
+    }
+    #c-ring {
+      width:38px; height:38px;
+      border:1px solid rgba(255,255,255,0.35);
+      transition:
+        width 0.4s var(--expo),
+        height 0.4s var(--expo),
+        border-color 0.3s,
+        background 0.3s,
+        opacity 0.3s;
+    }
+    #c-ring.hovered {
+      width:60px; height:60px;
+      border-color:rgba(255,255,255,0.8);
+      background:rgba(255,255,255,0.06);
+    }
+    #c-ring.clicked {
+      width:30px; height:30px;
+      background:rgba(255,255,255,0.15);
+    }
+
+    /* ── Navigation ──────────────────────────────── */
+    #nav {
+      position:fixed; top:0; left:0; right:0; z-index:100;
+      padding:28px 56px;
+      display:flex; align-items:center; justify-content:space-between;
+      transition:transform 0.5s var(--expo), opacity 0.5s;
+    }
+    #nav::before {
+      content:'';
+      position:absolute; inset:0;
+      background:linear-gradient(to bottom, rgba(8,8,8,0.9), transparent);
+      pointer-events:none;
+    }
+    #nav.hidden { transform:translateY(-110%); opacity:0; }
+
+    .nav-logo {
+      font-family:var(--display);
+      font-size:20px;
+      letter-spacing:0.1em;
+      color:var(--white);
+      position:relative;
+    }
+    .nav-links {
+      display:flex; gap:44px; list-style:none; position:relative;
+    }
+    .nav-links a {
+      font-size:12px; font-weight:500;
+      letter-spacing:0.1em; text-transform:uppercase;
+      color:var(--g500);
+      transition:color 0.25s;
+      position:relative;
+    }
+    .nav-links a::after {
+      content:''; position:absolute; bottom:-2px; left:0; right:0;
+      height:1px; background:var(--white);
+      transform:scaleX(0); transform-origin:right;
+      transition:transform 0.3s var(--smooth);
+    }
+    .nav-links a:hover { color:var(--white); }
+    .nav-links a:hover::after { transform:scaleX(1); transform-origin:left; }
+
+    .nav-cta {
+      position:relative;
+      font-size:12px; font-weight:600;
+      letter-spacing:0.1em; text-transform:uppercase;
+      color:var(--bg);
+      background:var(--white);
+      padding:11px 26px;
+      border-radius:100px;
+      transition:opacity 0.2s, transform 0.2s;
+    }
+    .nav-cta:hover { opacity:0.88; transform:scale(0.97); }
+
+    /* ── Hero ────────────────────────────────────── */
+    #hero {
+      position:relative;
+      height:100vh; min-height:720px;
+      display:flex; flex-direction:column;
+      align-items:center; justify-content:center;
+      overflow:hidden;
+    }
+
+    /* Pitch SVG */
+    .pitch-wrap {
+      position:absolute; inset:0;
+      display:flex; align-items:center; justify-content:center;
+      opacity:0.065;
+      pointer-events:none;
+    }
+    .pitch-wrap svg { width:88%; max-width:960px; }
+    .pline {
+      stroke:#fff; stroke-width:1.5; fill:none;
+      stroke-dasharray:3000; stroke-dashoffset:3000;
+      animation:draw 1.8s var(--expo) forwards;
+    }
+    .pline.d0  { animation-delay:0s;    stroke-dasharray:600;  stroke-dashoffset:600; }
+    .pline.d1  { animation-delay:0.12s; stroke-dasharray:400;  stroke-dashoffset:400; }
+    .pline.d2  { animation-delay:0.24s; stroke-dasharray:530;  stroke-dashoffset:530; }
+    .pline.d3  { animation-delay:0.36s; }
+    .pline.d4  { animation-delay:0.48s; stroke-dasharray:400;  stroke-dashoffset:400; }
+    .pline.d5  { animation-delay:0.6s;  stroke-dasharray:250;  stroke-dashoffset:250; }
+    .pline.d6  { animation-delay:0.72s; stroke-dasharray:250;  stroke-dashoffset:250; }
+    .pline.d7  { animation-delay:0.84s; stroke-dasharray:160;  stroke-dashoffset:160; }
+    .pline.d8  { animation-delay:0.96s; stroke-dasharray:160;  stroke-dashoffset:160; }
+    .pline.d9  { animation-delay:1.08s; stroke-dasharray:80;   stroke-dashoffset:80; }
+    .pline.d10 { animation-delay:1.2s;  stroke-dasharray:80;   stroke-dashoffset:80; }
+    .pline.d11 { animation-delay:1.32s; stroke-dasharray:80;   stroke-dashoffset:80; }
+    .pline.d12 { animation-delay:1.44s; stroke-dasharray:80;   stroke-dashoffset:80; }
+    @keyframes draw { to { stroke-dashoffset:0; } }
+
+    /* Radial vignette */
+    .hero-vignette {
+      position:absolute; inset:0; pointer-events:none;
+      background:
+        radial-gradient(ellipse 60% 50% at 50% 50%, transparent 30%, var(--bg) 100%),
+        radial-gradient(ellipse 100% 40% at 50% 100%, var(--bg) 0%, transparent 60%),
+        radial-gradient(ellipse 100% 40% at 50% 0%, var(--bg) 0%, transparent 60%);
+    }
+
+    /* Hero content */
+    .hero-inner {
+      position:relative; z-index:2;
+      text-align:center;
+      padding:0 24px;
+    }
+
+    .hero-badge {
+      display:inline-flex; align-items:center; gap:9px;
+      border:1px solid var(--border-hi);
+      border-radius:100px;
+      padding:7px 18px;
+      font-size:10.5px; font-weight:600;
+      letter-spacing:0.14em; text-transform:uppercase;
+      color:var(--g300);
+      margin-bottom:44px;
+      opacity:0;
+      animation:fadeUp 0.9s 0.2s var(--expo) forwards;
+    }
+    .badge-dot {
+      width:6px; height:6px; border-radius:50%;
+      background:var(--white);
+      animation:pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%,100% { opacity:1; transform:scale(1); }
+      50%     { opacity:0.35; transform:scale(0.6); }
+    }
+
+    .hero-title {
+      font-family:var(--display);
+      font-size:clamp(72px, 13vw, 172px);
+      line-height:0.9;
+      letter-spacing:0.01em;
+      color:var(--white);
+    }
+    .hero-title .row {
+      display:block; overflow:hidden;
+    }
+    .hero-title .row span {
+      display:inline-block;
+      opacity:0; transform:translateY(105%);
+    }
+    .hero-title .row:nth-child(1) span { animation:slideUp 0.9s 0.5s var(--expo) forwards; }
+    .hero-title .row:nth-child(2) span { animation:slideUp 0.9s 0.65s var(--expo) forwards; }
+    @keyframes slideUp { to { opacity:1; transform:translateY(0); } }
+
+    .hero-rule {
+      width:1px; height:40px;
+      background:var(--border-hi);
+      margin:36px auto;
+      opacity:0;
+      animation:fadeIn 0.6s 1s forwards;
+    }
+
+    .hero-sub {
+      font-size:clamp(14px, 1.8vw, 18px);
+      font-weight:300; line-height:1.65;
+      color:var(--g500);
+      opacity:0;
+      animation:fadeUp 0.9s 1.1s var(--expo) forwards;
+    }
+    .hero-sub strong {
+      font-weight:500; color:var(--g100); font-style:normal;
+    }
+
+    .hero-actions {
+      display:flex; gap:20px; align-items:center; justify-content:center;
+      margin-top:48px;
+      opacity:0;
+      animation:fadeUp 0.9s 1.3s var(--expo) forwards;
+    }
+    .btn-main {
+      display:inline-flex; align-items:center; gap:10px;
+      background:var(--white); color:var(--bg);
+      font-size:13px; font-weight:700;
+      letter-spacing:0.08em; text-transform:uppercase;
+      padding:16px 36px; border-radius:100px;
+      border:none; cursor:none;
+      transition:box-shadow 0.3s, opacity 0.2s;
+      position:relative; overflow:hidden;
+    }
+    .btn-main::after {
+      content:''; position:absolute; inset:0;
+      background:linear-gradient(135deg, transparent 0%, rgba(0,0,0,0.08) 100%);
+      opacity:0; transition:opacity 0.2s;
+    }
+    .btn-main:hover::after { opacity:1; }
+    .btn-main:hover {
+      box-shadow:0 0 40px rgba(255,255,255,0.15);
+    }
+
+    .btn-ghost {
+      display:inline-flex; align-items:center; gap:9px;
+      font-size:13px; font-weight:500;
+      letter-spacing:0.06em;
+      color:var(--g500);
+      transition:color 0.25s;
+    }
+    .btn-ghost svg { transition:transform 0.35s var(--expo); }
+    .btn-ghost:hover { color:var(--white); }
+    .btn-ghost:hover svg { transform:translateX(5px); }
+
+    /* Floating stat chips */
+    .hero-chips {
+      display:flex; gap:12px; justify-content:center; flex-wrap:wrap;
+      margin-top:72px;
+      opacity:0;
+      animation:fadeUp 0.9s 1.55s var(--expo) forwards;
+    }
+    .chip {
+      border:1px solid var(--border);
+      border-radius:14px;
+      padding:16px 22px;
+      text-align:left;
+      background:rgba(255,255,255,0.02);
+      transition:border-color 0.3s, background 0.3s, transform 0.4s var(--expo);
+    }
+    .chip:hover {
+      border-color:var(--border-hi);
+      background:rgba(255,255,255,0.04);
+      transform:translateY(-3px);
+    }
+    .chip-num {
+      font-family:var(--mono);
+      font-size:20px; font-weight:700;
+      color:var(--white); line-height:1;
+      display:block;
+    }
+    .chip-label {
+      font-size:10.5px; font-weight:500;
+      letter-spacing:0.1em; text-transform:uppercase;
+      color:var(--g500); margin-top:5px;
+      display:block;
+    }
+
+    /* Scroll cue */
+    .scroll-cue {
+      position:absolute; bottom:36px; left:50%;
+      transform:translateX(-50%);
+      display:flex; flex-direction:column; align-items:center; gap:8px;
+      opacity:0;
+      animation:fadeIn 1s 2s forwards;
+    }
+    .scroll-cue-line {
+      width:1px; height:56px;
+      background:linear-gradient(to bottom, var(--g500), transparent);
+      animation:scrollPulse 1.6s ease-in-out infinite;
+    }
+    .scroll-cue-label {
+      font-size:9px; letter-spacing:0.2em;
+      text-transform:uppercase; color:var(--g700);
+    }
+    @keyframes scrollPulse {
+      0%   { transform:scaleY(0); transform-origin:top; opacity:1; }
+      49%  { transform:scaleY(1); transform-origin:top; opacity:1; }
+      50%  { transform:scaleY(1); transform-origin:bottom; opacity:1; }
+      100% { transform:scaleY(0); transform-origin:bottom; opacity:0; }
+    }
+
+    /* ── Ticker ──────────────────────────────────── */
+    .ticker-track {
+      border-top:1px solid var(--border);
+      border-bottom:1px solid var(--border);
+      padding:18px 0;
+      overflow:hidden; white-space:nowrap;
+    }
+    .ticker-belt {
+      display:inline-flex;
+      animation:beltMove 30s linear infinite;
+    }
+    .ticker-belt:hover { animation-play-state:paused; }
+    .tick-item {
+      display:inline-flex; align-items:center; gap:24px;
+      padding:0 28px;
+      font-size:11px; font-weight:600;
+      letter-spacing:0.14em; text-transform:uppercase;
+      color:var(--g700);
+      transition:color 0.2s;
+    }
+    .tick-item:hover { color:var(--g500); }
+    .tick-sep {
+      width:3px; height:3px; border-radius:50%;
+      background:var(--g700); flex-shrink:0;
+    }
+    @keyframes beltMove {
+      from { transform:translateX(0); }
+      to   { transform:translateX(-50%); }
+    }
+
+    /* ── Shared layout ───────────────────────────── */
+    .wrap {
+      max-width:1200px; margin:0 auto; padding:0 56px;
+    }
+    section { padding:128px 0; }
+    .section-sep { border:none; border-top:1px solid var(--border); }
+
+    .eyebrow {
+      display:inline-flex; align-items:center; gap:14px;
+      font-size:10.5px; font-weight:600;
+      letter-spacing:0.18em; text-transform:uppercase;
+      color:var(--g500); margin-bottom:28px;
+    }
+    .eyebrow::before {
+      content:''; width:22px; height:1px; background:var(--g500);
+    }
+
+    .display {
+      font-family:var(--display);
+      font-size:clamp(52px, 7.5vw, 100px);
+      line-height:0.97; letter-spacing:0.015em;
+      color:var(--white);
+    }
+
+    /* ── Reveal animations ───────────────────────── */
+    .rv {
+      opacity:0;
+      transform:translateY(44px);
+      transition:opacity 0.85s var(--expo), transform 0.85s var(--expo);
+    }
+    .rv.in { opacity:1; transform:translateY(0); }
+    .rv-d1 { transition-delay:0.1s; }
+    .rv-d2 { transition-delay:0.2s; }
+    .rv-d3 { transition-delay:0.3s; }
+    .rv-d4 { transition-delay:0.4s; }
+    .rv-d5 { transition-delay:0.5s; }
+    .rv-d6 { transition-delay:0.6s; }
+
+    /* ── Manifesto ───────────────────────────────── */
+    #manifesto { padding:168px 0; }
+    #manifesto .wrap { max-width:960px; }
+
+    .manifesto-body {
+      font-size:clamp(24px, 4vw, 50px);
+      font-weight:300; line-height:1.38;
+      color:var(--g500);
+    }
+    .manifesto-body .hl { color:var(--white); font-weight:500; }
+    .manifesto-body .line {
+      display:block; overflow:hidden;
+    }
+    .manifesto-body .line > span {
+      display:inline-block;
+      opacity:0; transform:translateY(100%);
+      transition:opacity 0.75s var(--expo), transform 0.75s var(--expo);
+    }
+    .manifesto-body.in .line:nth-child(1) > span { opacity:1; transform:none; transition-delay:0.0s; }
+    .manifesto-body.in .line:nth-child(2) > span { opacity:1; transform:none; transition-delay:0.08s; }
+    .manifesto-body.in .line:nth-child(3) > span { opacity:1; transform:none; transition-delay:0.16s; }
+    .manifesto-body.in .line:nth-child(4) > span { opacity:1; transform:none; transition-delay:0.44s; }
+    .manifesto-body.in .line:nth-child(5) > span { opacity:1; transform:none; transition-delay:0.52s; }
+    .manifesto-body.in .line:nth-child(6) > span { opacity:1; transform:none; transition-delay:0.60s; }
+    .manifesto-body.in .line:nth-child(7) > span { opacity:1; transform:none; transition-delay:0.68s; }
+
+    /* ── How It Works ────────────────────────────── */
+    #how {}
+    .how-grid {
+      display:grid;
+      grid-template-columns:repeat(3,1fr);
+      gap:1px;
+      border:1px solid var(--border);
+      border-radius:28px;
+      overflow:hidden;
+      background:var(--border);
+      margin-top:72px;
+    }
+    .how-card {
+      background:var(--bg);
+      padding:52px 44px 52px;
+      position:relative;
+      transition:background 0.4s;
+      overflow:hidden;
+    }
+    .how-card::after {
+      content:'';
+      position:absolute; bottom:0; left:44px; right:44px;
+      height:1px; background:var(--white);
+      transform:scaleX(0); transform-origin:left;
+      transition:transform 0.5s var(--expo);
+    }
+    .how-card:hover { background:var(--surface); }
+    .how-card:hover::after { transform:scaleX(1); }
+
+    .how-num {
+      font-family:var(--mono);
+      font-size:10.5px; font-weight:700;
+      letter-spacing:0.18em; color:var(--g700);
+      margin-bottom:36px;
+    }
+    .how-icon {
+      width:52px; height:52px; margin-bottom:32px;
+      color:var(--white);
+      transition:transform 0.4s var(--expo);
+    }
+    .how-card:hover .how-icon { transform:translateY(-4px); }
+    .how-card h3 {
+      font-family:var(--display);
+      font-size:34px; letter-spacing:0.02em;
+      color:var(--white); margin-bottom:16px;
+    }
+    .how-card p {
+      font-size:14.5px; font-weight:300;
+      color:var(--g500); line-height:1.7;
+    }
+
+    /* ── Features ────────────────────────────────── */
+    #features {}
+    .feat-header {
+      display:flex; align-items:flex-end;
+      justify-content:space-between;
+      gap:48px; margin-bottom:72px;
+    }
+    .feat-desc {
+      max-width:280px;
+      font-size:14.5px; font-weight:300;
+      color:var(--g500); line-height:1.75;
+      flex-shrink:0;
+    }
+
+    .feat-grid {
+      display:grid;
+      grid-template-columns:repeat(3,1fr);
+      gap:20px;
+    }
+    .feat-card {
+      border:1px solid var(--border);
+      border-radius:22px;
+      padding:38px 34px;
+      position:relative; overflow:hidden;
+      cursor:none;
+      transition:border-color 0.35s, transform 0.4s var(--expo);
+    }
+    .feat-card::before {
+      content:''; position:absolute; inset:0;
+      background:radial-gradient(
+        380px circle at var(--mx,50%) var(--my,50%),
+        rgba(255,255,255,0.05), transparent 70%
+      );
+      opacity:0; transition:opacity 0.35s;
+    }
+    .feat-card:hover { border-color:var(--border-hi); transform:translateY(-4px); }
+    .feat-card:hover::before { opacity:1; }
+
+    .feat-icon {
+      width:46px; height:46px;
+      border:1px solid var(--border-hi);
+      border-radius:14px;
+      display:flex; align-items:center; justify-content:center;
+      margin-bottom:24px;
+      color:var(--white);
+      transition:background 0.3s, border-color 0.3s;
+    }
+    .feat-card:hover .feat-icon {
+      background:rgba(255,255,255,0.06);
+    }
+    .feat-card h3 {
+      font-size:16px; font-weight:600;
+      color:var(--white); margin-bottom:10px;
+      letter-spacing:-0.01em;
+    }
+    .feat-card p {
+      font-size:13.5px; font-weight:300;
+      color:var(--g500); line-height:1.7;
+    }
+
+    /* ── Numbers ─────────────────────────────────── */
+    #numbers {}
+    .num-grid {
+      display:grid;
+      grid-template-columns:repeat(4,1fr);
+      gap:1px;
+      background:var(--border);
+      border:1px solid var(--border);
+      border-radius:28px;
+      overflow:hidden;
+      margin-top:72px;
+    }
+    .num-cell {
+      background:var(--bg);
+      padding:56px 40px;
+      text-align:center;
+      transition:background 0.3s;
+      position:relative;
+      overflow:hidden;
+    }
+    .num-cell::after {
+      content:attr(data-label);
+      position:absolute; bottom:-1px; left:0; right:0;
+      height:2px;
+      background:var(--white);
+      transform:scaleX(0);
+      transition:transform 0.5s var(--expo);
+    }
+    .num-cell:hover { background:var(--surface); }
+    .num-cell:hover::after { transform:scaleX(1); }
+
+    .big-num {
+      font-family:var(--display);
+      font-size:clamp(60px, 7vw, 92px);
+      line-height:1; color:var(--white);
+      display:block;
+    }
+    .num-suffix {
+      font-family:var(--display);
+      font-size:clamp(32px, 4vw, 48px);
+    }
+    .num-label {
+      font-size:11.5px; font-weight:500;
+      letter-spacing:0.1em; text-transform:uppercase;
+      color:var(--g700); margin-top:14px; display:block;
+    }
+
+    /* ── Video/Demo strip ────────────────────────── */
+    #demo {
+      padding:0; overflow:hidden;
+    }
+    .demo-strip {
+      border-top:1px solid var(--border);
+      border-bottom:1px solid var(--border);
+      padding:80px 56px;
+      display:flex;
+      align-items:center; gap:72px;
+    }
+    .demo-text { flex:1; }
+    .demo-text h2 {
+      font-family:var(--display);
+      font-size:clamp(48px, 6vw, 80px);
+      line-height:1; letter-spacing:0.01em;
+      color:var(--white); margin-bottom:24px;
+    }
+    .demo-text p {
+      font-size:15px; font-weight:300;
+      color:var(--g500); line-height:1.75;
+      max-width:400px; margin-bottom:36px;
+    }
+    .demo-visual {
+      flex:1; position:relative;
+      border:1px solid var(--border);
+      border-radius:24px;
+      overflow:hidden;
+      aspect-ratio:16/9;
+      background:var(--surface);
+      display:flex; align-items:center; justify-content:center;
+    }
+    .demo-visual-inner {
+      text-align:center;
+    }
+    .demo-visual-inner svg {
+      margin:0 auto 16px;
+      color:var(--g700);
+    }
+    .demo-visual-inner span {
+      font-size:12px; font-weight:500;
+      letter-spacing:0.12em; text-transform:uppercase;
+      color:var(--g700);
+    }
+    .demo-heatmap {
+      position:absolute; inset:0;
+      background:
+        radial-gradient(ellipse 40% 35% at 30% 60%, rgba(255,255,255,0.07), transparent),
+        radial-gradient(ellipse 25% 25% at 70% 40%, rgba(255,255,255,0.05), transparent),
+        radial-gradient(ellipse 20% 20% at 50% 50%, rgba(255,255,255,0.03), transparent);
+      pointer-events:none;
+    }
+    .demo-pitch-lines {
+      position:absolute; inset:0;
+      opacity:0.08;
+    }
+
+    /* ── CTA ─────────────────────────────────────── */
+    #cta {
+      padding:168px 0;
+      text-align:center;
+      position:relative; overflow:hidden;
+    }
+    #cta::before {
+      content:'';
+      position:absolute;
+      width:700px; height:700px; border-radius:50%;
+      background:radial-gradient(circle, rgba(255,255,255,0.035) 0%, transparent 70%);
+      top:50%; left:50%; transform:translate(-50%,-50%);
+      pointer-events:none;
+    }
+
+    .cta-pre {
+      font-size:11px; font-weight:600;
+      letter-spacing:0.22em; text-transform:uppercase;
+      color:var(--g700); margin-bottom:32px;
+    }
+    .cta-title {
+      font-family:var(--display);
+      font-size:clamp(64px, 11vw, 140px);
+      line-height:0.92; letter-spacing:0.015em;
+      color:var(--white); margin-bottom:36px;
+    }
+    .cta-sub {
+      font-size:16px; font-weight:300;
+      color:var(--g500); max-width:420px;
+      margin:0 auto 60px; line-height:1.7;
+    }
+
+    .signup-form {
+      display:flex; gap:0;
+      max-width:420px; margin:0 auto;
+      border:1px solid var(--border-hi);
+      border-radius:100px;
+      background:var(--surface);
+      overflow:hidden;
+      transition:border-color 0.3s, box-shadow 0.3s;
+    }
+    .signup-form:focus-within {
+      border-color:var(--g500);
+      box-shadow:0 0 40px rgba(255,255,255,0.06);
+    }
+    .signup-form input {
+      flex:1; background:none; border:none; outline:none;
+      padding:16px 24px;
+      font-family:var(--body); font-size:14px;
+      color:var(--white);
+    }
+    .signup-form input::placeholder { color:var(--g700); }
+    .signup-form button {
+      background:var(--white); color:var(--bg);
+      border:none; margin:5px;
+      padding:11px 24px;
+      font-family:var(--body);
+      font-size:12px; font-weight:700;
+      letter-spacing:0.08em; text-transform:uppercase;
+      border-radius:100px;
+      cursor:none;
+      transition:opacity 0.2s, transform 0.15s;
+    }
+    .signup-form button:hover { opacity:0.88; }
+    .signup-form button:active { transform:scale(0.97); }
+
+    /* ── Footer ──────────────────────────────────── */
+    footer {
+      border-top:1px solid var(--border);
+      padding:40px 0;
+    }
+    .foot {
+      display:flex; align-items:center; justify-content:space-between;
+    }
+    .foot-logo {
+      font-family:var(--display);
+      font-size:17px; letter-spacing:0.1em;
+      color:var(--g700);
+    }
+    .foot-copy {
+      font-size:11.5px; color:var(--g700);
+      letter-spacing:0.03em;
+    }
+    .foot-links {
+      display:flex; gap:28px; list-style:none;
+    }
+    .foot-links a {
+      font-size:11.5px; color:var(--g700);
+      letter-spacing:0.06em;
+      transition:color 0.2s;
+    }
+    .foot-links a:hover { color:var(--white); }
+
+    /* ── Shared animations ───────────────────────── */
+    @keyframes fadeUp {
+      from { opacity:0; transform:translateY(22px); }
+      to   { opacity:1; transform:translateY(0); }
+    }
+    @keyframes fadeIn {
+      to { opacity:1; }
+    }
+
+    /* ── Responsive ──────────────────────────────── */
+    @media (max-width:900px) {
+      #nav { padding:20px 28px; }
+      .nav-links { display:none; }
+      .wrap { padding:0 28px; }
+      .how-grid { grid-template-columns:1fr; }
+      .feat-grid { grid-template-columns:1fr; }
+      .num-grid { grid-template-columns:repeat(2,1fr); }
+      .feat-header { flex-direction:column; align-items:flex-start; }
+      .demo-strip { flex-direction:column; padding:60px 28px; }
+      .foot { flex-direction:column; gap:20px; text-align:center; }
+    }
+
+    /* Reduced motion */
+    @media (prefers-reduced-motion:reduce) {
+      *, *::before, *::after {
+        animation-duration:0.01ms !important;
+        transition-duration:0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Cursor ──────────────────────────────────────────── -->
+<div id="c-dot"></div>
+<div id="c-ring"></div>
+
+<!-- ── Nav ────────────────────────────────────────────── -->
+<nav id="nav">
+  <a href="#" class="nav-logo">SKILLYTICS</a>
+  <ul class="nav-links">
+    <li><a href="#how">How it works</a></li>
+    <li><a href="#features">Features</a></li>
+    <li><a href="#numbers">Numbers</a></li>
+  </ul>
+  <a href="#cta" class="nav-cta">Join Waitlist</a>
+</nav>
+
+<!-- ── Hero ───────────────────────────────────────────── -->
+<section id="hero">
+  <div class="pitch-wrap">
+    <svg viewBox="0 0 960 600" xmlns="http://www.w3.org/2000/svg">
+      <!-- outer boundary -->
+      <rect class="pline d0" x="16" y="16" width="928" height="568" rx="2"/>
+      <!-- center line -->
+      <line class="pline d1" x1="480" y1="16" x2="480" y2="584"/>
+      <!-- center circle -->
+      <circle class="pline d2" cx="480" cy="300" r="86"/>
+      <!-- center dot -->
+      <circle class="pline d3" cx="480" cy="300" r="4" fill="white" stroke="none"/>
+      <!-- left penalty box -->
+      <rect class="pline d4" x="16" y="160" width="138" height="280"/>
+      <!-- right penalty box -->
+      <rect class="pline d5" x="806" y="160" width="138" height="280"/>
+      <!-- left goal box -->
+      <rect class="pline d6" x="16" y="220" width="50" height="160"/>
+      <!-- right goal box -->
+      <rect class="pline d7" x="894" y="220" width="50" height="160"/>
+      <!-- left penalty spot -->
+      <circle class="pline d8" cx="128" cy="300" r="4" fill="white" stroke="none"/>
+      <!-- right penalty spot -->
+      <circle class="pline d9" cx="832" cy="300" r="4" fill="white" stroke="none"/>
+      <!-- corner arcs -->
+      <path class="pline d10" d="M16,38 A22,22 0 0,1 38,16"/>
+      <path class="pline d10" d="M922,38 A22,22 0 0,0 944,16"/>
+      <path class="pline d11" d="M16,562 A22,22 0 0,0 38,584"/>
+      <path class="pline d12" d="M922,562 A22,22 0 0,1 944,584"/>
+    </svg>
+  </div>
+
+  <div class="hero-vignette"></div>
+
+  <div class="hero-inner">
+    <div class="hero-badge">
+      <span class="badge-dot"></span>
+      Computer Vision · Amateur Football Analytics
+    </div>
+
+    <h1 class="hero-title">
+      <div class="row"><span>YOUR GAME.</span></div>
+      <div class="row"><span>QUANTIFIED.</span></div>
+    </h1>
+
+    <div class="hero-rule"></div>
+
+    <p class="hero-sub">
+      No sensors. No wearables. No trackers.<br>
+      Just set up two cameras, play, and receive<br>
+      <strong>pro-level analytics</strong> after every match.
+    </p>
+
+    <div class="hero-actions">
+      <a href="#cta" class="btn-main magnetic" id="hero-cta">
+        Get Early Access
+        <svg width="15" height="15" viewBox="0 0 15 15" fill="none">
+          <path d="M2.5 7.5h10M8.5 3.5l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </a>
+      <a href="#how" class="btn-ghost">
+        See how it works
+        <svg width="15" height="15" viewBox="0 0 15 15" fill="none">
+          <path d="M2.5 7.5h10M8.5 3.5l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </a>
+    </div>
+
+    <div class="hero-chips">
+      <div class="chip">
+        <span class="chip-num">~95%</span>
+        <span class="chip-label">Tracking Accuracy</span>
+      </div>
+      <div class="chip">
+        <span class="chip-num">2-cam</span>
+        <span class="chip-label">Full-pitch coverage</span>
+      </div>
+      <div class="chip">
+        <span class="chip-num">0 gear</span>
+        <span class="chip-label">No sensors required</span>
+      </div>
+      <div class="chip">
+        <span class="chip-num">∞</span>
+        <span class="chip-label">Metrics generated</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="scroll-cue">
+    <div class="scroll-cue-line"></div>
+    <span class="scroll-cue-label">Scroll</span>
+  </div>
+</section>
+
+<!-- ── Ticker ──────────────────────────────────────────── -->
+<div class="ticker-track">
+  <div class="ticker-belt" id="ticker-belt">
+    <!-- first set -->
+    <div class="tick-item">Distance Covered<span class="tick-sep"></span></div>
+    <div class="tick-item">Heat Maps<span class="tick-sep"></span></div>
+    <div class="tick-item">Pass Networks<span class="tick-sep"></span></div>
+    <div class="tick-item">Sprint Analysis<span class="tick-sep"></span></div>
+    <div class="tick-item">Shot Tracking<span class="tick-sep"></span></div>
+    <div class="tick-item">Team Formations<span class="tick-sep"></span></div>
+    <div class="tick-item">Player Ratings<span class="tick-sep"></span></div>
+    <div class="tick-item">Positioning IQ<span class="tick-sep"></span></div>
+    <div class="tick-item">Pressure Maps<span class="tick-sep"></span></div>
+    <div class="tick-item">Ball Tracking<span class="tick-sep"></span></div>
+    <!-- duplicate for seamless loop -->
+    <div class="tick-item">Distance Covered<span class="tick-sep"></span></div>
+    <div class="tick-item">Heat Maps<span class="tick-sep"></span></div>
+    <div class="tick-item">Pass Networks<span class="tick-sep"></span></div>
+    <div class="tick-item">Sprint Analysis<span class="tick-sep"></span></div>
+    <div class="tick-item">Shot Tracking<span class="tick-sep"></span></div>
+    <div class="tick-item">Team Formations<span class="tick-sep"></span></div>
+    <div class="tick-item">Player Ratings<span class="tick-sep"></span></div>
+    <div class="tick-item">Positioning IQ<span class="tick-sep"></span></div>
+    <div class="tick-item">Pressure Maps<span class="tick-sep"></span></div>
+    <div class="tick-item">Ball Tracking<span class="tick-sep"></span></div>
+  </div>
+</div>
+
+<!-- ── Manifesto ───────────────────────────────────────── -->
+<section id="manifesto">
+  <div class="wrap">
+    <div class="eyebrow rv">Our belief</div>
+    <div class="manifesto-body">
+      <span class="line"><span>Amateur football has always been</span></span>
+      <span class="line"><span>a <span class="hl">feeling.</span> A gut call.</span></span>
+      <span class="line"><span>A memory that fades by Monday.</span></span>
+      <br>
+      <span class="line"><span>We think every player deserves</span></span>
+      <span class="line"><span>the same <span class="hl">data-driven clarity</span></span></span>
+      <span class="line"><span>as the pros. <span class="hl">No wearables.</span></span></span>
+      <span class="line"><span>Just your <span class="hl">game, quantified.</span></span></span>
+    </div>
+  </div>
+</section>
+
+<!-- ── How it works ────────────────────────────────────── -->
+<hr class="section-sep">
+<section id="how">
+  <div class="wrap">
+    <div class="eyebrow rv">Process</div>
+    <h2 class="display rv rv-d1">How it works</h2>
+
+    <div class="how-grid">
+      <div class="how-card rv rv-d1">
+        <div class="how-num">01 — Setup</div>
+        <div class="how-icon">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="10" width="28" height="20" rx="3"/>
+            <circle cx="18" cy="20" r="5"/>
+            <path d="M14 10l2-4h8l2 4"/>
+            <circle cx="27" cy="15" r="1.5" fill="currentColor" stroke="none"/>
+          </svg>
+        </div>
+        <h3>Place Cameras</h3>
+        <p>Position two cameras at opposite ends of the pitch. Our AI handles calibration — no technical setup required.</p>
+      </div>
+      <div class="how-card rv rv-d2">
+        <div class="how-num">02 — Match</div>
+        <div class="how-icon">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="18" cy="18" r="10"/>
+            <path d="M18 8v2M18 26v2M8 18h2M26 18h2"/>
+            <path d="M12 12l1.5 1.5M22.5 22.5l1.5 1.5M22.5 12l-1.5 1.5M13.5 22.5L12 24"/>
+          </svg>
+        </div>
+        <h3>Just Play</h3>
+        <p>Hit record and forget it. Play your game as you normally would — our pipeline processes every frame in the cloud.</p>
+      </div>
+      <div class="how-card rv rv-d3">
+        <div class="how-num">03 — Analyse</div>
+        <div class="how-icon">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4,28 10,20 16,24 24,12 32,16"/>
+            <line x1="4" y1="32" x2="32" y2="32"/>
+            <line x1="4" y1="4" x2="4" y2="32"/>
+          </svg>
+        </div>
+        <h3>Get Insights</h3>
+        <p>Receive a full analytics report — distances, heat maps, passing networks, formations, and player ratings — before your next session.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ── Features ────────────────────────────────────────── -->
+<hr class="section-sep">
+<section id="features">
+  <div class="wrap">
+    <div class="feat-header">
+      <div>
+        <div class="eyebrow rv">Capabilities</div>
+        <h2 class="display rv rv-d1">What you'll know<br>after every match</h2>
+      </div>
+      <p class="feat-desc rv rv-d2">
+        Metrics that used to require a full coaching staff and expensive motion-capture rigs — available to any amateur side with a camera.
+      </p>
+    </div>
+
+    <div class="feat-grid">
+      <div class="feat-card rv rv-d1">
+        <div class="feat-icon">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 17l7-14 7 14M6 12h8"/>
+          </svg>
+        </div>
+        <h3>Distance Tracking</h3>
+        <p>Total distance, high-intensity runs, and sprint frequency for every player over the full 90.</p>
+      </div>
+      <div class="feat-card rv rv-d2">
+        <div class="feat-icon">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2" y="2" width="16" height="16" rx="2"/>
+            <path d="M6 10c0-1.5 2-4 4-4s4 2.5 4 4-2 3-4 3-4-1.5-4-3z" fill="currentColor" opacity="0.25" stroke="none"/>
+            <circle cx="10" cy="10" r="2.5"/>
+          </svg>
+        </div>
+        <h3>Heat Maps</h3>
+        <p>Visual zones of influence — see exactly where each player dominated and where the space was left empty.</p>
+      </div>
+      <div class="feat-card rv rv-d3">
+        <div class="feat-icon">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <circle cx="4" cy="10" r="2"/>
+            <circle cx="10" cy="4" r="2"/>
+            <circle cx="16" cy="10" r="2"/>
+            <circle cx="10" cy="16" r="2"/>
+            <line x1="6" y1="10" x2="8" y2="10"/>
+            <line x1="12" y1="10" x2="14" y2="10"/>
+            <line x1="10" y1="6" x2="10" y2="8"/>
+            <line x1="10" y1="12" x2="10" y2="14"/>
+          </svg>
+        </div>
+        <h3>Pass Networks</h3>
+        <p>Who connected with whom, how often, and from where. Uncover the invisible structure of your team's build-up play.</p>
+      </div>
+      <div class="feat-card rv rv-d1">
+        <div class="feat-icon">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <path d="M3 10l4-6 4 4 4-5"/>
+            <path d="M17 14l-3-1-1 3"/>
+          </svg>
+        </div>
+        <h3>Sprint Analysis</h3>
+        <p>Peak speed, acceleration bursts, and recovery times — the fitness fingerprint of your entire squad.</p>
+      </div>
+      <div class="feat-card rv rv-d2">
+        <div class="feat-icon">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 3l2.5 5 5.5.8-4 3.9.9 5.5L10 16l-4.9 2.6.9-5.5L2 9.8l5.5-.8z"/>
+          </svg>
+        </div>
+        <h3>Player Ratings</h3>
+        <p>Composite performance scores built from real movement data. Let the numbers settle the post-match debate.</p>
+      </div>
+      <div class="feat-card rv rv-d3">
+        <div class="feat-icon">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="10" cy="10" r="8"/>
+            <path d="M10 6v4l2.5 2.5"/>
+          </svg>
+        </div>
+        <h3>Formation Tracking</h3>
+        <p>Watch your team's shape evolve through every phase of the game — attack, transition, and defensive block.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ── Demo visual ──────────────────────────────────────── -->
+<section id="demo">
+  <div class="demo-strip wrap">
+    <div class="demo-text rv">
+      <div class="eyebrow">Live Output</div>
+      <h2>The pitch<br>never lies</h2>
+      <p>Real-time computer vision fuses both camera feeds into a single canonical top-down view of every player on the pitch, every second.</p>
+      <a href="#cta" class="btn-ghost">
+        Get early access
+        <svg width="15" height="15" viewBox="0 0 15 15" fill="none">
+          <path d="M2.5 7.5h10M8.5 3.5l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </a>
+    </div>
+    <div class="demo-visual rv rv-d2">
+      <div class="demo-heatmap"></div>
+      <div class="demo-pitch-lines">
+        <svg width="100%" height="100%" viewBox="0 0 400 225" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
+          <rect x="8" y="8" width="384" height="209" fill="none" stroke="white" stroke-width="1"/>
+          <line x1="200" y1="8" x2="200" y2="217" stroke="white" stroke-width="1"/>
+          <circle cx="200" cy="113" r="36" fill="none" stroke="white" stroke-width="1"/>
+          <rect x="8" y="66" width="52" height="93" fill="none" stroke="white" stroke-width="1"/>
+          <rect x="340" y="66" width="52" height="93" fill="none" stroke="white" stroke-width="1"/>
+        </svg>
+      </div>
+      <div class="demo-visual-inner">
+        <svg width="44" height="44" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.2">
+          <circle cx="22" cy="22" r="20"/>
+          <polygon points="18,15 31,22 18,29" fill="currentColor" stroke="none" opacity="0.4"/>
+        </svg>
+        <span>Demo coming soon</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ── Numbers ──────────────────────────────────────────── -->
+<hr class="section-sep">
+<section id="numbers">
+  <div class="wrap">
+    <div class="eyebrow rv">By the numbers</div>
+    <h2 class="display rv rv-d1">Results<br>speak louder</h2>
+  </div>
+  <div class="wrap" style="margin-top:0; padding-top:0;">
+    <div class="num-grid">
+      <div class="num-cell rv">
+        <span class="big-num"><span class="counter" data-target="95">0</span><span class="num-suffix">%</span></span>
+        <span class="num-label">Tracking accuracy</span>
+      </div>
+      <div class="num-cell rv rv-d1">
+        <span class="big-num"><span class="counter" data-target="2">0</span><span class="num-suffix">-cam</span></span>
+        <span class="num-label">Full-pitch fusion</span>
+      </div>
+      <div class="num-cell rv rv-d2">
+        <span class="big-num"><span class="counter" data-target="0">0</span><span class="num-suffix"> sensors</span></span>
+        <span class="num-label">Hardware required</span>
+      </div>
+      <div class="num-cell rv rv-d3">
+        <span class="big-num"><span class="counter" data-target="10">0</span><span class="num-suffix">+</span></span>
+        <span class="num-label">Metric categories</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ── CTA ─────────────────────────────────────────────── -->
+<hr class="section-sep">
+<section id="cta">
+  <div class="wrap">
+    <p class="cta-pre rv">Early access — 2026</p>
+    <h2 class="cta-title rv rv-d1">Ready to<br>level up?</h2>
+    <p class="cta-sub rv rv-d2">Join the waitlist. Be the first team in your league armed with professional-grade match data.</p>
+    <form class="signup-form rv rv-d3" id="signup-form">
+      <input type="email" id="email-input" placeholder="your@email.com" required autocomplete="email">
+      <button type="submit">Join Now</button>
+    </form>
+  </div>
+</section>
+
+<!-- ── Footer ──────────────────────────────────────────── -->
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div class="foot-logo">SKILLYTICS</div>
+      <p class="foot-copy">© 2026 Skillytics. Built for the beautiful game.</p>
+      <ul class="foot-links">
+        <li><a href="#">Privacy</a></li>
+        <li><a href="#">Contact</a></li>
+        <li><a href="#">Instagram</a></li>
+      </ul>
+    </div>
+  </div>
+</footer>
+
+<script>
+/* ── Custom cursor ──────────────────────────────────────── */
+const dot  = document.getElementById('c-dot');
+const ring = document.getElementById('c-ring');
+
+let mx = -100, my = -100, rx = -100, ry = -100;
+
+document.addEventListener('mousemove', e => {
+  mx = e.clientX; my = e.clientY;
+  dot.style.left = mx + 'px';
+  dot.style.top  = my + 'px';
+});
+
+document.addEventListener('mousedown', () => ring.classList.add('clicked'));
+document.addEventListener('mouseup',   () => ring.classList.remove('clicked'));
+
+;(function animRing() {
+  rx += (mx - rx) * 0.11;
+  ry += (my - ry) * 0.11;
+  ring.style.left = rx + 'px';
+  ring.style.top  = ry + 'px';
+  requestAnimationFrame(animRing);
+})();
+
+const hovers = document.querySelectorAll('a, button, .chip, .feat-card, .how-card, .num-cell');
+hovers.forEach(el => {
+  el.addEventListener('mouseenter', () => ring.classList.add('hovered'));
+  el.addEventListener('mouseleave', () => ring.classList.remove('hovered'));
+});
+
+/* ── Nav hide / show ────────────────────────────────────── */
+const nav = document.getElementById('nav');
+let lastY = 0;
+window.addEventListener('scroll', () => {
+  const y = window.scrollY;
+  nav.classList.toggle('hidden', y > lastY && y > 120);
+  lastY = y;
+}, { passive: true });
+
+/* ── Intersection observer for reveals ─────────────────── */
+const rvObs = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('in');
+  });
+}, { threshold: 0.12, rootMargin: '0px 0px -56px 0px' });
+
+document.querySelectorAll('.rv').forEach(el => rvObs.observe(el));
+
+/* Manifesto special observer */
+const mfObs = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('in');
+  });
+}, { threshold: 0.25 });
+
+const mBody = document.querySelector('.manifesto-body');
+if (mBody) mfObs.observe(mBody);
+
+/* ── Counter animation ──────────────────────────────────── */
+function easeOutQuart(t) { return 1 - Math.pow(1 - t, 4); }
+
+function runCounter(el) {
+  const target = +el.dataset.target;
+  const dur = 1800;
+  const t0 = performance.now();
+  function tick(now) {
+    const p = Math.min((now - t0) / dur, 1);
+    el.textContent = Math.round(easeOutQuart(p) * target);
+    if (p < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+const ctrObs = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (e.isIntersecting && !e.target.dataset.fired) {
+      e.target.dataset.fired = '1';
+      runCounter(e.target);
+    }
+  });
+}, { threshold: 0.6 });
+
+document.querySelectorAll('.counter').forEach(el => ctrObs.observe(el));
+
+/* ── Magnetic button ────────────────────────────────────── */
+document.querySelectorAll('.magnetic').forEach(btn => {
+  btn.addEventListener('mousemove', e => {
+    const r = btn.getBoundingClientRect();
+    const dx = e.clientX - r.left - r.width  / 2;
+    const dy = e.clientY - r.top  - r.height / 2;
+    btn.style.transform = `translate(${dx * 0.28}px, ${dy * 0.28}px)`;
+  });
+  btn.addEventListener('mouseleave', () => {
+    btn.style.transition = 'transform 0.55s cubic-bezier(0.16,1,0.3,1)';
+    btn.style.transform  = '';
+    setTimeout(() => btn.style.transition = '', 560);
+  });
+  btn.addEventListener('mouseenter', () => {
+    btn.style.transition = '';
+  });
+});
+
+/* ── Feature card radial mouse glow ────────────────────── */
+document.querySelectorAll('.feat-card').forEach(card => {
+  card.addEventListener('mousemove', e => {
+    const r = card.getBoundingClientRect();
+    card.style.setProperty('--mx', ((e.clientX - r.left) / r.width  * 100) + '%');
+    card.style.setProperty('--my', ((e.clientY - r.top)  / r.height * 100) + '%');
+  });
+});
+
+/* ── Email form ─────────────────────────────────────────── */
+document.getElementById('signup-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const btn = e.target.querySelector('button');
+  btn.textContent = 'You\'re in ✓';
+  btn.style.background = '#d4d4d4';
+  document.getElementById('email-input').value = '';
+  setTimeout(() => {
+    btn.textContent = 'Join Now';
+    btn.style.background = '';
+  }, 4000);
+});
+
+/* ── Smooth anchor scroll ───────────────────────────────── */
+document.querySelectorAll('a[href^="#"]').forEach(a => {
+  a.addEventListener('click', e => {
+    const target = document.querySelector(a.getAttribute('href'));
+    if (!target) return;
+    e.preventDefault();
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+});
+</script>
+</body>
+</html>
