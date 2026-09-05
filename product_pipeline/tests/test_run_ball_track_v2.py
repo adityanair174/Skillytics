@@ -3,10 +3,10 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import product_pipeline.run_ball_track_v2 as run_ball_track_v2_module
+import product_pipeline.research.run_ball_track_v2 as run_ball_track_v2_module
 import pytest
 from product_pipeline.ball_track_manager_v2 import RoiDetection
-from product_pipeline.run_ball_track_v2 import build_parser, load_ball_track_config
+from product_pipeline.research.run_ball_track_v2 import build_parser, load_ball_track_config
 
 
 def test_load_ball_track_config_applies_json_and_cli_overrides(tmp_path):

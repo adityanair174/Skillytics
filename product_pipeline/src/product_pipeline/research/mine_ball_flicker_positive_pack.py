@@ -21,7 +21,7 @@ higher score), so the most trustworthy candidates come first.
 
 Usage:
     PYTHONPATH=product_pipeline/src .vision/bin/python \
-      -m product_pipeline.mine_ball_flicker_positive_pack \
+      -m product_pipeline.research.mine_ball_flicker_positive_pack \
       --out-dir data_output/ball_track_v2_gt/paired_benchmark_v2/flicker_positive_pack
 """
 
@@ -34,7 +34,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 
-from product_pipeline.export_ball_track_v2_gt_fp_review_pack import _compose_review_image
+from product_pipeline.research.export_ball_track_v2_gt_fp_review_pack import _compose_review_image
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_RUNS = REPO_ROOT / "data_output/ball_track_v2_runs/paired_benchmark_v2_phase2h_fpneg_staticfiltered"

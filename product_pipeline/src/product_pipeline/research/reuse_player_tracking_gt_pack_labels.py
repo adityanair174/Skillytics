@@ -137,7 +137,7 @@ Then compare the candidate summary against the source/baseline summary with:
 
 ```bash
 PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python \\
-  -m product_pipeline.compare_player_tracking_gt_pack_summaries \\
+  -m product_pipeline.research.compare_player_tracking_gt_pack_summaries \\
   --baseline-summary-json /abs/path/baseline_summary.json \\
   --candidate-summary-json /abs/path/candidate_summary.json
 ```

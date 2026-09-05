@@ -10,7 +10,7 @@ from typing import Any, Dict, Optional
 import cv2
 import numpy as np
 
-from .ball_track_manager_v2 import (
+from ..ball_track_manager_v2 import (
     BallTrackConfig,
     BallTrackManagerV2,
     RFDETRRoiBallDetector,

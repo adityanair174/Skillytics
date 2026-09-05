@@ -78,15 +78,15 @@ This is the next-step workflow after freezing the baseline.
 Use this order:
 
 1. Bootstrap the GT pack:
-   - `python -m product_pipeline.bootstrap_ball_track_v2_gt_pack`
+   - `python -m product_pipeline.research.bootstrap_ball_track_v2_gt_pack`
 2. Label seeded frames as:
    - `visible`
    - `occluded`
    - `out_of_frame`
 3. Evaluate a single clip:
-   - `python -m product_pipeline.evaluate_ball_track_v2_gt`
+   - `python -m product_pipeline.research.evaluate_ball_track_v2_gt`
 4. Evaluate the full pack:
-   - `python -m product_pipeline.evaluate_ball_track_v2_gt_pack`
+   - `python -m product_pipeline.research.evaluate_ball_track_v2_gt_pack`
 5. Inspect the longest visible-miss windows before changing detector or tracker logic
 
 Important:

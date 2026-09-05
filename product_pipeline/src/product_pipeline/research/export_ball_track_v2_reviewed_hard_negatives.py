@@ -31,7 +31,7 @@ Outputs (miner-compatible where it overlaps):
 
 Usage:
     PYTHONPATH=product_pipeline/src .vision/bin/python \
-      -m product_pipeline.export_ball_track_v2_reviewed_hard_negatives \
+      -m product_pipeline.research.export_ball_track_v2_reviewed_hard_negatives \
       --out-dir data/finetune/cam1_open_ground_v1/reviewed/fp_review_hardneg_2026_07_02
 """
 

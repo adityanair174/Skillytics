@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-from product_pipeline.reuse_player_tracking_gt_pack_labels import reuse_player_tracking_gt_pack_labels
+from product_pipeline.research.reuse_player_tracking_gt_pack_labels import reuse_player_tracking_gt_pack_labels
 
 
 def _write_json(path: Path, payload) -> None:

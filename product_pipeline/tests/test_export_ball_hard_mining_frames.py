@@ -3,7 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from product_pipeline.export_ball_hard_mining_frames import (
+from product_pipeline.research.export_ball_hard_mining_frames import (
     core_miss_and_hard_neg,
     export_hard_mining_frames,
 )

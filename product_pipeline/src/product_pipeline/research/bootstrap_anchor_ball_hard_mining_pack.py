@@ -8,8 +8,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import cv2
 
-from product_pipeline.evaluate_ball_track_v2_gt import _load_tracker_frames
-from product_pipeline.export_ball_track_v2_gt_frames import _load_gt_payload, _open_video, _read_frame
+from product_pipeline.research.evaluate_ball_track_v2_gt import _load_tracker_frames
+from product_pipeline.research.export_ball_track_v2_gt_frames import _load_gt_payload, _open_video, _read_frame
 
 DEFAULT_CLIPS = ("anchor_jan19_cam0", "anchor_jan19_cam1")
 ROLE_PRIORITY = {"core_miss": 3, "visible_context": 2, "hard_negative": 1}

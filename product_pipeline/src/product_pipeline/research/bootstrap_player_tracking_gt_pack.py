@@ -310,7 +310,7 @@ Candidate:
 cd {product_root}
 
 PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python \\
-  -m product_pipeline.export_player_tracking_gt_frames \\
+  -m product_pipeline.research.export_player_tracking_gt_frames \\
   --manifest-json {manifest_path}
 ```
 

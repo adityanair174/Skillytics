@@ -6,7 +6,7 @@ from pathlib import Path
 from statistics import mean
 from typing import Any, Dict, List, Optional
 
-from product_pipeline.evaluate_ball_track_v2_gt import evaluate_run
+from product_pipeline.research.evaluate_ball_track_v2_gt import evaluate_run
 
 
 def _stats(values: List[float]) -> Dict[str, float]:

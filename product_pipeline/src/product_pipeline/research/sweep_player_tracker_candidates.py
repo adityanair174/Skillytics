@@ -6,9 +6,9 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
-from product_pipeline.compare_player_tracking_gt_pack_summaries import compare_gt_pack_summaries
 from product_pipeline.evaluate_player_tracking_gt_pack import evaluate_gt_pack
-from product_pipeline.retrack_player_candidates import TrackerSettings, retrack_candidates_json
+from product_pipeline.research.compare_player_tracking_gt_pack_summaries import compare_gt_pack_summaries
+from product_pipeline.research.retrack_player_candidates import TrackerSettings, retrack_candidates_json
 
 
 def _parse_float_list(raw: str) -> List[float]:

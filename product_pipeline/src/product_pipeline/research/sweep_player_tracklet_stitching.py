@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
-from product_pipeline.compare_player_tracking_gt_pack_summaries import compare_gt_pack_summaries
 from product_pipeline.evaluate_player_tracking_gt_pack import evaluate_gt_pack
+from product_pipeline.research.compare_player_tracking_gt_pack_summaries import compare_gt_pack_summaries
 from product_pipeline.stitch_player_tracklets import (
     StitchSettings,
     build_tracklet_appearance_features,

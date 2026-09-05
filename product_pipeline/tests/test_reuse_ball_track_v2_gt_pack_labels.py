@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from product_pipeline.reuse_ball_track_v2_gt_pack_labels import reuse_gt_pack_labels
+from product_pipeline.research.reuse_ball_track_v2_gt_pack_labels import reuse_gt_pack_labels
 
 
 def _write_json(path: Path, payload) -> None:

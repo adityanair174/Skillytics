@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
-from product_pipeline.evaluate_player_tracking_global_identity_gt_pack import _visible_players
 from product_pipeline.evaluate_player_tracking_gt import (
     SUPPORTED_PREDICTION_ID_FIELDS,
     _filter_ignored_predictions,
@@ -19,7 +18,8 @@ from product_pipeline.evaluate_player_tracking_gt import (
     _safe_int,
 )
 from product_pipeline.evaluate_player_tracking_gt_pack import _load_manifest
-from product_pipeline.export_player_tracking_failure_review import (
+from product_pipeline.research.evaluate_player_tracking_global_identity_gt_pack import _visible_players
+from product_pipeline.research.export_player_tracking_failure_review import (
     _bbox_list,
     _draw_box,
     _open_video,

@@ -90,7 +90,7 @@ else
   PYTHON_EXEC="python3"
 fi
 
-"${PYTHON_EXEC}" -m product_pipeline.bootstrap_ball_track_v2_gt_pack \
+"${PYTHON_EXEC}" -m product_pipeline.research.bootstrap_ball_track_v2_gt_pack \
   --benchmark-set highres_ball_benchmark_v1 \
   --preset "${PRESET}" \
   --out-dir "${OUT_DIR}" \
@@ -104,7 +104,7 @@ if [[ ${EXPORT_FRAMES} -eq 1 ]]; then
   if [[ ${OVERWRITE_EXPORTS} -eq 1 ]]; then
     export_args+=(--overwrite)
   fi
-  "${PYTHON_EXEC}" -m product_pipeline.export_ball_track_v2_gt_frames \
+  "${PYTHON_EXEC}" -m product_pipeline.research.export_ball_track_v2_gt_frames \
     --manifest-json "${OUT_DIR}/manifest.json" \
     --out-dir "${OUT_DIR}/frame_exports" \
     "${export_args[@]}"
@@ -115,4 +115,4 @@ echo "High-res GT workspace:"
 echo "${OUT_DIR}"
 echo
 echo "Next: label the JSON files under ${OUT_DIR}/gt_labels, then run:"
-echo "PYTHONPATH=src ${PYTHON_EXEC} -m product_pipeline.evaluate_ball_track_v2_gt_pack --manifest-json ${OUT_DIR}/manifest.json"
+echo "PYTHONPATH=src ${PYTHON_EXEC} -m product_pipeline.research.evaluate_ball_track_v2_gt_pack --manifest-json ${OUT_DIR}/manifest.json"

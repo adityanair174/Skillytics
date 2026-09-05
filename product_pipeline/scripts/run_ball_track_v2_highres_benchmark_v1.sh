@@ -166,7 +166,7 @@ run_clip() {
     --no-draw-base-roi \
     --no-draw-active-search
 
-  "${PYTHON_EXEC}" -m product_pipeline.benchmark_ball_track_v2 \
+  "${PYTHON_EXEC}" -m product_pipeline.research.benchmark_ball_track_v2 \
     --meta-json "${meta_json}" \
     --coco-json "${coco_json}"
 }

@@ -77,6 +77,11 @@ EXTERNALIZED_PATH_PREFIXES = (
     "models/",
     "notebooks/",
     "pipelines/",
+    # Legacy workspaces removed from version control. Research pages still cite
+    # them as the historical record of rejected approaches, and those citations
+    # stay meaningful even though the files are no longer in the repo.
+    "metric_conversion/",
+    "multi-cam-tracker/",
 )
 
 

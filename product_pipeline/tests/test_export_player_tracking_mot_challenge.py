@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from product_pipeline.export_player_tracking_mot_challenge import (
+from product_pipeline.research.export_player_tracking_mot_challenge import (
     export_clip_mot_challenge,
     export_pack_mot_challenge,
 )

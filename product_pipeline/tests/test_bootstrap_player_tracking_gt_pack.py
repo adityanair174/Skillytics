@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from product_pipeline.bootstrap_player_tracking_gt_pack import bootstrap_player_tracking_gt_pack
+from product_pipeline.research.bootstrap_player_tracking_gt_pack import bootstrap_player_tracking_gt_pack
 
 
 def _write_json(path: Path, payload) -> None:

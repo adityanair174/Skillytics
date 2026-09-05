@@ -1,4 +1,4 @@
-from product_pipeline.filter_player_tracks_by_score import (
+from product_pipeline.research.filter_player_tracks_by_score import (
     _track_mean_scores,
     filter_low_score_tracks,
 )

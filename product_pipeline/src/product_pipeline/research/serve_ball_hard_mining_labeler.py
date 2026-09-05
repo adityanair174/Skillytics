@@ -5,7 +5,7 @@ core_miss frame, and lets you draw one ball box or mark "no ball". Saves to a
 ball_labels.json that export_ball_training_coco turns into a detector training set.
 
 Run:
-    python -m product_pipeline.serve_ball_hard_mining_labeler \
+    python -m product_pipeline.research.serve_ball_hard_mining_labeler \
         --manifest-json data_output/.../ball_detector_hard_mining_v1/hard_mining_manifest.json
 Then open http://127.0.0.1:8788 .
 """

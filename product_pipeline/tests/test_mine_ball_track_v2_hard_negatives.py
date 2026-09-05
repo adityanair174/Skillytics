@@ -3,7 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from product_pipeline.mine_ball_track_v2_hard_negatives import mine_hard_negatives
+from product_pipeline.research.mine_ball_track_v2_hard_negatives import mine_hard_negatives
 
 
 def _write_video(path: Path) -> None:

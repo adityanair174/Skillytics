@@ -12,10 +12,10 @@ from typing import Any, Dict, Iterable, List, Tuple
 import cv2
 import numpy as np
 
-from .calibrate_field import load_calibration_points_payload, load_field_spec, solve_field_calibration
-from .detect_track import VideoDetectorTracker
-from .io_models import FieldSpec, now_utc_iso
-from .metric_projection import (
+from ..calibrate_field import load_calibration_points_payload, load_field_spec, solve_field_calibration
+from ..detect_track import VideoDetectorTracker
+from ..io_models import FieldSpec, now_utc_iso
+from ..metric_projection import (
     ImagePointTransform,
     build_projection_support_reference,
     calibration_anchor_coordinate_space,
@@ -23,8 +23,8 @@ from .metric_projection import (
     project_detections_to_field,
     summarize_projection_support,
 )
-from .projection_audit import _build_field_canvas, _field_to_pixel, _write_image
-from .run_game import _resolve_projection_config
+from ..projection_audit import _build_field_canvas, _field_to_pixel, _write_image
+from ..run_game import _resolve_projection_config
 
 _CLAMP_DELTA_THRESHOLD_M = 0.05
 _PERSON_CLASS = "person"

@@ -32,7 +32,7 @@ render_clip() {
   [[ -f "${coco_json}" ]] || { echo "Missing COCO: ${coco_json}" >&2; return 1; }
 
   echo "Rendering ${clip_id} -> ${out_video}"
-  "${PYTHON_EXEC}" -m product_pipeline.render_ball_track_v2_fp_gate_demo \
+  "${PYTHON_EXEC}" -m product_pipeline.research.render_ball_track_v2_fp_gate_demo \
     --input-video "${input_video}" \
     --gt-json "${gt_json}" \
     --coco-json "${coco_json}" \

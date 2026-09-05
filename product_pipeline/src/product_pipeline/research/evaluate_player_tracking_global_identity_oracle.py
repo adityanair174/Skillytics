@@ -24,11 +24,6 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from product_pipeline.evaluate_player_tracking_global_identity_gt_pack import (
-    _conflict_summary,
-    _promotion_gate,
-    _visible_players,
-)
 from product_pipeline.evaluate_player_tracking_gt import (
     _filter_ignored_predictions,
     _identity_summary,
@@ -38,6 +33,11 @@ from product_pipeline.evaluate_player_tracking_gt import (
     _safe_int,
 )
 from product_pipeline.evaluate_player_tracking_gt_pack import _load_manifest
+from product_pipeline.research.evaluate_player_tracking_global_identity_gt_pack import (
+    _conflict_summary,
+    _promotion_gate,
+    _visible_players,
+)
 
 
 def _collect_matches(

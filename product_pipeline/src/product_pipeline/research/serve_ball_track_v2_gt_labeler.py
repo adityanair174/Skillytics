@@ -2,7 +2,7 @@
 
 This edits the GT JSON files produced by bootstrap_ball_track_v2_gt_pack directly:
 
-    python -m product_pipeline.serve_ball_track_v2_gt_labeler \
+    python -m product_pipeline.research.serve_ball_track_v2_gt_labeler \
       --manifest-json data_output/ball_track_v2_gt/highres_smoke_2026_06_28/manifest.json
 
 Then open http://127.0.0.1:8790 .

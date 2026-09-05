@@ -17,7 +17,7 @@ and index.md sorted by detection score (highest = most likely a real, mislabeled
 
 Usage:
     PYTHONPATH=product_pipeline/src .vision/bin/python \
-      -m product_pipeline.export_ball_track_v2_gt_fp_review_pack \
+      -m product_pipeline.research.export_ball_track_v2_gt_fp_review_pack \
       --out-dir data_output/ball_track_v2_gt/paired_benchmark_v2/fp_review_pack
 """
 

@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from product_pipeline.evaluate_player_tracking_global_identity_gt_pack import (
+from product_pipeline.research.evaluate_player_tracking_global_identity_gt_pack import (
     evaluate_global_identity_pack,
 )
 

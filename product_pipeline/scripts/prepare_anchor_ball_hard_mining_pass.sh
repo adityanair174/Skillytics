@@ -85,7 +85,7 @@ if [[ ${CLEAN} -eq 1 ]]; then
   rm -rf "${REVIEW_SET_DIR}" "${REVIEWED_EXPORT_DIR}"
 fi
 
-"${PYTHON_EXEC}" -m product_pipeline.bootstrap_anchor_ball_hard_mining_pack \
+"${PYTHON_EXEC}" -m product_pipeline.research.bootstrap_anchor_ball_hard_mining_pack \
   --out-dir "${REVIEW_SET_DIR}"
 
 "${PYTHON_EXEC}" \

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from product_pipeline.cache_player_detection_candidates import cache_player_detection_candidates
+from product_pipeline.research.cache_player_detection_candidates import cache_player_detection_candidates
 
 
 def _write_video(path: Path, frame_count: int = 3) -> None:

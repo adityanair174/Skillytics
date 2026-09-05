@@ -72,7 +72,7 @@ This workspace reuses existing GT label files with a new run root.
 - Run root: `{run_root}`
 - Preset: `{preset}`
 
-Use this manifest with `product_pipeline.evaluate_ball_track_v2_gt_pack` after producing the candidate tracker outputs.
+Use this manifest with `product_pipeline.research.evaluate_ball_track_v2_gt_pack` after producing the candidate tracker outputs.
 """
     (out_dir / "README.md").write_text(readme, encoding="utf-8")
     return manifest

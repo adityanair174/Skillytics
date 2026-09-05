@@ -427,7 +427,7 @@ Clips:
 ```bash
 cd {product_root}
 
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.evaluate_ball_track_v2_gt_pack \\
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.evaluate_ball_track_v2_gt_pack \\
   --manifest-json {manifest_path}
 ```
 

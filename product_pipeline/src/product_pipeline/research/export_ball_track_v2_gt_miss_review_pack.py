@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from product_pipeline.export_ball_track_v2_gt_frames import (
+from product_pipeline.research.export_ball_track_v2_gt_frames import (
     _compose_export_frame,
     _load_gt_payload,
     _open_video,

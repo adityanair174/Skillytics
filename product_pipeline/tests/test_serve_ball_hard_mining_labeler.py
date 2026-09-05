@@ -3,7 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from product_pipeline.serve_ball_hard_mining_labeler import BallLabelStore
+from product_pipeline.research.serve_ball_hard_mining_labeler import BallLabelStore
 
 
 def _img(path: Path):

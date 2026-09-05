@@ -5,8 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-from product_pipeline import attach_ball_display_to_run as attach
+from product_pipeline.research import attach_ball_display_to_run as attach
 
 
 def _write_json(path: Path, payload: Any) -> None:

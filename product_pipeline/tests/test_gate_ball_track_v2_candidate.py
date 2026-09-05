@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from product_pipeline.gate_ball_track_v2_candidate import gate_candidate, main
+from product_pipeline.research.gate_ball_track_v2_candidate import gate_candidate, main
 
 
 def _write_summary(path: Path, *, recall: float, oof_frames: int, oof_rate: float, occ_rate: float) -> None:

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from product_pipeline.calibration_comparison import build_parser, run_comparison
+from product_pipeline.research.calibration_comparison import build_parser, run_comparison
 
 
 def _write_json(path: Path, payload: dict) -> None:

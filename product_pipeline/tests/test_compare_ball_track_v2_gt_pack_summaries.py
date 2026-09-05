@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from product_pipeline.compare_ball_track_v2_gt_pack_summaries import compare_gt_pack_summaries
+from product_pipeline.research.compare_ball_track_v2_gt_pack_summaries import compare_gt_pack_summaries
 
 
 def _write_json(path: Path, payload) -> None:

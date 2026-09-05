@@ -16,7 +16,7 @@ ball" / "sideline" rows are exactly the hard negatives the detector step needs.
 
 Usage:
     PYTHONPATH=product_pipeline/src .vision/bin/python \
-      -m product_pipeline.serve_ball_track_v2_fp_review \
+      -m product_pipeline.research.serve_ball_track_v2_fp_review \
       --manifest-json data_output/ball_track_v2_gt/paired_benchmark_v2/fp_review_pack/manifest.json
     # then open http://127.0.0.1:8791
 """

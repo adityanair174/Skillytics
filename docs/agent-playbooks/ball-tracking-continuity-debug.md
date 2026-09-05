@@ -95,7 +95,7 @@ Local RF-DETR full 45-second anchor smoke was interrupted because it was too slo
 Use bounded no-video runs for local iteration:
 
 ```bash
-PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.run_ball_track_v2 \
+PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.run_ball_track_v2 \
   --input-video /Users/adityanair/Desktop/Footy-videos-Adi/test_videos/paired_benchmark_v2/anchor_jan19_cam0.mp4 \
   --weights data/finetune/cam1_open_ground_v1/trained_artifacts/phase2g_diverse_v1/runs/phase2g-output/checkpoint_best_total.pth \
   --output-dir /tmp/skillytics_bounded_ball_smoke_30f \

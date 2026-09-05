@@ -84,7 +84,7 @@ Current validated outputs are organized here:
 ```bash
 cd /Users/adityanair/Dev/skillytics/product_pipeline
 
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.benchmark_ball_track_v2 \
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.benchmark_ball_track_v2 \
   --meta-json /abs/path/detections_meta_hybrid_moderate.json \
   --coco-json /abs/path/detections_coco_hybrid_moderate.json
 ```
@@ -96,7 +96,7 @@ Use this after labeling `visible`, `occluded`, and `out_of_frame` frames:
 ```bash
 cd /Users/adityanair/Dev/skillytics/product_pipeline
 
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.evaluate_ball_track_v2_gt \
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.evaluate_ball_track_v2_gt \
   --meta-json /abs/path/detections_meta_hybrid_moderate.json \
   --coco-json /abs/path/detections_coco_hybrid_moderate.json \
   --gt-json /abs/path/ball_track_gt.json
@@ -121,7 +121,7 @@ Export the whole paired benchmark workspace with:
 ```bash
 cd /Users/adityanair/Dev/skillytics/product_pipeline
 
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.export_ball_track_v2_gt_frames \
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.export_ball_track_v2_gt_frames \
   --manifest-json /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/paired_benchmark_v2/manifest.json
 ```
 
@@ -183,7 +183,7 @@ After the paired benchmark tracker runs exist, create the GT workspace:
 ```bash
 cd /Users/adityanair/Dev/skillytics/product_pipeline
 
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.bootstrap_ball_track_v2_gt_pack \
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.bootstrap_ball_track_v2_gt_pack \
   --benchmark-set paired_benchmark_v2 \
   --out-dir /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/paired_benchmark_v2
 ```
@@ -202,7 +202,7 @@ After replacing `todo` with real labels in the generated GT JSON files:
 ```bash
 cd /Users/adityanair/Dev/skillytics/product_pipeline
 
-PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.evaluate_ball_track_v2_gt_pack \
+PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python -m product_pipeline.research.evaluate_ball_track_v2_gt_pack \
   --manifest-json /Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/paired_benchmark_v2/manifest.json
 ```
 

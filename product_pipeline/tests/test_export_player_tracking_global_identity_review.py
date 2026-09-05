@@ -3,7 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from product_pipeline.export_player_tracking_global_identity_review import (
+from product_pipeline.research.export_player_tracking_global_identity_review import (
     export_global_identity_review,
 )
 

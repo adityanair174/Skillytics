@@ -196,7 +196,7 @@ def _run_single_preset(args: argparse.Namespace, preset_name: str) -> Dict[str, 
         cmd = [
             sys.executable,
             "-m",
-            "product_pipeline.run_ball_track_v2",
+            "product_pipeline.research.run_ball_track_v2",
             "--input-video",
             str(args.input_video),
             "--output-dir",

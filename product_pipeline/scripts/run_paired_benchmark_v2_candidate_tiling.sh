@@ -126,7 +126,7 @@ for entry in "${CLIPS[@]}"; do
   if [[ -n "${MAX_FRAMES}" ]]; then
     extra_args+=(--max-frames "${MAX_FRAMES}")
   fi
-  "${PYTHON_EXEC}" -m product_pipeline.run_ball_track_v2 \
+  "${PYTHON_EXEC}" -m product_pipeline.research.run_ball_track_v2 \
     --input-video "${input_video}" \
     --weights "${WEIGHTS}" \
     --output-dir "${run_dir}" \
@@ -136,7 +136,7 @@ for entry in "${CLIPS[@]}"; do
     --no-draw-active-search \
     "${extra_args[@]}"
 
-  "${PYTHON_EXEC}" -m product_pipeline.benchmark_ball_track_v2 \
+  "${PYTHON_EXEC}" -m product_pipeline.research.benchmark_ball_track_v2 \
     --meta-json "${meta_json}" \
     --coco-json "${coco_json}"
 done

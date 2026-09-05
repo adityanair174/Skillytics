@@ -220,7 +220,7 @@ product run without rerunning detection, ReID, projection, metrics, or analytics
 ```bash
 PYTHONPATH=product_pipeline/src \
 /Users/adityanair/Dev/skillytics/.vision/bin/python \
-  -m product_pipeline.attach_ball_display_to_run \
+  -m product_pipeline.research.attach_ball_display_to_run \
   --run-dir /abs/path/output/validated_reid_run \
   --ball-display-timeline /abs/path/output/ball_staging/ball_timeline_display.json \
   --output-dir /abs/path/output/ball_staging/reid_attachment \
@@ -238,7 +238,7 @@ match-local seed file:
 ```bash
 PYTHONPATH=product_pipeline/src \
 /Users/adityanair/Dev/skillytics/.vision/bin/python \
-  -m product_pipeline.attach_ball_display_to_run \
+  -m product_pipeline.research.attach_ball_display_to_run \
   --run-dir /abs/path/output/validated_reid_run \
   --ball-display-timeline /abs/path/output/ball_staging/ball_timeline_display.json \
   --team-seeds /abs/path/team_seeds.json \

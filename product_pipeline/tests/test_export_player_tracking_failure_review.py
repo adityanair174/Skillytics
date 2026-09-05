@@ -3,7 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from product_pipeline.export_player_tracking_failure_review import export_pack_failure_review
+from product_pipeline.research.export_player_tracking_failure_review import export_pack_failure_review
 
 
 def _write_json(path: Path, payload) -> None:

@@ -9,7 +9,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 import cv2
 import numpy as np
 
-from product_pipeline.evaluate_ball_track_v2_gt import (
+from product_pipeline.research.evaluate_ball_track_v2_gt import (
     EVALUATED_VISIBILITY_STATES,
     _load_gt_frames,
     _load_tracker_frames,

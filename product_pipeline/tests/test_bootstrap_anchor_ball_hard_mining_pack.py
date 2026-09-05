@@ -3,7 +3,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from product_pipeline.bootstrap_anchor_ball_hard_mining_pack import bootstrap_anchor_ball_hard_mining_pack
+from product_pipeline.research.bootstrap_anchor_ball_hard_mining_pack import bootstrap_anchor_ball_hard_mining_pack
 
 
 def _write_json(path: Path, payload) -> None:
