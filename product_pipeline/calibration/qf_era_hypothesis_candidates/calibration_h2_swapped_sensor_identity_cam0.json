@@ -1,0 +1,549 @@
+{
+  "camera": "cam0",
+  "capture_channel": "cam0",
+  "coordinate_space": "fisheye_undistorted_balance_0.000",
+  "created_from_manual_clicks": "product_pipeline/calibration/qf1_clicks.json",
+  "intrinsics_reference_path": "product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json",
+  "mapping_hypothesis": "H2_swapped_sensor_identity",
+  "provenance_status": "qf_era_historical_correction_candidate",
+  "intrinsics_profile": "cam1",
+  "homography_image_to_field": [
+    [
+      0.013250761265259717,
+      0.13142896171120488,
+      -2.760171999522086
+    ],
+    [
+      -0.02384544580390703,
+      0.22320023235298278,
+      -29.485930648152024
+    ],
+    [
+      -0.0015378533707505594,
+      0.007136062117014293,
+      1.0
+    ]
+  ],
+  "validation": {
+    "in_sample": {
+      "full_points": {
+        "n": 5,
+        "mean_m": 0.17892978414893151,
+        "median_m": 0.14268498122692108,
+        "p90_m": 0.30091982483863833,
+        "max_m": 0.3596448302268982,
+        "rmse_m": 0.20735777238320832
+      },
+      "line_observations": {
+        "n": 42,
+        "mean_m": 0.12581977333563069,
+        "median_m": 0.08653278276324272,
+        "p90_m": 0.3325217515230178,
+        "max_m": 0.4853248596191406,
+        "rmse_m": 0.17426924448255063
+      }
+    },
+    "leave_one_out": {
+      "full_points": {
+        "n": 5,
+        "mean_m": 0.2802929848432541,
+        "median_m": 0.26786166429519653,
+        "p90_m": 0.3624498248100281,
+        "max_m": 0.39945101737976074,
+        "rmse_m": 0.28982181353812614
+      },
+      "attempted": 5,
+      "successful": 5,
+      "folds": [
+        {
+          "held_out_index": 0,
+          "status": "success",
+          "error_m": 0.26786166429519653
+        },
+        {
+          "held_out_index": 1,
+          "status": "success",
+          "error_m": 0.3069480359554291
+        },
+        {
+          "held_out_index": 2,
+          "status": "success",
+          "error_m": 0.39945101737976074
+        },
+        {
+          "held_out_index": 3,
+          "status": "success",
+          "error_m": 0.25362470746040344
+        },
+        {
+          "held_out_index": 4,
+          "status": "success",
+          "error_m": 0.17357949912548065
+        }
+      ]
+    },
+    "holdout_feasibility": {
+      "1": {
+        "requested": 5,
+        "evaluated": 5,
+        "successful": 5,
+        "best_mean_m": 0.17357949912548065,
+        "worst_mean_m": 0.39945101737976074,
+        "best": {
+          "held_out_indices": [
+            4
+          ],
+          "status": "success",
+          "errors_m": [
+            0.17357949912548065
+          ],
+          "mean_m": 0.17357949912548065,
+          "max_m": 0.17357949912548065
+        },
+        "evaluations": [
+          {
+            "held_out_indices": [
+              0
+            ],
+            "status": "success",
+            "errors_m": [
+              0.26786166429519653
+            ],
+            "mean_m": 0.26786166429519653,
+            "max_m": 0.26786166429519653
+          },
+          {
+            "held_out_indices": [
+              1
+            ],
+            "status": "success",
+            "errors_m": [
+              0.3069480359554291
+            ],
+            "mean_m": 0.3069480359554291,
+            "max_m": 0.3069480359554291
+          },
+          {
+            "held_out_indices": [
+              2
+            ],
+            "status": "success",
+            "errors_m": [
+              0.39945101737976074
+            ],
+            "mean_m": 0.39945101737976074,
+            "max_m": 0.39945101737976074
+          },
+          {
+            "held_out_indices": [
+              3
+            ],
+            "status": "success",
+            "errors_m": [
+              0.25362470746040344
+            ],
+            "mean_m": 0.25362470746040344,
+            "max_m": 0.25362470746040344
+          },
+          {
+            "held_out_indices": [
+              4
+            ],
+            "status": "success",
+            "errors_m": [
+              0.17357949912548065
+            ],
+            "mean_m": 0.17357949912548065,
+            "max_m": 0.17357949912548065
+          }
+        ]
+      },
+      "2": {
+        "requested": 10,
+        "evaluated": 10,
+        "successful": 10,
+        "best_mean_m": 0.14217185974121094,
+        "worst_mean_m": 0.3793051838874817,
+        "best": {
+          "held_out_indices": [
+            1,
+            4
+          ],
+          "status": "success",
+          "errors_m": [
+            0.22342543303966522,
+            0.06091828644275665
+          ],
+          "mean_m": 0.14217185974121094,
+          "max_m": 0.22342543303966522
+        },
+        "evaluations": [
+          {
+            "held_out_indices": [
+              0,
+              1
+            ],
+            "status": "success",
+            "errors_m": [
+              0.20340293645858765,
+              0.47785964608192444
+            ],
+            "mean_m": 0.34063129127025604,
+            "max_m": 0.47785964608192444
+          },
+          {
+            "held_out_indices": [
+              0,
+              2
+            ],
+            "status": "success",
+            "errors_m": [
+              0.27433475852012634,
+              0.4636109471321106
+            ],
+            "mean_m": 0.36897285282611847,
+            "max_m": 0.4636109471321106
+          },
+          {
+            "held_out_indices": [
+              0,
+              3
+            ],
+            "status": "success",
+            "errors_m": [
+              0.41051968932151794,
+              0.34809067845344543
+            ],
+            "mean_m": 0.3793051838874817,
+            "max_m": 0.41051968932151794
+          },
+          {
+            "held_out_indices": [
+              0,
+              4
+            ],
+            "status": "success",
+            "errors_m": [
+              0.16418665647506714,
+              0.15133750438690186
+            ],
+            "mean_m": 0.1577620804309845,
+            "max_m": 0.16418665647506714
+          },
+          {
+            "held_out_indices": [
+              1,
+              2
+            ],
+            "status": "success",
+            "errors_m": [
+              0.30554765462875366,
+              0.37571921944618225
+            ],
+            "mean_m": 0.34063343703746796,
+            "max_m": 0.37571921944618225
+          },
+          {
+            "held_out_indices": [
+              1,
+              3
+            ],
+            "status": "success",
+            "errors_m": [
+              0.3275994062423706,
+              0.12903472781181335
+            ],
+            "mean_m": 0.22831706702709198,
+            "max_m": 0.3275994062423706
+          },
+          {
+            "held_out_indices": [
+              1,
+              4
+            ],
+            "status": "success",
+            "errors_m": [
+              0.22342543303966522,
+              0.06091828644275665
+            ],
+            "mean_m": 0.14217185974121094,
+            "max_m": 0.22342543303966522
+          },
+          {
+            "held_out_indices": [
+              2,
+              3
+            ],
+            "status": "success",
+            "errors_m": [
+              0.369101345539093,
+              0.19744674861431122
+            ],
+            "mean_m": 0.2832740470767021,
+            "max_m": 0.369101345539093
+          },
+          {
+            "held_out_indices": [
+              2,
+              4
+            ],
+            "status": "success",
+            "errors_m": [
+              0.4281778931617737,
+              0.17087988555431366
+            ],
+            "mean_m": 0.29952888935804367,
+            "max_m": 0.4281778931617737
+          },
+          {
+            "held_out_indices": [
+              3,
+              4
+            ],
+            "status": "success",
+            "errors_m": [
+              0.24994100630283356,
+              0.21205255389213562
+            ],
+            "mean_m": 0.2309967800974846,
+            "max_m": 0.24994100630283356
+          }
+        ]
+      },
+      "3": {
+        "requested": 10,
+        "evaluated": 10,
+        "successful": 10,
+        "best_mean_m": 0.15759283304214478,
+        "worst_mean_m": 724.016537030538,
+        "best": {
+          "held_out_indices": [
+            0,
+            1,
+            3
+          ],
+          "status": "success",
+          "errors_m": [
+            0.019016459584236145,
+            0.321184366941452,
+            0.13257767260074615
+          ],
+          "mean_m": 0.15759283304214478,
+          "max_m": 0.321184366941452
+        },
+        "evaluations": [
+          {
+            "held_out_indices": [
+              0,
+              1,
+              2
+            ],
+            "status": "success",
+            "errors_m": [
+              0.20792707800865173,
+              0.4788130521774292,
+              0.41638609766960144
+            ],
+            "mean_m": 0.3677087426185608,
+            "max_m": 0.4788130521774292
+          },
+          {
+            "held_out_indices": [
+              0,
+              1,
+              3
+            ],
+            "status": "success",
+            "errors_m": [
+              0.019016459584236145,
+              0.321184366941452,
+              0.13257767260074615
+            ],
+            "mean_m": 0.15759283304214478,
+            "max_m": 0.321184366941452
+          },
+          {
+            "held_out_indices": [
+              0,
+              1,
+              4
+            ],
+            "status": "success",
+            "errors_m": [
+              0.18468309938907623,
+              0.4529719650745392,
+              0.12311471253633499
+            ],
+            "mean_m": 0.2535899256666501,
+            "max_m": 0.4529719650745392
+          },
+          {
+            "held_out_indices": [
+              0,
+              2,
+              3
+            ],
+            "status": "success",
+            "errors_m": [
+              0.4173566401004791,
+              0.4648648798465729,
+              0.18679217994213104
+            ],
+            "mean_m": 0.35633789996306103,
+            "max_m": 0.4648648798465729
+          },
+          {
+            "held_out_indices": [
+              0,
+              2,
+              4
+            ],
+            "status": "success",
+            "errors_m": [
+              0.17373831570148468,
+              0.49142295122146606,
+              0.16465213894844055
+            ],
+            "mean_m": 0.2766044686237971,
+            "max_m": 0.49142295122146606
+          },
+          {
+            "held_out_indices": [
+              0,
+              3,
+              4
+            ],
+            "status": "success",
+            "errors_m": [
+              1522.6322021484375,
+              77.34707641601562,
+              46.240013122558594
+            ],
+            "mean_m": 548.7397638956705,
+            "max_m": 1522.6322021484375
+          },
+          {
+            "held_out_indices": [
+              1,
+              2,
+              3
+            ],
+            "status": "success",
+            "errors_m": [
+              0.32701095938682556,
+              0.37799084186553955,
+              0.12820912897586823
+            ],
+            "mean_m": 0.27773697674274445,
+            "max_m": 0.37799084186553955
+          },
+          {
+            "held_out_indices": [
+              1,
+              2,
+              4
+            ],
+            "status": "success",
+            "errors_m": [
+              0.22083131968975067,
+              0.4047110974788666,
+              0.13396236300468445
+            ],
+            "mean_m": 0.2531682600577672,
+            "max_m": 0.4047110974788666
+          },
+          {
+            "held_out_indices": [
+              1,
+              3,
+              4
+            ],
+            "status": "success",
+            "errors_m": [
+              2141.60791015625,
+              13.101996421813965,
+              17.339704513549805
+            ],
+            "mean_m": 724.016537030538,
+            "max_m": 2141.60791015625
+          },
+          {
+            "held_out_indices": [
+              2,
+              3,
+              4
+            ],
+            "status": "success",
+            "errors_m": [
+              229.4562530517578,
+              16.23953628540039,
+              12.485228538513184
+            ],
+            "mean_m": 86.06033929189046,
+            "max_m": 229.4562530517578
+          }
+        ]
+      },
+      "4": {
+        "requested": 5,
+        "evaluated": 5,
+        "successful": 0,
+        "best_mean_m": null,
+        "worst_mean_m": null,
+        "best": null,
+        "evaluations": [
+          {
+            "held_out_indices": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "status": "failed",
+            "reason": "point+line observations do not constrain a homography"
+          },
+          {
+            "held_out_indices": [
+              0,
+              1,
+              2,
+              4
+            ],
+            "status": "failed",
+            "reason": "point+line observations do not constrain a homography"
+          },
+          {
+            "held_out_indices": [
+              0,
+              1,
+              3,
+              4
+            ],
+            "status": "failed",
+            "reason": "point+line observations do not constrain a homography"
+          },
+          {
+            "held_out_indices": [
+              0,
+              2,
+              3,
+              4
+            ],
+            "status": "failed",
+            "reason": "point+line observations do not constrain a homography"
+          },
+          {
+            "held_out_indices": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "status": "failed",
+            "reason": "point+line observations do not constrain a homography"
+          }
+        ]
+      }
+    }
+  }
+}

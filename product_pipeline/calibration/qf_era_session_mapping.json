@@ -1,0 +1,41 @@
+{
+  "ground_id": "pro_kick_tournament_ground",
+  "session_pose": "qf-era-2025-07-05",
+  "scope": {
+    "sessions": ["Game2", "QF1", "QF2"],
+    "status": "historical_correction_candidate",
+    "do_not_apply_globally": true,
+    "known_correction_boundary": "QF-era recordings only; later corrected captures require their own mapping"
+  },
+  "cameras": [
+    {
+      "capture_channel": "cam0",
+      "physical_sensor": "intrinsics_profile_cam1",
+      "intrinsics_profile": "cam1",
+      "mount_position": "reference_channel_cam1_position",
+      "reference_calibration": "qf_era_hypothesis_candidates/calibration_h2_swapped_sensor_identity_cam0.json",
+      "session_pose": "qf-era-2025-07-05"
+    },
+    {
+      "capture_channel": "cam1",
+      "physical_sensor": "intrinsics_profile_cam0",
+      "intrinsics_profile": "cam0",
+      "mount_position": "reference_channel_cam0_position",
+      "reference_calibration": "qf_era_hypothesis_candidates/calibration_h2_swapped_sensor_identity_cam1.json",
+      "session_pose": "qf-era-2025-07-05"
+    }
+  ],
+  "provenance": {
+    "status": "historical_correction_candidate",
+    "evidence": [
+      "operator hardware and capture-history report",
+      "QF1 leave-one-out full-point error improves for cam0 from 0.530 m to 0.280 m",
+      "QF1 leave-one-out full-point error improves for cam1 from 0.701 m to 0.635 m"
+    ],
+    "limitations": [
+      "cam0 has no solvable four-point holdout folds under either intrinsic assignment",
+      "cam1 H2 has a worse maximum leave-one-out error than H1",
+      "same-day no-drift and target-camera field-error checks remain required"
+    ]
+  }
+}
