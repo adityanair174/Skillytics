@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-07-26
+updated: 2026-09-22
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-09-22] calibration-pose-recovery-research | Bounded QF-era remount evidence without changing production defaults
+
+- change_type: `calibration`
+- summary: Added an isolated research prototype for recovering a remounted camera pose from a trusted cone/marking frame, plus leave-one-out identity benchmarking for the QF-era camera-swap hypothesis. H2 improves QF1 leave-one-out mean error for cam0 from `0.530m` to `0.280m` and cam1 from `0.701m` to `0.635m`, but remains a date-bounded historical candidate: no shipped calibration, runtime threshold, or global camera mapping changed. Same-mount controls pass under both hypotheses; Game4 cross-camera directions are evaluated against target clicks rather than treated as identity controls.
+- affected_areas: [[wiki/research/calibration-evolution]]
+- decision_refs: none
+- evidence: [pose-recovery report](../../product_pipeline/calibration/CALIBRATION_POSE_RECOVERY_EXPERIMENT.md), [QF-era mapping](../../product_pipeline/calibration/qf_era_session_mapping.json), [identity benchmark](../../product_pipeline/src/product_pipeline/research/calibration_identity_benchmark.py), [same-day benchmark](../../product_pipeline/src/product_pipeline/research/calibration_same_day_benchmark.py)
 
 ## [2026-07-26] ball-idle-throttle-revert | Idle global-search throttle reverted to legacy cadence; per-camera recall replaces fused as the ball acceptance metric
 
