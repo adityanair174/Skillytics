@@ -1,0 +1,182 @@
+field:
+  length_m: 37.25
+  width_m: 27.75
+coordinate_space: fisheye_undistorted_balance_0.000
+image_points_space: fisheye_undistorted_balance_0.000
+runtime_input_space: raw_image_space
+detection_transform_before_homography: fisheye
+undistort_mode: fisheye
+fisheye_balance: 0.0
+audit_geometry:
+  projection_mode: fisheye_undistorted_candidate_space
+  fisheye_balance: 0.0
+source_note: 'Game-4 (2026-01-19 20:44) pose, recovered by feature registration from the 2026-01-11
+  cone/marking reference. Reference calibration: calibration_oldpose_rebuilt_fisheye_checkerboard.yaml
+  (33 full points cam0 / 25 cam1). The frame-236 manual clicks were withheld from both the
+  reference solve and the registration, and are used only as held-out validation below.'
+left_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  image_points:
+  - - 752.7711
+    - 431.7626
+  - - 1225.9337
+    - 390.2079
+  - - 1907.1108
+    - 330.3849
+  - - 456.7644
+    - 591.3255
+  - - 2722.2817
+    - 522.2463
+  - - -782.7439
+    - 1259.4847
+  - - 1150.1202
+    - 2318.1317
+  - - -5784.2341
+    - -1479.8763
+  field_points_m:
+  - - 0.0
+    - 0.0
+  - - 18.625
+    - 0.0
+  - - 37.25
+    - 0.0
+  - - 0.0
+    - 13.875
+  - - 37.25
+    - 13.875
+  - - 0.0
+    - 27.75
+  - - 18.625
+    - 27.75
+  - - 37.25
+    - 27.75
+right_camera:
+  image_size_px:
+    width_px: 1920
+    height_px: 1080
+  image_points:
+  - - 28.2138
+    - 397.6652
+  - - 708.5229
+    - 391.632
+  - - 1183.9224
+    - 387.416
+  - - -726.4837
+    - 663.0018
+  - - 1501.1987
+    - 517.764
+  - - 8132.6234
+    - -2451.684
+  - - 1075.7471
+    - 2203.9283
+  - - 2814.0446
+    - 1057.1264
+  field_points_m:
+  - - 0.0
+    - 0.0
+  - - 18.625
+    - 0.0
+  - - 37.25
+    - 0.0
+  - - 0.0
+    - 13.875
+  - - 37.25
+    - 13.875
+  - - 0.0
+    - 27.75
+  - - 18.625
+    - 27.75
+  - - 37.25
+    - 27.75
+calibration_evidence:
+  schema_version: 2
+  correspondence_provenance: synthetic_bridge
+  bridge:
+    generator: product_pipeline.research.calibration_pose_recovery
+    solver: SIFT mutual-ratio + RANSAC registration composed with the reference homography
+    reference_calibration: product_pipeline/calibration/calibration_oldpose_rebuilt_fisheye_checkerboard.yaml
+    note: image_points are H-projections of field_points_m, so in-sample residuals here describe
+      serialization consistency only, NOT calibration accuracy. Accuracy is measured by held_out_validation
+      below.
+  in_sample_fit:
+    kind: in_sample
+    note: Serialization check of the bridged correspondences; carries no accuracy meaning.
+    thresholds: null
+    threshold_decision_required: true
+    left_camera:
+      full_point_count: 8
+      line_observation_count: 0
+      point_residual_m:
+        n: 8
+        mean_m: 5.085675419512489e-15
+        median_m: 3.552713678800501e-15
+        p90_m: 9.824132917834492e-15
+        max_m: 1.4210854715202004e-14
+        rmse_m: 6.7536626021656856e-15
+    right_camera:
+      full_point_count: 8
+      line_observation_count: 0
+      point_residual_m:
+        n: 8
+        mean_m: 1.550326283640747e-14
+        median_m: 1.4265757052414227e-14
+        p90_m: 3.0309488634217034e-14
+        max_m: 3.03543989777123e-14
+        rmse_m: 1.870239112537022e-14
+  held_out_validation:
+    status: available
+    independent_of_solve: true
+    decision: pass
+    decided_by: adityanair174
+    decided_on: '2026-09-23'
+    method: 'Reference calibration solved from the 2026-01-11 marking clip (33 full points
+      cam0, 25 cam1; k=4 hold-out over 300 folds: 0/300 folds exceed 1.0 m, mean 0.231 m cam0
+      / 0.265 m cam1). Camera pose for Game-4 recovered by feature registration against that
+      reference frame and composed with the reference homography. The Game-4 frame-236 manual
+      clicks were never given to the matcher, so the errors below are genuinely out-of-sample
+      and cross-pose.'
+    limitations: cam0 carries exactly the 4-observation structural minimum, and its points
+      are the thin set (three on the far goal line plus one frame-edge corner). The near depth
+      band is not covered by any held-out point. This validates interpolation across a recovered
+      pose, not near-band accuracy.
+    evidence_artifacts:
+    - product_pipeline/calibration/evidence/game4_pose_recovered/cam0_field_grid_recovered.jpg
+    - product_pipeline/calibration/evidence/game4_pose_recovered/cam1_field_grid_recovered.jpg
+    - product_pipeline/calibration/evidence/game4_pose_recovered/cam0_registration_matches.jpg
+    - product_pipeline/calibration/evidence/game4_pose_recovered/cam1_registration_matches.jpg
+    registration_quality:
+      cam0:
+        good_matches: 107
+        inliers: 80
+        inlier_ratio: 0.7477
+        median_reprojection_px: 0.4249
+        grid_occupancy: 4
+      cam1:
+        good_matches: 126
+        inliers: 114
+        inlier_ratio: 0.9048
+        median_reprojection_px: 0.399
+        grid_occupancy: 5
+    per_camera:
+      left_camera:
+        n: 4
+        mean_m: 0.2987540376071528
+        median_m: 0.26548227748983005
+        p90_m: 0.3830545974661043
+        max_m: 0.4294018884594306
+        rmse_m: 0.3084582405557816
+        source: product_pipeline/calibration/game4_frame236_clicks.json
+        note: Manual frame-236 clicks. Never supplied to the feature matcher or to the reference
+          solve, so they are independent of this homography.
+      right_camera:
+        n: 5
+        mean_m: 0.42195059071233415
+        median_m: 0.3084257619355852
+        p90_m: 0.7485575548726217
+        max_m: 0.834660114884139
+        rmse_m: 0.4971475411517949
+        source: product_pipeline/calibration/game4_frame236_clicks.json
+        note: Manual frame-236 clicks. Never supplied to the feature matcher or to the reference
+          solve, so they are independent of this homography.
