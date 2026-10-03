@@ -201,6 +201,32 @@ from the run's contact sheet (red bibs vs black shirts, two keepers, three off-p
 adults). Game 4's p8 is Game 2's p14 (same kit down to the knee sleeves); their JSON is
 committed in `tests/fixtures/game2` so the comparison is tested on the real pair.
 
+## The answer: Proof of transfer, revealed (`/proof`)
+
+After your next match, the question your edge set is asked of it, with the same rules
+that found the edge (`src/lib/proof.ts`): for "show for the ball on the near side", how
+many times the ball went there and you went towards it; for the space edges, your share
+of time in that part of the pitch, which has to move by 15 points to count. The reveal is
+a full-screen sequence with nothing else on screen: your mission, "{next match}. We
+looked for it.", then the moment on the real footage (the light finds you, the play
+runs, it freezes and your path draws itself on the frame in lime: "There."), then
+before and now, then a line. It says "We think we saw it" (positions are estimates) and,
+when it didn't see it, "Not yet. Keep the same mission", never a grade; a match that gave
+no chance, or where your movement is held back, isn't judged at all.
+
+The trail on the footage uses a camera-to-pitch mapping fitted per camera from every
+player's box around the moment against where the tracker put them
+(`fitCamera` in `src/data/replay.ts`, boxes cut by the frame edge left out).
+
+It only runs on a match played after the one that set the mission and linked like
+Game 2 (`OTHER_MATCHES` entries carry `after`). There's no such match yet, so in the app
+`/proof` says your next match isn't in yet, and Journey shows "The answer is in" only
+once one is. To see the reveal before then, `/dev/proof` (dev builds only, absent from
+production) runs it on real data with Game 2 standing in for the mission's match and
+Game 4 for the next, under a banner saying it's a preview, not proof (same day, no
+training between): a far-side mission (seen, on the footage), a near-side one (not yet,
+three chances) and p14's real Game 2 edge (shares).
+
 ## Train in detail
 
 - **Plan** (`src/data/plan.ts`): `planDays()` spreads open sessions over the last

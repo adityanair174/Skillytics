@@ -16,6 +16,8 @@ export const OTHER_MATCHES = [
     title: "Game 2",
     /** relative to Game 4. The filenames' clock is wrong about the hour, so never a time of day. */
     when: "Earlier the same day",
+    /** played before your main match, so it can never be the test of a mission */
+    after: false,
   },
 ] as const;
 

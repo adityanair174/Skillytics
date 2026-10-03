@@ -4002,3 +4002,7 @@ a.game-row:hover .game-row-arrow {
     justify-self: start;
   }
 }
+
+.jy-answer {
+  grid-template-columns: minmax(0, 1fr) auto;
+}

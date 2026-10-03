@@ -39,6 +39,8 @@ export function Journey() {
   const other = OTHER_MATCHES[0];
   const otherMatch = useMatchData(other.id);
   const { links } = useLinks(claim ? `${claim.matchId}:${claim.playerKey}` : null);
+  // a match played after this one, that you've found yourself in: the test of your mission
+  const answer = OTHER_MATCHES.find((m) => m.after && links[m.id]);
   if (!view) return null;
 
   const { report, analysis } = view;
@@ -74,6 +76,19 @@ export function Journey() {
       <Reveal>
         <ProofLoop data={data} view={view} />
       </Reveal>
+
+      {answer && (
+        <Reveal className="jy-ghost jy-answer night night-card">
+          <span className="jy-ghost-text">
+            <span className="t-label">The answer is in</span>
+            <strong>{answer.title}: did your mission show up?</strong>
+            <span>We looked for it. Have a look.</span>
+          </span>
+          <Link to="/proof" className="btn btn-cta btn-sm">
+            See what we found
+          </Link>
+        </Reveal>
+      )}
 
       {otherMatch.data && (
         <Reveal className="jy-ghost night night-card">

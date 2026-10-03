@@ -1,3 +1,6 @@
+import { type Fit, type Pt, fitRobust } from "../lib/homography";
+import type { MatchData } from "./types";
+
 // The footage layer for the Living Replay: the two camera clips and where each player is
 // in them. Exported separately (scripts/export_replay.py) because it is real footage of
 // real players: when it isn't on this device, the replay falls back to the pitch view.
@@ -39,27 +42,61 @@ export function replayHref(matchId: string, q: { moments?: string[]; windows?: {
   return `/replay/${matchId}?${params.toString()}`;
 }
 
-export async function loadFootage(base: string, playerKey: string): Promise<Footage | null> {
+export async function loadReplayDoc(base: string): Promise<ReplayDoc | null> {
   try {
     const res = await fetch(`${base}replay.json`);
     if (!res.ok) return null;
-    const doc = (await res.json()) as ReplayDoc;
-    const mine = doc.players[playerKey];
-    if (!mine) return null;
-    const boxes = { left: Int16Array.from(mine.left), right: Int16Array.from(mine.right) };
-    const n = boxes.left.length / 4;
-    return {
-      hz: doc.hz,
-      frame: doc.frame,
-      src: { left: `${base}${doc.cameras.left.src}`, right: `${base}${doc.cameras.right.src}` },
-      label: { left: doc.cameras.left.label, right: doc.cameras.right.label },
-      boxes,
-      auto: autoCameras(boxes, n, doc.frame),
-      n,
-    };
+    return (await res.json()) as ReplayDoc;
   } catch {
     return null;
   }
+}
+
+export async function loadFootage(base: string, playerKey: string): Promise<Footage | null> {
+  const doc = await loadReplayDoc(base);
+  return doc ? footageFrom(doc, base, playerKey) : null;
+}
+
+export function footageFrom(doc: ReplayDoc, base: string, playerKey: string): Footage | null {
+  const mine = doc.players[playerKey];
+  if (!mine) return null;
+  const boxes = { left: Int16Array.from(mine.left), right: Int16Array.from(mine.right) };
+  const n = boxes.left.length / 4;
+  return {
+    hz: doc.hz,
+    frame: doc.frame,
+    src: { left: `${base}${doc.cameras.left.src}`, right: `${base}${doc.cameras.right.src}` },
+    label: { left: doc.cameras.left.label, right: doc.cameras.right.label },
+    boxes,
+    auto: autoCameras(boxes, n, doc.frame),
+    n,
+  };
+}
+
+/**
+ * One camera's picture against the pitch around a moment, fitted from every player's feet
+ * in that camera and where the tracker put them (lib/homography). It lets a trail be drawn
+ * on the real footage. Boxes cut by the frame edge are left out: their feet aren't feet.
+ */
+export function fitCamera(doc: ReplayDoc, data: MatchData, cam: Cam, t0: number, t1: number): Fit | null {
+  const [fw, fh] = doc.frame;
+  const src: Pt[] = [];
+  const dst: Pt[] = [];
+  const i0 = Math.max(0, Math.floor((t0 - 10) * doc.hz));
+  const i1 = Math.ceil((t1 + 10) * doc.hz);
+  for (const [key, cams] of Object.entries(doc.players)) {
+    const track = data.byKey.get(key);
+    const b = cams[cam];
+    if (!track || !b) continue;
+    for (let i = i0; i <= i1 && 4 * i + 3 < b.length; i += 2) {
+      const [x0, , x1, y1] = [b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]];
+      if (x0 < 4 || x1 > fw - 4 || y1 > fh - 6 || !Number.isFinite(track.x[i])) continue;
+      src.push({ x: (x0 + x1) / 2, y: y1 });
+      dst.push({ x: track.x[i], y: track.y[i] });
+    }
+  }
+  const fit = fitRobust(src, dst);
+  return fit && fit.used >= 8 && fit.median < 1.5 ? fit : null;
 }
 
 function boxScore(b: Int16Array, i: number, frame: [number, number]): number {

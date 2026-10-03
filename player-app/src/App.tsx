@@ -17,6 +17,8 @@ import { Today } from "./screens/Today";
 import { Train } from "./screens/Train";
 
 const DrillGallery = import.meta.env.DEV ? lazy(() => import("./dev/DrillGallery")) : null;
+const ProofPreview = import.meta.env.DEV ? lazy(() => import("./dev/ProofPreview")) : null;
+const Proof = lazy(() => import("./screens/Proof").then((m) => ({ default: m.Proof })));
 // The film carries its own renderer and video encoder; load them only when someone opens it.
 const Film = lazy(() => import("./screens/Film").then((m) => ({ default: m.Film })));
 const Ghost = lazy(() => import("./screens/Ghost").then((m) => ({ default: m.Ghost })));
@@ -38,6 +40,7 @@ function titleFor(path: string): string {
   if (path.startsWith("/replay/")) return "Real footage";
   if (path.startsWith("/film/")) return "Match film";
   if (path.startsWith("/ghost")) return "You vs you";
+  if (path === "/proof" || path === "/dev/proof") return "The answer";
   return TITLES[path] ?? "Skillytics";
 }
 
@@ -106,7 +109,7 @@ function Shell() {
 
   const claimed = !!data && !!claim && data.bundle.players.some((p) => p.key === claim.playerKey);
   const finding = !!data && (path === "/find" || (!claimed && path !== "/how"));
-  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/film/") || path.startsWith("/ghost"));
+  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/film/") || path.startsWith("/ghost") || path === "/proof" || path === "/dev/proof");
 
   if (error) return <Boot>We couldn't load your match. Try refreshing.</Boot>;
   if (!data) return <Boot />;
@@ -128,6 +131,15 @@ function Shell() {
         <FindYourself done="/ghost" knownName={claim?.name ?? ""} opening="We found your other game." doneLabel="Put the two of you together" />
         <Grain />
       </OtherMatch>
+    );
+  }
+
+  if (path === "/proof" || (ProofPreview && path === "/dev/proof")) {
+    const Answer = path === "/proof" || !ProofPreview ? Proof : ProofPreview;
+    return (
+      <Suspense fallback={<Boot />}>
+        <Answer />
+      </Suspense>
     );
   }
 

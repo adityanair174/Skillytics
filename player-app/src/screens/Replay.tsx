@@ -12,6 +12,7 @@ import type { Field } from "../data/types";
 import { type CanvasSize, prepare, useElementSize } from "../lib/canvas";
 import { follow, useFrame, useMediaQuery, useReducedMotion } from "../lib/motion";
 import { fitPitch } from "../lib/pitch";
+import { paintSpotlight } from "../lib/spotlight";
 import { type Pt, type ShowMeClip, showMeClips, showMeLines } from "../lib/showme";
 import { Link, useRouter } from "../router";
 
@@ -309,50 +310,8 @@ export function Replay({ matchId }: { matchId: string }) {
     setLost((prev) => (prev === isLost ? prev : isLost));
     if (!s.box || s.alpha < 0.01) return;
     const [x0, y0, x1, y1] = s.box.map((v, i) => (i % 2 === 0 ? ox + v * scale : oy + v * scale));
-    const bw = x1 - x0;
-    const bh = y1 - y0;
-    const cx = (x0 + x1) / 2;
-    const cy = (y0 + y1) / 2;
-    const a = s.alpha;
     // The light finds you: everything else steps back.
-    ctx.fillStyle = `rgba(6,9,11,${0.36 * a})`;
-    ctx.fillRect(ox, oy, fw * scale, fh * scale);
-    ctx.globalCompositeOperation = "destination-out";
-    const r = Math.max(bh * 1.6, 44);
-    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-    glow.addColorStop(0, "rgba(0,0,0,1)");
-    glow.addColorStop(0.55, "rgba(0,0,0,0.9)");
-    glow.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalCompositeOperation = "source-over";
-    ctx.save();
-    ctx.strokeStyle = `rgba(215,255,83,${0.95 * a})`;
-    ctx.lineWidth = 2.5;
-    ctx.shadowColor = "rgba(215,255,83,0.7)";
-    ctx.shadowBlur = 10;
-    ctx.beginPath();
-    ctx.ellipse(cx, y1, Math.max(bw * 0.7, 10), Math.max(bw * 0.22, 4), 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-    if (name !== "you") {
-      ctx.save();
-      ctx.font = "600 12px 'Geist Variable', system-ui, sans-serif";
-      const label = name;
-      const w = ctx.measureText(label).width + 16;
-      const ty = Math.max(oy + 12, y0 - 14);
-      ctx.globalAlpha = a;
-      ctx.fillStyle = "#D7FF53";
-      ctx.beginPath();
-      ctx.roundRect(cx - w / 2, ty - 11, w, 20, 10);
-      ctx.fill();
-      ctx.fillStyle = "#20242B";
-      ctx.textAlign = "center";
-      ctx.fillText(label, cx, ty + 3);
-      ctx.restore();
-    }
+    paintSpotlight(ctx, { x: ox, y: oy, w: fw * scale, h: fh * scale }, [x0, y0, x1, y1], s.alpha, name !== "you" ? name : null);
   };
 
   useFrame(
