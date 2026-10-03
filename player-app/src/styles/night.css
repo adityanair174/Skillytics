@@ -28,46 +28,19 @@
   height: 100%;
 }
 
-.find-canvas {
-  transform-origin: 50% 70%;
-  transition:
-    transform 1250ms var(--ease-transform),
-    opacity 900ms var(--ease-transform) 250ms;
-}
-
+/* The arrival paints over the frame from its very first beat (it starts from the same
+   picture), so the hand-over is a cut nobody can see, not a fade. */
 .find-pitch {
   opacity: 0;
-  transition: opacity 900ms var(--ease-transform) 350ms;
 }
 
-.phase-transform .find-canvas,
 .phase-arrived .find-canvas {
-  transform: rotateX(58deg) translateY(6%) scale(0.88);
   opacity: 0;
 }
 
 .phase-transform .find-pitch,
 .phase-arrived .find-pitch {
   opacity: 1;
-}
-
-.find-dot {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  margin: -7px 0 0 -7px;
-  border-radius: 50%;
-  background: radial-gradient(circle, #f7ffe0 0 30%, var(--lit) 34%);
-  box-shadow:
-    0 0 0 6px rgba(215, 255, 83, 0.18),
-    0 0 28px 8px rgba(215, 255, 83, 0.55);
-  pointer-events: none;
-}
-
-.find-dot.is-moving {
-  transition:
-    left 1250ms var(--ease-transform),
-    top 1250ms var(--ease-transform);
 }
 
 .find-copy {

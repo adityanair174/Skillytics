@@ -5,15 +5,20 @@ import { positionAt, smoothForDisplay } from "../data/load";
 import { useMatch } from "../data/match";
 import { formatClock, numberWord } from "../data/trust";
 import type { ClaimPerson, PlayerReport } from "../data/types";
+import { ARRIVE_AT, type Arrival, SETTLED_AT, drawArrival } from "../lib/arrival";
 import { loadImage, prepare, useElementSize } from "../lib/canvas";
 import { type Prepared, prepareFrame } from "../lib/frame";
-import { clamp, easeInOutCubic, follow, useCoarsePointer, useFrame, useReducedMotion } from "../lib/motion";
-import { drawPitch, fitPitch, lightPool, px, py, vignette, youMark } from "../lib/pitch";
+import { type Pt, fitRobust } from "../lib/homography";
+import { clamp, easeInOutCubic, follow, lerp, smoothstep, useCoarsePointer, useFrame, useReducedMotion } from "../lib/motion";
+import { lightPool, vignette } from "../lib/pitch";
 import { useRouter } from "../router";
 
 type Phase = "intro" | "explore" | "confirm" | "name" | "transform" | "arrived";
 
 const CLAIMABLE = "player";
+/** the opening: "We found your game", the frame emerging, the light sweeping across everyone */
+const BEATS = { found: 300, people: 2300, you: 5100, explore: 6700 };
+const SWEEP_S = 2.6;
 
 function roleNote(person: ClaimPerson): { title: string; body: string } {
   switch (person.role) {
@@ -51,7 +56,6 @@ export function FindYourself() {
   const [selected, setSelected] = useState<ClaimPerson | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [name, setName] = useState("");
-  const [dot, setDot] = useState<{ x: number; y: number; moving: boolean } | null>(null);
   const [arrivedBeat, setArrivedBeat] = useState(0);
   const [exploring, setExploring] = useState(false);
 
@@ -59,12 +63,31 @@ export function FindYourself() {
   const lightPos = useRef<{ x: number; y: number; r: number } | null>(null);
   const pan = useRef({ x: 0, target: 0, ready: false });
   const glow = useRef(new Map<string, number>());
-  const sweep = useRef<{ start: number; keys: string[] } | null>(null);
-  const trailProgress = useRef(0);
+  const sweep = useRef<{ start: number } | null>(null);
+  const introStart = useRef(performance.now());
+  const arrival = useRef<{ start: number; scene: Arrival } | null>(null);
+  const settled = useRef("");
   const pending = useRef<{ matchId: string; playerKey: string; name: string; claimedAt: string } | null>(null);
 
   const reports = useMemo(() => new Map(data.bundle.players.map((p) => [p.key, p])), [data]);
   const claimable = useMemo(() => claim.people.filter((p) => p.role === CLAIMABLE && reports.has(p.key)), [claim, reports]);
+
+  // The camera picture against the pitch, from everyone's feet at the frame's second.
+  // It lets your trail leave from your feet in the real frame and the turf fold flat.
+  const fit = useMemo(() => {
+    const src: Pt[] = [];
+    const dst: Pt[] = [];
+    for (const person of claim.people) {
+      const tr = data.byKey.get(person.key);
+      const at = tr ? positionAt(tr, claim.t, data.hz) : null;
+      if (!at) continue;
+      const [x0, , x1, y1] = person.box;
+      src.push({ x: (x0 + x1) / 2, y: y1 });
+      dst.push({ x: at[0], y: at[1] });
+    }
+    const f = fitRobust(src, dst);
+    return f && f.used >= 5 && f.median < 1.5 ? f : null;
+  }, [claim, data]);
 
   useEffect(() => {
     let alive = true;
@@ -78,17 +101,21 @@ export function FindYourself() {
   useEffect(() => {
     if (phase !== "intro") return;
     if (reduced) {
-      setBeat(3);
+      setBeat(4);
       setPhase("explore");
       return;
     }
     const timers = [
-      window.setTimeout(() => setBeat(1), 500),
-      window.setTimeout(() => setBeat(2), 2500),
+      window.setTimeout(() => setBeat(1), BEATS.found),
       window.setTimeout(() => {
-        setBeat(3);
+        setBeat(2);
+        sweep.current = { start: performance.now() };
+      }, BEATS.people),
+      window.setTimeout(() => setBeat(3), BEATS.you),
+      window.setTimeout(() => {
+        setBeat(4);
         setPhase("explore");
-      }, 4300),
+      }, BEATS.explore),
     ];
     return () => timers.forEach(clearTimeout);
   }, [phase, reduced]);
@@ -112,13 +139,6 @@ export function FindYourself() {
       box: [x0 * g.s - pan.current.x, y0 * g.s + g.offY, x1 * g.s - pan.current.x, y1 * g.s + g.offY] as const,
     };
   };
-
-  // Touch screens get a short choreographed sweep before the light is handed over.
-  // It targets players, not screen points, so it stays right however the frame is panned.
-  useEffect(() => {
-    if (phase !== "explore" || !coarse || reduced || sweep.current) return;
-    sweep.current = { start: performance.now(), keys: claimable.slice(0, 2).map((p) => p.key) };
-  }, [phase, coarse, reduced, claimable]);
 
   // A hover needs the light to have found the player; a direct click or tap on a figure is intent enough.
   const nearestFound = (g: NonNullable<ReturnType<typeof geometry>>, x: number, y: number, requireLight = true) => {
@@ -151,22 +171,25 @@ export function FindYourself() {
       // Where should the light be?
       let target = { x: W / 2, y: H * 0.55 };
       let radius = g.R;
-      if (phase === "intro") {
+      const sweepT = phase === "intro" && sweep.current ? (now - sweep.current.start) / 1000 / SWEEP_S : -1;
+      const sweeping = sweepT >= 0 && sweepT <= 1;
+      if (sweeping) {
+        // the light crosses the frame along the line of players, finding each as it passes
+        const line = claim.people.map((p) => toScreen(p, g)).sort((a, b) => a.cx - b.cx);
+        const x = lerp(-W * 0.08, W * 1.08, easeInOutCubic(sweepT));
+        const after = line.findIndex((p) => p.cx >= x);
+        const y =
+          !line.length ? H * 0.55
+          : after <= 0 ? line[0].cy
+          : lerp(line[after - 1].cy, line[after].cy, (x - line[after - 1].cx) / Math.max(1, line[after].cx - line[after - 1].cx));
+        target = { x, y: after < 0 && line.length ? line[line.length - 1].cy : y };
+        radius = g.R * 0.85;
+      } else if (phase === "intro") {
         radius = g.R * (0.55 + 0.08 * Math.sin(now / 900));
       } else if (selected && (phase === "confirm" || phase === "name" || phase === "transform")) {
         const sc = toScreen(selected, g);
         target = { x: sc.cx, y: sc.cy };
         radius = Math.max(70, sc.h * 1.25);
-      } else if (sweep.current && sweep.current.keys.length && !pointer.current.inside) {
-        const elapsed = (now - sweep.current.start) / 1000;
-        const keys = sweep.current.keys;
-        const leg = Math.max(0, Math.min(keys.length - 1, Math.floor(elapsed / 1.4)));
-        const person = claim.people.find((p) => p.key === keys[leg]);
-        if (person) {
-          const sc = toScreen(person, g);
-          target = { x: sc.cx, y: sc.cy };
-          if (sc.cx < W * 0.2 || sc.cx > W * 0.8) pan.current.target = clamp(pan.current.x + sc.cx - W / 2, 0, g.panMax);
-        }
       } else if (pointer.current.inside) {
         target = { x: pointer.current.x, y: pointer.current.y };
         // Push the frame when the light nears its edge, like a camera operator following you.
@@ -183,7 +206,7 @@ export function FindYourself() {
       pan.current.x += (pan.current.target - pan.current.x) * follow(0.1, dt);
 
       const L = lightPos.current ?? { x: target.x, y: target.y, r: radius * 0.4 };
-      const k = follow(phase === "intro" ? 0.05 : 0.11, dt);
+      const k = follow(sweeping ? 0.3 : phase === "intro" ? 0.05 : 0.11, dt);
       L.x += (target.x - L.x) * k;
       L.y += (target.y - L.y) * k;
       L.r += (radius - L.r) * follow(0.08, dt);
@@ -192,7 +215,7 @@ export function FindYourself() {
       // Who is inside the light?
       for (const person of claim.people) {
         const sc = toScreen(person, g);
-        const inside = Math.hypot(sc.cx - L.x, sc.cy - L.y) < L.r * 0.62 && phase !== "intro";
+        const inside = Math.hypot(sc.cx - L.x, sc.cy - L.y) < L.r * 0.62 && (phase !== "intro" || sweeping);
         const prev = glow.current.get(person.key) ?? 0;
         glow.current.set(person.key, prev + ((inside ? 1 : 0) - prev) * follow(0.12, dt));
       }
@@ -201,7 +224,11 @@ export function FindYourself() {
       if (!ctx) return;
       ctx.fillStyle = "#0b1013";
       ctx.fillRect(0, 0, W, H);
+      // "We found your game": the frame rises out of black
+      const emerge = phase === "intro" ? smoothstep(0.3, 1.9, (now - introStart.current) / 1000) : 1;
+      ctx.globalAlpha = emerge;
       ctx.drawImage(frame.dark, -pan.current.x, g.offY, g.dispW, g.dispH);
+      ctx.globalAlpha = 1;
 
       // The light: the lit frame, masked by a soft disc.
       const layer = lightLayer.current ?? document.createElement("canvas");
@@ -218,9 +245,11 @@ export function FindYourself() {
         grad.addColorStop(1, "rgba(0,0,0,0)");
         lctx.fillStyle = grad;
         lctx.fillRect(0, 0, W, H);
+        ctx.globalAlpha = emerge;
         ctx.drawImage(layer, 0, 0, W, H);
+        ctx.globalAlpha = 1;
       }
-      lightPool(ctx, L.x, L.y, L.r * 1.05, 0.14);
+      lightPool(ctx, L.x, L.y, L.r * 1.05, 0.14 * emerge);
 
       // Pools of light at the feet of everyone the light has found.
       const hover = phase === "explore" && pointer.current.inside && !coarse ? nearestFound(g, pointer.current.x, pointer.current.y) : null;
@@ -272,48 +301,27 @@ export function FindYourself() {
       }
       vignette(ctx, W, H, 0.7);
     },
-    phase !== "arrived" && frame !== null && size.w > 0,
+    phase !== "arrived" && phase !== "transform" && frame !== null && size.w > 0,
   );
 
-  // After the transform: the trail draws itself, then holds (Progress).
+  // The arrival: the frame falls dark around you, your trail leaves your feet, the turf
+  // folds flat into the pitch and your whole game lays itself out (lib/arrival.ts).
   const track = selected ? data.byKey.get(selected.key) : null;
   const drawn = useMemo(() => (track ? smoothForDisplay(track, 3) : null), [track]);
   useFrame(
-    (dt) => {
+    (_dt, now) => {
       const canvas = pitchRef.current;
-      if (!canvas || !track || !drawn || size.w === 0) return;
+      const a = arrival.current;
+      if (!canvas || !a || size.w === 0) return;
+      const tau = (now - a.start) / 1000;
+      // once it has settled, only redraw when the screen changes size
+      const key = `${size.w}x${size.h}x${size.dpr}`;
+      if (tau > SETTLED_AT + 0.3 && settled.current === key) return;
       const ctx = prepare(canvas, size);
       if (!ctx) return;
-      const v = fitPitch(size.w, size.h, data.bundle.match.field, Math.max(24, size.w * 0.06));
-      if (phase === "arrived") trailProgress.current = reduced ? 1 : Math.min(1, trailProgress.current + dt / 2.6);
-      const p = easeInOutCubic(trailProgress.current);
-      ctx.fillStyle = "#0e1418";
-      ctx.fillRect(0, 0, size.w, size.h);
-      drawPitch(ctx, v, data.bundle.match.field, { grass: 0.8, lines: 0.16 });
-      const last = Math.floor(p * (track.x.length - 1));
-      ctx.save();
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.globalCompositeOperation = "lighter";
-      for (let i = 1; i <= last; i++) {
-        if (!Number.isFinite(drawn.x[i]) || !Number.isFinite(drawn.x[i - 1])) continue;
-        const age = (last - i) / Math.max(1, last);
-        ctx.strokeStyle = `rgba(255,${Math.round(158 + 70 * (1 - age))},${Math.round(61 + 110 * (1 - age))},${0.22 + 0.6 * (1 - age)})`;
-        ctx.lineWidth = Math.max(1.4, v.s * 0.16);
-        ctx.beginPath();
-        ctx.moveTo(px(v, drawn.x[i - 1]), py(v, drawn.y[i - 1]));
-        ctx.lineTo(px(v, drawn.x[i]), py(v, drawn.y[i]));
-        ctx.stroke();
-      }
-      ctx.restore();
-      let head: [number, number] | null = null;
-      for (let i = last; i >= 0 && !head; i--) if (Number.isFinite(drawn.x[i])) head = [drawn.x[i], drawn.y[i]];
-      vignette(ctx, size.w, size.h, 0.6);
-      if (head && phase === "arrived") {
-        lightPool(ctx, px(v, head[0]), py(v, head[1]), v.s * 4, 0.9);
-        youMark(ctx, px(v, head[0]), py(v, head[1]), Math.max(4.5, v.s * 0.34));
-      }
-      if (trailProgress.current >= 1 && arrivedBeat < 2) setArrivedBeat(2);
+      drawArrival(ctx, a.scene, size.w, size.h, tau);
+      if (tau > SETTLED_AT + 0.3) settled.current = key;
+      if (tau >= SETTLED_AT && arrivedBeat < 2) setArrivedBeat(2);
     },
     (phase === "transform" || phase === "arrived") && size.w > 0,
   );
@@ -322,8 +330,9 @@ export function FindYourself() {
     const rect = e.currentTarget.getBoundingClientRect();
     pointer.current = { x: e.clientX - rect.left, y: e.clientY - rect.top, inside: true };
     if (phase === "explore" && !exploring) setExploring(true);
-    if (phase === "intro" && beat >= 2) {
-      setBeat(3);
+    if (phase === "intro" && beat >= 3) {
+      sweep.current = null;
+      setBeat(4);
       setPhase("explore");
     }
   };
@@ -333,18 +342,18 @@ export function FindYourself() {
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     pointer.current = { x, y, inside: true };
-    sweep.current = sweep.current ? { start: -1e9, keys: [] } : null;
+    sweep.current = null;
     if (!exploring) setExploring(true);
     if (phase !== "explore" && phase !== "intro") return;
     const g = geometry();
     if (!g) return;
     const hit = nearestFound(g, x, y, false);
     if (hit) {
-      setBeat(3);
+      setBeat(4);
       setSelected(hit);
       setPhase("confirm");
     } else if (phase === "intro") {
-      setBeat(3);
+      setBeat(4);
       setPhase("explore");
     }
   };
@@ -394,23 +403,32 @@ export function FindYourself() {
     // The claim commits when the player finishes the arrival, not before: committing early
     // would swap the screen out from under the transform.
     pending.current = { matchId: data.bundle.match.id, playerKey: selected.key, name: name.trim(), claimedAt: new Date().toISOString() };
-    setPhase("transform");
-    // Transform: the camera view tilts away into the top-down pitch, used once in the app.
-    if (g && track) {
-      const sc = toScreen(selected, g);
-      const v = fitPitch(size.w, size.h, data.bundle.match.field, Math.max(24, size.w * 0.06));
-      const at = positionAt(track, claim.t, data.hz);
-      setDot({ x: sc.foot.x, y: sc.foot.y, moving: false });
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => setDot({ x: at ? px(v, at[0]) : size.w / 2, y: at ? py(v, at[1]) : size.h / 2, moving: true })),
-      );
+    if (g && frame && track && drawn) {
+      arrival.current = {
+        // reduced motion lands on the finished picture
+        start: performance.now() - (reduced ? (SETTLED_AT + 1) * 1000 : 0),
+        scene: {
+          frame,
+          cam: { s: g.s, offY: g.offY, pan: pan.current.x },
+          fit,
+          field: data.bundle.match.field,
+          track,
+          trail: drawn,
+          hz: data.hz,
+          t0: claim.t,
+          duration: data.bundle.match.duration_s,
+          box: selected.box,
+          lightR: lightPos.current?.r ?? g.R,
+        },
+      };
     }
+    setPhase("transform");
     window.setTimeout(
       () => {
         setPhase("arrived");
-        setArrivedBeat(1);
+        setArrivedBeat(reduced ? 2 : 1);
       },
-      reduced ? 0 : 1300,
+      reduced ? 0 : ARRIVE_AT * 1000,
     );
   };
 
@@ -437,17 +455,15 @@ export function FindYourself() {
           aria-label={`A dark camera frame from ${data.bundle.match.title}. Move the light to reveal the players in it.`}
         />
         <canvas ref={pitchRef} className="find-pitch" aria-hidden={phase !== "arrived"} role="img" aria-label="Your movement through the match, drawn on the pitch." />
-        {dot && phase !== "arrived" && (
-          <span className={`find-dot ${dot.moving ? "is-moving" : ""}`} style={{ left: dot.x, top: dot.y }} aria-hidden="true" />
-        )}
       </div>
 
       <div className="find-copy" aria-live="polite">
         {phase === "intro" || phase === "explore" ? (
           <>
-            <p className={`find-beat ${beat >= 1 ? "is-on" : ""} ${beat >= 2 ? "is-past" : ""}`}>{peopleTitle} people were in this frame.</p>
-            <p className={`find-beat find-beat--big ${beat >= 2 ? "is-on" : ""}`}>One of them was you.</p>
-            <p className={`find-beat find-beat--cue ${beat >= 3 ? "is-on" : ""}`}>
+            <p className={`find-beat find-beat--big ${beat >= 1 ? "is-on" : ""} ${beat >= 2 ? "is-past" : ""}`}>We found your game.</p>
+            <p className={`find-beat ${beat >= 2 ? "is-on" : ""} ${beat >= 3 ? "is-past" : ""}`}>{peopleTitle} people were in this frame.</p>
+            <p className={`find-beat find-beat--big ${beat >= 3 ? "is-on" : ""}`}>One of them was you.</p>
+            <p className={`find-beat find-beat--cue ${beat >= 4 ? "is-on" : ""}`}>
               {coarse ? "Drag the light to find yourself." : "Move the light to find yourself."}
             </p>
           </>
