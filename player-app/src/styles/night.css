@@ -2850,3 +2850,39 @@
     animation: none;
   }
 }
+
+/* how far the evidence has come: first sign, showing up again, part of your game */
+.pr-ladder {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pr-ladder li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--chalk-faint);
+}
+
+.pr-ladder i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+
+.pr-ladder li.is-on {
+  color: var(--lime);
+}
+
+.pr-ladder li.is-on i {
+  background: var(--lime);
+  box-shadow: 0 0 10px rgba(215, 255, 83, 0.6);
+}

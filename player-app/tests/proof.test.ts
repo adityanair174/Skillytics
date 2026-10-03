@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { data, data2 } from "./fixture";
 import type { Side } from "../src/data/game";
 import { type PlayerView, playerView } from "../src/data/match";
-import { proofLine, proofResult } from "../src/lib/proof";
+import { type ProofResult, LOOK_LIMIT, evidenceFrom, proofLine, proofResult } from "../src/lib/proof";
 
 // Game 2's p14 is Game 4's p8. Game 2 came first, so it plays the match that set the
 // mission and Game 4 the next one. (Same day, no training between: these test the rules,
@@ -32,7 +32,7 @@ describe("the answer to a mission", () => {
     expect(r.chances).toBe(3);
     expect(r.moment).toBeNull();
     expect(r.windows).toHaveLength(3);
-    expect(proofLine(r).lead).toBe("We saw 3 chances.");
+    expect(proofLine(r, evidenceFrom([r])).lead).toBe("We saw 3 chances.");
   });
 
   it("compares shares for the space missions, and only calls more at 15 points", () => {
@@ -46,7 +46,7 @@ describe("the answer to a mission", () => {
     const empty = { ...g4, context: { ...g4.context, spells: g4.context.spells.filter((s) => s.side !== "near") } };
     const r = proofResult(mission(g2, "near"), empty);
     expect(r.kind).toBe("no-chance");
-    expect(proofLine(r).lit).toBe("No chance to try it. Keep the mission.");
+    expect(proofLine(r, evidenceFrom([r])).lit).toBe("No chance to try it. Keep the mission.");
   });
 
   it("says nothing when the new match's movement is held back", () => {
@@ -57,9 +57,44 @@ describe("the answer to a mission", () => {
   it("is never a grade", () => {
     const kinds = [proofResult(mission(g2, "far"), g4), proofResult(mission(g2, "near"), g4), proofResult(g2, g4)];
     for (const r of kinds) {
-      const { lead, lit, sub } = proofLine(r);
+      const { lead, lit, sub } = proofLine(r, evidenceFrom([r]));
       expect(`${lead} ${lit} ${sub}`).not.toMatch(/fail|wrong|bad|should|missed|poor/i);
     }
-    expect(proofLine(kinds[0]).lead).toBe("We think we saw it.");
+    expect(proofLine(kinds[0], evidenceFrom([kinds[0]])).lead).toBe("We saw a first sign.");
+  });
+});
+
+describe("evidence builds over matches", () => {
+  const saw = proofResult(mission(g2, "far"), g4);
+  const notYet = proofResult(mission(g2, "near"), g4);
+  const none: ProofResult = { ...notYet, kind: "no-chance", chances: 0 };
+
+  it("calls one showing a first sign, never a habit", () => {
+    const e = evidenceFrom([saw]);
+    expect(e.level).toBe("signal");
+    expect(e.complete).toBe(false);
+    const line = proofLine(saw, e);
+    expect(line.lead).toBe("We saw a first sign.");
+    expect(`${line.lead} ${line.lit} ${line.sub}`).not.toMatch(/part of your game\.|complete|practised/i);
+  });
+
+  it("climbs to showing up again, then part of your game, which closes the block", () => {
+    expect(evidenceFrom([saw, notYet, saw]).level).toBe("repeated");
+    expect(proofLine(saw, evidenceFrom([saw, saw])).lead).toBe("It's showing up again.");
+    const done = evidenceFrom([saw, saw, saw]);
+    expect(done).toMatchObject({ level: "sustained", complete: true, canMoveOn: false });
+    expect(proofLine(saw, done).lit).toBe("Block complete.");
+  });
+
+  it("remembers a sign through a match without it", () => {
+    expect(proofLine(notYet, evidenceFrom([saw, notYet])).sub).toMatch(/^It showed up before/);
+  });
+
+  it("lets you move on after enough looks, without pretending it worked", () => {
+    const looks = Array.from({ length: LOOK_LIMIT }, (_, i) => (i === 0 ? saw : none));
+    const e = evidenceFrom(looks);
+    expect(e).toMatchObject({ level: "signal", canMoveOn: true, complete: false });
+    expect(proofLine(none, e).sub).toMatch(/try a different edge/);
+    expect(evidenceFrom(looks.slice(0, LOOK_LIMIT - 1)).canMoveOn).toBe(false);
   });
 });

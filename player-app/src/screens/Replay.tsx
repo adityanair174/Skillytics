@@ -4,6 +4,7 @@ import { PitchCanvas, type PitchHandle } from "../components/PitchCanvas";
 import { LaneScrubber, Timeline } from "../components/game/Timeline";
 import { type NextEdge, edgeTarget } from "../data/edge";
 import { displayName, useIdentity } from "../data/identity";
+import { useLifecycleMarks } from "../data/lifecycle";
 import { useMatch, usePlayer } from "../data/match";
 import { type KeyMoment, captionAt, keyMoments } from "../data/moments";
 import { type Cam, CAMS, type Footage, boxAt, loadFootage } from "../data/replay";
@@ -168,6 +169,12 @@ export function Replay({ matchId }: { matchId: string }) {
   // Phones have the height to show both at once; wider screens use a broadcast-style inset.
   const stacked = useMediaQuery("(max-width: 700px)");
   const name = displayName(claim);
+  const { markEdgeUnderstood } = useLifecycleMarks(claim ? `${claim.matchId}:${claim.playerKey}` : null);
+
+  // Seeing "Show me what you mean" through is understanding your edge: Today moves on to training.
+  useEffect(() => {
+    if (finished && sequence) markEdgeUnderstood();
+  }, [finished, sequence, markEdgeUnderstood]);
 
   useEffect(() => {
     if (!view) return;

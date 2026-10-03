@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { LightBadge } from "../components/LightBadge";
 import { Reveal } from "../components/Reveal";
+import { useHistory } from "../data/history";
+import { numberWord } from "../data/trust";
 import { Link } from "../router";
 
 // The Cut: the line into competition. Not open until it can be fair to you.
@@ -21,6 +23,8 @@ const PILLARS = [
 
 export function Cut() {
   const [preview, setPreview] = useState(false);
+  const played = Math.max(1, useHistory().count);
+  const word = numberWord(played);
   return (
     <main className="page cut">
       <header className="pillar-head read">
@@ -31,14 +35,14 @@ export function Cut() {
       </header>
 
       <Reveal className="read cut-status card card-pad">
-        <div className="cut-dots cut-dots--big" aria-label="One of three matches">
-          <i className="on" />
-          <i />
-          <i />
+        <div className="cut-dots cut-dots--big" aria-label={`${word.charAt(0).toUpperCase() + word.slice(1)} of three matches`}>
+          {[0, 1, 2].map((i) => (
+            <i key={i} className={i < played ? "on" : ""} />
+          ))}
         </div>
         <div>
           <strong>Opens after 3 trusted matches</strong>
-          <span className="t-small">You have 1. Then there's enough evidence to be fair to you.</span>
+          <span className="t-small">You have {played}. Then there's enough evidence to be fair to you.</span>
         </div>
       </Reveal>
 

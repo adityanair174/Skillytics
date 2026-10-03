@@ -38,6 +38,8 @@ export default function ProofPreview() {
   const now = useMatch();
   const then = useMatchData("game2");
   const [scenario, setScenario] = useState<Scenario>("far");
+  // how many earlier test matches to pretend it already showed up in, to see each level's words
+  const [before, setBefore] = useState(0);
   const missionView = useMemo(() => {
     const v = then.data ? playerView(then.data, PAIR.mission) : null;
     if (!v) return null;
@@ -46,18 +48,29 @@ export default function ProofPreview() {
   const nextView = useMemo(() => playerView(now, PAIR.next), [now]);
   if (!then.data || !missionView || !nextView) return <main className="pr pr--waiting">{then.error ? "Game 2 isn't on this device." : "Loading…"}</main>;
   const current = SCENARIOS.find((s) => s.id === scenario);
+  const next = { data: now, view: nextView, title: now.bundle.match.title };
   return (
     <ProofReveal
-      key={scenario}
+      key={`${scenario}-${before}`}
       mission={{ data: then.data, view: missionView, title: "Game 2" }}
-      next={{ data: now, view: nextView, title: now.bundle.match.title }}
+      next={next}
+      earlier={Array.from({ length: before }, () => next)}
+      record={false}
       banner={
         <div className="pr-banner" role="note">
           <strong>Preview, not proof.</strong> Game 2 and Game 4 were played the same day with no training between. {current?.note}
+          {before > 0 && ` Pretending Game 4 also counted ${before === 1 ? "once" : "twice"} before, to show the later levels.`}
           <span className="pr-banner-switch">
             {SCENARIOS.map((s) => (
               <button key={s.id} type="button" className={s.id === scenario ? "is-on" : ""} onClick={() => setScenario(s.id)}>
                 {s.label}
+              </button>
+            ))}
+          </span>
+          <span className="pr-banner-switch">
+            {[0, 1, 2].map((n) => (
+              <button key={n} type="button" className={n === before ? "is-on" : ""} onClick={() => setBefore(n)}>
+                {n === 0 ? "First look" : n === 1 ? "2nd match" : "3rd match"}
               </button>
             ))}
           </span>

@@ -60,6 +60,32 @@ export function useMatchData(matchId: string | null): MatchState {
   return state;
 }
 
+/** Several matches at once (your test matches, say), keyed by id; missing ones aren't there yet. */
+export function useMatchesData(ids: string[]): Record<string, MatchData> {
+  const key = ids.join(",");
+  const [state, setState] = useState<Record<string, MatchData>>({});
+  useEffect(() => {
+    let alive = true;
+    const wanted = key ? key.split(",") : [];
+    Promise.all(
+      wanted.map((id) => {
+        const pending = loaded.get(id) ?? loadMatch(id);
+        loaded.set(id, pending);
+        return pending.then((d) => [id, d] as const).catch(() => {
+          loaded.delete(id);
+          return null;
+        });
+      }),
+    ).then((pairs) => {
+      if (alive) setState(Object.fromEntries(pairs.filter((p): p is readonly [string, MatchData] => p !== null)));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [key]);
+  return state;
+}
+
 export function useMatchState(): MatchState {
   return useContext(MatchContext);
 }

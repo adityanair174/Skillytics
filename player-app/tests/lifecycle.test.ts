@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { type LifecycleInput, stageFor } from "../src/data/lifecycle";
+
+const fresh: LifecycleInput = { storyWatched: false, edgeUnderstood: false, sessionsLeft: 2, matchToday: false, latestTest: null, proofSeen: false };
+
+describe("Today shows one thing, by where you are in the loop", () => {
+  it("walks the week in order: story, edge, training, match day", () => {
+    expect(stageFor(fresh)).toBe("story");
+    expect(stageFor({ ...fresh, storyWatched: true })).toBe("edge");
+    expect(stageFor({ ...fresh, storyWatched: true, edgeUnderstood: true })).toBe("train");
+    expect(stageFor({ ...fresh, storyWatched: true, edgeUnderstood: true, sessionsLeft: 0 })).toBe("match-day");
+  });
+
+  it("puts the mission first on match day, even with sessions left", () => {
+    expect(stageFor({ ...fresh, storyWatched: true, edgeUnderstood: true, matchToday: true })).toBe("match-day");
+  });
+
+  it("won't skip understanding your edge to get to training", () => {
+    expect(stageFor({ ...fresh, storyWatched: true, sessionsLeft: 0 })).toBe("edge");
+  });
+
+  it("lets the answer step in front of everything when a new match arrives, then hands over to your journey", () => {
+    expect(stageFor({ ...fresh, latestTest: "game9" })).toBe("proof");
+    expect(stageFor({ ...fresh, storyWatched: true, edgeUnderstood: true, sessionsLeft: 1, latestTest: "game9" })).toBe("proof");
+    expect(stageFor({ ...fresh, latestTest: "game9", proofSeen: true })).toBe("journey");
+  });
+});

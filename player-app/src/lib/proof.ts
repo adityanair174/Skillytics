@@ -88,18 +88,60 @@ export function proofResult(mission: PlayerView, next: PlayerView): ProofResult 
   }
 }
 
-/** The reveal's last line, in plain words. Never a grade. */
-export function proofLine(result: ProofResult): { lead: string; lit: string; sub: string } {
+// One match where it shows up is a sign, not a habit. The evidence builds over matches:
+// a first sign, then showing up again, then part of your game. Only the last closes the
+// block. A mission whose matches never settle it doesn't hold you forever: after a few
+// looks you can choose a different edge, and the block closes as "not proven yet".
+
+export type Level = "none" | "signal" | "repeated" | "sustained";
+
+/** matches it has to show up in for each level */
+export const LEVEL_MATCHES = { signal: 1, repeated: 2, sustained: 3 } as const;
+/** looks before you can choose to move on without it being part of your game */
+export const LOOK_LIMIT = 4;
+
+export const LEVEL_LABEL: Record<Exclude<Level, "none">, string> = {
+  signal: "First sign",
+  repeated: "Showing up again",
+  sustained: "Part of your game",
+};
+
+export interface Evidence {
+  level: Level;
+  /** test matches where it showed up */
+  showed: number;
+  /** test matches looked at, whatever they found */
+  looked: number;
+  /** the block is done: it's part of your game */
+  complete: boolean;
+  /** enough looks without settling it that you can choose a different edge */
+  canMoveOn: boolean;
+}
+
+/** Results of every test match so far, oldest first. */
+export function evidenceFrom(results: ProofResult[]): Evidence {
+  const showed = results.filter((r) => r.kind === "saw").length;
+  const level: Level = showed >= LEVEL_MATCHES.sustained ? "sustained" : showed >= LEVEL_MATCHES.repeated ? "repeated" : showed >= LEVEL_MATCHES.signal ? "signal" : "none";
+  return { level, showed, looked: results.length, complete: level === "sustained", canMoveOn: level !== "sustained" && results.length >= LOOK_LIMIT };
+}
+
+/** The reveal's last line, in plain words. Never a grade, and never more than the evidence. */
+export function proofLine(result: ProofResult, evidence: Evidence): { lead: string; lit: string; sub: string } {
+  const sub = (text: string) => (evidence.canMoveOn ? `${text} We've looked in ${evidence.looked} matches now: keep going, or try a different edge.` : text);
   switch (result.kind) {
     case "saw":
-      return { lead: "We think we saw it.", lit: "What you practised showed up in your game.", sub: "Keep it going: next match, see if it shows up twice." };
-    case "not-yet":
+      if (evidence.level === "sustained") return { lead: "This is becoming part of your game.", lit: "Block complete.", sub: `It showed up in ${evidence.showed} matches. Time to choose your next edge.` };
+      if (evidence.level === "repeated") return { lead: "It's showing up again.", lit: "Your mission is in your game twice now.", sub: sub("One more match and it's becoming part of your game.") };
+      return { lead: "We saw a first sign.", lit: "Your mission showed up in your game.", sub: sub("One match is a sign, not a habit yet. Let's see if it shows up again.") };
+    case "not-yet": {
+      const before = evidence.showed > 0 ? "It showed up before. One match without it doesn't undo that." : "Practice can take a few matches to show up in a game.";
       return result.chances
-        ? { lead: `We saw ${result.chances === 1 ? "one chance" : `${result.chances} chances`}.`, lit: "Not yet. Keep the same mission.", sub: "Practice can take a few matches to show up in a game." }
-        : { lead: "Much the same as last time.", lit: "Not yet. Keep the same mission.", sub: "Practice can take a few matches to show up in a game." };
+        ? { lead: `We saw ${result.chances === 1 ? "one chance" : `${result.chances} chances`}.`, lit: "Not yet. Keep the same mission.", sub: sub(before) }
+        : { lead: "Much the same as last time.", lit: "Not yet. Keep the same mission.", sub: sub(before) };
+    }
     case "no-chance":
-      return { lead: "The ball hardly went there.", lit: "No chance to try it. Keep the mission.", sub: "Nothing to judge this time: one more match and we'll look again." };
+      return { lead: "The ball hardly went there.", lit: "No chance to try it. Keep the mission.", sub: sub("Nothing to judge this time: one more match and we'll look again.") };
     default:
-      return { lead: "We couldn't see enough of you.", lit: "Keep the mission for next time.", sub: "The cameras didn't see enough of your game to say either way." };
+      return { lead: "We couldn't see enough of you.", lit: "Keep the mission for next time.", sub: sub("The cameras didn't see enough of your game to say either way.") };
   }
 }

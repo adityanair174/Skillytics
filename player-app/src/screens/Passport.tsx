@@ -7,6 +7,8 @@ import { clearLog, useLog, workSummary } from "../data/log";
 import { useMatch, usePlayer } from "../data/match";
 import { CARD_STYLES, type CardShow, POSITIONS, clearPassport, usePassport } from "../data/passport";
 import { clearPlans, dayLabel, monthLabel } from "../data/plan";
+import { useHistory } from "../data/history";
+import { clearLifecycle } from "../data/lifecycle";
 import { clearLinks } from "../data/links";
 import { clearLocalProgress } from "../data/progress";
 import { clearSaved } from "../data/saved";
@@ -17,8 +19,6 @@ import { Link, useRouter } from "../router";
 
 // Passport answers: who am I as a player? A card that's yours, a record that travels, and
 // you decide what goes on the copy you send. Your edge, moments and practice stay private.
-
-const MATCHES_PLAYED = 1;
 
 export function Passport() {
   const data = useMatch();
@@ -31,12 +31,14 @@ export function Passport() {
   const [status, setStatus] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const matchHistory = useHistory();
   if (!view || !claim) return null;
+  const played = Math.max(1, matchHistory.count);
 
   const name = displayName(claim) === "you" ? "You" : displayName(claim);
   const team = data.bundle.teams[view.report.team];
   const match = data.bundle.match;
-  const cardProps = { view, name, team, field: match.field, matchLabel: match.title, matchCount: MATCHES_PLAYED, details };
+  const cardProps = { view, name, team, field: match.field, matchLabel: match.title, matchCount: played, details };
   const seen = Math.round(view.report.coverage.observed_s ?? 0);
   const work = workSummary(log.entries, t.blockId, t.player);
   const sessionsDone = t.training.filter((s) => t.progress.done[s.id]).length;
@@ -74,6 +76,7 @@ export function Passport() {
   ];
 
   const history = [
+    ...matchHistory.before.map((m) => ({ when: m.when, title: `${m.title} · ${match.occasion}`, sub: "Found yourself in it too", state: "done" as const, to: "/ghost" as string | null })),
     { when: match.month, title: `${match.title} · ${match.occasion}`, sub: `${team.name} · ${seen} seconds on camera`, state: "done", to: "/game" },
     {
       when: monthLabel(since),
@@ -164,9 +167,9 @@ export function Passport() {
             <div className="pp-record">
               <div className="pp-tile card">
                 <span className="pp-tile-label">Matches on camera</span>
-                <strong>{MATCHES_PLAYED}</strong>
+                <strong>{played}</strong>
                 <span className="pp-tile-sub">
-                  {match.title} · {match.month}
+                  {matchHistory.matches.length > 1 ? matchHistory.matches.map((m) => m.title).join(", ") : `${match.title} · ${match.month}`}
                 </span>
               </div>
               <div className="pp-tile card">
@@ -285,6 +288,7 @@ export function Passport() {
                       clearSaved();
                       clearPassport();
                       clearLinks();
+                      clearLifecycle();
                       clearClaim();
                       navigate("/find", { replace: true });
                     }}

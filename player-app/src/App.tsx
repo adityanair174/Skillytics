@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { Grain, Nav, TopBar } from "./components/Chrome";
 import { IdentityProvider, LinkedIdentity, useIdentity } from "./data/identity";
-import { OTHER_MATCHES } from "./data/links";
+import { MAIN_MATCH, MATCHES } from "./data/matches";
 import { MatchProvider, useMatchState } from "./data/match";
 import { Router, useRouter } from "./router";
 import { Cut } from "./screens/Cut";
@@ -125,7 +125,7 @@ function Shell() {
 
   if (path.startsWith("/ghost/find/")) {
     const id = path.split("/")[3] ?? "";
-    if (!OTHER_MATCHES.some((m) => m.id === id)) return <Boot>We couldn't find that match.</Boot>;
+    if (id === MAIN_MATCH || !MATCHES.some((m) => m.id === id)) return <Boot>We couldn't find that match.</Boot>;
     return (
       <OtherMatch matchId={id}>
         <FindYourself done="/ghost" knownName={claim?.name ?? ""} opening="We found your other game." doneLabel="Put the two of you together" />
@@ -153,7 +153,7 @@ function Shell() {
 
   if (path.startsWith("/replay/")) {
     const id = path.split("/")[2] ?? "";
-    if (id !== data.bundle.match.id && OTHER_MATCHES.some((m) => m.id === id)) {
+    if (id !== data.bundle.match.id && MATCHES.some((m) => m.id === id)) {
       return (
         <OtherMatch matchId={id}>
           <Replay matchId={id} />
@@ -194,7 +194,7 @@ export function App() {
   return (
     <Router>
       <IdentityProvider>
-        <MatchProvider matchId="game4">
+        <MatchProvider matchId={MAIN_MATCH}>
           <Shell />
         </MatchProvider>
       </IdentityProvider>

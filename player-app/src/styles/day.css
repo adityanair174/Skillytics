@@ -4006,3 +4006,86 @@ a.game-row:hover .game-row-arrow {
 .jy-answer {
   grid-template-columns: minmax(0, 1fr) auto;
 }
+
+/* ---------- Today: one thing, by where you are in the loop ---------- */
+.now-photo {
+  margin: 2px -6px 0;
+  border-radius: 14px;
+  overflow: hidden;
+  aspect-ratio: 16 / 7;
+}
+
+.now-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.55) saturate(0.7);
+}
+
+.now-demo {
+  margin: 2px -6px 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--dusk-lift);
+  max-height: 260px;
+  display: grid;
+  place-items: center;
+}
+
+.now-demo svg {
+  width: 100%;
+  max-height: 260px;
+}
+
+.now-meta {
+  font-size: 0.9rem;
+  color: var(--fg-3);
+  min-width: 0;
+}
+
+/* the light crossing the dark while it looks */
+.now-sweep {
+  position: relative;
+  height: 120px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--dusk-lift);
+}
+
+.now-sweep::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 55%, rgba(215, 255, 83, 0.22), rgba(215, 255, 83, 0) 40%);
+  animation: now-sweep 3.4s cubic-bezier(0.65, 0, 0.35, 1) infinite alternate;
+}
+
+@keyframes now-sweep {
+  from {
+    transform: translateX(-45%);
+  }
+  to {
+    transform: translateX(45%);
+  }
+}
+
+.step-now {
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--blue);
+}
+
+/* when the answer is in, it's the only thing on the page */
+.today-grid--proof,
+.today-grid--journey {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 880px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .now-sweep::after {
+    animation: none;
+  }
+}

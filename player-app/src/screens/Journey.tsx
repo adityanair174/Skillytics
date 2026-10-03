@@ -5,9 +5,8 @@ import { Reveal } from "../components/Reveal";
 import { SeasonChart } from "../components/SeasonChart";
 import { MiniPitch } from "../components/game/Moments";
 import { ProofLoop } from "../components/journey/ProofLoop";
-import { useIdentity } from "../data/identity";
+import { useHistory } from "../data/history";
 import { PROFILE_MATCHES, traits } from "../data/journey";
-import { OTHER_MATCHES, useLinks } from "../data/links";
 import { useMatch, useMatchData, usePlayer } from "../data/match";
 import { keyMoments } from "../data/moments";
 import { dayLabel } from "../data/plan";
@@ -22,7 +21,9 @@ import { Link } from "../router";
 // we'll know": the proof loop, the first lines of who you're becoming, the moments you
 // kept, and the season that's about to fill in.
 
-const MATCHES_PLAYED = 1;
+/** The lines in "Who you're becoming" are read from your main match only, so linking another
+ *  match doesn't firm them up. It counts here once traits are read across matches. */
+const TRAIT_MATCHES = 1;
 const SEASON_SLOTS = 12;
 
 export function Journey() {
@@ -35,12 +36,15 @@ export function Journey() {
   const profile = useMemo(() => (view ? traits(data, view) : []), [data, view]);
   const [preview, setPreview] = useState(false);
   const [replay, setReplay] = useState(0);
-  const { claim } = useIdentity();
-  const other = OTHER_MATCHES[0];
-  const otherMatch = useMatchData(other.id);
-  const { links } = useLinks(claim ? `${claim.matchId}:${claim.playerKey}` : null);
-  // a match played after this one, that you've found yourself in: the test of your mission
-  const answer = OTHER_MATCHES.find((m) => m.after && links[m.id]);
+  const history = useHistory();
+  const played = Math.max(1, history.count);
+  // You vs you: the most recent other match you're in, else one you haven't found yourself in
+  const others = history.matches.filter((m) => m.role !== "set");
+  const linkedOther = others[others.length - 1] ?? null;
+  const other = linkedOther ?? history.unfound[0] ?? null;
+  const otherMatch = useMatchData(other?.id ?? null);
+  // a match after the one that set your block: the test of your mission
+  const answer = history.tests[history.tests.length - 1] ?? null;
   if (!view) return null;
 
   const { report, analysis } = view;
@@ -67,7 +71,7 @@ export function Journey() {
         </h1>
         <div className="row jy-chips">
           <span className="chip">
-            {MATCHES_PLAYED} match{MATCHES_PLAYED === 1 ? "" : "es"}
+            {played} match{played === 1 ? "" : "es"}
           </span>
           <span className="chip chip--blue">Block 1 in progress</span>
         </div>
@@ -90,7 +94,7 @@ export function Journey() {
         </Reveal>
       )}
 
-      {otherMatch.data && (
+      {other && otherMatch.data && (
         <Reveal className="jy-ghost night night-card">
           <span className="jy-ghost-art" aria-hidden="true">
             <i className="jy-ghost-then" />
@@ -98,11 +102,11 @@ export function Journey() {
           </span>
           <span className="jy-ghost-text">
             <span className="t-label">You vs you</span>
-            <strong>{links[other.id] ? `${other.title} and ${match.title}, on one pitch.` : `Your team played ${other.title} too.`}</strong>
-            <span>{links[other.id] ? "The same questions asked of both games." : "Find yourself in it, then see the two of you together."}</span>
+            <strong>{linkedOther ? `${other.title} and ${match.title}, on one pitch.` : `Your team played ${other.title} too.`}</strong>
+            <span>{linkedOther ? "The same questions asked of both games." : "Find yourself in it, then see the two of you together."}</span>
           </span>
           <Link to="/ghost" className="btn btn-cta btn-sm">
-            {links[other.id] ? "Watch both" : `Find yourself in ${other.title}`}
+            {linkedOther ? "Watch both" : `Find yourself in ${other.title}`}
           </Link>
         </Reveal>
       )}
@@ -112,9 +116,9 @@ export function Journey() {
           <p id="becoming" className="t-label">
             Who you're becoming
           </p>
-          <span className="jy-firm" aria-label={`${MATCHES_PLAYED} of ${PROFILE_MATCHES} matches`}>
+          <span className="jy-firm" aria-label={`Read from ${TRAIT_MATCHES} of ${PROFILE_MATCHES} matches`}>
             {Array.from({ length: PROFILE_MATCHES }, (_, i) => (
-              <i key={i} className={i < MATCHES_PLAYED ? "on" : ""} />
+              <i key={i} className={i < TRAIT_MATCHES ? "on" : ""} />
             ))}
             <span className="t-small">Firms up after {PROFILE_MATCHES} matches</span>
           </span>
@@ -225,14 +229,14 @@ export function Journey() {
         </div>
         <div className="jy-season-grid">
           <div className="card card-pad jy-season">
-            <ol className="jy-slots" aria-label={`${MATCHES_PLAYED} of ${SEASON_SLOTS} season slots filled`}>
+            <ol className="jy-slots" aria-label={`${played} of ${SEASON_SLOTS} season slots filled`}>
               {Array.from({ length: SEASON_SLOTS }, (_, i) => {
-                const played = i < MATCHES_PLAYED;
-                const next = i === MATCHES_PLAYED;
+                const real = history.matches[i];
+                const next = i === played;
                 return (
-                  <li key={i} className={played ? "is-real" : next ? "is-next" : ""}>
+                  <li key={i} className={real ? "is-real" : next ? "is-next" : ""}>
                     <i aria-hidden="true" />
-                    {played && <span>{match.title}</span>}
+                    {real && <span>{real.title}</span>}
                     {next && <span>{t.match ? dayLabel(t.match, t.today) : "Next"}</span>}
                   </li>
                 );
@@ -258,12 +262,12 @@ export function Journey() {
               <span className="t-label">The Cut</span>
               <strong>Not open yet</strong>
               <span>
-                Opens after {PROFILE_MATCHES} matches. You have {MATCHES_PLAYED}.
+                Opens after {PROFILE_MATCHES} matches. You have {played}.
               </span>
             </span>
-            <span className="cut-dots" aria-label={`${MATCHES_PLAYED} of ${PROFILE_MATCHES} matches`}>
+            <span className="cut-dots" aria-label={`${played} of ${PROFILE_MATCHES} matches`}>
               {Array.from({ length: PROFILE_MATCHES }, (_, i) => (
-                <i key={i} className={i < MATCHES_PLAYED ? "on" : ""} />
+                <i key={i} className={i < played ? "on" : ""} />
               ))}
             </span>
           </Link>

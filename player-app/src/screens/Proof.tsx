@@ -1,18 +1,20 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { ProofFootage } from "../components/ProofFootage";
 import { LightBadge } from "../components/LightBadge";
+import { useHistory } from "../data/history";
 import { displayName, useIdentity } from "../data/identity";
-import { OTHER_MATCHES, useLinks } from "../data/links";
-import { type PlayerView, playerView, useMatch, useMatchData, usePlayer } from "../data/match";
+import { useLifecycleMarks } from "../data/lifecycle";
+import { type PlayerView, playerView, useMatch, useMatchesData, usePlayer } from "../data/match";
 import { replayHref } from "../data/replay";
 import type { MatchData } from "../data/types";
-import { proofLine, proofResult } from "../lib/proof";
+import { LEVEL_LABEL, evidenceFrom, proofLine, proofResult } from "../lib/proof";
 import { useReducedMotion } from "../lib/motion";
 import { Link, useRouter } from "../router";
 
 // The Proof reveal: the mission you trained for, then the new match, then the moment it
 // showed up (or the honest "not yet"). Nothing else on screen: no nav, no cards. It only
-// ever runs on a match played after the one that set the mission.
+// ever runs on a match played after the one that set the mission, and it reads every such
+// match: one showing is a first sign, two is showing up again, three is part of your game.
 
 export interface ProofGame {
   data: MatchData;
@@ -23,12 +25,20 @@ export interface ProofGame {
 type Beat = "mission" | "looked" | "moment" | "count" | "line";
 const HOLD: Partial<Record<Beat, number>> = { mission: 3200, looked: 2400, count: 3000 };
 
-export function ProofReveal({ mission, next, banner }: { mission: ProofGame; next: ProofGame; banner?: ReactNode }) {
+const LADDER = ["signal", "repeated", "sustained"] as const;
+const NONE: ProofGame[] = [];
+
+/** `earlier` are the test matches before `next`, oldest first. */
+/** `record` is false for previews: they never count as having seen your answer. */
+export function ProofReveal({ mission, next, earlier = NONE, banner, record = true }: { mission: ProofGame; next: ProofGame; earlier?: ProofGame[]; banner?: ReactNode; record?: boolean }) {
   const { claim } = useIdentity();
+  const { markProofSeen } = useLifecycleMarks(claim ? `${claim.matchId}:${claim.playerKey}` : null);
   const { navigate } = useRouter();
   const reduced = useReducedMotion();
   const result = useMemo(() => proofResult(mission.view, next.view), [mission.view, next.view]);
-  const line = proofLine(result);
+  const evidence = useMemo(() => evidenceFrom([...earlier.map((g) => proofResult(mission.view, g.view)), result]), [earlier, mission.view, result]);
+  const line = proofLine(result, evidence);
+  const reached = LADDER.indexOf(evidence.level as (typeof LADDER)[number]);
   const [beat, setBeat] = useState<Beat>(reduced ? "line" : "mission");
   const [footage, setFootage] = useState(true);
   const name = displayName(claim);
@@ -41,6 +51,11 @@ export function ProofReveal({ mission, next, banner }: { mission: ProofGame; nex
     return "line";
   };
   const advance = () => setBeat((b) => after(b));
+
+  // reaching the answer is seeing it: Today moves on to your journey
+  useEffect(() => {
+    if (beat === "line" && record) markProofSeen(next.data.bundle.match.id);
+  }, [beat, record, markProofSeen, next.data]);
 
   useEffect(() => {
     const ms = HOLD[beat];
@@ -109,6 +124,16 @@ export function ProofReveal({ mission, next, banner }: { mission: ProofGame; nex
             <strong>{result.now ?? "–"}</strong>
           </div>
         </div>
+        {(result.kind === "saw" || evidence.showed > 0) && (
+          <ol className="pr-ladder" aria-label={`${evidence.showed} of ${LADDER.length} matches it has shown up in`}>
+            {LADDER.map((level, i) => (
+              <li key={level} className={i <= reached ? "is-on" : ""}>
+                <i aria-hidden="true" />
+                {LEVEL_LABEL[level]}
+              </li>
+            ))}
+          </ol>
+        )}
         {beat === "line" && (
           <div className="pr-line">
             <h1 className="pr-big pr-big--line">
@@ -123,9 +148,15 @@ export function ProofReveal({ mission, next, banner }: { mission: ProofGame; nex
                   {result.moment ? "Watch the moment" : result.windows.length > 1 ? "Watch the chances" : "Watch the chance"}
                 </Link>
               )}
-              <Link to="/train" className="btn btn-ghost">
-                {result.kind === "saw" ? "Your next block" : "Keep the mission"}
-              </Link>
+              {evidence.complete || evidence.canMoveOn ? (
+                <Link to="/journey" className="btn btn-ghost">
+                  {evidence.complete ? "Your journey" : "Think about a new edge"}
+                </Link>
+              ) : (
+                <Link to="/train" className="btn btn-ghost">
+                  Keep the mission
+                </Link>
+              )}
             </span>
           </div>
         )}
@@ -136,17 +167,23 @@ export function ProofReveal({ mission, next, banner }: { mission: ProofGame; nex
   );
 }
 
-/** /proof: only for a match you've linked that came after the one that set your mission. */
+/** /proof: only for matches you've found yourself in that came after the one that set your mission. */
 export function Proof() {
   const data = useMatch();
   const view = usePlayer();
-  const { claim } = useIdentity();
-  const { links } = useLinks(claim ? `${claim.matchId}:${claim.playerKey}` : null);
-  const later = OTHER_MATCHES.find((m) => m.after && links[m.id]);
-  const other = useMatchData(later?.id ?? null);
-  const nextView = useMemo(() => (other.data && later ? playerView(other.data, links[later.id].playerKey) : null), [other.data, later, links]);
+  const history = useHistory();
+  const loaded = useMatchesData(history.tests.map((m) => m.id));
+  const games = useMemo(
+    () =>
+      history.tests.map((m) => {
+        const d = loaded[m.id];
+        const v = d ? playerView(d, m.playerKey) : null;
+        return d && v ? { data: d, view: v, title: m.title } : null;
+      }),
+    [history.tests, loaded],
+  );
   if (!view) return null;
-  if (!later) {
+  if (!history.tests.length) {
     return (
       <main className="pr pr--waiting">
         <Link to="/journey" className="lr-back pr-close" aria-label="Back">
@@ -162,6 +199,7 @@ export function Proof() {
       </main>
     );
   }
-  if (!other.data || !nextView) return null;
-  return <ProofReveal mission={{ data, view, title: data.bundle.match.title }} next={{ data: other.data, view: nextView, title: later.title }} />;
+  const ready = games.filter((g): g is ProofGame => g !== null);
+  if (ready.length !== games.length) return null;
+  return <ProofReveal mission={{ data, view, title: data.bundle.match.title }} next={ready[ready.length - 1]} earlier={ready.slice(0, -1)} />;
 }

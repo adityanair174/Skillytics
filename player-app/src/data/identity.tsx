@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { useLinks } from "./links";
+import { MAIN_MATCH } from "./matches";
 
 // Who the viewer said they are. Lives only in this browser: confirming yourself is the
 // "player_confirmed" roster step, and nothing is sent anywhere.
@@ -19,7 +20,7 @@ function devClaim(): Claim | null {
   const params = new URLSearchParams(window.location.search);
   const key = params.get("as");
   if (!key) return null;
-  return { matchId: "game4", playerKey: key, name: params.get("name") ?? "Arjun", claimedAt: new Date().toISOString() };
+  return { matchId: MAIN_MATCH, playerKey: key, name: params.get("name") ?? "Arjun", claimedAt: new Date().toISOString() };
 }
 
 function readClaim(): Claim | null {

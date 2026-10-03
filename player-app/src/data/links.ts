@@ -9,18 +9,6 @@ export interface Link {
   linkedAt: string;
 }
 
-/** Other matches the app can put next to yours. Only matches your team played. */
-export const OTHER_MATCHES = [
-  {
-    id: "game2",
-    title: "Game 2",
-    /** relative to Game 4. The filenames' clock is wrong about the hour, so never a time of day. */
-    when: "Earlier the same day",
-    /** played before your main match, so it can never be the test of a mission */
-    after: false,
-  },
-] as const;
-
 const KEY = "skillytics.links.v1";
 const EMPTY: Record<string, Link> = {};
 const listeners = new Set<() => void>();

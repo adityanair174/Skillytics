@@ -1,35 +1,49 @@
 import { useMemo } from "react";
 import { GhostPitch } from "../components/GhostPitch";
 import { LightBadge } from "../components/LightBadge";
-import { useIdentity } from "../data/identity";
-import { OTHER_MATCHES, useLinks } from "../data/links";
+import { useHistory } from "../data/history";
 import { playerView, useMatch, useMatchData, usePlayer } from "../data/match";
 import { replayHref } from "../data/replay";
 import { ghostRows } from "../lib/ghost";
 import { Link, useRouter } from "../router";
 
-// You vs you. Two of your games on one pitch, and the same questions asked of both. The
-// other match comes from the same day, so there's no training between them: this is how
-// the same player played two different games, never a before-and-after.
+// You vs you. Two of your games on one pitch, and the same questions asked of both. When
+// the other match came before your block began there was no training between them, and the
+// screen says so: this is how the same player played two different games, never a
+// before-and-after. (Whether your mission showed up is Proof's question, not this one.)
 
 export function Ghost() {
   const data = useMatch();
   const view = usePlayer();
-  const { claim } = useIdentity();
   const { navigate } = useRouter();
-  const other = OTHER_MATCHES[0];
-  const { links, unlink } = useLinks(claim ? `${claim.matchId}:${claim.playerKey}` : null);
-  const linked = links[other.id];
-  const { data: otherData, error } = useMatchData(other.id);
-  const thenView = useMemo(() => (otherData && linked ? playerView(otherData, linked.playerKey) : null), [otherData, linked]);
+  const history = useHistory();
+  // the most recent other match you've found yourself in, else one you haven't yet
+  const others = history.matches.filter((m) => m.role !== "set");
+  const linked = others[others.length - 1] ?? null;
+  const other = linked ?? history.unfound[0] ?? null;
+  const { data: otherData, error } = useMatchData(other?.id ?? null);
+  const otherView = useMemo(() => (otherData && linked ? playerView(otherData, linked.playerKey) : null), [otherData, linked]);
   const match = data.bundle.match;
-  const rows = useMemo(
-    () => (view && thenView && otherData ? ghostRows({ view: thenView, title: other.title, duration: otherData.bundle.match.duration_s }, { view, title: match.title, duration: match.duration_s }) : []),
-    [view, thenView, otherData, other.title, match],
-  );
+  // the earlier game is the ghost
+  const otherFirst = !!other && !!history.set && other.order < history.set.order;
+  const rows = useMemo(() => {
+    if (!view || !otherView || !otherData || !other) return [];
+    const mine = { view, title: match.title, duration: match.duration_s };
+    const theirs = { view: otherView, title: other.title, duration: otherData.bundle.match.duration_s };
+    return otherFirst ? ghostRows(theirs, mine) : ghostRows(mine, theirs);
+  }, [view, otherView, otherData, other, match, otherFirst]);
   const back = () => (window.history.length > 1 ? window.history.back() : navigate("/journey"));
 
   if (!view) return null;
+  if (!other) {
+    return (
+      <main className="ghost">
+        <p className="t-small">There's no other match of yours here yet.</p>
+      </main>
+    );
+  }
+  const earlier = otherFirst ? other.title : match.title;
+  const later = otherFirst ? match.title : other.title;
 
   return (
     <main className="ghost">
@@ -40,7 +54,7 @@ export function Ghost() {
         <span className="lr-title">
           <strong>You vs you</strong>
           <span>
-            {other.title} · {match.title}
+            {earlier} · {later}
           </span>
         </span>
       </header>
@@ -61,7 +75,7 @@ export function Ghost() {
             </Link>
           </div>
         </section>
-      ) : !otherData || !thenView ? (
+      ) : !otherData || !otherView ? (
         <p className="t-small">{otherData ? `We couldn't find that player in ${other.title}.` : "Loading…"}</p>
       ) : (
         <>
@@ -71,14 +85,16 @@ export function Ghost() {
               Two games, one pitch. <em>The faint one is you, earlier.</em>
             </h1>
             <p className="gh-note">
-              {other.when}: same pitch, same cameras, different opponents. There was no training in between, so this isn't progress. It's how you played two different games.
+              {linked?.role === "before"
+                ? `${other.when}: same pitch, same cameras, different opponents. There was no training in between, so this isn't progress. It's how you played two different games.`
+                : "Your block of work came between these games. Whether your mission showed up is in The answer; this is the bigger picture of how you played."}
             </p>
           </section>
 
           <GhostPitch
             field={match.field}
-            now={{ track: view.track, hz: data.hz, duration: match.duration_s, label: `You in ${match.title}` }}
-            then={{ track: thenView.track, hz: otherData.hz, duration: otherData.bundle.match.duration_s, label: `You in ${other.title}` }}
+            now={otherFirst ? { track: view.track, hz: data.hz, duration: match.duration_s, label: `You in ${match.title}` } : { track: otherView.track, hz: otherData.hz, duration: otherData.bundle.match.duration_s, label: `You in ${other.title}` }}
+            then={otherFirst ? { track: otherView.track, hz: otherData.hz, duration: otherData.bundle.match.duration_s, label: `You in ${other.title}` } : { track: view.track, hz: data.hz, duration: match.duration_s, label: `You in ${match.title}` }}
           />
           <p className="gh-caption t-small">The same clock for both, not the same moments. Teams can switch ends between games.</p>
 
@@ -91,11 +107,11 @@ export function Ghost() {
                 </div>
                 <div className="gh-pair">
                   <div className="gh-then">
-                    <span>{other.title}</span>
+                    <span>{earlier}</span>
                     <strong>{row.then}</strong>
                   </div>
                   <div className="gh-now">
-                    <span>{match.title}</span>
+                    <span>{later}</span>
                     <strong>{row.now}</strong>
                   </div>
                 </div>
@@ -103,15 +119,15 @@ export function Ghost() {
                 {row.clips && (row.clips.then.length > 0 || row.clips.now.length > 0) && (
                   <span className="gh-watch">
                     {row.clips.then.length > 0 && (
-                      <Link to={replayHref(other.id, { windows: row.clips.then, label: `${other.title}: ${row.title.toLowerCase()}` })} className="btn btn-ghost btn-sm">
+                      <Link to={replayHref(otherFirst ? other.id : match.id, { windows: row.clips.then, label: `${earlier}: ${row.title.toLowerCase()}` })} className="btn btn-ghost btn-sm">
                         <span className="play-glyph" aria-hidden="true" />
-                        {other.title}
+                        {earlier}
                       </Link>
                     )}
                     {row.clips.now.length > 0 && (
-                      <Link to={replayHref(match.id, { windows: row.clips.now, label: `${match.title}: ${row.title.toLowerCase()}` })} className="btn btn-cta btn-sm">
+                      <Link to={replayHref(otherFirst ? match.id : other.id, { windows: row.clips.now, label: `${later}: ${row.title.toLowerCase()}` })} className="btn btn-cta btn-sm">
                         <span className="play-glyph" aria-hidden="true" />
-                        {match.title}
+                        {later}
                       </Link>
                     )}
                   </span>
@@ -126,7 +142,7 @@ export function Ghost() {
               type="button"
               className="btn-text"
               onClick={() => {
-                unlink(other.id);
+                history.unlink(other.id);
                 navigate(`/ghost/find/${other.id}`);
               }}
             >

@@ -227,6 +227,32 @@ Game 4 for the next, under a banner saying it's a preview, not proof (same day, 
 training between): a far-side mission (seen, on the footage), a near-side one (not yet,
 three chances) and p14's real Game 2 edge (shares).
 
+## One loop: history, blocks and Today
+
+**Match history** (`src/data/history.ts`, catalog in `src/data/matches.ts`) is the one
+place that knows your matches: every match you've found yourself in, oldest first, each
+with its role to your current development block. The match that set the block is where
+your edge came from; matches before it are context (You vs you), never a test, because no
+training happened between them; matches after it test your mission (Proof). Journey,
+Passport, The Cut, You vs you and Proof all read it, so nothing counts or picks matches
+itself. "Who you're becoming" still says it's read from one match: linking another
+doesn't firm a trait up until traits are actually computed across matches.
+
+**Proof builds evidence over matches** (`src/lib/proof.ts`): one match where your mission
+shows up is a first sign ("We saw a first sign. Your mission showed up in your game."),
+two is "It's showing up again", three is "This is becoming part of your game", which
+completes the block. A match without it after a sign says so ("It showed up before. One
+match without it doesn't undo that."). After four looks without it becoming part of your
+game you can keep going or think about a different edge, so a mission whose matches never
+give a chance doesn't hold you forever. The reveal shows the ladder.
+
+**Today shows one thing** (`src/data/lifecycle.ts`): the single unresolved stage, from what
+you've actually done. Your game is ready (watch its story) → this is what we're working on
+(Show me what you mean, or "I've got it") → next: N minutes (start the session) → match
+day (your cue and mission card) → we looked for it (when a match after your block arrives,
+everything else steps aside) → journey updated. The week underneath is where you are, not
+a menu. In dev builds `?stage=proof` previews a stage you can't reach yet.
+
 ## Train in detail
 
 - **Plan** (`src/data/plan.ts`): `planDays()` spreads open sessions over the last
