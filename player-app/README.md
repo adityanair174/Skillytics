@@ -40,7 +40,7 @@ Five pillars, each answering one question in one glance:
 |---|---|---|---|
 | **Find yourself** (`/find`) | Which one is you? | MOMENT, roster `player_confirmed` | The real Game 4 camera frame, almost black. Your pointer is a floodlight; players inside it resolve to full colour. Tap yourself, confirm against three real moments of that player, then the camera view tilts into a top-down pitch and your 90 seconds draws itself. On touch screens the light sweeps two players first. |
 | **Today** (`/`) | What do I do now? | §8 Today / Your Next Edge | One edge as a headline and a pitch diagram, last match vs next match ("0 of 3 → once"), and the week as four steps: watch your story, two sessions, match day. The next step is lit; each has one button. |
-| **My Game** (`/game`, `/game/game4`) | What happened? | §9 Match Story | The story cover (the real match frame), then **your 90 seconds**: a replay from above with three lanes underneath (who held the ground, your pace, where the ball was) and a playhead you can drag. **Moments worth another look** (the turn, your busiest fifteen seconds, your fastest second, the ball spells behind your edge) play on the replay and can be saved; each shows a real camera crop of you when one was taken nearby. **Where you played** (heat plus shares across and along the pitch, and your nearest teammate) and **your numbers**, each with its light and the plain reason for anything held back. **The full match story** is the night scrollytelling. |
+| **My Game** (`/game`, `/game/game4`) | What happened? | §9 Match Story | The story cover (the real match frame), then **your 90 seconds**: a replay from above with three lanes underneath (who held the ground, your pace, where the ball was) and a playhead you can drag. **Moments worth another look** (the turn, your busiest fifteen seconds, your fastest second, the ball spells behind your edge) play on the replay and can be saved; each shows a real camera crop of you when one was taken nearby. **Where you played** (heat plus shares across and along the pitch, and your nearest teammate) and **your numbers**, each with its light and the plain reason for anything held back. **The full match story** is the night scrollytelling, and **your match film** turns your game into a short video to send. |
 | **Train** (`/train`) | What do I practise? | §10 Development Block | **Your week**: set the next match day and the sessions spread themselves before it (rest day when there's room), shown as a day strip; move any session to another day. **Sessions** show the kit you need and the drills, each opening an animated demo. The **runner** shows the demo, a big clock, chimes and vibrates when a drill ends and keeps the screen awake; afterwards one tap for how it felt (and an optional line) goes into the **practice log**, alongside team training or kickabouts. **Match day** under the lights: the cue, your own words for it (also on the mission card), a five-minute primer. No streaks. |
 | **Journey** (`/journey`, `/cut`) | Am I getting better? | §11–13 | **Proof of transfer as a loop**: the question your match asked (0 of 3), the work you've logged, the match that tests it (your planned day), the answer; the current step is lit with one button (Train for it, Set match day, Mission card). **Who you're becoming**: a few evidence-gated lines (where you play, what you do when the ball goes wide, your rhythm, when the game turns), each with its evidence; they firm up over three matches, and no role is suggested before then. Your fingerprint, **moments you kept** (saved in My Game), and **your season** (Game 4, your next match, the slots ahead) next to The Cut. |
 | **Passport** (`/passport`) | Who am I as a player? | §15 | Your card in three styles (Blue, Night, Paper) with a big mark you choose (shirt number, or your initial), your real movement as its texture, your signature line; tilt, flip, save or send it. **Your record** (matches on camera, seconds in view, team, self-chosen position, sessions done, practice logged). **On the card you save**: switches for team, where you play, signature and numbers (numbers start off); your edge, moments and practice never go on it. **Your football history**: Game 4, Block 1 and its sessions, your next match. Private by default. |
@@ -136,6 +136,28 @@ H.264, a keyframe every half second, no audio) and `replay.json` (each player's 
 camera at 10 Hz) into `public/data/game4/`. It checks that video time equals match time
 before writing. Footage of real players stays out of git; without it the replay falls
 back to the pitch view.
+
+## Match Film (`/film/game4`)
+
+Your game as a 30–45 second vertical (9:16) video to send, from My Game ("Your match
+film") or the story's last frame. It is the story cut down to its best lines over the
+top-down pitch: the title (your name, the match, the month), your 90 seconds replayed
+with your trail, the camera leaning in on your busiest moment, where you played as
+light, your rhythm as pace bars, and the end card. Each line comes from the story, so it
+passes the same trust gates, and every frame says "Estimated from two match cameras".
+
+It's the privacy-safe version by design: no footage and no photos, so nobody else's
+face is in it, and the other players are dots. It never names the venue. Switches decide
+what else goes in: your name (on), numbers (off: work rate and top speed as rounded
+`~` estimates), your next edge (off: it stays private unless you add it).
+
+The preview is the film itself (`src/lib/film.ts` draws every frame from a time `t`).
+**Make the video** draws each frame again at 1080 × 1920 and encodes it with the
+browser's own H.264 encoder (WebCodecs, Baseline profile) into an MP4 written by
+`src/lib/mp4.ts`. That takes about five seconds for a 33-second film on a laptop, and
+gives a file WhatsApp, Instagram and the phone's gallery accept. Browsers without
+WebCodecs record the preview in real time instead (MP4 where supported, else WebM).
+Sending is a second tap, because a share sheet only opens straight after one.
 
 ## Train in detail
 

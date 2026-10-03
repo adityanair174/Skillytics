@@ -16,6 +16,8 @@ import { Today } from "./screens/Today";
 import { Train } from "./screens/Train";
 
 const DrillGallery = import.meta.env.DEV ? lazy(() => import("./dev/DrillGallery")) : null;
+// The film carries its own renderer and video encoder; load them only when someone opens it.
+const Film = lazy(() => import("./screens/Film").then((m) => ({ default: m.Film })));
 
 const TITLES: Record<string, string> = {
   "/": "Today",
@@ -32,6 +34,7 @@ function titleFor(path: string): string {
   if (path.startsWith("/game/")) return "Go deeper";
   if (path.startsWith("/story/")) return "Your match story";
   if (path.startsWith("/replay/")) return "Real footage";
+  if (path.startsWith("/film/")) return "Match film";
   return TITLES[path] ?? "Skillytics";
 }
 
@@ -82,7 +85,7 @@ function Shell() {
 
   const claimed = !!data && !!claim && data.bundle.players.some((p) => p.key === claim.playerKey);
   const finding = !!data && (path === "/find" || (!claimed && path !== "/how"));
-  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/"));
+  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/film/"));
 
   if (error) return <Boot>We couldn't load your match. Try refreshing.</Boot>;
   if (!data) return <Boot />;
@@ -97,6 +100,14 @@ function Shell() {
   }
 
   if (path.startsWith("/replay/")) return <Replay matchId={path.split("/")[2] ?? ""} />;
+
+  if (path.startsWith("/film/")) {
+    return (
+      <Suspense fallback={<Boot>Setting up your film…</Boot>}>
+        <Film matchId={path.split("/")[2] ?? ""} />
+      </Suspense>
+    );
+  }
 
   if (path.startsWith("/story/")) {
     return (

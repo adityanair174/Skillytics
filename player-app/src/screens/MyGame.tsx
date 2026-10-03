@@ -151,6 +151,18 @@ export function MyGame() {
       </section>
 
       <div className="game-rows">
+        <Link to={`/film/${match.id}`} className="game-row card">
+          <span className="game-row-icon night" aria-hidden="true">
+            <span className="play-glyph" />
+          </span>
+          <span className="game-row-text">
+            <strong>Your match film</strong>
+            <span>Your game as a short video to send. Nobody else's face in it.</span>
+          </span>
+          <span className="arrow game-row-arrow" aria-hidden="true">
+            →
+          </span>
+        </Link>
         <Link to={`/game/${match.id}`} className="game-row card">
           <span className="game-row-icon night" aria-hidden="true">
             <span className="play-glyph" />

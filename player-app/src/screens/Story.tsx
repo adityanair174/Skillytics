@@ -275,6 +275,9 @@ export function Story({ matchId }: { matchId: string }) {
                 <button type="button" className="btn btn-light" onClick={() => navigate("/")}>
                   Back to today <span className="arrow">→</span>
                 </button>
+                <button type="button" className="btn btn-ghost" onClick={() => navigate(`/film/${data.bundle.match.id}`)}>
+                  Make your match film
+                </button>
                 <button type="button" className="btn btn-ghost" onClick={() => navigate(`/game/${data.bundle.match.id}`)}>
                   Go deeper into the match
                 </button>

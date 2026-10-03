@@ -2186,3 +2186,232 @@
     display: none;
   }
 }
+
+/* ================= Match Film: your game as a video to send ================= */
+.film {
+  min-height: 100dvh;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: calc(var(--safe-t) + 10px) clamp(14px, 3vw, 28px) calc(var(--safe-b) + 28px);
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  color: var(--chalk);
+}
+
+/* Desktop: the film on the left, what goes in it and the button on the right.
+   Phones: the film, then the button, then the switches. */
+.film-grid {
+  display: grid;
+  grid-template-columns: min(calc((100dvh - 150px) * 9 / 16), 420px, 48%) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    "stage top"
+    "stage act";
+  column-gap: clamp(20px, 4vw, 48px);
+  row-gap: 16px;
+  align-items: start;
+}
+
+.film-stage {
+  grid-area: stage;
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
+
+.film-top,
+.film-act {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  max-width: 460px;
+}
+
+.film-top {
+  grid-area: top;
+  padding-top: 8px;
+}
+
+.film-act {
+  grid-area: act;
+}
+
+.film-frame {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--dusk);
+  box-shadow: 0 30px 60px -30px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(232, 237, 240, 0.1);
+  cursor: pointer;
+}
+
+.film-frame canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.film-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--lime);
+  color: var(--ink);
+  pointer-events: none;
+}
+
+.film-scenes {
+  display: flex;
+  gap: 4px;
+}
+
+.film-scenes i {
+  height: 3px;
+  flex-basis: 0;
+  border-radius: 2px;
+  background: rgba(232, 237, 240, 0.16);
+  overflow: hidden;
+}
+
+.film-scenes b {
+  display: block;
+  height: 100%;
+  background: var(--lime);
+  transform-origin: left;
+}
+
+.film-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: var(--serif-weight);
+  font-size: clamp(1.7rem, 3.4vw, 2.4rem);
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+}
+
+.film-title em {
+  font-style: normal;
+  color: var(--lime);
+}
+
+.film-switches {
+  border-radius: 16px;
+  background: var(--dusk-lift);
+  border: 1px solid var(--line);
+}
+
+.film-switches .pp-switch:last-child {
+  border-bottom: 0;
+}
+
+.film-switches .pp-switch:disabled {
+  opacity: 0.55;
+}
+
+.film .pp-switch.is-on .pp-switch-track {
+  background: var(--lime);
+}
+
+.film .pp-switch.is-on .pp-switch-track i {
+  background: var(--ink);
+}
+
+.film-save {
+  justify-self: start;
+}
+
+.film-busy {
+  display: grid;
+  gap: 8px;
+}
+
+.film-bar {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(232, 237, 240, 0.12);
+  overflow: hidden;
+}
+
+.film-bar i {
+  display: block;
+  height: 100%;
+  background: var(--lime);
+  transform-origin: left;
+  transition: transform 160ms linear;
+}
+
+.film-busy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.film-status {
+  margin: 0;
+  color: var(--chalk-2);
+}
+
+.film-privacy {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--chalk-dim);
+}
+
+@media (max-width: 720px) {
+  .film-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas:
+      "stage"
+      "act"
+      "top";
+  }
+
+  .film-stage {
+    width: min(100%, calc((100dvh - 250px) * 9 / 16), 360px);
+    justify-self: center;
+  }
+
+  .film-act {
+    justify-items: center;
+    text-align: center;
+    max-width: none;
+  }
+
+  .film-save {
+    justify-self: center;
+  }
+
+  .film-top {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+}
+
+.film-ready {
+  display: grid;
+  gap: 10px;
+}
+
+.film-ready-line {
+  font-weight: 650;
+}
+
+.film-ready-line span {
+  font-weight: 500;
+  color: var(--chalk-dim);
+}

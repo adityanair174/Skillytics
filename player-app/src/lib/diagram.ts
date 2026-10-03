@@ -19,6 +19,8 @@ export interface DiagramOptions {
   ghost?: boolean;
   pad?: number;
   pulse?: number;
+  /** false when the caller has already painted the ground (the match film) */
+  background?: boolean;
 }
 
 export function arrowTarget(edge: NextEdge, field: Field, avg: { x: number; y: number }): { x: number; y: number } | null {
@@ -60,8 +62,10 @@ function drawBandWash(ctx: CanvasRenderingContext2D, v: PitchView, overlay: Over
 
 export function drawEdgeDiagram(ctx: CanvasRenderingContext2D, w: number, h: number, o: DiagramOptions): void {
   const v = fitPitch(w, h, o.field, o.pad ?? 18);
-  ctx.fillStyle = COLORS.dusk;
-  ctx.fillRect(0, 0, w, h);
+  if (o.background !== false) {
+    ctx.fillStyle = COLORS.dusk;
+    ctx.fillRect(0, 0, w, h);
+  }
   drawPitch(ctx, v, o.field, { grass: 0.7, lines: 0.16 });
   drawBandWash(ctx, v, o.overlay, o.pulse ?? 0.5);
   if (!o.avg) return;
@@ -179,7 +183,12 @@ export async function missionImage(o: Omit<DiagramOptions, "progress" | "ghost">
 /** Saves or shares a generated image; returns a status line for the UI. */
 export async function saveImage(blob: Blob | null, filename: string, title: string): Promise<string> {
   if (!blob) return "We couldn't make the image on this device.";
-  const file = new File([blob], filename, { type: "image/png" });
+  return shareOrSave(blob, filename, title);
+}
+
+/** The share sheet where the device has one (so it can go straight to a chat), else a download. */
+export async function shareOrSave(blob: Blob, filename: string, title: string): Promise<string> {
+  const file = new File([blob], filename, { type: blob.type || "image/png" });
   const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
   if (nav.canShare?.({ files: [file] }) && nav.share) {
     try {
