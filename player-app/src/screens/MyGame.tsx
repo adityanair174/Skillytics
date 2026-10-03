@@ -23,8 +23,8 @@ export function MyGame() {
   const match = data.bundle.match;
   const frames = useMemo(() => (view ? buildStory(data, view) : []), [data, view]);
   const moments = useMemo(() => (view ? keyMoments(data, view) : []), [data, view]);
-  const watched = useStoryWatched(match.id);
-  const saved = useSavedMoments(match.id);
+  const watched = useStoryWatched(match.id, view?.report.key);
+  const saved = useSavedMoments(match.id, view?.report.key);
   const [request, setRequest] = useState<PlayRequest | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const timeline = useRef<HTMLDivElement>(null);

@@ -20,6 +20,14 @@ export const LIGHT_LABEL: Record<Light, string> = {
   dark: "Held back",
 };
 
+/**
+ * Pictures that sum up a player's movement (heat, the fingerprint, the card's texture)
+ * stand or fall with the movement map's gate: when it is held back, so are they.
+ */
+export function movementShown(report: PlayerReport): boolean {
+  return lightOf(report.metrics.movement_heatmap.status) !== "dark";
+}
+
 export function roundTo(value: number, step: number): number {
   return Math.round(value / step) * step;
 }

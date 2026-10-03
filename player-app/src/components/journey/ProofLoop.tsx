@@ -31,7 +31,7 @@ export function ProofLoop({ data, view }: { data: MatchData; view: PlayerView })
   const [missionOpen, setMissionOpen] = useState(false);
   const [running, setRunning] = useState<Session | null>(null);
   const { edge } = view;
-  const work = workSummary(log.entries, t.blockId);
+  const work = workSummary(log.entries, t.blockId, t.player);
   const sessionsDone = t.training.filter((s) => t.progress.done[s.id]).length;
   const workDone = t.training.length > 0 && sessionsDone === t.training.length;
 
@@ -131,7 +131,7 @@ export function ProofLoop({ data, view }: { data: MatchData; view: PlayerView })
           setRunning(primer);
         }}
       />
-      {running && <SessionRunner session={running} blockId={t.blockId} mission={edge.cue.join(" ")} cue={t.plan.cue} onClose={() => setRunning(null)} />}
+      {running && <SessionRunner session={running} blockId={t.blockId} player={view.report.key} mission={edge.cue.join(" ")} cue={t.plan.cue} onClose={() => setRunning(null)} />}
     </div>
   );
 }

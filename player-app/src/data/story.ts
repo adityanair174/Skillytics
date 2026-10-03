@@ -48,6 +48,13 @@ function kitPhrase(data: MatchData, team: TeamId): string {
   return data.bundle.teams[team].name.toLowerCase();
 }
 
+/** A deep-linked frame number (1-based, possibly junk) as a safe index into `count` frames. */
+export function frameIndex(requested: string | null, count: number): number {
+  const n = Math.floor(Number(requested));
+  if (!Number.isFinite(n) || n < 1) return 0;
+  return Math.max(0, Math.min(count - 1, n - 1));
+}
+
 export function buildStory(data: MatchData, view: PlayerView): Frame[] {
   const { report, analysis, findings, edge, context } = view;
   const m = report.metrics;

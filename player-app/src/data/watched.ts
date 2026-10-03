@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-// Which match stories this device has watched to the end. Drives the "new story" dot on
-// My Game and the first step of the week. Local only.
+// Which match stories this device has watched to the end, per player (each player's story
+// is their own). Drives the "new story" dot on My Game and the first step of the week.
 
 const KEY = "skillytics.story.v1";
 
@@ -25,13 +25,15 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function storyWatched(matchId: string): boolean {
-  return !!read()[matchId];
+const keyOf = (matchId: string, player: string | null | undefined) => `${matchId}:${player ?? "none"}`;
+
+export function storyWatched(matchId: string, player: string | null | undefined): boolean {
+  return !!read()[keyOf(matchId, player)];
 }
 
-export function markWatched(matchId: string) {
-  if (storyWatched(matchId)) return;
-  cache = { ...read(), [matchId]: new Date().toISOString() };
+export function markWatched(matchId: string, player: string | null | undefined) {
+  if (!player || storyWatched(matchId, player)) return;
+  cache = { ...read(), [keyOf(matchId, player)]: new Date().toISOString() };
   try {
     window.localStorage.setItem(KEY, JSON.stringify(cache));
   } catch {
@@ -40,10 +42,10 @@ export function markWatched(matchId: string) {
   listeners.forEach((listener) => listener());
 }
 
-export function useStoryWatched(matchId: string): boolean {
+export function useStoryWatched(matchId: string, player: string | null | undefined): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => storyWatched(matchId),
+    () => storyWatched(matchId, player),
     () => false,
   );
 }

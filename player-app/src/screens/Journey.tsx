@@ -12,7 +12,7 @@ import { dayLabel } from "../data/plan";
 import { useSavedMoments } from "../data/saved";
 import { illustrativeSeason } from "../data/season";
 import { useTraining } from "../data/training";
-import { formatClock } from "../data/trust";
+import { formatClock, movementShown, withheldReason } from "../data/trust";
 import { Link } from "../router";
 
 // Journey answers: am I getting better? With one match the honest answer is "here's how
@@ -27,7 +27,7 @@ export function Journey() {
   const view = usePlayer();
   const match = data.bundle.match;
   const t = useTraining(match.id, view);
-  const saved = useSavedMoments(match.id);
+  const saved = useSavedMoments(match.id, view?.report.key);
   const moments = useMemo(() => (view ? keyMoments(data, view) : []), [data, view]);
   const profile = useMemo(() => (view ? traits(data, view) : []), [data, view]);
   const [preview, setPreview] = useState(false);
@@ -91,6 +91,7 @@ export function Journey() {
               <span className="jy-trait-evidence">Only if the evidence agrees.</span>
             </li>
           </ul>
+          {movementShown(report) ? (
           <div className="jy-print night night-card">
             <Exposure
               track={view.track}
@@ -110,6 +111,13 @@ export function Journey() {
               </button>
             </div>
           </div>
+          ) : (
+            <div className="jy-print-held card card-pad">
+              <span className="jy-trait-label">Your fingerprint</span>
+              <LightBadge light="dark" />
+              <p className="t-small">{withheldReason("movement_heatmap", report, data.bundle)}</p>
+            </div>
+          )}
         </div>
       </section>
 

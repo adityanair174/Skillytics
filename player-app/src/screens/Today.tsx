@@ -52,7 +52,7 @@ export function Today() {
   const { navigate } = useRouter();
   const matchId = data.bundle.match.id;
   const t = useTraining(matchId, view);
-  const watched = useStoryWatched(matchId);
+  const watched = useStoryWatched(matchId, view?.report.key);
   const frames = useMemo(() => (view ? buildStory(data, view) : []), [data, view]);
   const [running, setRunning] = useState<Session | null>(null);
   const [missionOpen, setMissionOpen] = useState(false);
@@ -203,7 +203,7 @@ export function Today() {
           setRunning(primer);
         }}
       />
-      {running && <SessionRunner session={running} blockId={t.blockId} mission={edge.cue.join(" ")} cue={plan.cue} onClose={() => setRunning(null)} />}
+      {running && <SessionRunner session={running} blockId={t.blockId} player={view.report.key} mission={edge.cue.join(" ")} cue={plan.cue} onClose={() => setRunning(null)} />}
     </main>
   );
 }

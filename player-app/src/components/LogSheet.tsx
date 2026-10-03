@@ -8,7 +8,7 @@ import { Sheet } from "./Sheet";
 
 const MINUTES = [15, 30, 45, 60, 90];
 
-export function LogSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function LogSheet({ open, onClose, player }: { open: boolean; onClose: () => void; player: string }) {
   const { add } = useLog();
   const [kind, setKind] = useState<string>(OTHER_KINDS[0]);
   const [minutes, setMinutes] = useState(60);
@@ -16,7 +16,7 @@ export function LogSheet({ open, onClose }: { open: boolean; onClose: () => void
   const [note, setNote] = useState("");
 
   const save = () => {
-    add({ kind: "other", day: addDays(todayISO(), when), title: kind, minutes, note: note.trim() || undefined });
+    add({ player, kind: "other", day: addDays(todayISO(), when), title: kind, minutes, note: note.trim() || undefined });
     setNote("");
     onClose();
   };

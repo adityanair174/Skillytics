@@ -2650,6 +2650,14 @@ a.game-row:hover .game-row-arrow {
   display: grid;
 }
 
+.jy-print-held {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  box-shadow: none;
+  border-style: dashed;
+}
+
 /* Moments you kept */
 
 .jy-kept {

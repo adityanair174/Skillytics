@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { smoothForDisplay } from "../data/load";
 import type { PlayerView } from "../data/match";
 import type { CardStyle, PassportDetails } from "../data/passport";
-import { type Light, formatSpeed, formatWorkRate, lightOf } from "../data/trust";
+import { type Light, formatSpeed, formatWorkRate, lightOf, movementShown } from "../data/trust";
 import type { Field, TeamInfo } from "../data/types";
 import { reducedMotionNow, useCoarsePointer, useFrame } from "../lib/motion";
 
@@ -135,8 +135,9 @@ export function PlayerCard({ view, name, team, field, matchLabel, matchCount, de
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.scale(2, 2);
-    drawTrace(ctx, w, h, drawn, view.analysis.speed, field, palette.trace);
-  }, [drawn, view.analysis.speed, field, palette.trace]);
+    ctx.clearRect(0, 0, w, h);
+    if (movementShown(view.report)) drawTrace(ctx, w, h, drawn, view.analysis.speed, field, palette.trace);
+  }, [drawn, view.analysis.speed, view.report, field, palette.trace]);
 
   // Track: the card leans toward the pointer and the light glides across it.
   useFrame(
@@ -274,7 +275,7 @@ export async function cardImage(props: Omit<Props, "illustrative">): Promise<Blo
   ctx.beginPath();
   ctx.arc(W * 0.92, H * 0.18, W * 0.62, 0, Math.PI * 2);
   ctx.fill();
-  drawTrace(ctx, W, H, smoothForDisplay(props.view.track, 3), props.view.analysis.speed, props.field, p.trace, 0.9);
+  if (movementShown(props.view.report)) drawTrace(ctx, W, H, smoothForDisplay(props.view.track, 3), props.view.analysis.speed, props.field, p.trace, 0.9);
 
   const left = 84;
   ctx.fillStyle = p.ink;

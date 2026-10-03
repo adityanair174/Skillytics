@@ -6,7 +6,7 @@ import { displayName, useIdentity } from "../data/identity";
 import { useMatch, usePlayer } from "../data/match";
 import type { PlayerView } from "../data/match";
 import { useTraining } from "../data/training";
-import { type Frame, buildStory } from "../data/story";
+import { type Frame, buildStory, frameIndex } from "../data/story";
 import type { MatchData } from "../data/types";
 import { markWatched } from "../data/watched";
 import { missionImage, saveImage } from "../lib/diagram";
@@ -89,16 +89,18 @@ export function Story({ matchId }: { matchId: string }) {
   const { navigate } = useRouter();
   const reduced = useReducedMotion();
   const frames = useMemo(() => (view ? buildStory(data, view) : []), [data, view]);
+  const player = view?.report.key ?? null;
   const training = useTraining(data.bundle.match.id, view);
   // `?frame=4` opens a given frame (the story cards link to it); `&pause=1` is dev-only, for visual QA.
   const params = new URLSearchParams(window.location.search);
-  const [index, setIndex] = useState(() => Math.max(0, (Number(params.get("frame")) || 1) - 1));
+  const [requested, setIndex] = useState(() => frameIndex(params.get("frame"), frames.length));
   const [paused, setPaused] = useState(() => import.meta.env.DEV && params.get("pause") === "1");
   const [status, setStatus] = useState<string | null>(null);
   const elapsed = useRef(0);
   const bars = useRef<HTMLDivElement>(null);
   const press = useRef<{ x: number; held: boolean; timer?: number } | null>(null);
   const last = frames.length - 1;
+  const index = Math.max(0, Math.min(requested, last));
 
   const go = useCallback(
     (next: number) => {
@@ -106,9 +108,9 @@ export function Story({ matchId }: { matchId: string }) {
       elapsed.current = 0;
       setStatus(null);
       setIndex(target);
-      if (target === last) markWatched(matchId);
+      if (target === last) markWatched(matchId, player);
     },
-    [last, matchId],
+    [last, matchId, player],
   );
 
   const close = useCallback(() => navigate("/"), [navigate]);

@@ -19,6 +19,7 @@ import {
   lightOf,
   overallLine,
   personalStatuses,
+  movementShown,
   withheldReason,
 } from "../data/trust";
 import type { MetricKey } from "../data/types";
@@ -66,14 +67,20 @@ export function MatchStory({ matchId }: { matchId: string }) {
   const chapters = useMemo(() => {
     if (!view) return [] as { id: string; stage: Stage }[];
     const heatSpan = heatPart === "first" ? { start: 0, end: duration / 2 } : heatPart === "second" ? { start: duration / 2, end: duration } : null;
+    const movement = movementShown(view.report);
     return [
       { id: "moment", stage: FREE },
       ...view.findings.map((f, i) => ({
         id: `chapter-${i + 1}`,
         stage: { mode: "replay", window: f.evidence[0], overlay: f.overlay, dim: true, caption: f.evidence[0].label } as Stage,
       })),
-      { id: "where", stage: { mode: "heat", window: null, overlay: { kind: "none" }, dim: false, caption: null, heat: heatSpan } as Stage },
-      { id: "next", stage: { mode: "heat", window: null, overlay: edgeTarget(view.edge, field), dim: false, caption: null, heat: null } as Stage },
+      { id: "where", stage: movement ? ({ mode: "heat", window: null, overlay: { kind: "none" }, dim: false, caption: null, heat: heatSpan } as Stage) : FREE },
+      {
+        id: "next",
+        stage: movement
+          ? ({ mode: "heat", window: null, overlay: edgeTarget(view.edge, field), dim: false, caption: null, heat: null } as Stage)
+          : { ...FREE, overlay: edgeTarget(view.edge, field) },
+      },
     ];
   }, [view, heatPart, duration, field]);
 
@@ -355,13 +362,15 @@ export function MatchStory({ matchId }: { matchId: string }) {
                 ? withheldReason("movement_heatmap", report, data.bundle)
                 : "Every moment we saw you adds a little light. The brightest places are where your football kept coming back to."}
             </p>
-            <div className="seg" role="group" aria-label="Which part of the match">
-              {(["all", "first", "second"] as const).map((p) => (
-                <button key={p} type="button" aria-pressed={heatPart === p} onClick={() => setHeatPart(p)}>
-                  {p === "all" ? "Whole sample" : p === "first" ? "First 45 s" : "Last 45 s"}
-                </button>
-              ))}
-            </div>
+            {movementShown(report) && (
+              <div className="seg" role="group" aria-label="Which part of the match">
+                {(["all", "first", "second"] as const).map((p) => (
+                  <button key={p} type="button" aria-pressed={heatPart === p} onClick={() => setHeatPart(p)}>
+                    {p === "all" ? "Whole sample" : p === "first" ? "First 45 s" : "Last 45 s"}
+                  </button>
+                ))}
+              </div>
+            )}
           </article>
 
           <article id="next" ref={(el) => {

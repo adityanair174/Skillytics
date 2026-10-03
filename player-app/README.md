@@ -24,9 +24,12 @@ npm run export:game4   # builds public/data/game4 from local run outputs (needs 
 npm run dev            # http://127.0.0.1:5180
 ```
 
-`npm test` runs the trust and insight rules against the real bundle;
-`npm run build` typechecks and builds a static site (`public/_redirects` gives
-SPA routing on Netlify / Cloudflare Pages).
+`npm test` runs the trust and insight rules against Game 4's data, committed as
+fixtures in `tests/fixtures/game4/` (positions, metrics and statuses only: no
+images, no names), so a fresh checkout can run the suite. After re-exporting the
+bundle, refresh them with `npm run fixtures:update`. `npm run build` typechecks
+and builds a static site (`public/_redirects` gives SPA routing on Netlify /
+Cloudflare Pages).
 
 ## What's in it
 
@@ -133,6 +136,10 @@ comparisons need a 15% difference, spatial patterns need two review windows, at
 most three findings, one per metric family, always in "pattern to review"
 language. See `tests/`.
 
+Pictures that sum up a player's movement (the heat map, the Journey fingerprint,
+the card's texture, the story's closing trace) follow the movement map's gate:
+when it is held back, they are too (`movementShown()` in `src/data/trust.ts`).
+
 ## Where the data comes from
 
 `scripts/export_match_bundle.py` turns a run into `public/data/<match>/`:
@@ -173,9 +180,11 @@ number comes from Game 4.
 
 ## Not done yet
 
-- No accounts, backend or sync: the claim, session progress, watched stories and
-  passport details live in this browser's localStorage (shared stores in
-  `src/data/progress.ts`, `watched.ts`, `passport.ts`, so the tab icons update live).
+- No accounts, backend or sync: the claim, session progress, plan, practice log,
+  watched stories, saved moments and passport details live in this browser's
+  localStorage, kept per player (a second person who finds themselves on the same
+  device starts clean). The stores in `src/data/` share state live, so the tab icons
+  update as you go.
 - One match. Multi-match baselines, real Proof of Transfer and The Cut need more
   captured matches.
 - Footage of real players is bundled locally. Get venue, player and guardian

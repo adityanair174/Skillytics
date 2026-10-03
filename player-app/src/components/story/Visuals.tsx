@@ -6,7 +6,7 @@ import type { Overlay } from "../../data/insights";
 import { positionAt, smoothForDisplay } from "../../data/load";
 import type { PlayerView } from "../../data/match";
 import { dayLabel } from "../../data/plan";
-import { formatClock } from "../../data/trust";
+import { formatClock, movementShown } from "../../data/trust";
 import type { MatchData } from "../../data/types";
 import { loadImage, prepare, supportsCanvasFilter, useElementSize } from "../../lib/canvas";
 import { drawEdgeDiagram } from "../../lib/diagram";
@@ -525,6 +525,10 @@ export function EndVisual({ data, view }: { data: MatchData; view: PlayerView })
     ctx.fillStyle = COLORS.dusk;
     ctx.fillRect(0, 0, size.w, size.h);
     drawPitch(ctx, v, data.bundle.match.field, { grass: 0.35, lines: 0.1 });
+    if (!movementShown(view.report)) {
+      vignette(ctx, size.w, size.h, 0.5);
+      return;
+    }
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
     ctx.lineCap = "round";

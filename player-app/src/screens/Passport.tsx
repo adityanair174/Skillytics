@@ -23,7 +23,7 @@ export function Passport() {
   const data = useMatch();
   const view = usePlayer();
   const { claim, setClaim, clearClaim } = useIdentity();
-  const { details, save: saveDetails } = usePassport();
+  const { details, save: saveDetails } = usePassport(view?.report.key);
   const { navigate } = useRouter();
   const t = useTraining(data.bundle.match.id, view);
   const log = useLog();
@@ -37,7 +37,7 @@ export function Passport() {
   const match = data.bundle.match;
   const cardProps = { view, name, team, field: match.field, matchLabel: match.title, matchCount: MATCHES_PLAYED, details };
   const seen = Math.round(view.report.coverage.observed_s ?? 0);
-  const work = workSummary(log.entries, t.blockId);
+  const work = workSummary(log.entries, t.blockId, t.player);
   const sessionsDone = t.training.filter((s) => t.progress.done[s.id]).length;
   const blockEntries = log.entries.filter((e) => e.blockId === t.blockId).map((e) => e.day);
   const since = t.plan.since ?? (blockEntries.length ? blockEntries.sort()[0] : t.today);

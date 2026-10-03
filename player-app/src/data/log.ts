@@ -16,6 +16,8 @@ export const OTHER_KINDS = ["Team training", "Kickabout", "Solo practice", "Some
 
 export interface LogEntry {
   id: string;
+  /** whose work this is: the claimed player's key */
+  player: string;
   /** YYYY-MM-DD, local */
   day: string;
   at: string;
@@ -87,10 +89,16 @@ export function useLog() {
   return { entries, add, update, remove, removeSession };
 }
 
+/** One player's entries: a second player claimed on the same device never sees the first's log. */
+export function entriesFor(entries: LogEntry[], player: string | null | undefined): LogEntry[] {
+  return player ? entries.filter((e) => e.player === player) : [];
+}
+
 /** The work since a match, for Journey and the log header. */
-export function workSummary(entries: LogEntry[], blockId: string): { sessions: number; other: number; minutes: number } {
-  const sessions = entries.filter((e) => e.kind === "session" && e.blockId === blockId && e.sessionId !== "primer");
-  const other = entries.filter((e) => e.kind === "other");
+export function workSummary(entries: LogEntry[], blockId: string, player: string | null | undefined): { sessions: number; other: number; minutes: number } {
+  const mine = entriesFor(entries, player);
+  const sessions = mine.filter((e) => e.kind === "session" && e.blockId === blockId && e.sessionId !== "primer");
+  const other = mine.filter((e) => e.kind === "other");
   return {
     sessions: new Set(sessions.map((e) => e.sessionId)).size,
     other: other.length,

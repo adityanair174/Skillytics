@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useMatch, usePlayer } from "../data/match";
 import { useBlockProgress } from "../data/progress";
+import { blockIdFor } from "../data/training";
 import { useStoryWatched } from "../data/watched";
 import { Link, useRouter } from "../router";
 
@@ -86,8 +87,8 @@ function useNavState() {
   const data = useMatch();
   const view = usePlayer();
   const matchId = data.bundle.match.id;
-  const watched = useStoryWatched(matchId);
-  const progress = useBlockProgress(view ? `${matchId}:${view.edge.id}` : "none");
+  const watched = useStoryWatched(matchId, view?.report.key);
+  const progress = useBlockProgress(blockIdFor(matchId, view));
   const training = view ? view.edge.sessions.filter((s) => s.id !== "primer") : [];
   const done = training.filter((s) => progress.done[s.id]).length;
   return { newStory: !watched, train: training.length ? { done, total: training.length } : null };

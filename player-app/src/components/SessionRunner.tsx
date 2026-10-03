@@ -32,7 +32,22 @@ function Check() {
   );
 }
 
-export function SessionRunner({ session, blockId, mission, cue, onClose }: { session: Session; blockId: string; mission: string; cue?: string; onClose: () => void }) {
+export function SessionRunner({
+  session,
+  blockId,
+  player,
+  mission,
+  cue,
+  onClose,
+}: {
+  session: Session;
+  blockId: string;
+  /** the claimed player, so the log entry is theirs */
+  player: string;
+  mission: string;
+  cue?: string;
+  onClose: () => void;
+}) {
   const progress = useBlockProgress(blockId);
   const log = useLog();
   const [index, setIndex] = useState(0);
@@ -144,6 +159,7 @@ export function SessionRunner({ session, blockId, mission, cue, onClose }: { ses
     progress.markDone(session.id);
     setEntryId(
       log.add({
+        player,
         kind: "session",
         day: todayISO(),
         blockId,

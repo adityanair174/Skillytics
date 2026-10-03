@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 // What the player says about themselves on their card, how it looks, and what goes on
-// the copy they save or send. Self-chosen, never assessed, kept only in this browser.
+// the copy they save or send. Self-chosen, never assessed, kept per player in this browser.
 
 export type CardStyle = "blue" | "night" | "paper";
 
@@ -31,19 +31,19 @@ export const CARD_STYLES: { id: CardStyle; label: string }[] = [
   { id: "paper", label: "Paper" },
 ];
 
-const KEY = "skillytics.passport.v1";
+const KEY = "skillytics.passport.v2";
 const DEFAULT_SHOW: CardShow = { team: true, place: true, signature: true, numbers: false };
 const EMPTY: PassportDetails = { number: "", position: "", place: "", style: "blue", show: DEFAULT_SHOW };
 const listeners = new Set<() => void>();
-let cache: PassportDetails | null = null;
+let cache: Record<string, PassportDetails> | null = null;
 
-function read(): PassportDetails {
+function read(): Record<string, PassportDetails> {
   if (cache) return cache;
   try {
-    const stored = JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as Partial<PassportDetails>;
-    cache = { ...EMPTY, ...stored, show: { ...DEFAULT_SHOW, ...(stored.show ?? {}) } };
+    const stored = JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as Record<string, Partial<PassportDetails>>;
+    cache = Object.fromEntries(Object.entries(stored).map(([player, d]) => [player, { ...EMPTY, ...d, show: { ...DEFAULT_SHOW, ...(d.show ?? {}) } }]));
   } catch {
-    cache = EMPTY;
+    cache = {};
   }
   return cache;
 }
@@ -55,28 +55,38 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function usePassport() {
-  const details = useSyncExternalStore(subscribe, read, () => EMPTY);
-  const save = useCallback((next: Partial<PassportDetails>) => {
-    const current = read();
-    cache = { ...current, ...next, show: { ...current.show, ...(next.show ?? {}) } };
-    try {
-      window.localStorage.setItem(KEY, JSON.stringify(cache));
-    } catch {
-      // storage unavailable: the details last for this visit only
-    }
-    listeners.forEach((listener) => listener());
-  }, []);
+export function usePassport(player: string | null | undefined) {
+  const key = player ?? "none";
+  const details = useSyncExternalStore(
+    subscribe,
+    () => read()[key] ?? EMPTY,
+    () => EMPTY,
+  );
+  const save = useCallback(
+    (next: Partial<PassportDetails>) => {
+      const all = read();
+      const current = all[key] ?? EMPTY;
+      cache = { ...all, [key]: { ...current, ...next, show: { ...current.show, ...(next.show ?? {}) } } };
+      try {
+        window.localStorage.setItem(KEY, JSON.stringify(cache));
+      } catch {
+        // storage unavailable: the details last for this visit only
+      }
+      listeners.forEach((listener) => listener());
+    },
+    [key],
+  );
   return { details, save };
 }
 
 export function clearPassport() {
   try {
     window.localStorage.removeItem(KEY);
+    window.localStorage.removeItem("skillytics.passport.v1");
   } catch {
     // nothing to clear
   }
-  cache = EMPTY;
+  cache = {};
   listeners.forEach((listener) => listener());
 }
 

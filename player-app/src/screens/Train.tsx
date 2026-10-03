@@ -7,7 +7,7 @@ import { Reveal } from "../components/Reveal";
 import { SessionRunner } from "../components/SessionRunner";
 import { StoryDiagram } from "../components/story/StoryDiagram";
 import { type Session, sessionMinutes, sessionNeeds } from "../data/edge";
-import { FEELS, sortLog, useLog, workSummary } from "../data/log";
+import { FEELS, entriesFor, sortLog, useLog, workSummary } from "../data/log";
 import { useMatch, usePlayer } from "../data/match";
 import { addDays, dayLabel, dayNumber, daysBetween, isoDay, weekday } from "../data/plan";
 import { buildStory } from "../data/story";
@@ -55,8 +55,8 @@ export function Train() {
   const next = training.findIndex((s) => !progress.done[s.id]);
   const minutes = training.reduce((sum, s) => sum + sessionMinutes(s), 0);
   const promise = frames.find((f) => f.kind === "promise");
-  const summary = workSummary(log.entries, t.blockId);
-  const entries = sortLog(log.entries).slice(0, 8);
+  const summary = workSummary(log.entries, t.blockId, t.player);
+  const entries = sortLog(entriesFor(log.entries, t.player)).slice(0, 8);
   const stripLength = match ? Math.max(7, Math.min(daysBetween(today, match), 9) + 1) : 7;
   const strip = Array.from({ length: stripLength }, (_, i) => addDays(today, i));
   // A finished session sits on the day it was done; the rest on their planned day.
@@ -302,7 +302,7 @@ export function Train() {
         onPick={(day) => picker?.kind === "session" && day && t.setDay(picker.session.id, day)}
         onClose={() => setPicker(null)}
       />
-      <LogSheet open={logOpen} onClose={() => setLogOpen(false)} />
+      <LogSheet open={logOpen} onClose={() => setLogOpen(false)} player={view.report.key} />
       <MissionSheet
         open={missionOpen}
         onClose={() => setMissionOpen(false)}
@@ -314,7 +314,7 @@ export function Train() {
           setRunning(p);
         }}
       />
-      {running && <SessionRunner session={running} blockId={t.blockId} mission={edge.cue.join(" ")} cue={plan.cue} onClose={() => setRunning(null)} />}
+      {running && <SessionRunner session={running} blockId={t.blockId} player={view.report.key} mission={edge.cue.join(" ")} cue={plan.cue} onClose={() => setRunning(null)} />}
     </main>
   );
 }

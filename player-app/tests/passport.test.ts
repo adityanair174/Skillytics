@@ -1,18 +1,9 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { bundle, data } from "./fixture";
 import { cardContent } from "../src/components/PlayerCard";
-import { decodeTracks } from "../src/data/load";
 import { playerView } from "../src/data/match";
 import { defaultPassport } from "../src/data/passport";
-import type { MatchBundle, MatchData, TracksDoc } from "../src/data/types";
 
-const dir = fileURLToPath(new URL("../public/data/game4", import.meta.url));
-const bundle = JSON.parse(readFileSync(resolve(dir, "match.json"), "utf8")) as MatchBundle;
-const doc = JSON.parse(readFileSync(resolve(dir, "tracks.json"), "utf8")) as TracksDoc;
-const { tracks, ball, n } = decodeTracks(doc);
-const data: MatchData = { bundle, tracks, byKey: new Map(tracks.map((t) => [t.key, t])), ball, hz: doc.sample_hz, n, base: "" };
 
 describe("the passport card", () => {
   it("keeps numbers off the card until the player turns them on", () => {

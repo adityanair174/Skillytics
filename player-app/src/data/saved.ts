@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 
-// Moments the player kept: "worth another look". Local to this device.
+// Moments the player kept: "worth another look". Per player, local to this device.
 
 const KEY = "skillytics.saved.v1";
 const EMPTY: string[] = [];
@@ -24,17 +24,18 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function useSavedMoments(matchId: string) {
+export function useSavedMoments(matchId: string, player: string | null | undefined) {
+  const key = `${matchId}:${player ?? "none"}`;
   const ids = useSyncExternalStore(
     subscribe,
-    () => read()[matchId] ?? EMPTY,
+    () => read()[key] ?? EMPTY,
     () => EMPTY,
   );
   const toggle = useCallback(
     (id: string) => {
       const all = read();
-      const current = all[matchId] ?? [];
-      cache = { ...all, [matchId]: current.includes(id) ? current.filter((x) => x !== id) : [...current, id] };
+      const current = all[key] ?? [];
+      cache = { ...all, [key]: current.includes(id) ? current.filter((x) => x !== id) : [...current, id] };
       try {
         window.localStorage.setItem(KEY, JSON.stringify(cache));
       } catch {
@@ -42,7 +43,7 @@ export function useSavedMoments(matchId: string) {
       }
       listeners.forEach((listener) => listener());
     },
-    [matchId],
+    [key],
   );
   return { ids, toggle };
 }
