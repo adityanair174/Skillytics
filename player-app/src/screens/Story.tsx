@@ -11,7 +11,8 @@ import type { MatchData } from "../data/types";
 import { markWatched } from "../data/watched";
 import { missionImage, saveImage } from "../lib/diagram";
 import { useFrame, useReducedMotion } from "../lib/motion";
-import { useRouter } from "../router";
+import { Link, useRouter } from "../router";
+import { replayHref } from "../data/replay";
 
 function FrameVisual({
   frame,
@@ -59,10 +60,16 @@ function FrameVisual({
           ) : (
             <StoryDiagram frame={frame} data={data} view={view} live />
           )}
-          <button type="button" className="btn-text sv-watch" onClick={() => toggle(!watching)}>
-            {watching ? "Back to the picture" : frame.clips.length > 1 ? `Watch the ${frame.clips.length} clips` : "Watch the clip"}
-            <span className="arrow"> →</span>
-          </button>
+          <span className="sv-actions">
+            <button type="button" className="btn-text sv-watch" onClick={() => toggle(!watching)}>
+              {watching ? "Back to the picture" : frame.clips.length > 1 ? `Watch the ${frame.clips.length} clips` : "Watch the clip"}
+              <span className="arrow"> →</span>
+            </button>
+            <Link to={replayHref(data.bundle.match.id, { windows: frame.clips, label: frame.short })} className="btn btn-light btn-sm sv-footage">
+              <span className="play-glyph" aria-hidden="true" />
+              Show me
+            </Link>
+          </span>
         </div>
       );
     case "where":

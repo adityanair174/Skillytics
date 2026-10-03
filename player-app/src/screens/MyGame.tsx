@@ -11,7 +11,8 @@ import { useSavedMoments } from "../data/saved";
 import { buildStory } from "../data/story";
 import { overallLine, personalStatuses } from "../data/trust";
 import { useStoryWatched } from "../data/watched";
-import { Link } from "../router";
+import { replayHref } from "../data/replay";
+import { Link, useRouter } from "../router";
 import { storyLength } from "./Today";
 
 // My Game answers: what happened? The story first; then your 90 seconds as a replay you
@@ -28,6 +29,7 @@ export function MyGame() {
   const [request, setRequest] = useState<PlayRequest | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const timeline = useRef<HTMLDivElement>(null);
+  const { navigate } = useRouter();
   if (!view) return null;
 
   const { report } = view;
@@ -98,7 +100,16 @@ export function MyGame() {
           <span className="t-small">Drag along the lanes, or tap a moment</span>
         </div>
         <div ref={timeline} className="timeline-anchor">
-          <Timeline data={data} view={view} moments={moments} request={request} activeId={activeId} onPick={play} onEnded={() => setActiveId(null)} />
+          <Timeline
+            data={data}
+            view={view}
+            moments={moments}
+            request={request}
+            activeId={activeId}
+            onPick={play}
+            onEnded={() => setActiveId(null)}
+            onFootage={(time) => navigate(replayHref(match.id, { t: time }))}
+          />
         </div>
       </section>
 
@@ -110,7 +121,7 @@ export function MyGame() {
             </p>
             <span className="t-small">{saved.ids.length ? `${saved.ids.length} saved` : "Save the ones you want to keep"}</span>
           </div>
-          <MomentList data={data} view={view} moments={moments} activeId={activeId} saved={saved.ids} onPlay={play} onSave={saved.toggle} />
+          <MomentList data={data} view={view} moments={moments} activeId={activeId} saved={saved.ids} onPlay={(m) => navigate(replayHref(match.id, { moments: [m.id] }))} onSave={saved.toggle} />
         </section>
       )}
 

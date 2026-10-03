@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "export:game4": "cd .. && .vision/bin/python player-app/scripts/export_match_bundle.py --assume-calibration-validated",
+    "export:replay": "cd .. && .vision/bin/python player-app/scripts/export_replay.py",
     "fixtures:update": "cp public/data/game4/match.json public/data/game4/tracks.json tests/fixtures/game4/"
   },
   "dependencies": {

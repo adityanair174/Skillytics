@@ -9,6 +9,7 @@ import { displayName, useIdentity } from "../data/identity";
 import { useMatch, usePlayer } from "../data/match";
 import { dayLabel } from "../data/plan";
 import { buildStory } from "../data/story";
+import { replayHref } from "../data/replay";
 import { useTraining } from "../data/training";
 import { useStoryWatched } from "../data/watched";
 import { Link, useRouter } from "../router";
@@ -126,11 +127,19 @@ export function Today() {
                 Next match <b className="lit">{edge.proof.next}</b>
               </span>
             </p>
-            {whyAt >= 0 && (
-              <Link to={`/story/${matchId}?frame=${whyAt + 1}`} className="btn-text edge-why">
-                Why? <span className="arrow">→</span>
-              </Link>
-            )}
+            <span className="edge-links">
+              {whyAt >= 0 && (
+                <Link to={`/story/${matchId}?frame=${whyAt + 1}`} className="btn-text edge-why">
+                  Why?
+                </Link>
+              )}
+              {edge.evidence.length > 0 && (
+                <Link to={replayHref(matchId, { windows: edge.evidence, label: edge.short })} className="btn btn-cta btn-sm">
+                  <span className="play-glyph" aria-hidden="true" />
+                  Show me
+                </Link>
+              )}
+            </span>
           </div>
         </Reveal>
 

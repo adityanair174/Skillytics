@@ -33,6 +33,8 @@ interface Props {
   autoPlay?: boolean;
   initialTime?: number;
   trailSeconds?: number;
+  /** draw the whole of the player's path faintly under the trail, so it can be tapped */
+  fullPath?: boolean;
   pad?: number;
   ariaLabel: string;
   className?: string;
@@ -62,6 +64,7 @@ export function PitchCanvas({
   autoPlay = false,
   initialTime = 0,
   trailSeconds = 6,
+  fullPath = false,
   pad = 22,
   ariaLabel,
   className,
@@ -152,7 +155,7 @@ export function PitchCanvas({
 
   useEffect(() => {
     dirty.current = true;
-  }, [view, overlay, others, showBall, mode, focusKey, size.dpr]);
+  }, [view, overlay, others, showBall, mode, focusKey, size.dpr, fullPath]);
 
   const animating = visible && view !== null;
 
@@ -263,6 +266,8 @@ export function PitchCanvas({
     }
 
     vignette(ctx, size.w, size.h, 0.5);
+
+    if (mode === "replay" && focus && fullPath) drawWholePath(ctx, v, focus);
 
     if (mode === "replay" && focus) {
       const L = light.current;
@@ -411,6 +416,28 @@ export function PitchCanvas({
       ctx.lineTo(px(v, x1), py(v, tr.y[i]));
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  function drawWholePath(ctx: CanvasRenderingContext2D, v: PitchView, tr: Track) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(215,255,83,0.16)";
+    ctx.lineWidth = Math.max(1.2, v.s * 0.12);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    let pen = false;
+    for (let i = 0; i < tr.x.length; i += 2) {
+      const x = tr.x[i];
+      if (!Number.isFinite(x)) {
+        pen = false;
+        continue;
+      }
+      if (pen) ctx.lineTo(px(v, x), py(v, tr.y[i]));
+      else ctx.moveTo(px(v, x), py(v, tr.y[i]));
+      pen = true;
+    }
+    ctx.stroke();
     ctx.restore();
   }
 

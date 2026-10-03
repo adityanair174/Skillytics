@@ -3,6 +3,7 @@ import { lengthsPhrase } from "../../data/game";
 import type { PlayerView } from "../../data/match";
 import { type Display, type Light, formatCount, formatDistance, formatSpeed, formatWorkRate, formatZones, lightOf, withheldReason } from "../../data/trust";
 import type { MatchData, MetricKey } from "../../data/types";
+import { replayHref } from "../../data/replay";
 import { Link } from "../../router";
 import { LightBadge } from "../LightBadge";
 
@@ -82,6 +83,11 @@ export function Numbers({ data, view }: { data: MatchData; view: PlayerView }) {
         <Card label="Top speed" light={speed.light}>
           <Value d={speed} />
           <p className="nb-note">{speed.kmh} · your best full second</p>
+          {view.context.fastest !== null && (
+            <Link to={replayHref(data.bundle.match.id, { windows: [{ start: Math.max(0, view.context.fastest - 3), end: view.context.fastest + 3 }], label: "Your fastest second" })} className="btn-text nb-why">
+              Show me <span className="arrow">→</span>
+            </Link>
+          )}
         </Card>
       ) : (
         held("sustained_top_speed", "Top speed")

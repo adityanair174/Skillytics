@@ -11,6 +11,7 @@ import { MatchStory } from "./screens/MatchStory";
 import { MyGame } from "./screens/MyGame";
 import { Story } from "./screens/Story";
 import { Passport } from "./screens/Passport";
+import { Replay } from "./screens/Replay";
 import { Today } from "./screens/Today";
 import { Train } from "./screens/Train";
 
@@ -30,6 +31,7 @@ const TITLES: Record<string, string> = {
 function titleFor(path: string): string {
   if (path.startsWith("/game/")) return "Go deeper";
   if (path.startsWith("/story/")) return "Your match story";
+  if (path.startsWith("/replay/")) return "Real footage";
   return TITLES[path] ?? "Skillytics";
 }
 
@@ -80,7 +82,7 @@ function Shell() {
 
   const claimed = !!data && !!claim && data.bundle.players.some((p) => p.key === claim.playerKey);
   const finding = !!data && (path === "/find" || (!claimed && path !== "/how"));
-  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/"));
+  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/"));
 
   if (error) return <Boot>We couldn't load your match. Try refreshing.</Boot>;
   if (!data) return <Boot />;
@@ -93,6 +95,8 @@ function Shell() {
       </>
     );
   }
+
+  if (path.startsWith("/replay/")) return <Replay matchId={path.split("/")[2] ?? ""} />;
 
   if (path.startsWith("/story/")) {
     return (

@@ -1461,3 +1461,353 @@
 .sf-visual > .sv-stack > .sd {
   max-height: 100%;
 }
+
+/* ================= Living Replay: footage and pitch on one clock ================= */
+
+.lr {
+  min-height: 100dvh;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: calc(var(--safe-t) + 10px) clamp(12px, 3vw, 28px) calc(var(--safe-b) + 28px);
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  color: var(--chalk);
+}
+
+.lr-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.lr-back {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--chalk);
+  font-size: 1.1rem;
+}
+
+.lr-title {
+  display: grid;
+  line-height: 1.15;
+  min-width: 0;
+}
+
+.lr-title strong {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 1.25rem;
+  letter-spacing: -0.01em;
+}
+
+.lr-title span {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--lime);
+}
+
+.lr-cams {
+  margin-left: auto;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+}
+
+.lr-cams button {
+  border: 0;
+  background: none;
+  color: var(--chalk-dim);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 999px;
+}
+
+.lr-cams button.is-on {
+  background: var(--lime);
+  color: var(--ink);
+}
+
+.lr-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #000;
+}
+
+.lr-footage,
+.lr-pitch {
+  position: absolute;
+  overflow: hidden;
+}
+
+.lr-stage.is-footage .lr-footage,
+.lr-stage.is-pitch .lr-pitch {
+  inset: 0;
+  z-index: 1;
+}
+
+/* The other view rides along as an inset, like a broadcast minimap. Tap it to swap. */
+.lr-stage.is-footage .lr-pitch,
+.lr-stage.is-pitch .lr-footage {
+  right: 10px;
+  bottom: 10px;
+  z-index: 3;
+  border-radius: 12px;
+  border: 1px solid rgba(232, 237, 240, 0.28);
+  box-shadow: 0 14px 30px -12px rgba(0, 0, 0, 0.85);
+  cursor: zoom-in;
+}
+
+.lr-stage.is-footage .lr-pitch {
+  width: min(32%, 280px);
+  aspect-ratio: 1.36;
+}
+
+.lr-stage.is-pitch .lr-footage {
+  width: min(36%, 320px);
+  aspect-ratio: 16 / 9;
+}
+
+.lr-footage video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.lr-footage video.is-on {
+  opacity: 1;
+}
+
+.lr-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.lr-pitch {
+  background: var(--dusk);
+}
+
+.lr-pitch .pitch {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+
+.lr-stage.is-pitch .lr-pitch {
+  cursor: crosshair;
+}
+
+.lr-cam-tag,
+.lr-lost,
+.lr-loading,
+.lr-clip-tag,
+.lr-hint {
+  position: absolute;
+  z-index: 2;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(6, 9, 11, 0.72);
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.lr-cam-tag {
+  left: 10px;
+  top: 10px;
+  font-family: var(--mono);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--chalk-2);
+}
+
+.lr-lost,
+.lr-loading {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--chalk);
+}
+
+.lr-clip-tag {
+  left: 10px;
+  bottom: 10px;
+  max-width: calc(64% - 20px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 1px solid rgba(215, 255, 83, 0.55);
+  color: var(--chalk);
+}
+
+.lr-clip-tag b {
+  color: var(--lime);
+  margin-right: 8px;
+}
+
+.lr-hint {
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  color: var(--chalk-2);
+}
+
+.lr-stage.is-pitch .lr-footage .lr-cam-tag,
+.lr-stage.is-pitch .lr-footage .lr-clip-tag,
+.lr-stage.is-pitch .lr-footage .lr-lost,
+.lr-stage.is-pitch .lr-footage .lr-done {
+  display: none;
+}
+
+.lr-done {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  background: rgba(6, 9, 11, 0.62);
+}
+
+.lr-done p {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: clamp(1.4rem, 4vw, 2rem);
+}
+
+.lr-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.lr-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0;
+  min-height: 1.6em;
+  font-family: var(--serif);
+  font-size: clamp(1.15rem, 3vw, 1.45rem);
+  line-height: 1.25;
+}
+
+.lr-chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+
+.lr-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.lr-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--chalk);
+  font-size: 0.84rem;
+  font-weight: 560;
+  white-space: nowrap;
+}
+
+.lr-chip span {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--lime);
+}
+
+.lr-chip.is-on {
+  border-color: var(--lime);
+  background: rgba(215, 255, 83, 0.1);
+}
+
+.lr-missing {
+  display: grid;
+  gap: 12px;
+}
+
+.lr-stage.is-done .lr-pitch {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Phones: footage on top, the pitch underneath, both always in view. */
+.lr-stage.is-stacked {
+  aspect-ratio: auto;
+  display: grid;
+  gap: 8px;
+  background: none;
+  border-radius: 0;
+  overflow: visible;
+}
+
+.lr-stage.is-stacked .lr-footage,
+.lr-stage.is-stacked .lr-pitch {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  border-radius: 14px;
+  border: 0;
+  box-shadow: none;
+  z-index: auto;
+}
+
+.lr-stage.is-stacked .lr-footage {
+  aspect-ratio: 16 / 9;
+  background: #000;
+  cursor: default;
+}
+
+.lr-stage.is-stacked .lr-pitch {
+  aspect-ratio: 1.36;
+  cursor: crosshair;
+}
+
+.lr-stage.is-stacked.is-done .lr-pitch {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sv-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sv-footage {
+  text-decoration: none;
+}

@@ -97,6 +97,108 @@ function Lanes({ data, view, uid, showBall }: { data: MatchData; view: PlayerVie
   );
 }
 
+/** The lanes with markers and a draggable playhead. The owner keeps the clock. */
+export function LaneScrubber({
+  data,
+  view,
+  moments,
+  t,
+  activeId,
+  caption,
+  onSeek,
+  onScrub,
+  onPick,
+}: {
+  data: MatchData;
+  view: PlayerView;
+  moments: KeyMoment[];
+  t: number;
+  activeId: string | null;
+  caption: string;
+  onSeek: (time: number) => void;
+  onScrub: (active: boolean) => void;
+  onPick: (moment: KeyMoment) => void;
+}) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const lanes = useRef<HTMLDivElement>(null);
+  const scrubbing = useRef(false);
+  const duration = data.bundle.match.duration_s;
+  const showBall = moments.some((m) => m.kind === "ball");
+
+  const seekFromPointer = (clientX: number) => {
+    const rect = lanes.current?.getBoundingClientRect();
+    if (!rect) return;
+    onSeek(Math.max(0, Math.min(duration, ((clientX - rect.left) / rect.width) * duration)));
+  };
+  const onDown = (e: PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest("button")) return;
+    scrubbing.current = true;
+    onScrub(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    seekFromPointer(e.clientX);
+  };
+  const onMove = (e: PointerEvent<HTMLDivElement>) => scrubbing.current && seekFromPointer(e.clientX);
+  const onUp = () => {
+    if (!scrubbing.current) return;
+    scrubbing.current = false;
+    onScrub(false);
+  };
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    onSeek(Math.max(0, Math.min(duration, t + (e.key === "ArrowRight" ? 2 : -2))));
+  };
+
+  return (
+    <>
+      <div className="tl-lanes-wrap">
+        <div className="tl-labels" aria-hidden="true">
+          <span>Ground</span>
+          <span>You</span>
+          {showBall && <span>Ball</span>}
+        </div>
+        <div
+          ref={lanes}
+          className="tl-lanes"
+          role="slider"
+          tabIndex={0}
+          aria-label="Scrub through the match"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration)}
+          aria-valuenow={Math.round(t)}
+          aria-valuetext={`${formatClock(t)}: ${caption}`}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+          onKeyDown={onKey}
+        >
+          <Lanes data={data} view={view} uid={uid} showBall={showBall} />
+          {moments.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`tl-marker tl-marker--${m.kind} ${m.id === activeId ? "is-active" : ""}`}
+              style={{ left: `${(m.at / duration) * 100}%` }}
+              onClick={() => onPick(m)}
+              aria-label={`${formatClock(m.at)}: ${m.title}`}
+              title={`${formatClock(m.at)} · ${m.title}`}
+            />
+          ))}
+          <span className="tl-head" style={{ left: `${(t / duration) * 100}%` }} aria-hidden="true" />
+        </div>
+      </div>
+      <div className="tl-axis" aria-hidden="true">
+        {[0, 30, 60, 90].filter((s) => s <= duration).map((s) => (
+          <span key={s} style={{ left: `${(s / duration) * 100}%` }}>
+            {formatClock(s)}
+          </span>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export function Timeline({
   data,
   view,
@@ -105,6 +207,7 @@ export function Timeline({
   activeId,
   onPick,
   onEnded,
+  onFootage,
 }: {
   data: MatchData;
   view: PlayerView;
@@ -113,10 +216,10 @@ export function Timeline({
   activeId: string | null;
   onPick: (moment: KeyMoment) => void;
   onEnded: () => void;
+  /** open the real footage at this second */
+  onFootage?: (time: number) => void;
 }) {
-  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const pitch = useRef<PitchHandle>(null);
-  const lanes = useRef<HTMLDivElement>(null);
   const scrubbing = useRef(false);
   const stopAt = useRef<number | null>(null);
   const duration = data.bundle.match.duration_s;
@@ -149,32 +252,16 @@ export function Timeline({
     }
   };
 
-  const seekFromPointer = (clientX: number) => {
-    const rect = lanes.current?.getBoundingClientRect();
-    if (!rect || !pitch.current) return;
-    const time = Math.max(0, Math.min(duration, ((clientX - rect.left) / rect.width) * duration));
-    pitch.current.seek(time);
-    setT(time);
-  };
-
-  const onDown = (e: PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest("button")) return;
-    scrubbing.current = true;
-    stopAt.current = null;
-    pitch.current?.pause();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    seekFromPointer(e.clientX);
-  };
-  const onMove = (e: PointerEvent<HTMLDivElement>) => scrubbing.current && seekFromPointer(e.clientX);
-  const onUp = () => {
-    scrubbing.current = false;
-  };
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    e.preventDefault();
-    const time = Math.max(0, Math.min(duration, t + (e.key === "ArrowRight" ? 2 : -2)));
+  const seek = (time: number) => {
     pitch.current?.seek(time);
     setT(time);
+  };
+  const scrub = (active: boolean) => {
+    scrubbing.current = active;
+    if (active) {
+      stopAt.current = null;
+      pitch.current?.pause();
+    }
   };
 
   const toggle = () => {
@@ -222,52 +309,15 @@ export function Timeline({
           <span className="tl-time">
             {formatClock(t)} / {formatClock(duration)}
           </span>
+          {onFootage && (
+            <button type="button" className="tl-footage" onClick={() => onFootage(t)}>
+              <span className="play-glyph" aria-hidden="true" />
+              Real footage
+            </button>
+          )}
         </div>
 
-        <div className="tl-lanes-wrap">
-          <div className="tl-labels" aria-hidden="true">
-            <span>Ground</span>
-            <span>You</span>
-            {showBall && <span>Ball</span>}
-          </div>
-          <div
-            ref={lanes}
-            className="tl-lanes"
-            role="slider"
-            tabIndex={0}
-            aria-label="Scrub through the match"
-            aria-valuemin={0}
-            aria-valuemax={Math.round(duration)}
-            aria-valuenow={Math.round(t)}
-            aria-valuetext={`${formatClock(t)}: ${caption}`}
-            onPointerDown={onDown}
-            onPointerMove={onMove}
-            onPointerUp={onUp}
-            onPointerCancel={onUp}
-            onKeyDown={onKey}
-          >
-            <Lanes data={data} view={view} uid={uid} showBall={showBall} />
-            {moments.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                className={`tl-marker tl-marker--${m.kind} ${m.id === activeId ? "is-active" : ""}`}
-                style={{ left: `${(m.at / duration) * 100}%` }}
-                onClick={() => onPick(m)}
-                aria-label={`${formatClock(m.at)}: ${m.title}`}
-                title={`${formatClock(m.at)} · ${m.title}`}
-              />
-            ))}
-            <span className="tl-head" style={{ left: `${(t / duration) * 100}%` }} aria-hidden="true" />
-          </div>
-        </div>
-        <div className="tl-axis" aria-hidden="true">
-          {[0, 30, 60, 90].filter((s) => s <= duration).map((s) => (
-            <span key={s} style={{ left: `${(s / duration) * 100}%` }}>
-              {formatClock(s)}
-            </span>
-          ))}
-        </div>
+        <LaneScrubber data={data} view={view} moments={moments} t={t} activeId={activeId} caption={caption} onSeek={seek} onScrub={scrub} onPick={onPick} />
         <ul className="tl-legend">
           <li>
             <i className="tl-key tl-key--mine" style={{ background: kitColor(data.bundle.teams[view.report.team].kit) }} />

@@ -11,6 +11,7 @@ import { keyMoments } from "../data/moments";
 import { dayLabel } from "../data/plan";
 import { useSavedMoments } from "../data/saved";
 import { illustrativeSeason } from "../data/season";
+import { replayHref } from "../data/replay";
 import { useTraining } from "../data/training";
 import { formatClock, movementShown, withheldReason } from "../data/trust";
 import { Link } from "../router";
@@ -38,6 +39,16 @@ export function Journey() {
   const real = report.metrics.work_rate.status !== "withheld" ? (report.metrics.work_rate.value ?? null) : null;
   const season = illustrativeSeason(report.key, real);
   const kept = moments.filter((m) => saved.ids.includes(m.id));
+  // The moments behind a trait, so every line about how you play can be checked.
+  const showMe = (traitId: string): string[] => {
+    if (traitId === "big-moments") return moments.filter((m) => m.kind === "busiest").map((m) => m.id);
+    if (traitId === "ball") return moments.filter((m) => m.kind === "ball").map((m) => m.id);
+    if (traitId.startsWith("ball-")) {
+      const side = traitId.slice(5);
+      return moments.filter((m) => m.kind === "ball" && m.side === side).map((m) => m.id);
+    }
+    return [];
+  };
 
   return (
     <main className="page journey">
@@ -80,6 +91,11 @@ export function Journey() {
                 </div>
                 <strong className="jy-trait-line">{trait.statement}</strong>
                 <span className="jy-trait-evidence">{trait.evidence}</span>
+                {showMe(trait.id).length > 0 && (
+                  <Link to={replayHref(match.id, { moments: showMe(trait.id) })} className="btn-text jy-trait-show">
+                    Show me <span className="arrow">→</span>
+                  </Link>
+                )}
               </Reveal>
             ))}
             <li className="jy-trait jy-trait--role card">

@@ -21,6 +21,7 @@ works on either. `night.css` holds the match screens, `day.css` the pillars.
 cd player-app
 npm install
 npm run export:game4   # builds public/data/game4 from local run outputs (needs .vision)
+npm run export:replay  # optional: the footage for the Living Replay (needs ffmpeg)
 npm run dev            # http://127.0.0.1:5180
 ```
 
@@ -102,6 +103,26 @@ opens a frame.
   pure function used by the card on screen and the saved image, so what you see is
   what you send. Numbers are off until switched on, and only non-withheld metrics can
   appear. Choices and the card style live in `src/data/passport.ts`.
+
+## Living Replay (`/replay/game4`)
+
+The real footage and the pitch on one clock. The light finds you in the footage (a
+lime ring, your name, everything else dimmed a little), the same second plays on the
+pitch with your trail, and the lanes underneath let you scrub the match. Wider screens
+show the pitch as a broadcast-style inset you can swap with the footage; phones stack
+them. Tap your trail on the pitch to jump to that moment. The camera follows you
+automatically (it switches only after 0.8 s of a clearly better view), or pick one.
+
+Every "Show me" lands here: the edge on Today, moments in My Game, the story's moment
+and pattern frames, Journey's traits and top speed. It takes `?m=` / `?ms=` (moment
+ids), `?w=start-end,…&label=` (windows) or `?t=` (a second), and plays a list one
+clip at a time.
+
+`scripts/export_replay.py` writes `replay/left.mp4`, `replay/right.mp4` (1280 px,
+H.264, a keyframe every half second, no audio) and `replay.json` (each player's box per
+camera at 10 Hz) into `public/data/game4/`. It checks that video time equals match time
+before writing. Footage of real players stays out of git; without it the replay falls
+back to the pitch view.
 
 ## Train in detail
 

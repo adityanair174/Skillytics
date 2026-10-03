@@ -159,6 +159,18 @@
   font-size: 0.92rem;
 }
 
+.edge-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.jy-trait-show {
+  justify-self: start;
+  font-size: 0.84rem;
+  padding: 2px 0 0;
+}
+
 /* This week: the plan as steps, the next one lit. */
 .week {
   padding: clamp(16px, 3.6vw, 22px);
