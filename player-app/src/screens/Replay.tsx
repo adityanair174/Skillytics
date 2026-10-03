@@ -1,19 +1,27 @@
-import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { LightBadge } from "../components/LightBadge";
 import { PitchCanvas, type PitchHandle } from "../components/PitchCanvas";
 import { LaneScrubber, Timeline } from "../components/game/Timeline";
+import { type NextEdge, edgeTarget } from "../data/edge";
 import { displayName, useIdentity } from "../data/identity";
 import { useMatch, usePlayer } from "../data/match";
 import { type KeyMoment, captionAt, keyMoments } from "../data/moments";
 import { type Cam, CAMS, type Footage, boxAt, loadFootage } from "../data/replay";
 import { formatClock } from "../data/trust";
-import { prepare, useElementSize } from "../lib/canvas";
-import { follow, useFrame, useMediaQuery } from "../lib/motion";
+import type { Field } from "../data/types";
+import { type CanvasSize, prepare, useElementSize } from "../lib/canvas";
+import { follow, useFrame, useMediaQuery, useReducedMotion } from "../lib/motion";
 import { fitPitch } from "../lib/pitch";
-import { useRouter } from "../router";
+import { type Pt, type ShowMeClip, showMeClips, showMeLines } from "../lib/showme";
+import { Link, useRouter } from "../router";
 
 // The Living Replay: the real footage and the pitch on one clock. The light finds you in
 // the footage, your trail draws on the pitch, and the lanes underneath let you walk back
 // through the match. Every "Show me" in the app lands here.
+//
+// "Show me what you mean" (`?edge=1`) walks the next edge through your own moments: each
+// clip plays, then the pitch shows what you did, then a ghost of you tries the edge once
+// from where you were. It's an experiment to try, never the run you "should" have made.
 
 interface Clip {
   start: number;
@@ -22,22 +30,96 @@ interface Clip {
 }
 
 const PITCH_PAD = 14;
+/** how long each beat of "Show me what you mean" holds before moving on */
+const SHOW_MS = 3000;
+const TRY_MS = 4600;
 
-/** `?m=id`, `?ms=id,id`, `?w=1.1-3.6,49.7-53.7&label=…` or `?t=48`. */
-function readRequest(moments: KeyMoment[], duration: number): { clips: Clip[]; t: number | null } {
+type Phase = "watch" | "show" | "try";
+
+/** `?edge=1`, `?m=id`, `?ms=id,id`, `?w=1.1-3.6,49.7-53.7&label=…` or `?t=48`. */
+function readRequest(moments: KeyMoment[], edgeClips: ShowMeClip[], duration: number): { clips: Clip[]; t: number | null; edge: boolean } {
   const params = new URLSearchParams(window.location.search);
+  if (params.get("edge") === "1" && edgeClips.length) return { clips: edgeClips.map((c) => ({ start: c.start, end: c.end, title: c.title })), t: null, edge: true };
   const ids = (params.get("ms") ?? params.get("m") ?? "").split(",").filter(Boolean);
   const byId = ids.map((id) => moments.find((m) => m.id === id)).filter((m): m is KeyMoment => !!m);
-  if (byId.length) return { clips: byId.map((m) => ({ start: m.start, end: m.end, title: m.title })), t: null };
+  if (byId.length) return { clips: byId.map((m) => ({ start: m.start, end: m.end, title: m.title })), t: null, edge: false };
   const label = params.get("label") ?? "";
   const windows = (params.get("w") ?? "")
     .split(",")
     .map((w) => w.split("-").map(Number))
     .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a && a >= 0 && a < duration)
     .map(([start, end]) => ({ start, end: Math.min(duration, end), title: label }));
-  if (windows.length) return { clips: windows, t: null };
+  if (windows.length) return { clips: windows, t: null, edge: false };
   const t = Number(params.get("t"));
-  return { clips: [], t: Number.isFinite(t) && params.has("t") ? Math.max(0, Math.min(duration, t)) : null };
+  return { clips: [], t: Number.isFinite(t) && params.has("t") ? Math.max(0, Math.min(duration, t)) : null, edge: false };
+}
+
+/** The pitch overlay for "Show me what you mean": what you did, then the experiment. */
+function ShowMeLayer({ clip, phase, edge, field, size }: { clip: ShowMeClip; phase: "show" | "try"; edge: NextEdge; field: Field; size: CanvasSize }) {
+  const uid = useId().replace(/:/g, "");
+  const reduced = useReducedMotion();
+  if (size.w === 0) return null;
+  const v = fitPitch(size.w, size.h, field, PITCH_PAD);
+  const X = (p: Pt) => v.ox + p.x * v.s;
+  const Y = (p: Pt) => v.oy + p.y * v.s;
+  const line = (pts: Pt[]) => pts.map((p, i) => `${i ? "L" : "M"}${X(p).toFixed(1)} ${Y(p).toFixed(1)}`).join(" ");
+  const overlay = edgeTarget(edge, field);
+  const bands = overlay.kind === "band" ? [[overlay.from, overlay.to] as [number, number]] : overlay.kind === "bands" ? overlay.ranges : [];
+  const axis = overlay.kind === "band" || overlay.kind === "bands" ? overlay.axis : "y";
+  const end = clip.path[clip.path.length - 1];
+  const ghost = Math.max(7, 0.6 * v.s);
+  let tryD = "";
+  if (clip.to) {
+    // a gentle curve, the way a run bends, rather than a ruler line
+    const [fx, fy, tx, ty] = [X(clip.from), Y(clip.from), X(clip.to), Y(clip.to)];
+    const len = Math.hypot(tx - fx, ty - fy) || 1;
+    const bend = len * 0.16;
+    const cx = (fx + tx) / 2 - ((ty - fy) / len) * bend;
+    const cy = (fy + ty) / 2 + ((tx - fx) / len) * bend;
+    tryD = `M${fx.toFixed(1)} ${fy.toFixed(1)} Q${cx.toFixed(1)} ${cy.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)}`;
+  }
+  const label =
+    phase === "show"
+      ? "Your path through this moment, in lime" + (clip.ball.length ? ", and where the ball went, dotted." : ".")
+      : clip.to
+        ? "A run to try once, dashed, from where you were."
+        : "Where you were when it started.";
+  return (
+    <svg key={phase} className={`lr-showme is-${phase}`} width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`} role="img" aria-label={label}>
+      {tryD && (
+        <defs>
+          <mask id={`try-${uid}`} maskUnits="userSpaceOnUse" x="0" y="0" width={size.w} height={size.h}>
+            <path d={tryD} pathLength={1} className="lr-draw lr-draw--try" stroke="#fff" strokeWidth={14} fill="none" strokeLinecap="round" />
+          </mask>
+        </defs>
+      )}
+      {bands.map(([from, to]) =>
+        axis === "y" ? (
+          <rect key={from} className="lr-sm-band" x={v.ox} y={v.oy + from * v.s} width={v.w} height={(to - from) * v.s} />
+        ) : (
+          <rect key={from} className="lr-sm-band" x={v.ox + from * v.s} y={v.oy} width={(to - from) * v.s} height={v.h} />
+        ),
+      )}
+      {clip.ball.length > 1 && <path d={line(clip.ball)} className={`lr-sm-ball ${phase === "try" ? "is-faded" : ""}`} />}
+      <path d={line(clip.path)} pathLength={1} className={`lr-sm-path ${phase === "show" ? "lr-draw" : "is-faded"}`} />
+      {phase === "show" && <circle className="lr-sm-you lr-sm-late" cx={X(end)} cy={Y(end)} r={6} />}
+      <circle className="lr-sm-start" cx={X(clip.from)} cy={Y(clip.from)} r={5} />
+      {phase === "try" && clip.to && (
+        <>
+          {clip.passFrom && <line className="lr-sm-pass" x1={X(clip.passFrom)} y1={Y(clip.passFrom)} x2={X(clip.to)} y2={Y(clip.to)} />}
+          <path d={tryD} className="lr-sm-try" mask={`url(#try-${uid})`} />
+          <circle className="lr-sm-target" cx={X(clip.to)} cy={Y(clip.to)} r={ghost + 5} />
+          {reduced ? (
+            <circle className="lr-sm-ghost is-still" cx={X(clip.to)} cy={Y(clip.to)} r={ghost} />
+          ) : (
+            <circle className="lr-sm-ghost" cx={0} cy={0} r={ghost}>
+              <animateMotion path={tryD} begin="0.5s" dur="2.2s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.45 0 0.25 1" />
+            </circle>
+          )}
+        </>
+      )}
+    </svg>
+  );
 }
 
 export function Replay({ matchId }: { matchId: string }) {
@@ -51,7 +133,8 @@ export function Replay({ matchId }: { matchId: string }) {
     const i = view ? view.track.x.findIndex((x) => Number.isFinite(x)) : -1;
     return i < 0 ? 0 : i / data.hz + 0.5;
   }, [view, data.hz]);
-  const [request] = useState(() => readRequest(moments, duration));
+  const edgeClips = useMemo(() => (view ? showMeClips(data, view) : []), [data, view]);
+  const [request] = useState(() => readRequest(moments, edgeClips, duration));
   const [footage, setFootage] = useState<Footage | null | undefined>(undefined);
   const [mode, setMode] = useState<"auto" | Cam>("auto");
   const [active, setActive] = useState<Cam>("right");
@@ -63,6 +146,9 @@ export function Replay({ matchId }: { matchId: string }) {
   const [lost, setLost] = useState(false);
   const [clips, setClips] = useState<{ list: Clip[]; index: number; nonce: number } | null>(request.clips.length ? { list: request.clips, index: 0, nonce: 1 } : null);
   const [finished, setFinished] = useState(false);
+  // "Show me what you mean": on while we walk the edge's clips, off once you take over
+  const [sequence, setSequence] = useState(request.edge);
+  const [phase, setPhase] = useState<Phase>("watch");
 
   const videos = useRef<Record<Cam, HTMLVideoElement | null>>({ left: null, right: null });
   const overlay = useRef<HTMLCanvasElement>(null);
@@ -75,7 +161,9 @@ export function Replay({ matchId }: { matchId: string }) {
   const scrubbing = useRef(false);
   const lastSet = useRef(0);
   const smooth = useRef<{ box: number[] | null; cam: Cam | null; alpha: number; missing: number }>({ box: null, cam: null, alpha: 0, missing: 0 });
+  const timers = useRef<number[]>([]);
   const size = useElementSize(stage);
+  const pitchSize = useElementSize(pitchWrap);
   // Phones have the height to show both at once; wider screens use a broadcast-style inset.
   const stacked = useMediaQuery("(max-width: 700px)");
   const name = displayName(claim);
@@ -140,10 +228,58 @@ export function Replay({ matchId }: { matchId: string }) {
     for (const v of all()) v.playbackRate = rate;
   }, [rate, footage]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const later = (fn: () => void, ms: number) => {
+    timers.current.push(window.setTimeout(fn, ms));
+  };
+  const clearTimers = () => {
+    for (const id of timers.current) window.clearTimeout(id);
+    timers.current = [];
+  };
+  useEffect(() => clearTimers, []);
+
+  /** You took over (scrubbed, tapped, picked a moment): the walkthrough steps aside. */
+  const leaveSequence = () => {
+    clearTimers();
+    setSequence(false);
+    setPhase("watch");
+  };
+
+  // The beats after each edge clip: what you did, then the experiment, then the next clip.
+  const toShow = () => {
+    clearTimers();
+    setPhase("show");
+    if (!stacked) setBig("pitch");
+    later(() => toTry(), SHOW_MS);
+  };
+  const toTry = () => {
+    clearTimers();
+    setPhase("try");
+    if (!stacked) setBig("pitch");
+    const c = clips ? edgeClips[clips.index] : null;
+    if (c) seekAll(c.start); // back to the moment it started, where the ghost sets off from
+    later(() => advance(), TRY_MS);
+  };
+  const advance = () => {
+    clearTimers();
+    setPhase("watch");
+    setBig("footage");
+    if (clips && clips.index < clips.list.length - 1) setClips((c) => (c ? { ...c, index: c.index + 1 } : c));
+    else setFinished(true);
+  };
+  const next = () => {
+    if (phase === "watch") {
+      stopAt.current = null;
+      pauseAll();
+      toShow();
+    } else if (phase === "show") toTry();
+    else advance();
+  };
+
   const clipEnded = () => {
     if (!clips) return;
-    if (clips.index < clips.list.length - 1) {
-      window.setTimeout(() => setClips((c) => (c ? { ...c, index: c.index + 1 } : c)), 900);
+    if (sequence) toShow();
+    else if (clips.index < clips.list.length - 1) {
+      later(() => setClips((c) => (c ? { ...c, index: c.index + 1 } : c)), 900);
     } else setFinished(true);
   };
 
@@ -263,20 +399,29 @@ export function Replay({ matchId }: { matchId: string }) {
   };
 
   const toggle = () => {
-    if (playing) pauseAll();
-    else {
-      stopAt.current = null;
-      if (finished || tRef.current >= duration - 0.2) seekAll(0);
-      playAll();
+    if (playing) {
+      pauseAll();
+      return;
     }
+    const clip = clips && !finished ? clips.list[clips.index] : null;
+    if (finished) {
+      setClips(null);
+      leaveSequence();
+    } else if (sequence && phase !== "watch") leaveSequence();
+    // a paused clip carries on to its end; anything else plays on freely
+    stopAt.current = clip && phase === "watch" && tRef.current < clip.end + 0.6 ? clip.end + 0.6 : null;
+    if (finished || tRef.current >= duration - 0.2) seekAll(0);
+    playAll();
   };
 
   const play = (m: KeyMoment) => {
+    leaveSequence();
     setFinished(false);
     setClips((c) => ({ list: [{ start: m.start, end: m.end, title: m.title }], index: 0, nonce: (c?.nonce ?? 0) + 1 }));
   };
 
   const onPitchTap = (e: MouseEvent<HTMLDivElement>) => {
+    if (sequence && phase !== "watch") return; // the walkthrough is drawing here; Next moves it on
     if (big === "footage" && !stacked) {
       setBig("pitch");
       return;
@@ -300,6 +445,7 @@ export function Replay({ matchId }: { matchId: string }) {
     if (best >= 0) {
       stopAt.current = null;
       setClips(null);
+      leaveSequence();
       seekAll(best / data.hz);
     }
   };
@@ -328,6 +474,11 @@ export function Replay({ matchId }: { matchId: string }) {
 
   const caption = captionAt(data, view, moments, t);
   const clip = clips && !finished ? clips.list[clips.index] : null;
+  const edge = view.edge;
+  const lines = showMeLines(edge);
+  const explaining = sequence && !finished && phase !== "watch";
+  const edgeClip = sequence && clips ? edgeClips[clips.index] : null;
+  const beat = { watch: "Watch", show: "What you did", try: "Try this once" }[phase];
 
   return (
     <main className="lr">
@@ -337,7 +488,7 @@ export function Replay({ matchId }: { matchId: string }) {
         </button>
         <span className="lr-title">
           <strong>{data.bundle.match.title}</strong>
-          <span>Real footage</span>
+          <span>{sequence ? "What we mean" : "Real footage"}</span>
         </span>
         {footage && (
           <span className="lr-cams" role="radiogroup" aria-label="Camera">
@@ -353,11 +504,16 @@ export function Replay({ matchId }: { matchId: string }) {
       {footage === null ? (
         <div className="lr-missing">
           <p className="t-small">The footage for this match isn't on this device, so here's the replay from above.</p>
+          {request.edge && (
+            <p className="lr-missing-cue">
+              {edge.cue[0]} <em>{edge.cue[1]}</em>
+            </p>
+          )}
           <Timeline data={data} view={view} moments={moments} request={null} activeId={null} onPick={() => {}} onEnded={() => {}} />
         </div>
       ) : (
         <>
-          <div className={`lr-stage is-${stacked ? "stacked" : big} ${finished ? "is-done" : ""}`}>
+          <div className={`lr-stage is-${stacked ? "stacked" : big} ${finished ? "is-done" : ""} ${explaining ? "is-explain" : ""}`}>
             <div className="lr-footage" ref={stage} onClick={() => !stacked && big === "pitch" && setBig("footage")}>
               {footage &&
                 CAMS.map((c) => (
@@ -380,13 +536,30 @@ export function Replay({ matchId }: { matchId: string }) {
               {footage && <span className="lr-cam-tag">{footage.label[active]}</span>}
               {lost && <span className="lr-lost">The cameras lost you here</span>}
               {!bothReady && <span className="lr-loading">Loading the footage…</span>}
-              {clip && clips && (
+              {clip && clips && !sequence && (
                 <span className="lr-clip-tag">
                   {clips.list.length > 1 && <b>{clips.index + 1} of {clips.list.length}</b>}
                   {clip.title}
                 </span>
               )}
-              {finished && clips && (
+              {finished && clips && sequence && (
+                <div className="lr-done lr-done--edge">
+                  <span className="lr-done-kicker">That's the experiment</span>
+                  <p>
+                    {edge.cue[0]} <em>{edge.cue[1]}</em>
+                  </p>
+                  <span className="t-small">{edge.missionNote}</span>
+                  <div className="row">
+                    <Link to="/train" className="btn btn-cta btn-sm">
+                      Your week
+                    </Link>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setPhase("watch"); setClips((c) => (c ? { ...c, index: 0, nonce: c.nonce + 1 } : c)); }}>
+                      Watch again
+                    </button>
+                  </div>
+                </div>
+              )}
+              {finished && clips && !sequence && (
                 <div className="lr-done">
                   <p>{clips.list.length > 1 ? `That's all ${clips.list.length}.` : "That's the moment."}</p>
                   <div className="row">
@@ -400,6 +573,27 @@ export function Replay({ matchId }: { matchId: string }) {
                 </div>
               )}
             </div>
+            {sequence && clips && !finished && edgeClip && (
+              <div className={`lr-explain is-${phase}`} aria-live="polite">
+                <span className="lr-explain-kicker">
+                  {clips.list.length > 1 && <b>{clips.index + 1} of {clips.list.length}</b>}
+                  {beat}
+                  {phase === "show" && <LightBadge light={edge.light} />}
+                </span>
+                <p className="lr-explain-line">{phase === "watch" ? lines.watch : phase === "show" ? lines.did : edgeClip.to ? lines.tryIt : edge.cue.join(" ")}</p>
+                <span className="lr-explain-sub">
+                  {phase === "try" ? "An experiment, not a correction. You might have had a good reason." : `${edgeClip.title}`}
+                </span>
+                {phase !== "watch" && (
+                  <>
+                    <button type="button" className="lr-explain-next" onClick={next}>
+                      {phase === "try" && clips.index === clips.list.length - 1 ? "Done" : "Next"} <span aria-hidden="true">→</span>
+                    </button>
+                    <i key={`${clips.index}-${phase}-${clips.nonce}`} className="lr-explain-timer" style={{ animationDuration: `${phase === "show" ? SHOW_MS : TRY_MS}ms` }} aria-hidden="true" />
+                  </>
+                )}
+              </div>
+            )}
             <div className="lr-pitch" ref={pitchWrap} onClick={onPitchTap} title={big === "footage" && !stacked ? "Make the pitch big" : "Tap your trail to jump there"}>
               <PitchCanvas
                 ref={pitch}
@@ -415,7 +609,16 @@ export function Replay({ matchId }: { matchId: string }) {
                 ariaLabel="The same moment from above. Tap your trail to jump there."
                 className="lr-pitch-canvas"
               />
-              {(big === "pitch" || stacked) && <span className="lr-hint">Tap your trail to jump there</span>}
+              {explaining && edgeClip && <ShowMeLayer key={`${clips?.index}-${clips?.nonce}`} clip={edgeClip} phase={phase === "try" ? "try" : "show"} edge={edge} field={data.bundle.match.field} size={pitchSize} />}
+              {explaining ? (
+                <span className="lr-legend" aria-hidden="true">
+                  <span className="lr-legend-you">You</span>
+                  {edgeClip?.ball.length ? <span className="lr-legend-ball">Ball</span> : null}
+                  {phase === "try" && edgeClip?.to && <span className="lr-legend-try">Try this</span>}
+                </span>
+              ) : (
+                (big === "pitch" || stacked) && <span className="lr-hint">Tap your trail to jump there</span>
+              )}
             </div>
           </div>
 

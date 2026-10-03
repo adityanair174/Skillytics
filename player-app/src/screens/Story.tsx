@@ -253,6 +253,12 @@ export function Story({ matchId }: { matchId: string }) {
                   {nextSession >= 0 ? `Start session ${nextSession + 1}` : "Open your plan"} <span className="arrow">→</span>
                 </button>
               )}
+              {frame.kind === "edge" && view.edge.evidence.length > 0 && (
+                <Link to={replayHref(data.bundle.match.id, { edge: true })} className="btn btn-light sv-footage">
+                  <span className="play-glyph" aria-hidden="true" />
+                  Show me what you mean
+                </Link>
+              )}
               {frame.kind === "promise" && (
                 <button type="button" className="btn btn-ghost" onClick={saveMission}>
                   Save mission card

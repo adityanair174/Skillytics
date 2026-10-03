@@ -1811,3 +1811,378 @@
 .sv-footage {
   text-decoration: none;
 }
+
+/* ---------- "Show me what you mean": watch it, see what you did, try it once ---------- */
+.lr-stage {
+  --lr-col: clamp(250px, 30%, 330px);
+}
+
+/* The beat card rides in a right-hand column, over the footage while a clip plays. */
+.lr-explain {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 4;
+  width: calc(var(--lr-col) - 20px);
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px 16px;
+  border-radius: 14px;
+  background: rgba(10, 15, 18, 0.86);
+  border: 1px solid rgba(232, 237, 240, 0.14);
+  box-shadow: 0 18px 36px -18px rgba(0, 0, 0, 0.9);
+  overflow: hidden;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.lr-explain.is-try {
+  border-color: rgba(215, 255, 83, 0.5);
+}
+
+.lr-explain-kicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--chalk-dim);
+}
+
+.lr-explain.is-try .lr-explain-kicker {
+  color: var(--lime);
+}
+
+.lr-explain-kicker b {
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--lime);
+}
+
+.lr-explain-kicker .light {
+  margin-left: auto;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.lr-explain-line {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: clamp(1.2rem, 2.2vw, 1.5rem);
+  line-height: 1.18;
+  letter-spacing: -0.01em;
+  color: var(--chalk);
+}
+
+.lr-explain.is-try .lr-explain-line {
+  color: var(--lime);
+}
+
+.lr-explain-sub {
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--chalk-dim);
+}
+
+.lr-explain-next {
+  justify-self: start;
+  margin-top: 4px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--chalk);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.lr-explain.is-try .lr-explain-next {
+  background: var(--lime);
+  border-color: var(--lime);
+  color: var(--ink);
+}
+
+/* how long until it moves on by itself */
+.lr-explain-timer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: rgba(215, 255, 83, 0.7);
+  transform-origin: left;
+  animation: lr-timer linear forwards;
+}
+
+@keyframes lr-timer {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* While it explains: the pitch takes the left, the paused footage drops into the column. */
+.lr-stage.is-explain:not(.is-stacked) {
+  background: var(--dusk);
+}
+
+.lr-stage.is-done .lr-overlay {
+  opacity: 0;
+}
+
+.lr-stage.is-explain.is-pitch .lr-pitch {
+  right: var(--lr-col);
+}
+
+.lr-stage.is-explain.is-pitch .lr-footage {
+  width: calc(var(--lr-col) - 20px);
+}
+
+.lr-stage.is-explain .lr-pitch .pitch {
+  opacity: 0.42;
+  transition: opacity 300ms ease;
+}
+
+.lr-stage.is-explain .lr-footage video {
+  filter: brightness(0.62) saturate(0.75);
+}
+
+.lr-showme {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.lr-sm-band {
+  fill: rgba(215, 255, 83, 0.08);
+  stroke: rgba(215, 255, 83, 0.4);
+  stroke-width: 1;
+  stroke-dasharray: 4 6;
+}
+
+.lr-sm-path {
+  fill: none;
+  stroke: var(--lime);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 6px rgba(215, 255, 83, 0.55));
+}
+
+.lr-sm-path.is-faded {
+  opacity: 0.32;
+  filter: none;
+}
+
+.lr-sm-ball {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 2;
+  stroke-dasharray: 1 6;
+  stroke-linecap: round;
+  animation: lr-fade 600ms 200ms ease both;
+}
+
+.lr-sm-ball.is-faded {
+  opacity: 0.35;
+  animation: none;
+}
+
+.lr-sm-start {
+  fill: none;
+  stroke: var(--chalk);
+  stroke-width: 2;
+}
+
+.lr-sm-you {
+  fill: var(--lime);
+  stroke: var(--dusk);
+  stroke-width: 2;
+}
+
+.lr-sm-late {
+  animation: lr-fade 300ms 1100ms ease both;
+}
+
+.lr-sm-try {
+  fill: none;
+  stroke: var(--lime);
+  stroke-width: 3;
+  stroke-dasharray: 8 7;
+  stroke-linecap: round;
+}
+
+.lr-sm-ghost {
+  fill: rgba(215, 255, 83, 0.22);
+  stroke: var(--lime);
+  stroke-width: 2;
+  stroke-dasharray: 3 3;
+  opacity: 0;
+  animation: lr-fade 250ms 500ms ease forwards;
+}
+
+.lr-sm-ghost.is-still {
+  animation: none;
+  opacity: 1;
+}
+
+.lr-sm-target {
+  fill: none;
+  stroke: rgba(215, 255, 83, 0.6);
+  stroke-width: 1.5;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: lr-arrive 900ms 2600ms ease-out both;
+}
+
+/* the pass the run opens up, once the ghost gets there */
+.lr-sm-pass {
+  stroke: rgba(255, 255, 255, 0.7);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 5;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: lr-fade 500ms 2700ms ease forwards;
+}
+
+.lr-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: lr-draw 1100ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+.lr-draw--try {
+  animation-duration: 2200ms;
+  animation-delay: 500ms;
+  animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1);
+}
+
+@keyframes lr-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes lr-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lr-arrive {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.8;
+    transform: scale(1);
+  }
+}
+
+.lr-legend {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 3;
+  display: flex;
+  gap: 12px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(6, 9, 11, 0.72);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--chalk-2);
+  pointer-events: none;
+}
+
+.lr-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 0;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 3px solid var(--lime);
+}
+
+.lr-legend .lr-legend-ball::before {
+  border-top: 2px dotted #fff;
+}
+
+.lr-legend .lr-legend-try::before {
+  border-top: 3px dashed var(--lime);
+}
+
+.lr-done--edge {
+  padding: 20px;
+  text-align: center;
+}
+
+.lr-done-kicker {
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--lime);
+}
+
+.lr-done--edge p em,
+.lr-missing-cue em {
+  font-style: normal;
+  color: var(--lime);
+}
+
+.lr-done--edge .t-small {
+  color: var(--chalk-dim);
+  max-width: 34ch;
+}
+
+.lr-missing-cue {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.3rem;
+}
+
+/* Phones: the card sits between the footage and the pitch, so nothing covers either. */
+.lr-stage.is-stacked .lr-explain {
+  position: relative;
+  inset: auto;
+  width: auto;
+  min-height: 9rem; /* steady across the beats, so the pitch below doesn't jump */
+  align-content: start;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--dusk-lift);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lr-draw,
+  .lr-sm-ball,
+  .lr-sm-late,
+  .lr-sm-ghost,
+  .lr-sm-target,
+  .lr-sm-pass,
+  .lr-explain-timer {
+    animation: none;
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  .lr-explain-timer {
+    display: none;
+  }
+}

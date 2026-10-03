@@ -134,7 +134,7 @@ export function Today() {
                 </Link>
               )}
               {edge.evidence.length > 0 && (
-                <Link to={replayHref(matchId, { windows: edge.evidence, label: edge.short })} className="btn btn-cta btn-sm">
+                <Link to={replayHref(matchId, { edge: true })} className="btn btn-cta btn-sm">
                   <span className="play-glyph" aria-hidden="true" />
                   Show me
                 </Link>

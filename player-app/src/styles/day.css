@@ -3927,3 +3927,7 @@ a.game-row:hover .game-row-arrow {
   display: grid;
   gap: 2px;
 }
+
+.mission-show {
+  align-self: center;
+}

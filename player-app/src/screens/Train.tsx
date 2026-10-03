@@ -10,8 +10,10 @@ import { type Session, sessionMinutes, sessionNeeds } from "../data/edge";
 import { FEELS, entriesFor, sortLog, useLog, workSummary } from "../data/log";
 import { useMatch, usePlayer } from "../data/match";
 import { addDays, dayLabel, dayNumber, daysBetween, isoDay, weekday } from "../data/plan";
+import { replayHref } from "../data/replay";
 import { buildStory } from "../data/story";
 import { useTraining } from "../data/training";
+import { Link } from "../router";
 import { Check } from "./Today";
 
 // Train answers: what do I practise? The week at a glance, two short sessions you can
@@ -233,6 +235,11 @@ export function Train() {
             <button type="button" className="btn btn-ghost" onClick={() => setMissionOpen(true)}>
               Mission card
             </button>
+            {edge.evidence.length > 0 && (
+              <Link to={replayHref(data.bundle.match.id, { edge: true })} className="btn-text mission-show">
+                Show me what you mean <span className="arrow">→</span>
+              </Link>
+            )}
           </div>
         </div>
         {promise && (

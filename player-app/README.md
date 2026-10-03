@@ -113,10 +113,23 @@ show the pitch as a broadcast-style inset you can swap with the footage; phones 
 them. Tap your trail on the pitch to jump to that moment. The camera follows you
 automatically (it switches only after 0.8 s of a clearly better view), or pick one.
 
-Every "Show me" lands here: the edge on Today, moments in My Game, the story's moment
-and pattern frames, Journey's traits and top speed. It takes `?m=` / `?ms=` (moment
-ids), `?w=start-end,…&label=` (windows) or `?t=` (a second), and plays a list one
-clip at a time.
+Every "Show me" lands here: moments in My Game, the story's moment and pattern frames,
+Journey's traits and top speed. It takes `?m=` / `?ms=` (moment ids),
+`?w=start-end,…&label=` (windows) or `?t=` (a second), and plays a list one clip at a
+time.
+
+**Show me what you mean** (`?edge=1`, from the edge on Today, the story's edge frame and
+Train's match-day card) walks your next edge through your own moments. Each evidence
+clip plays ("The ball goes to the near side. Watch where you go."), then the pitch takes
+over: **What you did** draws your real path through the clip, the ball's path dotted and
+the edge's band lit; **Try this once** goes back to where you were when it started and
+a ghost of you makes the run (for showing for the ball: towards it, stopping about five
+metres short, with the pass it opens up). The cards say it's an experiment, not a
+correction, and the end card is the cue and the mission note. It moves on by itself
+(a bar shows how long), Next skips ahead, and scrubbing, tapping the pitch or picking a
+moment hands control back. The geometry is in `src/lib/showme.ts`; the ghost is a
+direction to try, not a measured best position. With reduced motion the path and ghost
+appear without animating.
 
 `scripts/export_replay.py` writes `replay/left.mp4`, `replay/right.mp4` (1280 px,
 H.264, a keyframe every half second, no audio) and `replay.json` (each player's box per

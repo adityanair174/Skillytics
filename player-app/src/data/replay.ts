@@ -27,10 +27,11 @@ export interface Footage {
 
 export type Box = [number, number, number, number];
 
-/** Where a "Show me" goes: moments by id, or windows of the match with a caption. */
-export function replayHref(matchId: string, q: { moments?: string[]; windows?: { start: number; end: number }[]; label?: string; t?: number }): string {
+/** Where a "Show me" goes: the edge's own moments, moments by id, or windows with a caption. */
+export function replayHref(matchId: string, q: { moments?: string[]; windows?: { start: number; end: number }[]; label?: string; t?: number; edge?: boolean }): string {
   const params = new URLSearchParams();
-  if (q.moments?.length) params.set(q.moments.length > 1 ? "ms" : "m", q.moments.join(","));
+  if (q.edge) params.set("edge", "1");
+  else if (q.moments?.length) params.set(q.moments.length > 1 ? "ms" : "m", q.moments.join(","));
   else if (q.windows?.length) {
     params.set("w", q.windows.map((w) => `${w.start.toFixed(1)}-${w.end.toFixed(1)}`).join(","));
     if (q.label) params.set("label", q.label);
