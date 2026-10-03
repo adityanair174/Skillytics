@@ -38,6 +38,28 @@ export function MatchProvider({ matchId, children }: { matchId: string; children
   return <MatchContext.Provider value={state}>{children}</MatchContext.Provider>;
 }
 
+/** Another match's data, for screens that put two matches side by side. Loaded once. */
+const loaded = new Map<string, Promise<MatchData>>();
+export function useMatchData(matchId: string | null): MatchState {
+  const [state, setState] = useState<MatchState>({ data: null, error: null });
+  useEffect(() => {
+    if (!matchId) return;
+    let alive = true;
+    const pending = loaded.get(matchId) ?? loadMatch(matchId);
+    loaded.set(matchId, pending);
+    pending
+      .then((data) => alive && setState({ data, error: null }))
+      .catch((error: unknown) => {
+        loaded.delete(matchId);
+        if (alive) setState({ data: null, error: String(error) });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [matchId]);
+  return state;
+}
+
 export function useMatchState(): MatchState {
   return useContext(MatchContext);
 }

@@ -170,6 +170,37 @@ gives a file WhatsApp, Instagram and the phone's gallery accept. Browsers withou
 WebCodecs record the preview in real time instead (MP4 where supported, else WebM).
 Sending is a second tap, because a share sheet only opens straight after one.
 
+## You vs you (`/ghost`)
+
+Two of your games on one pitch: you in Game 4 in lime, and you in Game 2 as a dashed
+white ghost, played on the same clock (the same clock, not the same moments: two
+different games side by side). Underneath, the same questions are asked of both games
+with the same rules: when the ball went to your edge's side (did you go towards it?),
+the other touchline too when both games have enough of it, where you played, your work
+rate, and how much the cameras saw of you. Each row carries
+the weaker of the two games' lights, a difference only counts at 15% or more (the insight
+contract), and the ball row has replay buttons for both games' moments.
+
+Game 2 was played earlier the same day by the same red-bib team, so there's no training
+between the games. The screen says so: this is how the same player played two different
+games, never progress. The other match's time of day is never shown (the filenames'
+clock is wrong about the hour).
+
+Recognising the same player across two matches is the weakest part of the technology,
+so the app never guesses. You find yourself in Game 2 with the same ritual
+(`/ghost/find/game2`), and that saves a link (`src/data/links.ts`) without touching who
+you are in Game 4. Inside Game 2, `LinkedIdentity` makes "you" the linked player, so Find
+yourself and the Living Replay work there unchanged. The card in Journey only appears
+when Game 2's bundle is on the device.
+
+Game 2's data: 7:00–8:30 of `Tournament-ProKick-26th Jan-2026-2/Game-2` (90 seconds, both
+cameras), run through the pipeline with Game 4's calibration (all five games that day
+share one camera pose), ball model and settings. `npm run export:game2` and
+`npm run export:replay:game2` write `public/data/game2/`. Team seeds were labelled by eye
+from the run's contact sheet (red bibs vs black shirts, two keepers, three off-pitch
+adults). Game 4's p8 is Game 2's p14 (same kit down to the knee sleeves); their JSON is
+committed in `tests/fixtures/game2` so the comparison is tested on the real pair.
+
 ## Train in detail
 
 - **Plan** (`src/data/plan.ts`): `planDays()` spreads open sessions over the last

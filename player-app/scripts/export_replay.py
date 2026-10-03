@@ -97,6 +97,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--crf", type=int, default=26)
     parser.add_argument("--skip-video", action="store_true", help="only rewrite replay.json")
     args = parser.parse_args(argv)
+    for name in ("run_dir", "left_video", "right_video", "out"):
+        setattr(args, name, getattr(args, name).resolve())
 
     if not args.skip_video and shutil.which("ffmpeg") is None:
         raise SystemExit("ffmpeg is needed to encode the replay clips")

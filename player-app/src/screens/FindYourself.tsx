@@ -36,7 +36,16 @@ function roleNote(person: ClaimPerson): { title: string; body: string } {
   }
 }
 
-export function FindYourself() {
+interface FindProps {
+  /** where "See what we found" goes once you've arrived */
+  done?: string;
+  /** finding yourself in another match: we already know your name */
+  knownName?: string;
+  opening?: string;
+  doneLabel?: string;
+}
+
+export function FindYourself({ done = "/", knownName, opening = "We found your game.", doneLabel = "See what we found" }: FindProps = {}) {
   const data = useMatch();
   const { setClaim } = useIdentity();
   const { navigate } = useRouter();
@@ -55,7 +64,7 @@ export function FindYourself() {
   const [beat, setBeat] = useState(0);
   const [selected, setSelected] = useState<ClaimPerson | null>(null);
   const [listOpen, setListOpen] = useState(false);
-  const [name, setName] = useState("");
+  const [name, setName] = useState(knownName ?? "");
   const [arrivedBeat, setArrivedBeat] = useState(0);
   const [exploring, setExploring] = useState(false);
 
@@ -460,7 +469,7 @@ export function FindYourself() {
       <div className="find-copy" aria-live="polite">
         {phase === "intro" || phase === "explore" ? (
           <>
-            <p className={`find-beat find-beat--big ${beat >= 1 ? "is-on" : ""} ${beat >= 2 ? "is-past" : ""}`}>We found your game.</p>
+            <p className={`find-beat find-beat--big ${beat >= 1 ? "is-on" : ""} ${beat >= 2 ? "is-past" : ""}`}>{opening}</p>
             <p className={`find-beat ${beat >= 2 ? "is-on" : ""} ${beat >= 3 ? "is-past" : ""}`}>{peopleTitle} people were in this frame.</p>
             <p className={`find-beat find-beat--big ${beat >= 3 ? "is-on" : ""}`}>One of them was you.</p>
             <p className={`find-beat find-beat--cue ${beat >= 4 ? "is-on" : ""}`}>
@@ -481,10 +490,10 @@ export function FindYourself() {
               className={`btn btn-light find-beat ${arrivedBeat >= 2 ? "is-on" : ""}`}
               onClick={() => {
                 const next = pending.current;
-                if (next) navigate("/", { before: () => setClaim(next) });
+                if (next) navigate(done, { before: () => setClaim(next) });
               }}
             >
-              See what we found <span className="arrow">→</span>
+              {doneLabel} <span className="arrow">→</span>
             </button>
           </div>
         )}
@@ -517,7 +526,7 @@ export function FindYourself() {
               {data.bundle.match.duration_s} seconds. Three moments the cameras caught of this player.
             </p>
             <div className="row">
-              <button type="button" className="btn btn-light" onClick={() => setPhase("name")}>
+              <button type="button" className="btn btn-light" onClick={() => (knownName !== undefined ? confirmName() : setPhase("name"))}>
                 Yes, that's me
               </button>
               <button type="button" className="btn btn-ghost" onClick={keepLooking}>

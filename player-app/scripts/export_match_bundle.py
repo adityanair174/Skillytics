@@ -249,7 +249,7 @@ def portrait_crop(image: np.ndarray, bbox: list[float]) -> np.ndarray:
 
 
 def kit_colour(image: np.ndarray, bbox: list[float]) -> str | None:
-    """Majority kit colour from the torso band; None when it is not clearly red or blue."""
+    """Majority kit colour from the torso band: red, blue or black; None when it is unclear."""
     x0, y0, x1, y1 = (int(v) for v in bbox)
     height, width = y1 - y0, x1 - x0
     torso = image[y0 + int(height * 0.22) : y0 + int(height * 0.5), x0 + int(width * 0.25) : x1 - int(width * 0.25)]
@@ -258,9 +258,11 @@ def kit_colour(image: np.ndarray, bbox: list[float]) -> str | None:
     b, g, r = (torso[..., i].astype(int) for i in range(3))
     red = np.mean((r > g + 40) & (r > b + 30))
     blue = np.mean((b > r + 30) & (b > g + 5))
-    if max(red, blue) < 0.12:
-        return None
-    return "red" if red > blue else "blue"
+    if max(red, blue) >= 0.12:
+        return "red" if red > blue else "blue"
+    # a dark shirt (Game 2's opponents): mostly near-black, no strong colour
+    black = np.mean((np.maximum(np.maximum(r, g), b) < 70) & (np.abs(r - b) < 25))
+    return "black" if black >= 0.45 else None
 
 
 def majority(votes: list[str | None]) -> tuple[str | None, float]:
@@ -293,7 +295,10 @@ def kit_review(
     for team in ("team_a", "team_b"):
         votes = [v for gid, vs in player_votes.items() if team_of.get(gid) == team and gid not in flagged for v in vs]
         colour, share = majority(votes)
-        if colour and share >= 0.7:
+        if colour == "black" and share >= 0.7:
+            # the app colours teams red or blue; a dark kit is named but drawn neutral
+            names[team] = {"name": "Black shirts", "kit": None, "kit_confidence": round(share, 2)}
+        elif colour and share >= 0.7:
             names[team] = {"name": f"{colour.capitalize()} bibs", "kit": colour, "kit_confidence": round(share, 2)}
         else:
             names[team] = {"name": "Team A" if team == "team_a" else "Team B", "kit": None, "kit_confidence": None}
@@ -326,6 +331,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--right-video", type=Path, default=REPO_ROOT / "data/test_clips/game4_cam1_53s_to_223s.mp4")
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "player-app/public/data/game4")
     parser.add_argument("--match-id", default="game4")
+    parser.add_argument("--title", default="Game 4")
     parser.add_argument("--assume-calibration-validated", action="store_true")
     args = parser.parse_args(argv)
 
@@ -444,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
         },
         "match": {
             "id": args.match_id,
-            "title": "Game 4",
+            "title": args.title,
             "venue": "ProKick",
             "occasion": "ProKick tournament",
             "month": "January 2026",

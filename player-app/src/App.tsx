@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { Grain, Nav, TopBar } from "./components/Chrome";
-import { IdentityProvider, useIdentity } from "./data/identity";
+import { IdentityProvider, LinkedIdentity, useIdentity } from "./data/identity";
+import { OTHER_MATCHES } from "./data/links";
 import { MatchProvider, useMatchState } from "./data/match";
 import { Router, useRouter } from "./router";
 import { Cut } from "./screens/Cut";
@@ -18,6 +19,7 @@ import { Train } from "./screens/Train";
 const DrillGallery = import.meta.env.DEV ? lazy(() => import("./dev/DrillGallery")) : null;
 // The film carries its own renderer and video encoder; load them only when someone opens it.
 const Film = lazy(() => import("./screens/Film").then((m) => ({ default: m.Film })));
+const Ghost = lazy(() => import("./screens/Ghost").then((m) => ({ default: m.Ghost })));
 
 const TITLES: Record<string, string> = {
   "/": "Today",
@@ -35,6 +37,7 @@ function titleFor(path: string): string {
   if (path.startsWith("/story/")) return "Your match story";
   if (path.startsWith("/replay/")) return "Real footage";
   if (path.startsWith("/film/")) return "Match film";
+  if (path.startsWith("/ghost")) return "You vs you";
   return TITLES[path] ?? "Skillytics";
 }
 
@@ -45,6 +48,24 @@ function Boot({ children }: { children?: ReactNode }) {
       <p className="t-small">{children ?? "Finding your game…"}</p>
     </div>
   );
+}
+
+/** One of your other matches, with you as the player you linked there. */
+function OtherMatch({ matchId, children }: { matchId: string; children: ReactNode }) {
+  return (
+    <MatchProvider matchId={matchId}>
+      <LinkedIdentity matchId={matchId}>
+        <MatchGate>{children}</MatchGate>
+      </LinkedIdentity>
+    </MatchProvider>
+  );
+}
+
+function MatchGate({ children }: { children: ReactNode }) {
+  const { data, error } = useMatchState();
+  if (error) return <Boot>We couldn't load that match. Try refreshing.</Boot>;
+  if (!data) return <Boot />;
+  return <>{children}</>;
 }
 
 function Screen({ path }: { path: string }) {
@@ -85,7 +106,7 @@ function Shell() {
 
   const claimed = !!data && !!claim && data.bundle.players.some((p) => p.key === claim.playerKey);
   const finding = !!data && (path === "/find" || (!claimed && path !== "/how"));
-  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/film/"));
+  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/film/") || path.startsWith("/ghost"));
 
   if (error) return <Boot>We couldn't load your match. Try refreshing.</Boot>;
   if (!data) return <Boot />;
@@ -99,7 +120,36 @@ function Shell() {
     );
   }
 
-  if (path.startsWith("/replay/")) return <Replay matchId={path.split("/")[2] ?? ""} />;
+  if (path.startsWith("/ghost/find/")) {
+    const id = path.split("/")[3] ?? "";
+    if (!OTHER_MATCHES.some((m) => m.id === id)) return <Boot>We couldn't find that match.</Boot>;
+    return (
+      <OtherMatch matchId={id}>
+        <FindYourself done="/ghost" knownName={claim?.name ?? ""} opening="We found your other game." doneLabel="Put the two of you together" />
+        <Grain />
+      </OtherMatch>
+    );
+  }
+
+  if (path === "/ghost") {
+    return (
+      <Suspense fallback={<Boot />}>
+        <Ghost />
+      </Suspense>
+    );
+  }
+
+  if (path.startsWith("/replay/")) {
+    const id = path.split("/")[2] ?? "";
+    if (id !== data.bundle.match.id && OTHER_MATCHES.some((m) => m.id === id)) {
+      return (
+        <OtherMatch matchId={id}>
+          <Replay matchId={id} />
+        </OtherMatch>
+      );
+    }
+    return <Replay matchId={id} />;
+  }
 
   if (path.startsWith("/film/")) {
     return (

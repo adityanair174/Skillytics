@@ -7,6 +7,7 @@ import { clearLog, useLog, workSummary } from "../data/log";
 import { useMatch, usePlayer } from "../data/match";
 import { CARD_STYLES, type CardShow, POSITIONS, clearPassport, usePassport } from "../data/passport";
 import { clearPlans, dayLabel, monthLabel } from "../data/plan";
+import { clearLinks } from "../data/links";
 import { clearLocalProgress } from "../data/progress";
 import { clearSaved } from "../data/saved";
 import { useTraining } from "../data/training";
@@ -283,6 +284,7 @@ export function Passport() {
                       clearPlans();
                       clearSaved();
                       clearPassport();
+                      clearLinks();
                       clearClaim();
                       navigate("/find", { replace: true });
                     }}

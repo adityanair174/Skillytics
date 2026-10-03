@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { useLinks } from "./links";
 
 // Who the viewer said they are. Lives only in this browser: confirming yourself is the
 // "player_confirmed" roster step, and nothing is sent anywhere.
@@ -65,6 +66,27 @@ export function IdentityProvider({ children }: { children: ReactNode }) {
     setState(null);
   }, []);
   const value = useMemo(() => ({ claim, setClaim, clearClaim }), [claim, setClaim, clearClaim]);
+  return <IdentityContext.Provider value={value}>{children}</IdentityContext.Provider>;
+}
+
+/**
+ * Inside one of your other matches: "you" are the player you linked there, so the same
+ * screens (Find yourself, the replay) work unchanged. Confirming yourself there adds a
+ * link; it never replaces who you are in your main match.
+ */
+export function LinkedIdentity({ matchId, children }: { matchId: string; children: ReactNode }) {
+  const parent = useIdentity();
+  const main = parent.claim;
+  const { links, link, unlink } = useLinks(main ? `${main.matchId}:${main.playerKey}` : null);
+  const here = links[matchId];
+  const value = useMemo<IdentityValue>(
+    () => ({
+      claim: main && here ? { matchId, playerKey: here.playerKey, name: main.name, claimedAt: here.linkedAt } : null,
+      setClaim: (next: Claim) => link(matchId, next.playerKey),
+      clearClaim: () => unlink(matchId),
+    }),
+    [main, here, link, unlink, matchId],
+  );
   return <IdentityContext.Provider value={value}>{children}</IdentityContext.Provider>;
 }
 

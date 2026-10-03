@@ -5,8 +5,10 @@ import { Reveal } from "../components/Reveal";
 import { SeasonChart } from "../components/SeasonChart";
 import { MiniPitch } from "../components/game/Moments";
 import { ProofLoop } from "../components/journey/ProofLoop";
+import { useIdentity } from "../data/identity";
 import { PROFILE_MATCHES, traits } from "../data/journey";
-import { useMatch, usePlayer } from "../data/match";
+import { OTHER_MATCHES, useLinks } from "../data/links";
+import { useMatch, useMatchData, usePlayer } from "../data/match";
 import { keyMoments } from "../data/moments";
 import { dayLabel } from "../data/plan";
 import { useSavedMoments } from "../data/saved";
@@ -33,6 +35,10 @@ export function Journey() {
   const profile = useMemo(() => (view ? traits(data, view) : []), [data, view]);
   const [preview, setPreview] = useState(false);
   const [replay, setReplay] = useState(0);
+  const { claim } = useIdentity();
+  const other = OTHER_MATCHES[0];
+  const otherMatch = useMatchData(other.id);
+  const { links } = useLinks(claim ? `${claim.matchId}:${claim.playerKey}` : null);
   if (!view) return null;
 
   const { report, analysis } = view;
@@ -68,6 +74,23 @@ export function Journey() {
       <Reveal>
         <ProofLoop data={data} view={view} />
       </Reveal>
+
+      {otherMatch.data && (
+        <Reveal className="jy-ghost night night-card">
+          <span className="jy-ghost-art" aria-hidden="true">
+            <i className="jy-ghost-then" />
+            <i className="jy-ghost-now" />
+          </span>
+          <span className="jy-ghost-text">
+            <span className="t-label">You vs you</span>
+            <strong>{links[other.id] ? `${other.title} and ${match.title}, on one pitch.` : `Your team played ${other.title} too.`}</strong>
+            <span>{links[other.id] ? "The same questions asked of both games." : "Find yourself in it, then see the two of you together."}</span>
+          </span>
+          <Link to="/ghost" className="btn btn-cta btn-sm">
+            {links[other.id] ? "Watch both" : `Find yourself in ${other.title}`}
+          </Link>
+        </Reveal>
+      )}
 
       <section className="jy-section" aria-labelledby="becoming">
         <div className="sec-head">

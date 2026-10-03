@@ -3931,3 +3931,74 @@ a.game-row:hover .game-row-arrow {
 .mission-show {
   align-self: center;
 }
+
+/* ---------- Journey: you vs you ---------- */
+.jy-ghost {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 20px;
+}
+
+.jy-ghost-art {
+  position: relative;
+  width: 64px;
+  height: 46px;
+  border-radius: 10px;
+  background: var(--dusk-lift);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.jy-ghost-art i {
+  position: absolute;
+  width: 34px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid;
+  border-color: transparent transparent currentColor currentColor;
+  transform: rotate(-20deg);
+}
+
+.jy-ghost-then {
+  left: 10px;
+  top: 8px;
+  color: rgba(232, 237, 240, 0.6);
+  border-style: dashed;
+}
+
+.jy-ghost-now {
+  left: 20px;
+  top: 16px;
+  color: var(--lime);
+}
+
+.jy-ghost-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.jy-ghost-text strong {
+  font-family: var(--serif);
+  font-weight: var(--serif-weight);
+  font-size: 1.15rem;
+  line-height: 1.2;
+}
+
+.jy-ghost-text span:last-child {
+  font-size: 0.85rem;
+  color: var(--fg-3);
+}
+
+@media (max-width: 560px) {
+  .jy-ghost {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .jy-ghost .btn {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}
