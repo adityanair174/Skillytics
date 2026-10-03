@@ -1,0 +1,93 @@
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { type PlayerAnalysis, analysePlayer } from "./analysis";
+import { useIdentity } from "./identity";
+import { type NextEdge, buildEdge } from "./edge";
+import {
+  type BallPattern,
+  type BallSpell,
+  type GameArc,
+  type Partner,
+  ballPattern,
+  ballSpells,
+  fastestMoment,
+  gameArc,
+  nearestTeammate,
+} from "./game";
+import { type Finding, buildFindings } from "./insights";
+import { loadMatch } from "./load";
+import type { MatchData, PlayerReport, Track } from "./types";
+
+interface MatchState {
+  data: MatchData | null;
+  error: string | null;
+}
+
+const MatchContext = createContext<MatchState>({ data: null, error: null });
+
+export function MatchProvider({ matchId, children }: { matchId: string; children: ReactNode }) {
+  const [state, setState] = useState<MatchState>({ data: null, error: null });
+  useEffect(() => {
+    let alive = true;
+    loadMatch(matchId)
+      .then((data) => alive && setState({ data, error: null }))
+      .catch((error: unknown) => alive && setState({ data: null, error: String(error) }));
+    return () => {
+      alive = false;
+    };
+  }, [matchId]);
+  return <MatchContext.Provider value={state}>{children}</MatchContext.Provider>;
+}
+
+export function useMatchState(): MatchState {
+  return useContext(MatchContext);
+}
+
+export function useMatch(): MatchData {
+  const { data } = useContext(MatchContext);
+  if (!data) throw new Error("useMatch before the match loaded");
+  return data;
+}
+
+export interface GameContext {
+  arc: GameArc;
+  spells: BallSpell[];
+  pattern: BallPattern | null;
+  partner: Partner | null;
+  fastest: number | null;
+}
+
+export interface PlayerView {
+  report: PlayerReport;
+  track: Track;
+  analysis: PlayerAnalysis;
+  findings: Finding[];
+  edge: NextEdge;
+  context: GameContext;
+}
+
+export function playerView(data: MatchData, key: string): PlayerView | null {
+  const report = data.bundle.players.find((p) => p.key === key);
+  const track = data.byKey.get(key);
+  if (!report || !track) return null;
+  const field = data.bundle.match.field;
+  const analysis = analysePlayer(track, data.hz, field);
+  const spells = ballSpells(data, track);
+  const pattern = ballPattern(spells);
+  const findings = buildFindings(report, analysis, field, data.hz, data.bundle.match.duration_s, pattern);
+  const context: GameContext = {
+    arc: gameArc(data, report.team),
+    spells,
+    pattern,
+    partner: nearestTeammate(data, track, report.team),
+    fastest: fastestMoment(track, data.hz),
+  };
+  return { report, track, analysis, findings, edge: buildEdge(findings, analysis, pattern), context };
+}
+
+/** The claimed player's view, or null when nobody has claimed a player yet. */
+export function usePlayer(): PlayerView | null {
+  const data = useMatch();
+  const { claim } = useIdentity();
+  const key = claim?.playerKey;
+  return useMemo(() => (key ? playerView(data, key) : null), [data, key]);
+}

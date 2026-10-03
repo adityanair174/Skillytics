@@ -1,0 +1,126 @@
+import { lazy, Suspense, useEffect, useLayoutEffect, type ReactNode } from "react";
+import { Grain, Nav, TopBar } from "./components/Chrome";
+import { IdentityProvider, useIdentity } from "./data/identity";
+import { MatchProvider, useMatchState } from "./data/match";
+import { Router, useRouter } from "./router";
+import { Cut } from "./screens/Cut";
+import { FindYourself } from "./screens/FindYourself";
+import { How } from "./screens/How";
+import { Journey } from "./screens/Journey";
+import { MatchStory } from "./screens/MatchStory";
+import { MyGame } from "./screens/MyGame";
+import { Story } from "./screens/Story";
+import { Passport } from "./screens/Passport";
+import { Today } from "./screens/Today";
+import { Train } from "./screens/Train";
+
+const DrillGallery = import.meta.env.DEV ? lazy(() => import("./dev/DrillGallery")) : null;
+
+const TITLES: Record<string, string> = {
+  "/": "Today",
+  "/game": "My Game",
+  "/train": "Train",
+  "/journey": "Journey",
+  "/cut": "The Cut",
+  "/passport": "Passport",
+  "/how": "How sure are we?",
+  "/find": "Find yourself",
+};
+
+function titleFor(path: string): string {
+  if (path.startsWith("/game/")) return "Go deeper";
+  if (path.startsWith("/story/")) return "Your match story";
+  return TITLES[path] ?? "Skillytics";
+}
+
+function Boot({ children }: { children?: ReactNode }) {
+  return (
+    <div className="boot" role="status">
+      <div className="boot-light" aria-hidden="true" />
+      <p className="t-small">{children ?? "Finding your game…"}</p>
+    </div>
+  );
+}
+
+function Screen({ path }: { path: string }) {
+  if (path === "/") return <Today />;
+  if (path === "/game") return <MyGame />;
+  if (path.startsWith("/game/")) return <MatchStory matchId={path.split("/")[2] ?? ""} />;
+  if (path === "/train") return <Train />;
+  if (path === "/journey") return <Journey />;
+  if (path === "/cut") return <Cut />;
+  if (path === "/passport") return <Passport />;
+  if (path === "/how") return <How />;
+  if (DrillGallery && path === "/dev/drills")
+    return (
+      <Suspense fallback={null}>
+        <DrillGallery />
+      </Suspense>
+    );
+  return <Today />;
+}
+
+/** Day app, night match: the match itself (finding yourself, the story, the replay) is lit at night. */
+function useNightMode(night: boolean) {
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (night) root.dataset.mode = "night";
+    else delete root.dataset.mode;
+  }, [night]);
+}
+
+function Shell() {
+  const { data, error } = useMatchState();
+  const { path } = useRouter();
+  const { claim } = useIdentity();
+
+  useEffect(() => {
+    document.title = `${titleFor(path)} · Skillytics`;
+  }, [path]);
+
+  const claimed = !!data && !!claim && data.bundle.players.some((p) => p.key === claim.playerKey);
+  const finding = !!data && (path === "/find" || (!claimed && path !== "/how"));
+  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/"));
+
+  if (error) return <Boot>We couldn't load your match. Try refreshing.</Boot>;
+  if (!data) return <Boot />;
+
+  if (finding) {
+    return (
+      <>
+        <FindYourself />
+        <Grain />
+      </>
+    );
+  }
+
+  if (path.startsWith("/story/")) {
+    return (
+      <>
+        <Story matchId={path.split("/")[2] ?? ""} />
+        <Grain />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <TopBar />
+      <Screen path={path} />
+      <Nav />
+      {path.startsWith("/game/") && <Grain />}
+    </>
+  );
+}
+
+export function App() {
+  return (
+    <Router>
+      <IdentityProvider>
+        <MatchProvider matchId="game4">
+          <Shell />
+        </MatchProvider>
+      </IdentityProvider>
+    </Router>
+  );
+}
