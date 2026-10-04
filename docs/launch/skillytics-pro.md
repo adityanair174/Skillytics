@@ -73,14 +73,18 @@ name was taken, in which case use the one it gives you everywhere below. Then
 
 1. Open **Zero Trust**, pick a team name (for example `skillytics`, giving
    `https://skillytics.cloudflareaccess.com`), choose the Free plan (up to 50 users).
-2. **Settings → Authentication → Login methods**: add *One-time PIN* if it isn't
-   listed, and select it on the application below. The sign-in page should offer the
-   email code: if it only says "Cloudflare", players would need a Cloudflare account.
+2. **Integrations → Identity providers** (older dashboards: **Settings →
+   Authentication → Login methods**): add *One-time PIN* if it isn't listed, and
+   select it on the application below. The sign-in page should offer the email code:
+   if it only says "Cloudflare", players would need a Cloudflare account.
 3. **Access → Applications → Add an application → Self-hosted**:
    - Name: *Skillytics app*; session duration: 1 month.
    - Public hostnames: `app.skillytics.pro`, `skillytics-app.pages.dev` and
      `*.skillytics-app.pages.dev` (the last covers each deployment's own address).
-   - Optional: under the login page settings, add the Skillytics logo and colours.
+   - Login methods: turn off *Accept all available identity providers*, tick only
+     **One-time PIN**, and turn on **Instant Auth**, so players land straight on the
+     email box instead of a choice of providers.
+   - Branding: see *The sign-in page* below.
 4. Policy: **Allow**, *Include* → **Emails** → the people you're inviting (start with
    your own). Never use *Everyone*: with one-time PINs that would let anyone with an
    email address in.
@@ -97,6 +101,25 @@ project's own switch instead: Workers & Pages → skillytics-app → Settings �
 access policy**, then follow Cloudflare's *Enable Access on your pages.dev domain*
 steps (linked below) and give it the same email policy. With two applications, put
 both AUD tags in `ACCESS_AUD`, separated by a comma.
+
+#### The sign-in page
+
+**Reusable components → Custom pages → Access login page → Manage** (older
+dashboards: Settings → Custom pages). It applies to every Access application, and
+the preview updates as you type.
+
+| Field | Value |
+|---|---|
+| Organization name | Skillytics |
+| Logo | `https://skillytics.pro/brand/skillytics-mark.png` (served by the website) |
+| Header text | Sign in to see your matches |
+| Footer text | Invited pilot players only · skillytics.pro/privacy |
+| Background colour | `#080b09` (the site's ink) |
+
+The code itself comes from `noreply@notify.cloudflare.com` and can't be branded. Tell
+players to check spam the first time. Each code works once, for 10 minutes, and asking
+again cancels the previous one. The page always says a code was sent, even to an
+address that isn't invited, so it never reveals who's on the list.
 
 ### 6. Deploy the app
 
@@ -125,7 +148,7 @@ Once skillytics.pro shows the new site, cancel the Framer plan.
 
 | To | Do |
 |---|---|
-| Invite a player | Zero Trust → Access → Applications → Skillytics app → Policies → add their email |
+| Invite a player | Zero Trust → Access → Applications → Skillytics player app → Policies → *Skillytics invited players* → add their email |
 | Remove a player | Delete their email from the policy, then revoke their session under Zero Trust → Users |
 | Update the website | `cd website && npm run deploy` |
 | Update the app | `cd player-app && npm run deploy` (always from your Mac: `public/data/` isn't in git) |
