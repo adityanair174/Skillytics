@@ -119,3 +119,15 @@ The homepage was also visually verified in Chrome.
   (`data-idp="Cloudflare"`), so invited players would need a Cloudflare account. Add
   **One-time PIN** (Zero Trust → Settings → Authentication) and select it on the
   application before inviting anyone.
+
+## Update: website polish and sign-in, 4 October evening
+
+- Website polish deployed from `feature/website-polish` (PR #9, stacked on #8):
+  deployment `022ae07d`. Live checks: `/`, `/privacy`, `/og-image.png`, `/robots.txt`,
+  `/sitemap.xml` and `/brand/skillytics-mark.png` return 200. `www` returns 301 and
+  `/login` returns 302 to the app.
+- The user turned on **One-time PIN** for the app (Instant Auth, OTP only) and branded
+  the Access login page with the values in the runbook. Anonymous checks: the sign-in
+  page opens straight on an email box with the Skillytics logo, header, footer and ink
+  background, and no "Cloudflare" provider. `app.skillytics.pro`, its data and
+  `skillytics-app.pages.dev` still redirect to the sign-in.
