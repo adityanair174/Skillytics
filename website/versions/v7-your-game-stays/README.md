@@ -20,15 +20,20 @@ olive #657d3d).
    reads the same without motion; "Play it again" replays what's on screen. "Match 1
    shows you your game. Match 2 shows you whether it changed." Label: "Illustrative
    example. In the pilot, it comes from your own match."
-5. **Your card** (`card.js`): pinned; card fills Match 01 → 05 → 12 → 20, art =
-   gid 9's real heat (`/data/player_portrait.json`) + the Moment 3 trail. It says "Still
-   finding out." until Match 12, when it earns "The box-to-box runner" (fits gid 9's real
-   heat; the live card's "wide runner" doesn't).
-   Keep "Aditya · No. 7" and the PNG download. Label: "Illustrative card, drawn from a
-   real pilot player's movement."
+5. **Your card** (`card.js`, `contours.js`): pinned; a trading card that fills in from
+   Match 01 to 20. Its picture is real: gid 9's heat (`/data/player_portrait.json`) drawn
+   as contour rings, more each stage like a map being surveyed, under the path from the
+   replay. It says "Still finding out." until Match 12, when it earns "The box-to-box
+   runner". Big outlined 07, Aditya · No. 7, three counts (matches, moments kept,
+   milestones), progress pips, barcode; the foil frame brightens each stage and a light
+   band follows the pointer (drifts on touch at Match 20); a "20 matches" stamp at the
+   end. "Keep this card" saves the same design as a PNG. Label: "Illustrative card,
+   drawn from a real pilot player's movement."
 6. **Join + FAQ + closing line**: same enquiry dialog as live (`enquiry.js`
-   from root `main.js`), FAQ of five honest answers linking `/privacy`, closing "The world
-   may not know your name. Yet."
+   from root `main.js`); five FAQ answers that match the privacy page and the live app
+   (invite-only pilot, one-time code sign-in, consent first, removal on request) plus
+   V6's "chasing a professional career" answer; closing "The world may not know your
+   name. Yet."
 
 No AI image, no development footage, no invented numbers or cities.
 

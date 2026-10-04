@@ -63,3 +63,27 @@ test('the pinned scenes stay short enough to reach the pilot', () => {
   // the hero (200) plus these: the live page reaches its enquiry at about 9 screens
   assert.ok(heights.reduce((sum, height) => sum + height, 0) <= 830, `pinned scenes add up to ${heights.join(' + ')}svh`);
 });
+
+test('the card fills in: more rings and higher counts at every stage', async () => {
+  const { CARD_STAGES } = await import('../src/modules/card.js');
+  const { CONTOUR_LEVELS } = await import('../src/modules/contours.js');
+  for (let index = 1; index < CARD_STAGES.length; index += 1) {
+    assert.ok(CARD_STAGES[index].rings > CARD_STAGES[index - 1].rings);
+    for (const key of ['matches', 'moments', 'milestones']) assert.ok(CARD_STAGES[index].stats[key] >= CARD_STAGES[index - 1].stats[key]);
+  }
+  assert.equal(CARD_STAGES.at(-1).rings, CONTOUR_LEVELS.length);
+});
+
+test('the FAQ says what is true today, as the privacy page does', () => {
+  const page = read('../index.html');
+  const faq = page.slice(page.indexOf('data-faq'), page.indexOf('</section>', page.indexOf('data-faq')));
+  assert.match(faq, /invite-only pilot/);
+  assert.match(faq, /href="https:\/\/app\.skillytics\.pro\/"/);
+  assert.match(faq, /parent or guardian/);
+  assert.match(faq, /href="\/privacy"/);
+  assert.doesNotMatch(faq, /preparing an early pilot/);
+});
+
+test('a line break that phones hide never glues two words together', () => {
+  assert.doesNotMatch(read('../index.html'), /[^\s>]<br \/>[A-Za-z]/);
+});

@@ -34,11 +34,11 @@ test('on phones, honesty labels stay readable and buttons stay tappable', () => 
     assert.ok(start >= 0, `no phone rule for ${selector}`);
     return phone.slice(start, phone.indexOf('}', start));
   };
-  for (const selector of ['.truth-label', '.v7-card__caption', '.match-ending p']) {
+  for (const selector of ['.truth-label', '.pc-caption', '.match-ending p']) {
     const size = Number(rule(selector).match(/font-size:\s*(\d+)px/)[1]);
     assert.ok(size >= 12, `${selector} is ${size}px on phones`);
   }
-  for (const selector of ['.card-stage-buttons button', '.v7-card__caption .text-link']) {
+  for (const selector of ['.card-stage-buttons button', '.pc-caption .text-link']) {
     const height = Number(rule(selector).match(/min-height:\s*(\d+)px/)[1]);
     assert.ok(height >= 44, `${selector} is ${height}px tall on phones`);
   }
