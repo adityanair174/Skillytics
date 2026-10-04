@@ -4,8 +4,8 @@ import test from 'node:test';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-test('V7 presents the six promised moments with honest labels', () => {
-  assert.ok(existsSync(new URL('../index.html', import.meta.url)), 'V7 page has not been built');
+test('the homepage tells its six moments in order, with honest labels', () => {
+  assert.ok(existsSync(new URL('../index.html', import.meta.url)));
   const page = read('../index.html');
 
   const moments = ['top', 'every-week', 'real-match', 'next-step', 'your-card', 'early-access'];
@@ -27,7 +27,7 @@ test('V7 presents the six promised moments with honest labels', () => {
   assert.doesNotMatch(replay, /\bball\b/i);
 });
 
-test('V7 wires each interactive moment and keeps privacy and enquiry access', () => {
+test('each moment is wired up, with privacy and the enquiry in reach', () => {
   const page = read('../index.html');
   const script = read('../src/main.js');
 
@@ -57,7 +57,8 @@ test('the next step plays a pass, a run into space and the ball back, and ends o
 });
 
 test('the pinned scenes stay short enough to reach the pilot', () => {
-  const css = read('../src/styles/main.css');
+  const all = read('../src/styles/main.css');
+  const css = all.slice(all.indexOf('Home page (V7)'));
   const heights = [...css.slice(0, css.indexOf('@media')).matchAll(/\.scenes-live \.[\w-]+ \{ height: (\d+)svh; \}/g)].map((match) => Number(match[1]));
   assert.equal(heights.length, 3, 'every week, the real match and the card');
   // the hero (200) plus these: the live page reaches its enquiry at about 9 screens

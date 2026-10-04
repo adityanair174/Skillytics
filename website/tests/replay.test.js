@@ -5,7 +5,7 @@ import test from 'node:test';
 import { FOLLOW, chaikin, clock, fitPitch, pathUntil, playBounds, positionAt, replayFrame, tracksFrom } from '../src/modules/replay.js';
 import { beatStrength, sceneProgress, stageAt } from '../src/modules/timeline.js';
 
-const data = JSON.parse(readFileSync(new URL('../../../public/data/territory_hero.json', import.meta.url), 'utf8'));
+const data = JSON.parse(readFileSync(new URL('../public/data/territory_hero.json', import.meta.url), 'utf8'));
 
 test('the followed player is tracked without a long gap across the replayed stretch', () => {
   const you = tracksFrom(data).get(FOLLOW.gid);

@@ -27,7 +27,8 @@ test('a stage button scrolls a scroll-driven scene there, and sets a still one d
 });
 
 test('on phones, honesty labels stay readable and buttons stay tappable', () => {
-  const css = read('../src/styles/main.css');
+  const all = read('../src/styles/main.css');
+  const css = all.slice(all.indexOf('Home page (V7)'));
   const phone = css.slice(css.indexOf('@media (max-width: 680px) {'));
   const rule = (selector) => {
     const start = phone.indexOf(`  ${selector} {`);

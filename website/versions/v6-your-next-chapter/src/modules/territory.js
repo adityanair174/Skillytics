@@ -3,14 +3,15 @@
 // exported by product_pipeline/scripts/export_territory_portrait.py.
 // Same visual language as the site minimap: lime/cyan on deep glass.
 
-import { lerp, smoothstep } from './timeline.js';
-
 const COL_A = [77, 232, 255]; // cyan — team A
 const COL_B = [200, 255, 77]; // lime — team B
 const COL_GK = [233, 255, 244];
 const TEAM_RGB = { 0: COL_A, 1: COL_B, 2: COL_GK };
 const LINE_COLOR = 'rgba(233, 255, 244, 0.16)';
 const TRAIL_LEN = 16;
+
+const smoothstep = (u) => u * u * (3 - 2 * u);
+const lerp = (a, b, u) => a + (b - a) * u;
 
 function decodeGrids(list) {
   return list.map((b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));

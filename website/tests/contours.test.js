@@ -23,7 +23,7 @@ test('upsampling keeps the original values and fills halfway between them', () =
 });
 
 test('the real card player gives a ring for every level, each inside the pitch', () => {
-  const portrait = JSON.parse(readFileSync(new URL('../../../public/data/player_portrait.json', import.meta.url), 'utf8'));
+  const portrait = JSON.parse(readFileSync(new URL('../public/data/player_portrait.json', import.meta.url), 'utf8'));
   const player = portrait.players.find(({ gid }) => gid === 9);
   const { nx, ny, cell_m: cell } = portrait.meta.grid;
   const bytes = Uint8Array.from(Buffer.from(player.heat_b64, 'base64'));

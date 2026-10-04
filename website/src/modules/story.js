@@ -1,4 +1,4 @@
-const clamp = (value, min = 0, max = 1) => Math.min(Math.max(value, min), max);
+import { clamp } from './timeline.js';
 
 function initHeroThoughts() {
   const hero = document.querySelector('[data-hero-story]');
