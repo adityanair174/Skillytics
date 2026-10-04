@@ -13,5 +13,6 @@ test('V6 hero preserves the V4/V5 story wording', () => {
     'How good can<br /><em>you still become?</em>',
   ];
 
-  beats.forEach((beat) => assert.ok(hero.includes(beat), `missing hero beat: ${beat}`));
+  const flat = hero.replace(/\s*<br \/>/g, '<br />');
+  beats.forEach((beat) => assert.ok(flat.includes(beat), `missing hero beat: ${beat}`));
 });

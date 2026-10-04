@@ -83,7 +83,8 @@ export class TerritoryScene {
     this.lastTime = performance.now();
     const tick = (now) => {
       this.raf = requestAnimationFrame(tick);
-      const dt = Math.min((now - this.lastTime) / 1000, 0.1);
+      // a frame's timestamp can be a hair earlier than the moment play() began: never step backwards
+      const dt = Math.max(0, Math.min((now - this.lastTime) / 1000, 0.1));
       this.lastTime = now;
       this.t = (this.t + dt) % this.dur;
       this.render();
@@ -99,7 +100,7 @@ export class TerritoryScene {
   /* ------------------------------- sampling ------------------------------- */
 
   kfAt(t) {
-    const f = Math.min(t * this.kfHz, this.nkf - 1.001);
+    const f = Math.max(0, Math.min(t * this.kfHz, this.nkf - 1.001));
     const i0 = Math.floor(f);
     return { i0, i1: Math.min(i0 + 1, this.nkf - 1), u: smoothstep(f - i0) };
   }

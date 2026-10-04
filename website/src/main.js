@@ -63,10 +63,18 @@ matchButtons.forEach((button) => {
     cardFooter.textContent = entry.footer;
   });
 });
+// Where pilot enquiries go. One place, so moving to a hello@skillytics.pro address is one line.
+const CONTACT_EMAIL = "nairaditya281994@gmail.com";
 const dialog = document.querySelector("#access-dialog");
 const form = document.querySelector("[data-access-form]");
 const result = document.querySelector("[data-access-result]");
-document.querySelector("[data-open-access]").addEventListener("click", () => dialog.showModal());
+// Every "Join the early pilot" opens the same enquiry; the links still reach the section without script.
+document.querySelectorAll("[data-open-access]").forEach((trigger) =>
+  trigger.addEventListener("click", (event) => {
+    event.preventDefault();
+    dialog.showModal();
+  }),
+);
 document.querySelector("[data-close-access]").addEventListener("click", () => dialog.close());
 dialog.addEventListener("click", (event) => {
   const rect = dialog.getBoundingClientRect();
@@ -97,11 +105,36 @@ form.addEventListener("submit", (event) => {
   const email = document.createElement("a");
   email.className = "button";
   email.textContent = "Open email draft ↗";
+  const subject = "Skillytics early pilot enquiry";
   const body = `Hi Skillytics,\n\nI'm ${name} and I play football in ${city}. I'd like to hear about the early pilot.\n\nThanks,\n${name}`;
-  email.href = `mailto:nairaditya281994@gmail.com?subject=${encodeURIComponent("Skillytics early pilot enquiry")}&body=${encodeURIComponent(body)}`;
+  email.href = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  // No email app on this device (common on shared or work machines): copy and paste instead.
+  const fallback = document.createElement("div");
+  fallback.className = "copy-fallback";
+  const copied = document.createElement("span");
+  copied.setAttribute("role", "status");
+  const copyButton = (label, text, done) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "copy-button";
+    button.textContent = label;
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied.textContent = done;
+      } catch {
+        copied.textContent = `Copy didn’t work here. The address is ${CONTACT_EMAIL}.`;
+      }
+    });
+    return button;
+  };
+  const address = document.createElement("p");
+  address.className = "copy-address";
+  address.textContent = `No email app? Send it from anywhere to ${CONTACT_EMAIL}.`;
+  fallback.append(address, copyButton("Copy the address", CONTACT_EMAIL, "Address copied."), copyButton("Copy the message", `${subject}\n\n${body}`, "Message copied. Paste it into any email."), copied);
   const note = document.createElement("small");
-  note.textContent = "Nothing is sent until you send the email. You can also write directly to nairaditya281994@gmail.com. Pilot availability will be confirmed by email.";
-  result.replaceChildren(heading, message, email, note);
+  note.textContent = "Nothing is sent until you send the email. Pilot availability will be confirmed by email.";
+  result.replaceChildren(heading, message, email, fallback, note);
   result.hidden = false;
   form.hidden = true;
 });
@@ -138,7 +171,7 @@ saveButton.addEventListener("click", async () => {
     ctx.font = '180px "Space Grotesk", sans-serif';
     ctx.fillText("07", 40, 300);
     ctx.font = '15px "DM Mono", monospace';
-    ctx.fillText("YOUR PLAYING IDENTITY", 44, 705);
+    ctx.fillText("ADITYA · NO. 7   /   YOUR PLAYING IDENTITY", 44, 705);
     ctx.fillStyle = "#eeeee5";
     ctx.font = '64px "Space Grotesk", sans-serif';
     ctx.fillText(document.querySelector(".card-info h3").textContent, 44, 785);
@@ -163,13 +196,13 @@ saveButton.addEventListener("click", async () => {
     ctx.fillText(entry.footer, 44, 1065);
     ctx.fillStyle = "#bacaaf";
     ctx.font = '13px "DM Mono", monospace';
-    ctx.fillText("CONCEPT PREVIEW / ILLUSTRATIVE PLAYER & METRICS", 44, 1115);
+    ctx.fillText("CONCEPT PREVIEW / ILLUSTRATIVE PLAYER & METRICS / AI-GENERATED IMAGE", 44, 1115);
     const blob = await new Promise((resolve) => output.toBlob(resolve, "image/png"));
     if (!blob) throw new Error("Card export unavailable");
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `skillytics-player-07-match-${entry.matches}-concept.png`;
+    link.download = `skillytics-aditya-7-match-${entry.matches}-concept.png`;
     document.body.append(link);
     link.click();
     link.remove();
