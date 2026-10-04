@@ -160,3 +160,27 @@ The homepage was also visually verified in Chrome.
 - Live checks: `/`, `/privacy` and both data files return 200. The new markup is
   served with no emoji-prone characters, and there are no console errors.
 - Rollback targets: `82ed45cb` (first V7) and `022ae07d` (V6 with the polish pass).
+
+## Update: V8 becomes the homepage, 5 October
+
+- V8 "Find yourself in the game" was promoted to the root page and deployed from
+  uncommitted files first: deployments `0c3a95f3`, `ec371d3b` and `8b4c7580` (Cloudflare
+  lists their source as `8c30adb`, the last commit before them).
+- After the user's review, a round of fixes was deployed as `d0a38fe3`:
+  - smoother path lines
+  - the next-match moment drawn on the same pitch
+  - a dusk band and a textured surface for the card
+  Everything was then committed on `feature/website-v8` (`06b0e0e`, `bcde031`) and opened
+  as PR #11, stacked on #10. V7 is kept on the shelf as
+  `website/versions/v7-your-game-stays/`.
+- Live checks:
+  - These return 200: `/`, `/privacy`, both data files, `/og-image.png`,
+    `/brand/skillytics-mark.png`, `/robots.txt` and `/sitemap.xml`.
+  - `www` returns 301, and `/login` returns 302 to the app.
+  - The title is unchanged, there is no noindex and there are no console errors.
+  - `/versions/` falls back to the homepage, so the shelf is not published.
+- Rollback targets:
+  - `8b4c7580`: V8 before this round
+  - `0adf4dd8`: V7 with the iPhone fixes
+  - `82ed45cb`: the first V7
+  - `022ae07d`: V6 with the polish pass
