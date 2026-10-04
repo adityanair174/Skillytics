@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { CONTOUR_LEVELS, contourSegments, heatContours, upsample } from '../src/modules/contours.js';
+import { CONTOUR_LEVELS, contourSegments, heatContours, heatPeak, upsample } from '../src/modules/contours.js';
 
 test('a single peak gives one closed ring, crossing each edge halfway', () => {
   // 3 x 3 grid, 1 in the middle: the 0.5 contour is a diamond around it
@@ -35,4 +35,9 @@ test('the real card player gives a ring for every level, each inside the pitch',
   });
   // higher levels are smaller rings
   assert.ok(levels[0].length > levels.at(-1).length);
+});
+
+test('the busiest spot is the middle of the busiest cell', () => {
+  // 3 x 2 grid of 0.4 m cells, busiest at column 2, row 1
+  assert.deepEqual(heatPeak([0, 10, 20, 5, 30, 90], 3, 0.4).map((m) => Number(m.toFixed(2))), [1, 0.6]);
 });

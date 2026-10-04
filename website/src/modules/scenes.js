@@ -28,22 +28,40 @@ export function goToStage(scene, stage, count) {
 }
 
 // scenes: [{ el, update(p) }]. Only scenes on or near the screen are updated.
+// Where each scene sits is measured once (and again when the page changes size), so a
+// scroll frame reads nothing from the layout: on phones that keeps scrolling smooth.
 export function watchScenes(scenes) {
   let frame = null;
+  let geometry = [];
+  const measure = () => {
+    geometry = scenes.map(({ el }) => {
+      const rect = el.getBoundingClientRect();
+      return { top: rect.top + window.scrollY, height: rect.height };
+    });
+  };
   const render = () => {
     frame = null;
     const viewport = window.innerHeight;
-    for (const scene of scenes) {
-      const rect = scene.el.getBoundingClientRect();
-      if (rect.bottom < -viewport || rect.top > viewport * 2) continue;
-      scene.update(sceneProgress(rect.top, rect.height, viewport));
-    }
+    const scrolled = window.scrollY;
+    scenes.forEach((scene, index) => {
+      const { top, height } = geometry[index];
+      const fromTop = top - scrolled;
+      if (fromTop + height < -viewport || fromTop > viewport * 2) return;
+      scene.update(sceneProgress(fromTop, height, viewport));
+    });
   };
   const request = () => {
     if (frame === null) frame = requestAnimationFrame(render);
   };
+  const remeasure = () => {
+    measure();
+    request();
+  };
   window.addEventListener('scroll', request, { passive: true });
-  window.addEventListener('resize', request, { passive: true });
+  window.addEventListener('resize', remeasure, { passive: true });
+  // the page grows as fonts and match data arrive
+  if ('ResizeObserver' in window) new ResizeObserver(remeasure).observe(document.body);
+  measure();
   render();
   return request;
 }

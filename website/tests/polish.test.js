@@ -9,7 +9,7 @@ const css = read('../src/styles/main.css');
 const script = read('../src/modules/enquiry.js');
 
 test('one primary action, in the same words everywhere', () => {
-  assert.equal(page.match(/>Join the early pilot <span>↗<\/span>/g)?.length, 3, 'nav, hero and closing invitation');
+  assert.equal(page.match(/>Join the early pilot <span><svg class="arrow"/g)?.length, 3, 'nav, hero and closing invitation');
   assert.doesNotMatch(page, /Be part of the beginning/);
   assert.equal(page.match(/data-open-access/g)?.length, 3);
 });
@@ -77,4 +77,11 @@ test('the enquiry works without an email app', () => {
 test('the concept player is Aditya, number 7', () => {
   assert.match(page, /aria-label="Illustrative player card for Aditya, number 7"/);
   assert.match(page, /<span class="card-name">Aditya · No\. 7<\/span>/);
+});
+
+test('no character that an iPhone turns into an emoji', () => {
+  // ↗ ↘ ✳ and friends show as coloured emoji on iOS; the page draws its arrows instead
+  for (const [name, text] of [['index.html', page], ['privacy.html', privacy], ['enquiry.js', script]]) {
+    assert.doesNotMatch(text, /[\u2194-\u2199\u2733\u2734\u2747]/u, `${name} has an emoji-prone character`);
+  }
 });

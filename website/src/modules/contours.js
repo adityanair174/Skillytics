@@ -61,11 +61,22 @@ export function contourSegments(values, nx, ny, level) {
 // map fills in with each stage.
 export const CONTOUR_LEVELS = [0.08, 0.16, 0.26, 0.38, 0.52, 0.68, 0.84];
 
+// The heat grid as shares of its busiest spot, upsampled for smooth edges.
+export function heatField(bytes, nx, ny) {
+  const peak = Math.max(1, ...bytes);
+  return upsample(Float32Array.from(bytes, (value) => value / peak), nx, ny);
+}
+
 // Contour segments for a heat grid at every level, in metres.
 // bytes: 0..255 per cell, row by row; cell: metres per cell.
-export function heatContours(bytes, nx, ny, cell, levels = CONTOUR_LEVELS) {
-  const peak = Math.max(1, ...bytes);
-  const fine = upsample(Float32Array.from(bytes, (value) => value / peak), nx, ny);
+export function heatContours(bytes, nx, ny, cell, levels = CONTOUR_LEVELS, field = heatField(bytes, nx, ny)) {
   const metres = ([gx, gy]) => [(gx / 2 + 0.5) * cell, (gy / 2 + 0.5) * cell];
-  return levels.map((level) => contourSegments(fine.values, fine.nx, fine.ny, level).map(([p, q]) => [metres(p), metres(q)]));
+  return levels.map((level) => contourSegments(field.values, field.nx, field.ny, level).map(([p, q]) => [metres(p), metres(q)]));
+}
+
+// Where the player spent the most time, in metres.
+export function heatPeak(bytes, nx, cell) {
+  let best = 0;
+  for (let index = 1; index < bytes.length; index += 1) if (bytes[index] > bytes[best]) best = index;
+  return [((best % nx) + 0.5) * cell, (Math.floor(best / nx) + 0.5) * cell];
 }

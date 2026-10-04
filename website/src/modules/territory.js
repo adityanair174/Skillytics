@@ -51,7 +51,17 @@ export class TerritoryScene {
     this.raf = null;
     this.lastKf = -1;
     this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Phones get a lighter hero. It's a soft, blurred background, so it draws at 1x, at
+    // most 30 times a second, with one blur pass, and holds still while you scroll.
+    this.lite = window.matchMedia('(pointer: coarse)').matches;
+    this.dpr = this.lite ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    this.lastDraw = 0;
+    this.scrolledAt = 0;
+    if (this.lite) {
+      window.addEventListener('scroll', () => {
+        this.scrolledAt = performance.now();
+      }, { passive: true });
+    }
     if (this.reduced) this.t = this.dur / 3;
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -86,6 +96,8 @@ export class TerritoryScene {
       const dt = Math.max(0, Math.min((now - this.lastTime) / 1000, 0.1));
       this.lastTime = now;
       this.t = (this.t + dt) % this.dur;
+      if (this.lite && (now - this.lastDraw < 33 || now - this.scrolledAt < 150)) return;
+      this.lastDraw = now;
       this.render();
     };
     this.raf = requestAnimationFrame(tick);
@@ -174,9 +186,11 @@ export class TerritoryScene {
     ctx.filter = `blur(${blur}px)`;
     ctx.globalAlpha = 0.85;
     ctx.drawImage(this.gridCanvas, x0, y0, w, h);
-    ctx.filter = `blur(${blur / 3.2}px)`;
-    ctx.globalAlpha = 0.7;
-    ctx.drawImage(this.gridCanvas, x0, y0, w, h);
+    if (!this.lite) {
+      ctx.filter = `blur(${blur / 3.2}px)`;
+      ctx.globalAlpha = 0.7;
+      ctx.drawImage(this.gridCanvas, x0, y0, w, h);
+    }
     ctx.filter = 'none';
     ctx.globalAlpha = 1;
     ctx.restore();

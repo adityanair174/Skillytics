@@ -36,18 +36,23 @@ if ('IntersectionObserver' in window) {
 
 const progress = document.querySelector('.scroll-progress i');
 let progressFrame = null;
+let scrollable = 1;
 function updateProgress() {
   if (progressFrame !== null) return;
   progressFrame = requestAnimationFrame(() => {
     progressFrame = null;
-    const distance = document.documentElement.scrollHeight - window.innerHeight;
-    const value = distance > 0 ? Math.min(1, Math.max(0, window.scrollY / distance)) : 0;
+    const value = scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0;
     progress.style.transform = `scaleX(${value})`;
   });
 }
+function measureProgress() {
+  scrollable = document.documentElement.scrollHeight - window.innerHeight;
+  updateProgress();
+}
 window.addEventListener('scroll', updateProgress, { passive: true });
-window.addEventListener('resize', updateProgress, { passive: true });
-updateProgress();
+window.addEventListener('resize', measureProgress, { passive: true });
+if ('ResizeObserver' in window) new ResizeObserver(measureProgress).observe(document.body);
+measureProgress();
 
 const everyWeek = mountEveryWeek(document.querySelector('[data-every-week]'));
 const match = mountMatch(document.querySelector('[data-real-match]'));

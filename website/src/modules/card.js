@@ -1,23 +1,28 @@
 // Moment 5, "Your card": a player card that fills in from Match 01 to Match 20.
-// Its picture is real: the pilot player's heat drawn as contour lines (more rings
-// each stage, like a map being surveyed) under the path they ran in the replay.
+// Its picture is real: the zones where the pilot player spent their time, from the
+// heat grid in player_portrait.json. As you scroll, the zones fill in ring by ring,
+// like a map being surveyed, until the spot where they spent most time is marked.
 // The card only earns its name at Match 12. Numbers and stages are illustrative.
 
-import { heatContours } from './contours.js';
-import { FOLLOW, chaikin, fitPitch, playBounds, tracksFrom } from './replay.js';
+import { CONTOUR_LEVELS, heatContours, heatField, heatPeak } from './contours.js';
+import { FOLLOW, fitPitch, playBounds } from './replay.js';
 import { goToStage } from './scenes.js';
-import { lerp, stageAt } from './timeline.js';
+import { clamp, lerp, stageAt } from './timeline.js';
 
 const PENDING = { title: 'Still finding out.', pending: true, line: 'One match in. Your card starts here.' };
 const NAMED = { title: 'The box-to-box runner.', pending: false, line: 'From end to end, always finding the next piece of the game.' };
 export const CARD_STAGES = [
-  { match: 1, label: '01 / A starting point', copy: 'One game gives the movement somewhere to live.', ...PENDING, rings: 0, stats: { matches: 1, moments: 2, milestones: 0 } },
-  { match: 5, label: '05 / A pattern appears', copy: 'The same spaces begin to feel like part of your game.', ...PENDING, line: 'A pattern is starting to show.', rings: 2, stats: { matches: 5, moments: 7, milestones: 1 } },
-  { match: 12, label: '12 / Your game gets a name', copy: 'Enough matches to say how you play. Not a name you pick. One you earn.', ...NAMED, rings: 4, stats: { matches: 12, moments: 18, milestones: 2 } },
-  { match: 20, label: '20 / A story you can keep', copy: 'The card becomes a record of showing up.', ...NAMED, rings: 7, stats: { matches: 20, moments: 31, milestones: 4 } },
+  { match: 1, label: '01 / A starting point', copy: 'One match shows where you play.', ...PENDING, rings: 1, stats: { matches: 1, moments: 2, milestones: 0 } },
+  { match: 5, label: '05 / A pattern appears', copy: 'The same zones keep lighting up.', ...PENDING, line: 'A pattern is starting to show.', rings: 3, stats: { matches: 5, moments: 7, milestones: 1 } },
+  { match: 12, label: '12 / Your game gets a name', copy: 'Enough matches to say how you play. Not a name you pick. One you earn.', ...NAMED, rings: 5, stats: { matches: 12, moments: 18, milestones: 2 } },
+  { match: 20, label: '20 / A story you can keep', copy: 'The card becomes a record of showing up.', ...NAMED, rings: CONTOUR_LEVELS.length, stats: { matches: 20, moments: 31, milestones: 4 } },
 ];
 
+// How many zones show at scroll progress p: one at the start, all of them near the end.
+export const ringsAt = (p) => 1 + (CONTOUR_LEVELS.length - 1) * clamp(p / 0.9);
+
 const LIME = '#cbfa73';
+const ZONE_FILL = 0.075;
 const two = (value) => String(Math.round(value)).padStart(2, '0');
 
 function line(ctx, fit, points) {
@@ -35,73 +40,135 @@ const arc = (cx, cy, r, from, to, steps = 36) =>
     return [cx + r * Math.cos(angle), cy + r * Math.sin(angle)];
   });
 
-// The card's picture, at any size: night pitch, contour rings, the real path.
-// `rings` can be fractional while a new ring fades in.
-export function drawArt(ctx, width, height, model, rings) {
-  const unit = width / 320;
-  const glow = ctx.createRadialGradient(width * 0.5, height * 0.45, 0, width * 0.5, height * 0.5, Math.max(width, height) * 0.75);
-  glow.addColorStop(0, '#142316');
-  glow.addColorStop(1, '#070c08');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, width, height);
+function canvasOf(width, height, scale) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  return [canvas, ctx];
+}
 
+// One mask per zone: lime wherever the player spent at least that share of their time.
+function zoneMasks(field, levels) {
+  return levels.map((level) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = field.nx;
+    canvas.height = field.ny;
+    const ctx = canvas.getContext('2d');
+    const image = ctx.createImageData(field.nx, field.ny);
+    field.values.forEach((value, index) => {
+      if (value < level) return;
+      image.data.set([203, 250, 115, 255], index * 4);
+    });
+    ctx.putImageData(image, 0, 0);
+    return canvas;
+  });
+}
+
+// The card's picture, drawn once per size so scrolling only stacks finished images:
+// the night pitch, one layer per zone (a faint fill and its edge), and the busiest spot.
+export function artLayers(model, width, height, scale = 1) {
+  const unit = width / 320;
   const pad = Math.max(12, width * 0.07);
   const fit = fitPitch(model.bounds, { x: pad, y: pad, w: width - pad * 2, h: height - pad * 2 });
   const { x0, x1, y0, y1 } = model.bounds;
   const midX = (x0 + x1) / 2;
   const midY = (y0 + y1) / 2;
-  ctx.lineWidth = unit;
-  ctx.strokeStyle = 'rgba(238, 238, 229, .16)';
-  line(ctx, fit, [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]);
-  ctx.stroke();
-  line(ctx, fit, [[midX, y0], [midX, y1]]);
-  ctx.stroke();
-  line(ctx, fit, arc(midX, midY, 3, 0, Math.PI * 2, 64));
-  ctx.stroke();
-  line(ctx, fit, arc(x0, midY, 4.5, -Math.PI / 2, Math.PI / 2));
-  ctx.stroke();
-  line(ctx, fit, arc(x1, midY, 4.5, Math.PI / 2, Math.PI * 1.5));
-  ctx.stroke();
+  const clipToPitch = (ctx) => {
+    const [ax, ay] = fit.at(x0, y0);
+    const [bx, by] = fit.at(x1, y1);
+    ctx.beginPath();
+    ctx.rect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax), Math.abs(by - ay));
+    ctx.clip();
+  };
 
-  // contour rings, inside the pitch; the newest one fades in
-  ctx.save();
-  const [cx0, cy0] = fit.at(x0, y0);
-  const [cx1, cy1] = fit.at(x1, y1);
-  ctx.beginPath();
-  ctx.rect(Math.min(cx0, cx1), Math.min(cy0, cy1), Math.abs(cx1 - cx0), Math.abs(cy1 - cy0));
-  ctx.clip();
-  for (let level = 0; level < Math.ceil(rings); level += 1) {
-    const fade = Math.min(1, rings - level);
-    ctx.strokeStyle = `rgba(203, 250, 115, ${((0.22 + 0.09 * level) * fade).toFixed(3)})`;
+  const [base, b] = canvasOf(width, height, scale);
+  const glow = b.createRadialGradient(width * 0.5, height * 0.45, 0, width * 0.5, height * 0.5, Math.max(width, height) * 0.75);
+  glow.addColorStop(0, '#142316');
+  glow.addColorStop(1, '#070c08');
+  b.fillStyle = glow;
+  b.fillRect(0, 0, width, height);
+  b.lineWidth = unit;
+  b.strokeStyle = 'rgba(238, 238, 229, .16)';
+  for (const points of [
+    [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]],
+    [[midX, y0], [midX, y1]],
+    arc(midX, midY, 3, 0, Math.PI * 2, 64),
+    arc(x0, midY, 4.5, -Math.PI / 2, Math.PI / 2),
+    arc(x1, midY, 4.5, Math.PI / 2, Math.PI * 1.5),
+  ]) {
+    line(b, fit, points);
+    b.stroke();
+  }
+
+  // metres to card pixels as a canvas transform (fitPitch is a scale and a shift, or a quarter turn)
+  const [ox, oy] = fit.at(0, 0);
+  const [ax, ay] = fit.at(1, 0);
+  const [cx, cy] = fit.at(0, 1);
+  const zones = model.contours.map((segments, level) => {
+    const [layer, ctx] = canvasOf(width, height, scale);
+    ctx.save();
+    clipToPitch(ctx);
+    ctx.save();
+    ctx.transform(ax - ox, ay - oy, cx - ox, cy - oy, ox, oy);
+    ctx.globalAlpha = ZONE_FILL;
+    // upsampled pixel (gx, gy) is centred on ((gx/2 + .5) cell, (gy/2 + .5) cell) metres
+    ctx.drawImage(model.masks[level], model.cell / 4, model.cell / 4, (model.field.nx * model.cell) / 2, (model.field.ny * model.cell) / 2);
+    ctx.restore();
+    ctx.strokeStyle = `rgba(203, 250, 115, ${(0.3 + 0.09 * level).toFixed(3)})`;
     ctx.lineWidth = (0.8 + 0.14 * level) * unit;
     ctx.beginPath();
-    for (const [[ax, ay], [bx, by]] of model.contours[level]) {
-      const [sx, sy] = fit.at(ax, ay);
-      const [ex, ey] = fit.at(bx, by);
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(ex, ey);
+    for (const [[sx, sy], [ex, ey]] of segments) {
+      const [px, py] = fit.at(sx, sy);
+      const [qx, qy] = fit.at(ex, ey);
+      ctx.moveTo(px, py);
+      ctx.lineTo(qx, qy);
     }
     ctx.stroke();
-  }
-  ctx.restore();
+    ctx.restore();
+    return layer;
+  });
 
-  // the path from the replay, brightest of all
-  ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.shadowColor = 'rgba(203, 250, 115, .8)';
-  ctx.shadowBlur = 7 * unit;
-  ctx.strokeStyle = LIME;
-  ctx.lineWidth = 1.7 * unit;
-  line(ctx, fit, model.trail.map(({ x, y }) => [x, y]));
-  ctx.stroke();
-  ctx.restore();
-  const end = model.trail.at(-1);
-  const [ex, ey] = fit.at(end.x, end.y);
-  ctx.fillStyle = LIME;
-  ctx.beginPath();
-  ctx.arc(ex, ey, 2.6 * unit, 0, Math.PI * 2);
-  ctx.fill();
+  // where they spent most time, marked once the map is complete
+  const [peak, k] = canvasOf(width, height, scale);
+  const [px, py] = fit.at(model.peak[0], model.peak[1]);
+  k.fillStyle = LIME;
+  k.beginPath();
+  k.arc(px, py, 2.8 * unit, 0, Math.PI * 2);
+  k.fill();
+  k.strokeStyle = 'rgba(203, 250, 115, .85)';
+  k.lineWidth = unit;
+  k.beginPath();
+  k.arc(px, py, 8 * unit, 0, Math.PI * 2);
+  k.stroke();
+  k.font = `500 ${Math.max(8, 8.5 * unit).toFixed(1)}px "DM Mono", monospace`;
+  const label = 'MOST TIME HERE';
+  const room = k.measureText(label).width + 14 * unit;
+  const right = px + room < width - pad;
+  k.textAlign = right ? 'left' : 'right';
+  k.fillStyle = 'rgba(238, 238, 229, .92)';
+  k.fillText(label, right ? px + 13 * unit : px - 13 * unit, py + 3 * unit);
+  return { base, zones, peak };
+}
+
+// Stack the layers: every zone up to `rings` (the newest fading in), then the busiest
+// spot as the last one arrives.
+export function drawArt(ctx, width, height, layers, rings) {
+  ctx.clearRect(0, 0, width, height);
+  ctx.drawImage(layers.base, 0, 0, width, height);
+  layers.zones.forEach((zone, level) => {
+    const alpha = clamp(rings - level);
+    if (!alpha) return;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(zone, 0, 0, width, height);
+  });
+  const marked = clamp(rings - (layers.zones.length - 1));
+  if (marked) {
+    ctx.globalAlpha = marked;
+    ctx.drawImage(layers.peak, 0, 0, width, height);
+  }
+  ctx.globalAlpha = 1;
 }
 
 // Animate values with rAF, or set them at once without motion. A new animation on
@@ -226,21 +293,21 @@ async function cardImage(model, stageIndex, disclosure) {
   const picture = document.createElement('canvas');
   picture.width = art.w;
   picture.height = art.h;
-  drawArt(picture.getContext('2d'), art.w, art.h, model, stage.rings);
+  drawArt(picture.getContext('2d'), art.w, art.h, artLayers(model, art.w, art.h), stage.rings);
   ctx.save();
   roundRect(ctx, art.x, art.y, art.w, art.h, 18);
   ctx.clip();
   ctx.drawImage(picture, art.x, art.y);
   ctx.restore();
   ctx.save();
-  ctx.font = '600 230px "Space Grotesk", sans-serif';
+  ctx.font = '600 260px "Space Grotesk", sans-serif';
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = 'rgba(203, 250, 115, .72)';
-  ctx.strokeText('07', art.x + 22, art.y + 200);
+  ctx.strokeText('7', art.x + 26, art.y + 220);
   ctx.restore();
   ctx.font = '500 15px "DM Mono", monospace';
   ctx.fillStyle = 'rgba(238, 238, 229, .78)';
-  ctx.fillText('REAL MOVEMENT · PILOT MATCH', art.x + 24, art.y + art.h - 24);
+  ctx.fillText('REAL ZONES · PILOT MATCH', art.x + 24, art.y + art.h - 24);
   if (stage.match === 20) {
     ctx.save();
     ctx.translate(art.x + art.w - 78, art.y + 78);
@@ -324,41 +391,59 @@ export function mountCard(section) {
   const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const tween = tweens(motion);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const ctx = canvas.getContext('2d');
   let model = null;
   let active = -1;
-  let rings = 0;
+  let rings = 1;
+  let size = { width: 0, height: 0 };
+  let layers = null;
 
-  const render = () => {
-    const rect = canvas.getBoundingClientRect();
-    if (!model || !rect.width || !rect.height) return;
-    canvas.width = Math.round(rect.width * dpr);
-    canvas.height = Math.round(rect.height * dpr);
-    const ctx = canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawArt(ctx, rect.width, rect.height, model, rings);
+  const draw = () => {
+    if (layers) drawArt(ctx, size.width, size.height, layers, rings);
   };
-  new ResizeObserver(render).observe(canvas);
+  // layers are drawn once per size; scrolling only stacks them
+  const rebuild = () => {
+    if (!model || !size.width || !size.height) return;
+    canvas.width = Math.round(size.width * dpr);
+    canvas.height = Math.round(size.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    layers = artLayers(model, size.width, size.height, dpr);
+    draw();
+  };
+  new ResizeObserver(([entry]) => {
+    size = { width: entry.contentRect.width, height: entry.contentRect.height };
+    rebuild();
+  }).observe(canvas);
   initTilt(card);
 
   const scene = {
     el: section,
     setData(portrait, tracking) {
       const player = portrait.players.find(({ gid }) => gid === FOLLOW.gid);
-      const track = tracksFrom(tracking).get(FOLLOW.gid);
-      if (!player || !track) return;
+      if (!player) return;
       const { nx, ny, cell_m: cell } = portrait.meta.grid;
+      const bytes = Uint8Array.from(atob(player.heat_b64), (character) => character.charCodeAt(0));
+      const field = heatField(bytes, nx, ny);
       model = {
         bounds: playBounds(tracking, 1.2),
-        contours: heatContours(Uint8Array.from(atob(player.heat_b64), (character) => character.charCodeAt(0)), nx, ny, cell),
-        trail: chaikin(track.points.filter(({ kf }) => kf >= FOLLOW.from && kf <= FOLLOW.to), 2),
+        cell,
+        field,
+        contours: heatContours(bytes, nx, ny, cell, CONTOUR_LEVELS, field),
+        masks: zoneMasks(field, CONTOUR_LEVELS),
+        peak: heatPeak(bytes, nx, cell),
       };
-      rings = CARD_STAGES[Math.max(active, 0)].rings;
-      render();
+      rebuild();
     },
     update(p) {
-      const next = stageAt(p, CARD_STAGES.length);
-      if (next === active) return;
-      active = next;
+      // the zones fill in with the scroll itself
+      const next = ringsAt(p);
+      if (next !== rings) {
+        rings = next;
+        draw();
+      }
+      const stageNow = stageAt(p, CARD_STAGES.length);
+      if (stageNow === active) return;
+      active = stageNow;
       const stage = CARD_STAGES[active];
       card.dataset.stage = String(active);
       matchOut.forEach((output) => {
@@ -374,10 +459,6 @@ export function mountCard(section) {
         tween(key, Number(element.textContent) || 0, stage.stats[key], 500, (value) => {
           element.textContent = two(value);
         });
-      });
-      tween('rings', rings, stage.rings, 700, (value) => {
-        rings = value;
-        render();
       });
     },
   };

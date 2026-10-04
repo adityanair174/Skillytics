@@ -2224,10 +2224,10 @@ dialog .fineprint {
 .pc__art canvas { display: block; width: 100%; height: 100%; }
 .pc__number {
   position: absolute;
-  top: -14px;
-  left: 12px;
+  top: -18px;
+  left: 14px;
   color: transparent;
-  font: 600 clamp(56px, 30cqi, 112px)/1 var(--display);
+  font: 600 clamp(66px, 36cqi, 132px)/1 var(--display);
   letter-spacing: -.06em;
   -webkit-text-stroke: 1.4px rgba(203, 250, 115, .72);
   pointer-events: none;
@@ -2289,13 +2289,6 @@ dialog .fineprint {
   mix-blend-mode: screen;
   opacity: var(--sheen);
   transition: opacity .5s;
-}
-@media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
-  .pc[data-stage="3"] .pc__sheen { animation: pc-sheen 5s ease-in-out infinite alternate; }
-}
-@keyframes pc-sheen {
-  from { background-position: 0% 0%; }
-  to { background-position: 100% 100%; }
 }
 .pc-caption { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-top: 22px; color: #5d6958; font: 12px/1.45 var(--mono); }
 .pc-caption .text-link { flex: none; gap: 10px; font-family: var(--body); }
@@ -2379,4 +2372,43 @@ dialog .fineprint {
   .scene__sticky { position: relative; min-height: 100svh; }
   .every-week__copy p:not(:last-child),
   .match-beat { display: none; }
+}
+
+/* Drawn arrows: a text ↗ or ↘ shows as a blue emoji on iPhones. */
+.arrow {
+  display: inline-block;
+  flex: none;
+  width: .85em;
+  height: .85em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -.06em;
+}
+
+/* The invitation leads with its line, big and plain. */
+.invitation-lead {
+  max-width: 21ch;
+  margin: 26px 0 30px;
+  color: var(--ink);
+  font: 600 clamp(28px, 3.6vw, 50px)/1.06 var(--display);
+  letter-spacing: -.045em;
+}
+@media (max-width: 680px) {
+  .invitation-lead { margin: 18px 0 24px; font-size: 8vw; }
+}
+
+/* Touch screens: keep scrolling smooth. Blurs, blends and frosted glass over moving
+   canvases are costly on phones, so they go, and the card's glint stays still. */
+@media (pointer: coarse) {
+  .site-header.is-scrolled { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(8, 11, 9, .96); }
+  .hero-story__thought { filter: none !important; }
+  .hero-story__lights,
+  .hero-story__haze { mix-blend-mode: normal; }
+  .hero-story__scanline { display: none; }
+  .ghost-pitch { filter: none; }
+  .pc__sheen { background-position: 40% 40%; }
+  .scenes-live .scene__sticky { contain: layout paint; }
 }

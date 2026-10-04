@@ -88,3 +88,18 @@ test('the FAQ says what is true today, as the privacy page does', () => {
 test('a line break that phones hide never glues two words together', () => {
   assert.doesNotMatch(read('../index.html'), /[^\s>]<br \/>[A-Za-z]/);
 });
+
+test('the card shows the zones the player plays in, not their track, under a single 7', async () => {
+  const card = read('../src/modules/card.js');
+  assert.doesNotMatch(card, /trail|chaikin/);
+  assert.match(read('../index.html'), /<span class="pc__number" aria-hidden="true">7<\/span>/);
+  const { ringsAt } = await import('../src/modules/card.js');
+  const { CONTOUR_LEVELS } = await import('../src/modules/contours.js');
+  assert.equal(ringsAt(0), 1);
+  assert.equal(ringsAt(1), CONTOUR_LEVELS.length);
+  let previous = 0;
+  for (let p = 0; p <= 1; p += 0.05) {
+    assert.ok(ringsAt(p) >= previous, 'the zones only ever fill in as you scroll down');
+    previous = ringsAt(p);
+  }
+});

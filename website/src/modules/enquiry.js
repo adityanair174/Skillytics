@@ -16,6 +16,18 @@ function copyButton(label, text, confirmation, status) {
   return button;
 }
 
+// The same drawn arrow as the page's buttons (a text arrow shows as an emoji on iPhones).
+function arrow() {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'arrow');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M3.5 12.5l9-9M5 3.5h7.5V11');
+  svg.append(path);
+  return svg;
+}
+
 export function initEnquiry() {
   const dialog = document.querySelector('#access-dialog');
   const form = document.querySelector('[data-access-form]');
@@ -61,7 +73,7 @@ export function initEnquiry() {
     message.textContent = 'Open the email draft below, then send it to register your interest.';
     const email = document.createElement('a');
     email.className = 'button';
-    email.textContent = 'Open email draft ↗';
+    email.append('Open email draft ', arrow());
     email.href = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     const fallback = document.createElement('div');
     fallback.className = 'copy-fallback';

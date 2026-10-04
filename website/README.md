@@ -16,8 +16,9 @@ real pilot match is replayed from above as you scroll (47 seconds of tracking fr
 `public/data/territory_hero.json`, players as dots, no ball because its track is too
 noisy), until one player's path is all that's left. "The next game" plays three small
 pitches: see one thing, try it once, see it show up. "Your card" fills in from Match 01
-to 20, drawn from that same player's real heat (`public/data/player_portrait.json`) as
-contour rings, and only earns its name at Match 12. Then the early-pilot invitation,
+to 20: the zones where that same player spent their time (`public/data/player_portrait.json`)
+fill in ring by ring as you scroll, until their busiest spot is marked. It shows zones,
+not their track, and only earns its name at Match 12. Then the early-pilot invitation,
 the FAQ and the closing line.
 
 Product truth stays visible: the replay and the card's movement are real and say so;
@@ -78,6 +79,8 @@ The other modules in `src/modules/` are earlier experiments and are not imported
 - The mobile navigation exposes its expanded state, closes with `Escape`, and returns focus to the menu button.
 - The Match buttons on the card and "Play it again" are real buttons; the Match buttons scroll to their stage.
 - Without motion (`prefers-reduced-motion`), the pinned scenes sit still and show their last frame.
+- Arrows are drawn (inline SVG), never the ↗ / ↘ characters, which iPhones show as emoji.
+- On touch screens the page drops what makes phone scrolling stutter: the frosted header, blurred hero text, blend layers over the hero, and canvas blur glows. The hero background draws at 1x, at most 30 times a second, and holds still while you scroll. Scroll frames never read the layout.
 - The FAQ uses native disclosures, and a skip link jumps past the hero.
 
 Website directions:

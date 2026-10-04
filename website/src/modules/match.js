@@ -21,7 +21,8 @@ export function mountMatch(section) {
   const ctx = canvas.getContext('2d');
   const beats = section.querySelectorAll('[data-beat]');
   const clockOut = section.querySelector('[data-match-clock]');
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  // phones redraw this on every scroll frame: a little less resolution keeps it smooth
+  const dpr = Math.min(window.devicePixelRatio || 1, window.matchMedia('(pointer: coarse)').matches ? 1.5 : 2);
   let model = null;
   let width = 0;
   let height = 0;
@@ -115,17 +116,18 @@ export function mountMatch(section) {
     ctx.stroke();
   }
 
+  // Glows are a faint halo drawn underneath: canvas shadow blur is slow on phones.
   function dot(x, y, radius, colour, alpha, glow = 0) {
-    ctx.save();
     if (glow) {
-      ctx.shadowColor = rgba(colour, 0.9 * alpha);
-      ctx.shadowBlur = glow;
+      ctx.fillStyle = rgba(colour, 0.2 * alpha * glow);
+      ctx.beginPath();
+      ctx.arc(x, y, radius * 2.6, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.fillStyle = rgba(colour, alpha);
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
 
   function drawCrowd(fit, frame, radius) {
@@ -157,15 +159,18 @@ export function mountMatch(section) {
     const walked = pathUntil(model.path, frame.kf);
     if (!walked.length) return;
     if (frame.trail > 0) {
-      const shown = walked.slice(0, Math.max(2, Math.round(walked.length * frame.trail)));
+      const shown = walked.slice(0, Math.max(2, Math.round(walked.length * frame.trail))).map((point) => [point.x, point.y]);
       ctx.save();
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
-      ctx.shadowColor = rgba(LIME, 0.75);
-      ctx.shadowBlur = 6 + 12 * frame.glow;
+      // the glow: a wide, faint line underneath
+      ctx.strokeStyle = rgba(LIME, 0.14 + 0.12 * frame.glow);
+      ctx.lineWidth = lerp(7, 11, frame.glow);
+      line(shown, fit);
+      ctx.stroke();
       ctx.strokeStyle = rgba(LIME, 0.92);
       ctx.lineWidth = lerp(2, 2.8, frame.glow);
-      line(shown.map((point) => [point.x, point.y]), fit);
+      line(shown, fit);
       ctx.stroke();
       ctx.restore();
     }
@@ -179,7 +184,7 @@ export function mountMatch(section) {
       ctx.stroke();
     }
     const colour = mixColour(PAPER, LIME, frame.focus);
-    dot(x, y, lerp(radius, radius * 1.5, frame.focus), colour, frame.you, 14 * frame.focus);
+    dot(x, y, lerp(radius, radius * 1.5, frame.focus), colour, frame.you, frame.focus);
     // once the match is over, a small mark where the path ends
     if (frame.glow > 0) dot(x, y, 3, LIME, frame.glow);
   }
