@@ -73,7 +73,9 @@ name was taken, in which case use the one it gives you everywhere below. Then
 
 1. Open **Zero Trust**, pick a team name (for example `skillytics`, giving
    `https://skillytics.cloudflareaccess.com`), choose the Free plan (up to 50 users).
-2. **Settings → Authentication**: *One-time PIN* should be listed (it's on by default).
+2. **Settings → Authentication → Login methods**: add *One-time PIN* if it isn't
+   listed, and select it on the application below. The sign-in page should offer the
+   email code: if it only says "Cloudflare", players would need a Cloudflare account.
 3. **Access → Applications → Add an application → Self-hosted**:
    - Name: *Skillytics app*; session duration: 1 month.
    - Public hostnames: `app.skillytics.pro`, `skillytics-app.pages.dev` and
