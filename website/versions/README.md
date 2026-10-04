@@ -12,6 +12,7 @@ Run the dev server from `website/`, then open:
 - `/versions/v1-matchbook/` — preserved snapshot of the Matchbook direction ("Your last game is a clue")
 - `/versions/v2-field-report/` — the physical-to-digital Field Report direction
 - `/versions/v3-floodlight/` — the FLOODLIGHT story-first direction ("See the player you're becoming"), including its full creative spec in `FLOODLIGHT.md` and 3 passing tests
+- `/versions/v7-your-game-stays/` — the real-pilot story direction ("Your game shouldn't disappear"), with a 47-second player replay and a profile that builds across matches
 
 ## Archive
 
