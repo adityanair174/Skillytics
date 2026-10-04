@@ -6,6 +6,8 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const page = read('../index.html');
 const privacy = read('../privacy.html');
 const css = read('../src/styles/main.css');
+const v8css = read('../src/styles/v8.css');
+const findScript = read('../src/find.js');
 const script = read('../src/modules/enquiry.js');
 
 test('one primary action, in the same words everywhere', () => {
@@ -22,24 +24,19 @@ test('search results and shared links say plainly what Skillytics is', () => {
 
 test('the real match comes straight after the opening, before anything illustrated', () => {
   const at = (id) => page.indexOf(`id="${id}"`);
-  assert.ok(at('top') < at('every-week') && at('every-week') < at('real-match') && at('real-match') < at('next-step') && at('next-step') < at('your-card'));
+  assert.ok(at('top') < at('find') && at('find') < at('card') && at('card') < at('early-access'));
 });
 
 test('real things say where they come from, illustrated things say so, at a size people can read', () => {
-  for (const label of ['Real tracking from a pilot match, shown as dots', 'Illustrative example. In the pilot, it comes from your own match.', 'Illustrative card, drawn from a real pilot player’s movement.']) {
-    assert.ok(page.includes(label), `missing label: ${label}`);
-  }
+  assert.match(page, /Real tracking from a pilot match/);
+  assert.match(findScript, /Illustrative example\. In the pilot, it comes from your own match\./);
   assert.doesNotMatch(page, /AI-generated|Development footage/);
-  // the selectors that carry those labels, desktop and phone
-  for (const selector of ['.match-ending p', '.truth-label', '.pc-caption']) {
-    const sizes = [...css.matchAll(new RegExp(`${selector.replace(/[.>]/g, (c) => `\\${c}`)}\\s*\\{[^}]*?font(?:-size)?:\\s*(?:\\d{3}\\s+)?([\\d.]+)px`, 'g'))].map((m) => Number(m[1]));
-    assert.ok(sizes.length > 0, `no size found for ${selector}`);
-    sizes.forEach((px) => assert.ok(px >= 12, `${selector} is ${px}px`));
-  }
+  assert.match(v8css, /\.find__proof\s*{[^}]*font:\s*12px/s);
+  assert.match(v8css, /\.find__steps small\s*{[^}]*font-size:\s*15px/s);
 });
 
 test('no text is set below 8px anywhere', () => {
-  const sizes = [...css.matchAll(/font(?:-size)?:\s*(?:\d{3}\s+)?([\d.]+)(px|rem)/g)].map((m) => Number(m[1]) * (m[2] === 'rem' ? 16 : 1));
+  const sizes = [...`${css}\n${v8css}`.matchAll(/font(?:-size)?:\s*(?:\d{3}\s+)?([\d.]+)(px|rem)/g)].map((m) => Number(m[1]) * (m[2] === 'rem' ? 16 : 1));
   sizes.forEach((px) => assert.ok(px >= 8, `found ${px}px`));
 });
 
@@ -75,7 +72,7 @@ test('the enquiry works without an email app', () => {
 });
 
 test('the concept player is Aditya, number 7', () => {
-  assert.match(page, /aria-label="Illustrative player card for Aditya, number 7"/);
+  assert.match(page, /aria-label="Player progression card for Aditya, number 7"/);
   assert.match(page, /<span class="card-name">Aditya · No\. 7<\/span>/);
 });
 

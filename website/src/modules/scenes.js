@@ -2,7 +2,7 @@
 // viewport; its progress (0..1) drives what's on screen. Without motion the
 // sections sit in place, finished (see `.scenes-live` in main.css).
 
-import { beatStrength, sceneProgress } from './timeline.js';
+import { beatStrength, sceneProgress, viewProgress } from './timeline.js';
 
 // Fade [data-beat] elements in and out by progress: data-in, data-out, data-fade.
 export function applyBeats(elements, p) {
@@ -19,7 +19,7 @@ export function applyBeats(elements, p) {
 // scroll); a scene that sits still is simply set.
 export function goToStage(scene, stage, count) {
   const p = (stage + 0.5) / count;
-  if (!document.documentElement.classList.contains('scenes-live')) {
+  if (scene.mode === 'view' || !document.documentElement.classList.contains('scenes-live')) {
     scene.update(p);
     return;
   }
@@ -27,7 +27,9 @@ export function goToStage(scene, stage, count) {
   window.scrollTo({ top: top + (scene.el.offsetHeight - window.innerHeight) * p, behavior: 'smooth' });
 }
 
-// scenes: [{ el, update(p) }]. Only scenes on or near the screen are updated.
+// scenes: [{ el, update(p), mode? }]. Only scenes on or near the screen are updated. A
+// pinned scene's progress runs while it holds the screen; mode 'view' is for a section
+// that scrolls normally, and runs while it passes through the screen.
 // Where each scene sits is measured once (and again when the page changes size), so a
 // scroll frame reads nothing from the layout: on phones that keeps scrolling smooth.
 export function watchScenes(scenes) {
@@ -47,7 +49,7 @@ export function watchScenes(scenes) {
       const { top, height } = geometry[index];
       const fromTop = top - scrolled;
       if (fromTop + height < -viewport || fromTop > viewport * 2) return;
-      scene.update(sceneProgress(fromTop, height, viewport));
+      scene.update(scene.mode === 'view' ? viewProgress(fromTop, height, viewport) : sceneProgress(fromTop, height, viewport));
     });
   };
   const request = () => {
