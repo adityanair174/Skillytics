@@ -2412,3 +2412,9 @@ dialog .fineprint {
   .pc__sheen { background-position: 40% 40%; }
   .scenes-live .scene__sticky { contain: layout paint; }
 }
+
+/* The join button stands alone, with room above it. */
+.early-access .invitation-bottom { margin-top: clamp(56px, 7vw, 88px); }
+@media (max-width: 680px) {
+  .early-access .invitation-bottom { margin-top: 48px; }
+}

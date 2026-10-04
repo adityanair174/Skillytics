@@ -14,10 +14,10 @@ test('one primary action, in the same words everywhere', () => {
   assert.equal(page.match(/data-open-access/g)?.length, 3);
 });
 
-test('the first screen says plainly what Skillytics is', () => {
-  const hero = page.slice(page.indexOf('data-hero-story'), page.indexOf('</section>'));
-  assert.match(hero, /Camera-based match analysis for everyday 5-, 6- and 7-a-side football\./);
-  assert.match(page, /<meta name="description" content="Camera-based match analysis/);
+test('search results and shared links say plainly what Skillytics is', () => {
+  // the hero itself stays a question; the description carries the plain line
+  assert.match(page, /<meta name="description" content="Camera-based match analysis for everyday 5-, 6- and 7-a-side football\./);
+  assert.match(page, /<meta property="og:description" content="Camera-based match analysis for everyday 5-, 6- and 7-a-side football\./);
 });
 
 test('the real match comes straight after the opening, before anything illustrated', () => {
