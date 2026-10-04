@@ -131,3 +131,17 @@ The homepage was also visually verified in Chrome.
   page opens straight on an email box with the Skillytics logo, header, footer and ink
   background, and no "Cloudflare" provider. `app.skillytics.pro`, its data and
   `skillytics-app.pages.dev` still redirect to the sign-in.
+
+## Update: V7 becomes the homepage, 4 October night
+
+- Deployed V7 "Your game stays" from `feature/website-v7` (commit 7a665b8):
+  deployment `82ed45cb`. V6 is kept on the shelf as
+  `website/versions/v6-your-next-chapter/`.
+- Live checks: `/`, `/privacy`, `/data/territory_hero.json`,
+  `/data/player_portrait.json`, `/og-image.png` and `/brand/skillytics-mark.png` return
+  200; `www` returns 301; `/login` returns 302 to the app. The page title is "Skillytics
+  — How good can you still become?" and there is no noindex. In the browser the replay
+  and the player card draw, with no console errors.
+- To roll back: in Workers & Pages → skillytics-site → Deployments, roll back to the
+  previous production deployment (`022ae07d`, V6 with the polish pass), or redeploy from
+  `feature/website-polish`.
