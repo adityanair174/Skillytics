@@ -222,3 +222,26 @@ The homepage was also visually verified in Chrome.
   confirmed the revised hero, all six match headlines, the shorter gap and no
   console errors.
 - Rollback target: `bc90ccde` (particle football entrance before this copy pass).
+
+## Update: approved five-part hero and match copy, 6 October
+
+- Pushed `2d725db` on `feature/website-v8`, then ran `npm run deploy` from
+  `website/`. Cloudflare Pages production deployment:
+  `https://a98a4f4e.skillytics-site.pages.dev` (project `skillytics-site`, production
+  branch `main`). Verified the requested copy on `https://skillytics.pro/` and the
+  live bundle `/assets/index-CWkBRs12.js`, matching the production build.
+- Published the five hero lines reviewed locally, including “So, stop wondering
+  about who you could've been” and “Find out how good you can become.” The hero
+  readout now has five steps, and the final thought stays accessible with reduced
+  motion.
+- Published the six supplied match-step headlines and descriptions. Removed both
+  bottom captions and their runtime updates/styles. The example-player button is
+  retained, and the FAQ still explains the real data and illustrative sequence.
+- Validation: all 63 website tests passed; `node --check website/src/find.js`,
+  `node --check website/src/modules/story.js`, `npm run build:site` (through the
+  deploy script) and `git diff --check` passed. Desktop and phone layouts and the
+  example control were checked locally before approval. Live-domain inspection
+  confirmed all five hero lines, all six steps, zero caption elements and no
+  console errors.
+- Rollback target: `2878ec6f` (previous hero and match copy). The consumer app was
+  not deployed.
