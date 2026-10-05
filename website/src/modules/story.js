@@ -7,6 +7,7 @@ function initHeroThoughts() {
 
   const stepReadout = hero.querySelector('[data-story-readout]');
   const totalSteps = thoughts.length;
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const previousHidden = new WeakMap();
   let travel = 1;
   let previousStep = -1;
@@ -14,7 +15,7 @@ function initHeroThoughts() {
 
   const render = () => {
     frame = null;
-    const progress = clamp(-hero.getBoundingClientRect().top / travel);
+    const progress = reduced ? 1 : clamp(-hero.getBoundingClientRect().top / travel);
 
     let activeIndex = 0;
     let strongest = 0;

@@ -11,14 +11,18 @@ Open /versions/ while the dev server is running to compare them.
 
 ## Design direction
 
-The four-beat floodlight hero connects past potential to the game still ahead:
-“You still wonder.” → “How good could you have been?” → “But you’re still playing.” →
-“How good can you still become?” One pinned scene (420svh, `src/find.js`) answers
+The hero uses five floodlight beats: “You still think about it.” →
+“How good could you have been?” → “But the game isn't over.” → “So, stop wondering
+about who you could've been” → “Find out how good you can become.” The
+second and final thoughts are emphasised; the longer fourth thought has smaller
+responsive type. The hero spans 250svh, and reduced-motion/no-script visitors see
+the final thought.
+One pinned match scene (420svh, `src/find.js`) follows with
 *Your next game could tell you* on a pitch drawn from a real pilot match
 (`public/data/territory_hero.json`, players as dots, no ball because its track is too
-noisy). The copy describes each animation: play at a partner turf, open the match,
-choose a player, follow their movement, try a run into space, then watch the pass,
-run and return ball. The match holds while visitors choose a dot or ask for an
+noisy). The match steps are Play, Your match, Find yourself, Your
+movement, One thing to try and Next game, using the supplied headlines and
+supporting copy. The match holds while visitors choose a dot or ask for an
 example; the selected player's path draws, smoothed and broken where tracking lost
 them. The run and passes are an illustrated example on the same pitch, labelled
 “Run into space” and “Ball back.”
@@ -29,9 +33,9 @@ pins (360svh) and scroll takes it through Beginner, Amateur, Rising and Advanced
 (`public/data/player_portrait.json`) filling in ring by ring. Then “The world may not
 know your name. Yet.”, the early-pilot invitation and the FAQ.
 
-Product truth stays visible: the match and the card's movement are real and say so;
-the pass-and-run scene says “Illustrated example: pass, move, receive.”, and the FAQ
-says the card's progression stages are illustrations. There is no
+The two bottom captions have been removed from the match scene. The FAQ
+still explains that the tracked movement is from a pilot match and that the
+pass-and-run example and card progression are illustrations. There is no
 match footage (the pilot footage includes under-18s), no AI-generated imagery, no
 cities, no notifications and no "we recognised you": the visitor picks themselves. The
 FAQ says what is true today (invite-only pilot, consent first, removal on request) and

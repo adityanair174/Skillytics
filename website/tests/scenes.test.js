@@ -36,7 +36,7 @@ test('on phones, the story stays vertical and its labels remain readable', () =>
   const css = read('../src/styles/v8.css');
   const phone = css.slice(css.indexOf('@media (max-width: 680px) {'));
   assert.match(phone, /\.find__steps small\s*{\s*font-size:\s*14px/);
-  assert.match(phone, /\.find__proof\s*{[^}]*text-align:\s*left/s);
+  assert.doesNotMatch(css, /find__proof/);
   assert.match(css, /\.find__pick\s*{[^}]*pointer-events:\s*auto/s);
   const sizes = [...css.matchAll(/font(?:-size)?:\s*(?:\d{3}\s+)?([\d.]+)px/g)].map((match) => Number(match[1]));
   sizes.forEach((px) => assert.ok(px >= 8, `found ${px}px`));

@@ -1,8 +1,8 @@
 // The match story: one pitch that changes as you scroll.
-// 01 Play: a real pilot match, players as dots. 02 Open Skillytics: the match is ready.
-// 03 Choose a player: the match holds and you pick a dot (or follow an example).
+// 01 Play: a real pilot match, players as dots. 02 Your match: the match is ready.
+// 03 Find yourself: the match holds and you pick a dot (or follow an example).
 // 04 Your movement: everyone else steps back and the selected player's path draws.
-// 05 One thing to try and 06 Watch it happen: an illustrated run, pass and return
+// 05 One thing to try and 06 Next game: an illustrated run, pass and return
 // ball drawn on the same pitch, carrying on from where the real path ended.
 
 import { applyBeats } from './modules/scenes.js';
@@ -24,7 +24,6 @@ export function mountFind(section) {
   const ctx = canvas.getContext('2d');
   const beats = section.querySelectorAll('[data-beat]');
   const clockOut = section.querySelector('[data-find-clock]');
-  const proof = section.querySelector('[data-find-proof]');
   const status = section.querySelector('[data-find-status]');
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   // phones redraw this on every scroll frame: a little less resolution keeps it smooth
@@ -37,7 +36,6 @@ export function mountFind(section) {
   let pickedByYou = false;
   let hovered = null;
   let dots = [];
-  let illustrated = null;
   const pieces = new Map();
   const lessons = new Map();
 
@@ -280,10 +278,6 @@ export function mountFind(section) {
     }
     else if (chosen === null && progress >= AUTO_PICK_AT) chosen = SUGGESTED;
     applyBeats(beats, progress);
-    if (illustrated !== f.illustrated) {
-      illustrated = f.illustrated;
-      proof.textContent = illustrated ? 'Illustrated example: pass, move, receive.' : 'Real tracking from a pilot match';
-    }
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size.width, size.height);

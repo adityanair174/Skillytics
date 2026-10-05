@@ -1,5 +1,49 @@
 /* V8, "Find yourself in the game". Built on the live page's styles (src/styles/main.css). */
 
+/* The five-beat hero keeps the longer fourth thought readable on every screen. */
+.hero-story--five-beats { min-height: 250svh; }
+.hero-story--five-beats .hero-story__thought strong {
+  color: var(--lime);
+  font-weight: 600;
+}
+.hero-story--five-beats .hero-story__thought--four {
+  max-width: 22ch;
+  font-size: clamp(3rem, 7vw, 7rem);
+  letter-spacing: -.07em;
+  line-height: .98;
+}
+.hero-story--five-beats .hero-story__thought--five {
+  max-width: 15ch;
+  font-size: clamp(3.2rem, 9vw, 9.5rem);
+  line-height: .94;
+}
+@media (max-width: 680px) {
+  .hero-story--five-beats .hero-story__thought--four {
+    font-size: clamp(1.8rem, 8.8vw, 3rem);
+  }
+  .hero-story--five-beats .hero-story__thought--five { font-size: 11.5vw; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-story--five-beats { min-height: 100svh; }
+  .hero-story--five-beats .hero-story__thought--four { display: none !important; }
+  .hero-story--five-beats .hero-story__thought--five {
+    display: block !important;
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+  }
+}
+@media (scripting: none) {
+  .hero-story--five-beats { min-height: 100svh; }
+  .hero-story--five-beats .hero-story__thought--four { display: none; }
+  .hero-story--five-beats .hero-story__thought--five {
+    display: block;
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
 /* ---------- Find yourself in the game: one pitch, six steps ---------- */
 .find {
   background:
@@ -146,34 +190,24 @@
   font-size: 15px;
   line-height: 1.5;
 }
+.find__steps small strong { font-weight: 600; }
 .find__touch { display: none; }
 .find__pick {
   display: inline-block;
-  margin: -10px 0;
+  margin: 2px 0 -10px;
   padding: 10px 0;
   border: 0;
   background: none;
   color: var(--lime);
-  font: inherit;
+  font: 500 15px/1.5 var(--body);
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
   pointer-events: auto;
 }
-.find__proof {
-  position: absolute;
-  right: 0;
-  bottom: clamp(28px, 5vh, 56px);
-  max-width: 19rem;
-  color: #b6c0b2;
-  font: 12px/1.5 var(--mono);
-  text-align: right;
-}
-
 /* without motion the scene sits still: the words in order, the illustration finished */
 html:not(.scenes-live) .find__intro { position: static; padding: 150px 6vw 40px; }
-html:not(.scenes-live) .find__rec,
-html:not(.scenes-live) .find__proof { position: static; margin: 0 0 20px; text-align: left; }
+html:not(.scenes-live) .find__rec { position: static; margin: 0 0 20px; text-align: left; }
 html:not(.scenes-live) .find__ready-card,
 html:not(.scenes-live) .find__choose-cue { display: none; }
 html:not(.scenes-live) .find__steps { position: static; display: grid; gap: 26px; padding-bottom: 70px; }
@@ -454,13 +488,7 @@ html:not(.scenes-live) .card-v8 {
   }
   .find__steps p { font-size: clamp(32px, 3vw, 54px); }
   .find__steps li:nth-child(6) p { font-size: clamp(30px, 2.7vw, 48px); }
-  .find__proof {
-    right: auto;
-    left: var(--find-gutter);
-    width: calc(25% - var(--find-gutter));
-    text-align: left;
-    opacity: var(--pitch-reveal, 0);
-  }
+
 }
 
 @media (max-width: 680px) {
@@ -469,12 +497,10 @@ html:not(.scenes-live) .card-v8 {
   .find__rec { top: 118px; font-size: 11px; }
   .find__choose-cue { top: 118px; }
   .find__ready-card { top: 42%; }
-  .find__steps { bottom: 72px; }
+  .find__steps { bottom: 28px; }
   .scenes-live .find__steps li { max-width: 100%; }
   .find__steps p { font-size: 7.4vw; }
   .find__steps small { font-size: 14px; }
-  /* phones: the label sits under the words, not beside the filming tag */
-  .find__proof { right: auto; bottom: 18px; left: 0; max-width: 100%; text-align: left; }
   .card-v8__grid { grid-template-columns: 1fr; gap: 34px; }
   .card-v8 h2 { font-size: 12vw; }
   .card-tier-progress { margin-top: 16px; }

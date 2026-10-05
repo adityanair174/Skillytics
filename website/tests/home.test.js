@@ -63,10 +63,10 @@ test('the page: one pinned story after the hero, then the card, the world line a
   const at = (id) => page.indexOf(`id="${id}"`);
   assert.ok(at('top') < at('find') && at('find') < at('card') && at('card') < at('early-access'));
   assert.match(page, /Your next game <br \/><em>could tell you\.<\/em>/);
-  assert.match(page, /At a Skillytics partner turf, two cameras record the match\./);
+  assert.match(page, /Skillytics cameras capture the match\./);
   assert.match(page, /Your match is ready\./);
-  assert.match(page, /Pick your player\./);
-  assert.match(page, /Each dot is a player\./);
+  assert.match(page, /Pick Yourself\./);
+  assert.match(page, /Every dot is a player\./);
   assert.match(page, /Click a dot/);
   assert.match(page, /Tap a dot/);
   assert.match(page, /Show me an example/);
@@ -78,8 +78,8 @@ test('the page: one pinned story after the hero, then the card, the world line a
 });
 
 test('the page says what is real and what is illustrated, and makes no promises it can’t keep', () => {
-  assert.match(page, /Real tracking from a pilot match/);
-  assert.match(read('../src/find.js'), /Illustrated example: pass, move, receive\./);
+  assert.doesNotMatch(page, /data-find-proof|Real tracking from a pilot match/);
+  assert.doesNotMatch(read('../src/find.js'), /data-find-proof|Illustrated example: pass, move, receive/);
   assert.doesNotMatch(page, /Illustrative card, drawn from a real pilot player’s movement\./);
   assert.doesNotMatch(page, /Keep this card/);
   assert.doesNotMatch(page, /02 \/ Find yourself in the game|03 \/ Your card|04 \/ The first generation/);

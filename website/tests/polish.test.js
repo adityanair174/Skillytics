@@ -7,7 +7,6 @@ const page = read('../index.html');
 const privacy = read('../privacy.html');
 const css = read('../src/styles/main.css');
 const v8css = read('../src/styles/v8.css');
-const findScript = read('../src/find.js');
 const script = read('../src/modules/enquiry.js');
 
 test('one primary action, in the same words everywhere', () => {
@@ -27,11 +26,10 @@ test('the real match comes straight after the opening, before anything illustrat
   assert.ok(at('top') < at('find') && at('find') < at('card') && at('card') < at('early-access'));
 });
 
-test('real things say where they come from, illustrated things say so, at a size people can read', () => {
-  assert.match(page, /Real tracking from a pilot match/);
-  assert.match(findScript, /Illustrated example: pass, move, receive\./);
+test('the FAQ explains the real data and illustrated examples while the scene copy stays readable', () => {
+  assert.match(page, /The players moving on the pitch, the path you see and the zones on the card come from a real pilot match\./);
+  assert.match(page, /The pass-and-run example and the card’s progression stages show how it works; they’re illustrations\./);
   assert.doesNotMatch(page, /AI-generated|Development footage/);
-  assert.match(v8css, /\.find__proof\s*{[^}]*font:\s*12px/s);
   assert.match(v8css, /\.find__steps small\s*{[^}]*font-size:\s*15px/s);
 });
 
