@@ -14,9 +14,33 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./src/styles/football-intro.css" />
   <script type="module" src="./src/main.js"></script>
 </head>
 <body>
+  <dialog class="football-intro" data-football-intro aria-label="Welcome to Skillytics">
+    <canvas class="football-intro__canvas" aria-hidden="true"></canvas>
+    <div class="football-intro__identity"><div class="football-intro__wordmark" tabindex="-1" autofocus>skillytics<span>®</span></div><p class="football-intro__line">The game starts with you</p></div>
+    <button class="football-intro__skip" type="button" data-skip-football-intro>Skip intro</button>
+  </dialog>
+  <script>
+    // Open before the main bundle paints; always release the page if it cannot load.
+    (() => {
+      const intro = document.querySelector('[data-football-intro]');
+      if (location.hash || matchMedia('(prefers-reduced-motion: reduce)').matches || !intro.showModal) { intro.remove(); return; }
+      const close = () => { if (intro.open) intro.close(); };
+      const timeout = setTimeout(close, 4500);
+      intro.addEventListener('close', () => {
+        clearTimeout(timeout);
+        document.documentElement.removeAttribute('data-football-intro-active');
+        intro.remove();
+      }, { once: true });
+      intro.querySelector('[data-skip-football-intro]').addEventListener('click', close);
+      intro.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
+      try { intro.showModal(); document.documentElement.setAttribute('data-football-intro-active', ''); }
+      catch { clearTimeout(timeout); intro.remove(); }
+    })();
+  </script>
   <a class="skip-link" href="#find">Skip the intro</a>
   <div class="scroll-progress" aria-hidden="true"><i></i></div>
   <header class="site-header" data-site-header>

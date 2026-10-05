@@ -9,6 +9,9 @@ import { initStory } from './modules/story.js';
 import { TerritoryScene } from './modules/territory.js';
 import { V8_CARD_STAGES } from './card-stages.js';
 import { mountFind } from './find.js';
+import { mountFootballIntro } from './modules/football-intro.js';
+
+mountFootballIntro();
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const hero = document.querySelector('[data-hero-story]');

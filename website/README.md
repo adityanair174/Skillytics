@@ -39,6 +39,30 @@ website does not claim the enquiry has been submitted.
 The header and footer link players to the app sign-in at app.skillytics.pro
 (`skillytics.pro/login` redirects there too).
 
+## Football entrance
+
+The homepage opens with an original particle football inspired by the formation,
+rotation and fade in the supplied Stratix Cup screen recording. Ivory particles
+gather into a spherical 32-panel ball with quiet lime seams, then fade into the
+existing hero after about 3.5 seconds. This is a brief brand entrance, not a fake
+loading percentage. No model, image asset or additional dependency is downloaded.
+
+`src/modules/football-geometry.js` builds a truncated icosahedron and samples its
+curved panels. `src/modules/football-intro.js` renders the particles on a canvas;
+`src/styles/football-intro.css` styles the opening screen. A small inline bootstrap
+in `index.html` opens a native modal before the main bundle paints. Skip and Escape
+work immediately, and an independent 4.5-second timeout releases the page if the
+bundle fails. The animation is bypassed for reduced motion and direct section links.
+The canvas caps device pixel ratio at 2 and uses fewer particles below 600px.
+Animation frames and listeners stop when the screen closes. The preserved versions
+and the consumer app do not use this entrance.
+
+Validate with `npm test` and `npm run build:site`, then reload `/` in the browser to
+inspect formation, the hero handoff and Skip. Check a desktop viewport and a narrow
+phone viewport, Escape, and a direct link such as `/#find`. Geometry tests verify
+the closed 12-pentagon / 20-hexagon surface and finite unit-sphere samples. Entry
+tests exercise the missing-bundle timeout, immediate exits and motion/link bypasses.
+
 ## Local development
 
 ```bash
