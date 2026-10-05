@@ -1,0 +1,416 @@
+<title>Skillytics Logo Reveal</title>
+<meta name="description" content="Animated Skillytics logo: a run across the pitch from goal to goal draws the S, then the wordmark appears.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@700;800&family=DM+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: one cinematic stage (16:9-ish SVG) with a quiet transport bar and the 6-step storyboard under it.
+     Single dark look by choice: the brand lives on a night pitch. */
+  :root {
+    --night: #07100c;        /* page ground, from the Skillytics site */
+    --night-2: #0c1712;      /* stage ground */
+    --lime: #c9ff38;         /* brand accent, from the Skillytics site */
+    --chalk: #f4f0e8;        /* wordmark + primary text */
+    --line: #2a3a2f;         /* pitch lines */
+    --muted: #8a9a8e;        /* secondary text */
+    --font-display: "Manrope", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--night);
+    color: var(--chalk);
+    font-family: var(--font-display);
+    padding-inline: 16px;
+    padding-block: 24px 40px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 18px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; }
+  h1 { margin: 0; font-size: 1rem; font-weight: 700; letter-spacing: 0.01em; }
+  .meta { font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+
+  .stage {
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    aspect-ratio: 12 / 7;
+    border-radius: 6px;
+    overflow: hidden;
+    background: radial-gradient(120% 90% at 50% 45%, var(--night-2) 0%, var(--night) 70%);
+    border: 1px solid #14211a;
+  }
+  .stage svg { display: block; width: 100%; height: 100%; }
+
+  .transport { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+  button {
+    font: 500 0.75rem/1 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--chalk);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 9px 12px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--muted); }
+  button[aria-pressed="true"] { border-color: var(--lime); color: var(--lime); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+  .seg { display: inline-flex; gap: 6px; }
+  #scrub { flex: 1 1 200px; min-width: 0; accent-color: var(--lime); }
+  #clock { font: 0.75rem var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; min-width: 9ch; text-align: right; }
+
+  ol.steps {
+    list-style: none; margin: 0; padding: 0;
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+    border-top: 1px solid #14211a;
+  }
+  ol.steps li {
+    display: grid; gap: 6px; padding: 12px 10px 0 0;
+    font-family: var(--font-mono); font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase;
+    color: #4d5c52; border-top: 2px solid transparent; margin-top: -1px;
+    transition: color 200ms, border-color 200ms;
+  }
+  ol.steps li b { font-weight: 500; font-size: 0.85rem; }
+  ol.steps li.done { color: var(--muted); }
+  ol.steps li.on { color: var(--chalk); border-top-color: var(--lime); }
+  ol.steps li.on b { color: var(--lime); }
+  @media (max-width: 720px) {
+    ol.steps { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 10px; }
+  }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Skillytics logo reveal</h1>
+    <span class="meta" id="specline">Story cut · 8.0 s</span>
+  </header>
+
+  <div class="stage">
+    <svg id="svg" viewBox="0 0 1200 700" role="img" aria-label="A ball runs from the top goal to the bottom goal of a pitch, its path becomes the Skillytics S, then the skillytics wordmark appears.">
+      <defs>
+        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b1"/>
+          <feGaussianBlur in="SourceGraphic" stdDeviation="18" result="b2"/>
+          <feMerge><feMergeNode in="b2"/><feMergeNode in="b1"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="4"/>
+        </filter>
+        <radialGradient id="halo">
+          <stop offset="0" stop-color="#c9ff38" stop-opacity="0.55"/>
+          <stop offset="1" stop-color="#c9ff38" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="floor" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stop-color="#c9ff38" stop-opacity="0.10"/>
+          <stop offset="1" stop-color="#c9ff38" stop-opacity="0"/>
+        </radialGradient>
+        <clipPath id="wipe"><rect id="wipeRect" x="0" y="0" width="0" height="700"/></clipPath>
+      </defs>
+
+      <ellipse id="floorGlow" cx="600" cy="560" rx="420" ry="60" fill="url(#floor)" opacity="0"/>
+      <g id="pitch" fill="none" stroke="#2a3a2f" stroke-width="1.4" stroke-linejoin="round"></g>
+      <g id="goals" fill="none" stroke="#c9ff38" stroke-width="2.2" stroke-linejoin="round"></g>
+      <path id="route" fill="none" stroke="#c9ff38" stroke-width="2" stroke-dasharray="7 9" stroke-linecap="round" opacity="0"/>
+      <g id="markGroup">
+        <use id="markGlow" href="#mark" filter="url(#glow)"/>
+        <path id="mark" fill="none" stroke="#c9ff38" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="8"/>
+      </g>
+      <circle id="ripple" r="0" fill="none" stroke="#c9ff38" stroke-width="2" opacity="0"/>
+      <g id="ball" opacity="0">
+        <circle r="34" fill="url(#halo)"/>
+        <circle r="9" fill="#c9ff38" filter="url(#soft)"/>
+        <circle r="6.5" fill="#f7ffe0"/>
+      </g>
+      <g id="wordmark" clip-path="url(#wipe)" opacity="0">
+        <text id="wordText" x="0" y="0" fill="#f4f0e8" font-family="Manrope, 'Avenir Next', 'Segoe UI', system-ui, sans-serif" font-weight="800" font-size="150" letter-spacing="-5">skillytics</text>
+        <text id="regMark" x="0" y="0" fill="#f4f0e8" font-family="Manrope, 'Avenir Next', 'Segoe UI', system-ui, sans-serif" font-weight="700" font-size="26">®</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="transport">
+    <button id="play" type="button">Pause</button>
+    <button id="replay" type="button">Replay</button>
+    <span class="seg" role="group" aria-label="Cut length">
+      <button id="cutStory" type="button" aria-pressed="true">Story 8s</button>
+      <button id="cutBrand" type="button" aria-pressed="false">Brand 3s</button>
+    </span>
+    <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub timeline">
+    <span id="clock">0.00 s</span>
+  </div>
+
+  <ol class="steps" id="steps">
+    <li><b>01</b>Player starts the run</li>
+    <li><b>02</b>Run creates a path</li>
+    <li><b>03</b>Path forms the S</li>
+    <li><b>04</b>Reaches the goal</li>
+    <li><b>05</b>Path becomes the S</li>
+    <li><b>06</b>Wordmark appears</li>
+  </ol>
+</div>
+
+<script>
+(() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- Pitch geometry (metres, 5/6-a-side scale: 40 x 60) ----------
+  // Far goal line at y=0 (top of screen), near goal line at y=60 (bottom).
+  const project = (x, y) => {
+    const z = 108 - 0.8 * y;              // camera depth: far end ~1.8x further than near end
+    return [600 + (1140 * x) / z, -547.5 + 68850 / z];
+  };
+  const polyD = (pts, close) =>
+    pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(2) + " " + p[1].toFixed(2)).join("") + (close ? "Z" : "");
+  const flatPoly = (pts, close) => polyD(pts.map((p) => project(p[0], p[1])), close);
+  const flatCircle = (cx, cy, r, n = 72) => {
+    const pts = [];
+    for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2; pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
+    return flatPoly(pts, true);
+  };
+  const addPath = (parent, d, attrs = {}) => {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    for (const k in attrs) p.setAttribute(k, attrs[k]);
+    parent.appendChild(p);
+    return p;
+  };
+
+  const pitch = $("pitch"), goals = $("goals");
+  const pitchParts = [
+    flatPoly([[-20, 0], [20, 0], [20, 60], [-20, 60]], true),     // touchlines + goal lines
+    flatPoly([[-20, 30], [20, 30]]),                              // halfway line
+    flatCircle(0, 30, 6),                                        // centre circle
+    flatPoly([[-12, 0], [-12, 9], [12, 9], [12, 0]]),             // far penalty area
+    flatPoly([[-12, 60], [-12, 51], [12, 51], [12, 60]]),         // near penalty area
+    flatPoly([[-6, 0], [-6, 3.5], [6, 3.5], [6, 0]]),             // far goal area
+    flatPoly([[-6, 60], [-6, 56.5], [6, 56.5], [6, 60]]),         // near goal area
+  ].map((d) => addPath(pitch, d));
+  const spot = document.createElementNS(NS, "circle");
+  const sp = project(0, 30); spot.setAttribute("cx", sp[0]); spot.setAttribute("cy", sp[1]); spot.setAttribute("r", 2.2);
+  spot.setAttribute("fill", "#2a3a2f"); spot.setAttribute("stroke", "none"); pitch.appendChild(spot);
+  // Goals: a 7m mouth drawn as a shallow box behind each goal line.
+  const goalTop = addPath(goals, flatPoly([[-5, 0], [-5, -3], [5, -3], [5, 0]], true));
+  const goalBot = addPath(goals, flatPoly([[-5, 60], [-5, 63], [5, 63], [5, 60]], true));
+
+  // ---------- The run: two smooth cubic Béziers that make an S ----------
+  const bez = (p0, p1, p2, p3, t) => {
+    const u = 1 - t;
+    return [
+      u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0],
+      u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1],
+    ];
+  };
+  const segs = [
+    [[1.5, 0.4], [-15, 1.4], [-17, 19], [0, 30]],   // from the far goal mouth, curling left
+    [[0, 30], [17, 41], [14, 58.6], [-1.5, 59.6]],  // through the middle, curling right, into the near goal
+  ];
+  const raw = [];
+  segs.forEach((s, si) => {
+    for (let i = si ? 1 : 0; i <= 400; i++) raw.push(project(...bez(s[0], s[1], s[2], s[3], i / 400)));
+  });
+
+  // Resample any polyline to N points evenly spaced by arc length.
+  const N = 360;
+  function resample(pts, n) {
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const total = cum[cum.length - 1], out = [];
+    let j = 1;
+    for (let k = 0; k < n; k++) {
+      const target = (k / (n - 1)) * total;
+      while (j < pts.length - 1 && cum[j] < target) j++;
+      const seg = cum[j] - cum[j - 1] || 1, f = (target - cum[j - 1]) / seg;
+      out.push([pts[j - 1][0] + (pts[j][0] - pts[j - 1][0]) * f, pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * f]);
+    }
+    return out;
+  }
+  const trail = resample(raw, N);
+  $("route").setAttribute("d", polyD(trail));
+
+  // ---------- The Skillytics S: a 6-point stroke, point-symmetric, italicised by the transform ----------
+  const STROKE = 34;
+  const S_CORNERS = [[85, -90], [-45, -90], [-75, 0], [75, 0], [45, 90], [-85, 90]];
+  const sDense = [];
+  for (let i = 0; i < S_CORNERS.length - 1; i++)
+    for (let k = 0; k < 60; k++) {
+      const a = S_CORNERS[i], b = S_CORNERS[i + 1], f = k / 60;
+      sDense.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+    }
+  sDense.push(S_CORNERS[S_CORNERS.length - 1]);
+  const sLocal = resample(sDense, N);
+
+  // Affine for the S: scale, italic skew, then place. Returned as [a,b,c,d,e,f] (SVG matrix order).
+  const SKEW = Math.tan((-16 * Math.PI) / 180);
+  const markMatrix = (scale, cx, cy) => [scale, 0, scale * SKEW, scale, cx, cy];
+  const invApply = (m, p) => {
+    const det = m[0] * m[3] - m[1] * m[2];
+    const x = p[0] - m[4], y = p[1] - m[5];
+    return [(m[3] * x - m[2] * y) / det, (-m[1] * x + m[0] * y) / det];
+  };
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+  const span = (t, a, b) => clamp01((t - a) / (b - a));
+  const easeIO = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+  const runEase = (t) => 0.5 - Math.cos(Math.PI * t) / 2; // a dribble: accelerate out of the box, settle into the finish
+
+  // Centre-stage S (step 05) and final lockup position (step 06).
+  const CENTER = { s: 1.35, x: 600, y: 350 };
+  let FINAL = { s: 1.0, x: 300, y: 350, wordX: 420 };
+
+  function layoutLockup() {
+    const text = $("wordText");
+    const w = text.getBBox().width || 700;
+    const markW = (170 + Math.abs(SKEW) * 180 + STROKE) * 1.0;
+    const gap = 46, total = markW + gap + w + 30; // + room for ®
+    const left = 600 - total / 2;
+    FINAL = { s: 1.0, x: left + markW / 2, y: 350, wordX: left + markW + gap };
+    text.setAttribute("x", FINAL.wordX);
+    text.setAttribute("y", 350 + 44);        // optical baseline: x-height centred on the S
+    const reg = $("regMark");
+    reg.setAttribute("x", FINAL.wordX + w + 8);
+    reg.setAttribute("y", 350 - 52);
+    $("wipeRect").setAttribute("x", FINAL.wordX - 10);
+  }
+
+  // ---------- Timeline (story cut, seconds). The brand cut runs the same script faster. ----------
+  const T = {
+    pitchIn: [0.0, 0.9], routeIn: [0.45, 1.1], ballIn: [0.7, 1.05],
+    run: [1.05, 3.85], goal: [3.85, 4.45],
+    pitchOut: [4.2, 5.0], morph: [4.35, 5.45],
+    slide: [5.75, 6.55], word: [6.05, 6.95],
+    end: 8.0,
+  };
+  const STEPS = [0, 2.0, 3.0, 3.85, 4.35, 5.75];
+
+  const mark = $("mark"), markGroup = $("markGroup"), ball = $("ball"), ripple = $("ripple");
+  const route = $("route"), floorGlow = $("floorGlow"), wordmark = $("wordmark");
+  const stepEls = [...$("steps").children];
+
+  function render(t) {
+    // 1. Pitch draws in, then dissolves for the morph.
+    const pin = easeOut(span(t, ...T.pitchIn)), pout = span(t, ...T.pitchOut);
+    pitch.style.opacity = (pin * (1 - pout)).toFixed(3);
+    const goalFlash = t >= T.goal[0] ? Math.exp(-6 * (t - T.goal[0])) : 0;
+    goals.style.opacity = (pin * (1 - pout) * (0.55 + 0.45 * goalFlash)).toFixed(3);
+    goalBot.setAttribute("stroke-width", (2.2 + 3 * goalFlash).toFixed(2));
+    floorGlow.setAttribute("opacity", (pin * (1 - pout) * 0.9).toFixed(3));
+
+    // 2. Run progress along the route.
+    const rp = runEase(span(t, ...T.run));
+    const head = Math.max(1, Math.round(rp * (N - 1)));
+    route.style.opacity = (span(t, ...T.routeIn) * 0.38 * (1 - span(t, T.run[1] - 0.6, T.run[1]))).toFixed(3);
+    // Hide the dashed preview behind the ball so it only shows the road ahead.
+    route.setAttribute("stroke-dashoffset", "0");
+    route.style.strokeDasharray = "";
+
+    // 3. Morph: trail (screen space) -> S (its own local space), drawn through the S matrix.
+    const m = span(t, ...T.morph), me = easeIO(m);
+    const sl = easeIO(span(t, ...T.slide));
+    const s = lerp(CENTER.s, FINAL.s, sl), cx = lerp(CENTER.x, FINAL.x, sl), cy = lerp(CENTER.y, FINAL.y, sl);
+    const M = markMatrix(s, cx, cy);
+    markGroup.setAttribute("transform", `matrix(${M.map((v) => v.toFixed(4)).join(" ")})`);
+
+    let d, width;
+    if (me <= 0) {
+      d = polyD(trail.slice(0, head + 1).map((p) => invApply(M, p)));
+      width = 3.2 / s;
+    } else if (me >= 1) {
+      d = polyD(S_CORNERS);
+      width = STROKE;
+    } else {
+      const pts = trail.map((p, i) => {
+        const a = invApply(M, p), b = sLocal[i];
+        return [lerp(a[0], b[0], me), lerp(a[1], b[1], me)];
+      });
+      d = polyD(pts);
+      width = lerp(3.2 / s, STROKE, Math.pow(me, 1.6));
+    }
+    mark.setAttribute("d", t < T.run[0] ? "" : d);
+    mark.setAttribute("stroke-width", width.toFixed(3));
+    // Glow is strong while the line is thin, calmer once it is a solid mark.
+    $("markGlow").style.opacity = (1 - 0.6 * span(t, T.morph[1] - 0.3, T.slide[1])).toFixed(3);
+    mark.setAttribute("stroke", me >= 1 ? "#c9ff38" : "#d4ff5c");
+
+    // 4. Ball: appears at the far goal, runs, scores, then dissolves into the mark.
+    const bi = easeOut(span(t, ...T.ballIn));
+    const bp = trail[Math.min(N - 1, Math.round(rp * (N - 1)))];
+    const bo = bi * (1 - span(t, T.morph[0], T.morph[0] + 0.35));
+    ball.setAttribute("transform", `translate(${bp[0].toFixed(2)} ${bp[1].toFixed(2)}) scale(${(0.6 + 0.4 * bi).toFixed(3)})`);
+    ball.setAttribute("opacity", bo.toFixed(3));
+
+    const rg = span(t, ...T.goal);
+    ripple.setAttribute("cx", bp[0].toFixed(2));
+    ripple.setAttribute("cy", bp[1].toFixed(2));
+    ripple.setAttribute("r", (8 + 70 * easeOut(rg)).toFixed(2));
+    ripple.setAttribute("opacity", (rg > 0 && rg < 1 ? (1 - rg) * 0.8 : 0).toFixed(3));
+
+    // 5. Wordmark: wipe left-to-right with a small rise.
+    const w = easeOut(span(t, ...T.word));
+    wordmark.setAttribute("opacity", w > 0 ? "1" : "0");
+    $("wipeRect").setAttribute("width", (w * 900).toFixed(1));
+    wordmark.setAttribute("transform", `translate(0 ${(14 * (1 - w)).toFixed(2)})`);
+
+    // Storyboard step highlight.
+    let on = 0;
+    STEPS.forEach((st, i) => { if (t >= st) on = i; });
+    stepEls.forEach((el, i) => { el.classList.toggle("on", i === on); el.classList.toggle("done", i < on); });
+  }
+
+  // ---------- Playback ----------
+  const CUTS = { story: { speed: 1, label: "Story cut · 8.0 s" }, brand: { speed: 8.0 / 3.0, label: "Brand cut · 3.0 s" } };
+  let cut = "story", playing = true, t = 0, last = null, holdUntil = null;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function setClock() {
+    $("clock").textContent = (t / CUTS[cut].speed).toFixed(2) + " s";
+    $("scrub").value = String(Math.round((t / T.end) * 1000));
+  }
+  function frame(now) {
+    if (playing) {
+      if (last != null) {
+        t += ((now - last) / 1000) * CUTS[cut].speed;
+        if (t >= T.end) {
+          t = T.end;
+          if (holdUntil == null) holdUntil = now + 1400;
+          else if (now >= holdUntil) { t = 0; holdUntil = null; }
+        }
+      }
+      last = now;
+      render(t);
+      setClock();
+    } else last = null;
+    requestAnimationFrame(frame);
+  }
+  const setPlaying = (p) => { playing = p; $("play").textContent = p ? "Pause" : "Play"; };
+
+  $("play").addEventListener("click", () => { if (!playing && t >= T.end) t = 0; setPlaying(!playing); });
+  $("replay").addEventListener("click", () => { t = 0; holdUntil = null; setPlaying(true); });
+  $("scrub").addEventListener("input", (e) => { setPlaying(false); t = (e.target.value / 1000) * T.end; render(t); setClock(); });
+  function setCut(c) {
+    cut = c;
+    $("cutStory").setAttribute("aria-pressed", String(c === "story"));
+    $("cutBrand").setAttribute("aria-pressed", String(c === "brand"));
+    $("specline").textContent = CUTS[c].label;
+    t = 0; holdUntil = null; setPlaying(true);
+  }
+  $("cutStory").addEventListener("click", () => setCut("story"));
+  $("cutBrand").addEventListener("click", () => setCut("brand"));
+
+  // Deterministic hook for exporting frames: window.__skillyticsRender(seconds) on the story timeline.
+  window.__skillyticsRender = (sec) => { setPlaying(false); t = sec; render(t); setClock(); };
+  window.__skillyticsDuration = T.end;
+
+  const start = () => {
+    layoutLockup();
+    if (reduce) { t = T.end; setPlaying(false); render(t); setClock(); }
+    requestAnimationFrame(frame);
+  };
+  render(0);
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(start, start);
+})();
+</script>
