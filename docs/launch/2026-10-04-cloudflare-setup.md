@@ -184,3 +184,20 @@ The homepage was also visually verified in Chrome.
   - `0adf4dd8`: V7 with the iPhone fixes
   - `82ed45cb`: the first V7
   - `022ae07d`: V6 with the polish pass
+
+## Update: particle football entrance, 5 October
+
+- Pushed `ce1a542` on `feature/website-v8`, then ran `npm run deploy` from
+  `website/`. Cloudflare Pages production deployment:
+  `https://bc90ccde.skillytics-site.pages.dev` (project `skillytics-site`, production
+  branch `main`). The custom domain `https://skillytics.pro/` serves this build.
+- The entrance assembles ivory/lime particles into a rotating 32-panel football,
+  then fades into the V8 hero. Skip/Escape, reduced-motion and direct-anchor bypasses,
+  and an independent fail-open timeout preserve access to the page.
+- Validation: 63 website tests passed, the production build succeeded, JS syntax
+  and whitespace checks passed, and the focused code review completed with no
+  findings. Desktop/phone previews were checked before release.
+- Live-domain browser verification confirmed the football formation and hero
+  handoff, no console errors, automatic removal of the modal and scroll lock, and
+  immediate Skip. The live bundle is `/assets/index-C2GeNWoa.js`, matching the built
+  artifact. The consumer app and preserved website versions were not deployed.
