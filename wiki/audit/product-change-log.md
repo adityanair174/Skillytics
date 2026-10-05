@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-09-22
+updated: 2026-10-05
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-09-23] game4-pose-recovered-calibration | Game-4 pose recovered from the January marking reference passes held-out validation
+
+- change_type: `calibration`
+- summary: Added `calibration_game4_pose_recovered.yaml`, the Game-4 (2026-01-19 20:44) camera pose recovered by feature registration (SIFT mutual-ratio + RANSAC) against the 2026-01-11 cone/marking reference calibration (itself k=4 hold-out: 0/300 folds over `1.0m`) and composed with that reference homography. Held-out validation uses the Game-4 frame-236 manual clicks, which were never given to the matcher or the reference solve: cam0 mean `0.299m` / max `0.429m` (n=4), cam1 mean `0.422m` / max `0.835m` (n=5); decision `pass` (adityanair174, 2026-09-23). Limitations: cam0 holds only the 4-point structural minimum (far goal line plus one frame-edge corner) and no held-out point covers the near depth band, so this validates interpolation across a recovered pose, not near-band accuracy; the in-sample residuals are serialization checks only. No runtime default, profile or threshold references the new file yet.
+- affected_areas: [[wiki/core/calibration]], [[wiki/research/calibration-evolution]]
+- decision_refs: none
+- evidence: [Game-4 recovered calibration](../../product_pipeline/calibration/calibration_game4_pose_recovered.yaml), [reference calibration](../../product_pipeline/calibration/calibration_oldpose_rebuilt_fisheye_checkerboard.yaml), [frame-236 held-out clicks](../../product_pipeline/calibration/game4_frame236_clicks.json), [cam0 recovered field grid](../../product_pipeline/calibration/evidence/game4_pose_recovered/cam0_field_grid_recovered.jpg), [cam1 recovered field grid](../../product_pipeline/calibration/evidence/game4_pose_recovered/cam1_field_grid_recovered.jpg), [pose-recovery report](../../product_pipeline/calibration/CALIBRATION_POSE_RECOVERY_EXPERIMENT.md)
 
 ## [2026-09-22] calibration-pose-recovery-research | Bounded QF-era remount evidence without changing production defaults
 
