@@ -29,7 +29,7 @@ test('the real match comes straight after the opening, before anything illustrat
 
 test('real things say where they come from, illustrated things say so, at a size people can read', () => {
   assert.match(page, /Real tracking from a pilot match/);
-  assert.match(findScript, /Illustrative example\. In the pilot, it comes from your own match\./);
+  assert.match(findScript, /Illustrated example: pass, move, receive\./);
   assert.doesNotMatch(page, /AI-generated|Development footage/);
   assert.match(v8css, /\.find__proof\s*{[^}]*font:\s*12px/s);
   assert.match(v8css, /\.find__steps small\s*{[^}]*font-size:\s*15px/s);

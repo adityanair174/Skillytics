@@ -1,9 +1,9 @@
-// Moment 2, "Find yourself in the game": one pitch that changes as you scroll.
+// The match story: one pitch that changes as you scroll.
 // 01 Play: a real pilot match, players as dots. 02 Open Skillytics: the match is ready.
-// 03 Find yourself: the match holds and you tap yourself (or follow an example).
-// 04 See your game: everyone else steps back and your path draws itself. 05 One thing
-// to try and 06 See it show up: an illustration drawn on the same pitch, carrying on
-// from where your path ended.
+// 03 Choose a player: the match holds and you pick a dot (or follow an example).
+// 04 Your movement: everyone else steps back and the selected player's path draws.
+// 05 One thing to try and 06 Watch it happen: an illustrated run, pass and return
+// ball drawn on the same pitch, carrying on from where the real path ended.
 
 import { applyBeats } from './modules/scenes.js';
 import { clock, fitPitch, pathUntil, playBounds, positionAt, tracksFrom } from './modules/replay.js';
@@ -158,7 +158,7 @@ export function mountFind(section) {
   }
 
   // The next match, on the same pitch: the space, the run to try, then the pass, the run,
-  // the ball back and "There.". It starts where your real path ended.
+  // the ball back and "Ball back.". It starts where your real path ended.
   function lessonFor(gid) {
     if (!lessons.has(gid)) {
       const end = piecesOf(gid).at(-1)?.at(-1);
@@ -230,7 +230,7 @@ export function mountFind(section) {
         ctx.fill();
       }
     }
-    if (f.tryTag > 0) label('TRY THIS ONCE', at(lesson.tryTag), '500 12px "DM Mono", monospace', rgba(LIME, f.tryTag));
+    if (f.tryTag > 0) label('RUN INTO SPACE', at(lesson.tryTag), '500 12px "DM Mono", monospace', rgba(LIME, f.tryTag));
     // the next match: pass, run into the space, the ball back
     ctx.strokeStyle = rgba(PAPER, 0.55);
     ctx.lineWidth = 1.4;
@@ -264,7 +264,7 @@ export function mountFind(section) {
     ctx.arc(bx + radius * 0.7, by - radius * 0.7, radius * 0.6, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    if (f.there > 0) label('There.', at(lesson.there), `600 ${Math.round(Math.max(20, Math.min(46, fit.scale * 1.1)))}px "Space Grotesk", sans-serif`, rgba(LIME, f.there));
+    if (f.there > 0) label('Ball back.', at(lesson.there), `600 ${Math.round(Math.max(20, Math.min(46, fit.scale * 1.1)))}px "Space Grotesk", sans-serif`, rgba(LIME, f.there));
     ctx.restore();
   }
 
@@ -282,7 +282,7 @@ export function mountFind(section) {
     applyBeats(beats, progress);
     if (illustrated !== f.illustrated) {
       illustrated = f.illustrated;
-      proof.textContent = illustrated ? 'Illustrative example. In the pilot, it comes from your own match.' : 'Real tracking from a pilot match';
+      proof.textContent = illustrated ? 'Illustrated example: pass, move, receive.' : 'Real tracking from a pilot match';
     }
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

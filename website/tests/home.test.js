@@ -11,7 +11,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const data = JSON.parse(read('../public/data/territory_hero.json'));
 const page = read('../index.html');
 
-test('the story runs in order: the line, play, open the app, find yourself, your game, one thing to try, see it show up', () => {
+test('the story runs in order: the question, play, open the app, choose a player, movement, a run, the return pass', () => {
   const window = { start: 1, freeze: 90 };
   assert.equal(findFrame(0, window).step, 0);
   STEPS.forEach((at, index) => assert.equal(findFrame(at + 0.001, window).step, index + 1));
@@ -63,12 +63,12 @@ test('the page: one pinned story after the hero, then the card, the world line a
   const at = (id) => page.indexOf(`id="${id}"`);
   assert.ok(at('top') < at('find') && at('find') < at('card') && at('card') < at('early-access'));
   assert.match(page, /Your next game <br \/><em>could tell you\.<\/em>/);
-  assert.match(page, /Play at a Skillytics partner turf\./);
+  assert.match(page, /At a Skillytics partner turf, two cameras record the match\./);
   assert.match(page, /Your match is ready\./);
-  assert.match(page, /Which player were you\?/);
-  assert.match(page, /Your match is ready in Skillytics\./);
-  assert.match(page, /Click any player dot/);
-  assert.match(page, /Tap any player dot/);
+  assert.match(page, /Pick your player\./);
+  assert.match(page, /Each dot is a player\./);
+  assert.match(page, /Click a dot/);
+  assert.match(page, /Tap a dot/);
   assert.match(page, /Show me an example/);
   assert.doesNotMatch(page, /let us pick for you/i);
   assert.match(page, /The world may not know your name\. <em>Yet\.<\/em>/);
@@ -79,7 +79,7 @@ test('the page: one pinned story after the hero, then the card, the world line a
 
 test('the page says what is real and what is illustrated, and makes no promises it can’t keep', () => {
   assert.match(page, /Real tracking from a pilot match/);
-  assert.match(read('../src/find.js'), /Illustrative example\. In the pilot, it comes from your own match\./);
+  assert.match(read('../src/find.js'), /Illustrated example: pass, move, receive\./);
   assert.doesNotMatch(page, /Illustrative card, drawn from a real pilot player’s movement\./);
   assert.doesNotMatch(page, /Keep this card/);
   assert.doesNotMatch(page, /02 \/ Find yourself in the game|03 \/ Your card|04 \/ The first generation/);

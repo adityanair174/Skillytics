@@ -350,7 +350,7 @@ html:not(.scenes-live) .find__steps { position: static; display: grid; gap: 26px
 /* between the dark scene and the card: night turns to day instead of cutting to white */
 .dusk {
   position: relative;
-  height: clamp(150px, 28vh, 300px);
+  height: clamp(24px, 4vh, 48px);
   background: linear-gradient(180deg, #040504 0%, #0b100a 18%, #273024 44%, #7f8a76 72%, #d9ddce 100%);
 }
 /* the grain arrives with the light, so the dark end stays clean */

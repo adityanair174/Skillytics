@@ -11,23 +11,27 @@ Open /versions/ while the dev server is running to compare them.
 
 ## Design direction
 
-The page answers the hero's question with the product loop. The four-beat floodlight
-hero asks *How good can you still become?* Then one pinned scene (420svh, `src/find.js`)
-answers *Your next game could tell you* on a single pitch drawn from a real pilot match
+The four-beat floodlight hero connects past potential to the game still ahead:
+“You still wonder.” → “How good could you have been?” → “But you’re still playing.” →
+“How good can you still become?” One pinned scene (420svh, `src/find.js`) answers
+*Your next game could tell you* on a pitch drawn from a real pilot match
 (`public/data/territory_hero.json`, players as dots, no ball because its track is too
-noisy): 01 Play, 02 Open Skillytics, 03 Find yourself (the match holds on its busiest
-moment and the visitor taps or clicks the player they were, or asks for an example),
-04 See your game (that player's path draws, smoothed and broken where tracking lost
-them), 05 One thing to try and 06 See it show up (a run drawn on the same pitch, then
-pass, run, ball back, "There."). A dusk band hands over to "Every match adds to your
-card": the card pins (360svh) and scroll takes it through Beginner, Amateur, Rising and
-Advanced (Match 01, 10, 50+, 100+), with the real zones of that same player
-(`public/data/player_portrait.json`) filling in ring by ring. Then "The world may not
-know your name. Yet.", the early-pilot invitation and the FAQ.
+noisy). The copy describes each animation: play at a partner turf, open the match,
+choose a player, follow their movement, try a run into space, then watch the pass,
+run and return ball. The match holds while visitors choose a dot or ask for an
+example; the selected player's path draws, smoothed and broken where tracking lost
+them. The run and passes are an illustrated example on the same pitch, labelled
+“Run into space” and “Ball back.”
 
-Product truth stays visible: the match and the card's movement are real and say so; the
-next-match moment says "Illustrative example. In the pilot, it comes from your own
-match.", and the FAQ says the card's progression stages are illustrations. There is no
+A short dusk band (24–48px) hands over to “Every match adds to your card”: the card
+pins (360svh) and scroll takes it through Beginner, Amateur, Rising and Advanced
+(Match 01, 10, 50+, 100+), with the real zones of that same player
+(`public/data/player_portrait.json`) filling in ring by ring. Then “The world may not
+know your name. Yet.”, the early-pilot invitation and the FAQ.
+
+Product truth stays visible: the match and the card's movement are real and say so;
+the pass-and-run scene says “Illustrated example: pass, move, receive.”, and the FAQ
+says the card's progression stages are illustrations. There is no
 match footage (the pilot footage includes under-18s), no AI-generated imagery, no
 cities, no notifications and no "we recognised you": the visitor picks themselves. The
 FAQ says what is true today (invite-only pilot, consent first, removal on request) and
