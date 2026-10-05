@@ -118,7 +118,23 @@ by the page.
 
 ## Interaction and accessibility notes
 
-- The mobile navigation exposes its expanded state, closes with `Escape`, and returns focus to the menu button.
+- The homepage has the same stadium menu on desktop and mobile. Its small entrance
+  gates open and four individual navigation tickets unroll from the actual entrance
+  into their positions with a shallow fold and 70ms spacing. The gates open in
+  420ms; the links unfold smoothly in 540ms, with no overshoot. The menu has no
+  decorative pitch header or tagline. Escape, outside click and
+  focus leaving the header close it; Arrow Down opens it and focuses the first
+  link. Closed links are inert. Three quiet floodlight pulses invite a first
+  opening, starting after seven seconds; opening stops them for the browser session.
+- Buttons, primary links and FAQ disclosures give a visible 640ms football kick.
+  The original 23px ball stays fully visible through a short wind-up, spinning
+  flight and one soft landing bounce, then fades. A small ring marks the strike.
+  Navigation never waits for it. Feedback uses SVG and the browser animation API,
+  caps concurrent kicks at two, cleans itself up, and works inside the enquiry
+  dialog. Reduced motion disables kicks and the menu nudge, and opens the menu
+  immediately. These interactions are included in the production homepage.
+  Sources: `src/modules/microinteractions.js`, `src/styles/microinteractions.css`
+  and `src/modules/nav.js`.
 - Finding yourself works with a tap, a click or "Show me an example"; only a player the visitor chose is labelled "THAT’S ME".
 - Without motion (`prefers-reduced-motion`), the pinned scenes sit still and show their last frame.
 - Arrows are drawn (inline SVG), never the ↗ / ↘ characters, which iPhones show as emoji.

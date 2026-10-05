@@ -44,10 +44,28 @@
   <a class="skip-link" href="#find">Skip the intro</a>
   <div class="scroll-progress" aria-hidden="true"><i></i></div>
   <header class="site-header" data-site-header>
-    <nav class="nav shell" aria-label="Primary navigation">
+    <nav class="nav shell stadium-nav" aria-label="Primary navigation" data-stadium-nav>
       <a class="brand" href="#top" aria-label="Skillytics home"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M31 9H17L9 21h22L23 33H9" /></svg>skillytics<span>®</span></a>
-      <div class="nav-links" id="nav-links" data-nav-links><a href="#find">How it works</a><a href="#card">Your card</a><a href="https://app.skillytics.pro/">Log in</a><a href="#early-access" data-open-access>Join the early pilot <span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 12.5l9-9M5 3.5h7.5V11" /></svg></span></a></div>
-      <button class="menu-toggle" data-menu-toggle aria-controls="nav-links" aria-expanded="false" aria-label="Open navigation">Menu <span>+</span></button>
+      <div class="nav-links stadium-menu" id="nav-links" data-nav-links>
+        <a href="#find"><span class="stadium-menu__number" aria-hidden="true">01</span>How it works <span class="stadium-menu__arrow" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 12.5l9-9M5 3.5h7.5V11" /></svg></span></a>
+        <a href="#card"><span class="stadium-menu__number" aria-hidden="true">02</span>Your card <span class="stadium-menu__arrow" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 12.5l9-9M5 3.5h7.5V11" /></svg></span></a>
+        <a href="https://app.skillytics.pro/"><span class="stadium-menu__number" aria-hidden="true">03</span>Log in <span class="stadium-menu__arrow" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 12.5l9-9M5 3.5h7.5V11" /></svg></span></a>
+        <a href="#early-access" data-open-access><span class="stadium-menu__number" aria-hidden="true">04</span>Join the early pilot <span class="stadium-menu__arrow" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 12.5l9-9M5 3.5h7.5V11" /></svg></span></a>
+      </div>
+      <button class="menu-toggle stadium-toggle" type="button" data-menu-toggle aria-controls="nav-links" aria-expanded="false" aria-label="Open navigation">
+        <svg class="stadium-icon" viewBox="0 0 64 52" fill="none" aria-hidden="true" focusable="false">
+          <path class="stadium-icon__lights" d="M8 13V6M3 6h10M56 13V6M51 6h10" />
+          <path class="stadium-icon__bowl" d="M3 25C3 15 16 10 32 10s29 5 29 15v9c0 8-13 13-29 13S3 42 3 34Z" />
+          <ellipse cx="32" cy="24" rx="23" ry="9" />
+          <path opacity=".45" d="M4 30c6 7 18 10 28 10s22-3 28-10M12 29v8m8-5v8m24-8v8m8-11v8" />
+          <path class="stadium-icon__field" d="m22 22 18-1 4 6-18 1Z" />
+          <path opacity=".55" d="m31 21 4 7" />
+          <path class="stadium-icon__entry" d="M25 47V35h14v12" />
+          <g class="stadium-icon__gate stadium-icon__gate--left"><path d="M25 36h7v12h-7Z" /><path d="M28 39v6" /></g>
+          <g class="stadium-icon__gate stadium-icon__gate--right"><path d="M32 36h7v12h-7Z" /><path d="M36 39v6" /></g>
+        </svg>
+        <span class="stadium-toggle__label">Menu</span><span class="stadium-toggle__plus" aria-hidden="true">+</span>
+      </button>
     </nav>
   </header>
 

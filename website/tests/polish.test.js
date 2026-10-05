@@ -10,7 +10,7 @@ const v8css = read('../src/styles/v8.css');
 const script = read('../src/modules/enquiry.js');
 
 test('one primary action, in the same words everywhere', () => {
-  assert.equal(page.match(/>Join the early pilot <span><svg class="arrow"/g)?.length, 3, 'nav, hero and closing invitation');
+  assert.equal(page.match(/Join the early pilot <span/g)?.length, 3, 'nav, hero and closing invitation');
   assert.doesNotMatch(page, /Be part of the beginning/);
   assert.equal(page.match(/data-open-access/g)?.length, 3);
 });

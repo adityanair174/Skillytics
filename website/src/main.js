@@ -1,6 +1,8 @@
 // "Find yourself in the game": the production homepage.
 import './styles/main.css';
 import './styles/v8.css';
+import './styles/microinteractions.css';
+import { initKicks } from './modules/microinteractions.js';
 import { mountCard } from './modules/card.js';
 import { initEnquiry } from './modules/enquiry.js';
 import { initNav } from './modules/nav.js';
@@ -20,10 +22,12 @@ if (!reducedMotion.matches) {
   initStory();
   requestAnimationFrame(() => hero?.classList.add('story-ready'));
 } else {
-  document.querySelectorAll('[data-thought]').forEach((thought, index) => thought.setAttribute('aria-hidden', String(index !== 3)));
+  const thoughts = document.querySelectorAll('[data-thought]');
+  thoughts.forEach((thought, index) => thought.setAttribute('aria-hidden', String(index !== thoughts.length - 1)));
 }
 
 initNav();
+initKicks();
 initEnquiry();
 
 if ('IntersectionObserver' in window) {
