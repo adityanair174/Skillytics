@@ -245,3 +245,25 @@ The homepage was also visually verified in Chrome.
   console errors.
 - Rollback target: `2878ec6f` (previous hero and match copy). The consumer app was
   not deployed.
+
+## Update: stadium navigation and football microinteractions, 6 October
+
+- Pushed `bd7cdc4` on `feature/website-v8`, then ran `npm run deploy` from
+  `website/`. Production deployment: `https://75cac136.skillytics-site.pages.dev`
+  (Cloudflare Pages project `skillytics-site`, production branch `main`). Verified
+  `https://skillytics.pro/` serves `/assets/index-CjzynA3J.js` and the approved build.
+- The stadium menu opens its gates and unrolls four navigation tickets from the
+  actual entrance on desktop and phones. The refined shallow fold, 70ms spacing,
+  session-limited invitation pulses, keyboard access and reduced-motion support
+  are included. Removed the decorative pitch panel and menu tagline.
+- Buttons kick the restored visible 23px football: a brief wind-up, spinning
+  flight and one soft bounce, then a fade. Decorative feedback never delays the
+  action, stays visible inside dialogs, and cleans up after completion.
+- Validation: all 65 website tests passed; JS syntax checks, `git diff --check`
+  and the production build passed. Live browser verification confirmed the
+  deployed bundle, all four menu links, 23px click feedback, invitation stopping
+  after first opening, Escape dismissal and the enquiry dialog. The menu fits
+  390×844 with no horizontal overflow; desktop was checked at 1210×853. No
+  browser console errors were reported.
+- Rollback target: `a98a4f4e` (approved hero and match-copy release). The consumer
+  app was not deployed.
