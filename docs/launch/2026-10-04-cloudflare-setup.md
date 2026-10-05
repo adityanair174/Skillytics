@@ -201,3 +201,24 @@ The homepage was also visually verified in Chrome.
   handoff, no console errors, automatic removal of the modal and scroll lock, and
   immediate Skip. The live bundle is `/assets/index-C2GeNWoa.js`, matching the built
   artifact. The consumer app and preserved website versions were not deployed.
+
+## Update: connected copy and shorter card transition, 5 October
+
+- Pushed `4f564a6` on `feature/website-v8`, then ran `npm run deploy` from
+  `website/`. Production deployment:
+  `https://2878ec6f.skillytics-site.pages.dev` (project `skillytics-site`, branch
+  `main`). Verified the updated markup and `/assets/index-DEqOzW3r.js` on
+  `https://skillytics.pro/`.
+- The hero keeps one voice and connects the past-potential question to still
+  playing today. Match copy now explains the visible player dots, movement path,
+  suggested run and return pass. The pass-and-run scene remains explicitly
+  labelled as an illustrated example.
+- Shortened the dusk transition from `clamp(150px, 28vh, 300px)` to
+  `clamp(24px, 4vh, 48px)`. At the same 720px browser height, the live gap changed
+  from 201.6px to 28.8px. The card's progression and animation timing are preserved.
+- Validation: all 63 website tests passed; `npm run build:site` and
+  `git diff --check` passed. Checked the match copy and player-example button at
+  1440×900 and 390×844, with no phone horizontal overflow. Live-domain inspection
+  confirmed the revised hero, all six match headlines, the shorter gap and no
+  console errors.
+- Rollback target: `bc90ccde` (particle football entrance before this copy pass).
