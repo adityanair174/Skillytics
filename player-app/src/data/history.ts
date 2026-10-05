@@ -26,18 +26,24 @@ export interface History {
   before: PlayedMatch[];
   /** later matches: each one tests your mission */
   tests: PlayedMatch[];
-  /** matches here you haven't found yourself in yet */
+  /** matches here you haven't found yourself in yet (or said you weren't in) */
   unfound: MatchMeta[];
+  /** a match after the one that set your block that's waiting for you to find yourself in it */
+  next: MatchMeta | null;
+  /** matches you said you weren't in */
+  absent: MatchMeta[];
   /** matches on camera */
   count: number;
 }
 
-const EMPTY: History = { matches: [], set: null, before: [], tests: [], unfound: [], count: 0 };
+const EMPTY: History = { matches: [], set: null, before: [], tests: [], unfound: [], next: null, absent: [], count: 0 };
 
 export function buildHistory(claim: Claim | null, links: Record<string, Link>): History {
   const main = claim ? matchMeta(claim.matchId) : undefined;
   if (!claim || !main) return EMPTY;
-  const matches: PlayedMatch[] = MATCHES.filter((m) => m.id === main.id || links[m.id])
+  const answered = (id: string) => !!links[id];
+  const played = (id: string) => id === main.id || (answered(id) && !links[id].absent);
+  const matches: PlayedMatch[] = MATCHES.filter((m) => played(m.id))
     .map((m) => ({
       ...m,
       playerKey: m.id === main.id ? claim.playerKey : links[m.id].playerKey,
@@ -49,14 +55,16 @@ export function buildHistory(claim: Claim | null, links: Record<string, Link>): 
     set: matches.find((m) => m.role === "set") ?? null,
     before: matches.filter((m) => m.role === "before"),
     tests: matches.filter((m) => m.role === "test"),
-    unfound: MATCHES.filter((m) => !matches.some((p) => p.id === m.id)),
+    unfound: MATCHES.filter((m) => !answered(m.id) && m.id !== main.id),
+    next: MATCHES.find((m) => m.order > main.order && !answered(m.id)) ?? null,
+    absent: MATCHES.filter((m) => links[m.id]?.absent),
     count: matches.length,
   };
 }
 
 export function useHistory() {
   const { claim } = useIdentity();
-  const { links, link, unlink } = useLinks(claim ? `${claim.matchId}:${claim.playerKey}` : null);
+  const { links, link, unlink, markAbsent } = useLinks(claim ? `${claim.matchId}:${claim.playerKey}` : null);
   const history = useMemo(() => buildHistory(claim, links), [claim, links]);
-  return { ...history, link, unlink };
+  return { ...history, link, unlink, markAbsent };
 }

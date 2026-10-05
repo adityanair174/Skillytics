@@ -47,7 +47,8 @@ interface FindProps {
 
 export function FindYourself({ done = "/", knownName, opening = "We found your game.", doneLabel = "See what we found" }: FindProps = {}) {
   const data = useMatch();
-  const { setClaim } = useIdentity();
+  // in another of your matches, the identity also offers "I wasn't in this one"
+  const { setClaim, markAbsent } = useIdentity();
   const { navigate } = useRouter();
   const claim = data.bundle.claim;
   const reduced = useReducedMotion();
@@ -504,9 +505,23 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
       </div>
 
       {(phase === "explore" || phase === "intro") && (
-        <button type="button" className="find-list btn-text" onClick={() => setListOpen(true)}>
-          Can't find yourself? Choose from a list
-        </button>
+        <span className="find-list">
+          <button type="button" className="btn-text" onClick={() => setListOpen(true)}>
+            Can't find yourself? Choose from a list
+          </button>
+          {markAbsent && (
+            <button
+              type="button"
+              className="btn-text find-absent"
+              onClick={() => {
+                markAbsent();
+                navigate("/", { replace: true });
+              }}
+            >
+              I wasn't in this match
+            </button>
+          )}
+        </span>
       )}
 
       <Sheet open={phase === "confirm" && !!selected} onClose={keepLooking} label="Is this you?">

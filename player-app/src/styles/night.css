@@ -192,6 +192,14 @@
   right: var(--gutter);
   bottom: calc(var(--safe-b) + 16px);
   font-size: 0.85rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 18px;
+}
+
+.find-absent {
+  color: var(--chalk-2);
 }
 
 .phase-arrived .find-burn,

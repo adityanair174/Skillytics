@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type LifecycleInput, stageFor } from "../src/data/lifecycle";
 
-const fresh: LifecycleInput = { storyWatched: false, edgeUnderstood: false, sessionsLeft: 2, matchToday: false, latestTest: null, proofSeen: false };
+const fresh: LifecycleInput = { storyWatched: false, edgeUnderstood: false, sessionsLeft: 2, matchToday: false, nextMatch: null, latestTest: null, proofSeen: false };
 
 describe("Today shows one thing, by where you are in the loop", () => {
   it("walks the week in order: story, edge, training, match day", () => {
@@ -23,5 +23,10 @@ describe("Today shows one thing, by where you are in the loop", () => {
     expect(stageFor({ ...fresh, latestTest: "game9" })).toBe("proof");
     expect(stageFor({ ...fresh, storyWatched: true, edgeUnderstood: true, sessionsLeft: 1, latestTest: "game9" })).toBe("proof");
     expect(stageFor({ ...fresh, latestTest: "game9", proofSeen: true })).toBe("journey");
+  });
+
+  it("asks you to find yourself when your next match is in, before anything else", () => {
+    expect(stageFor({ ...fresh, storyWatched: true, edgeUnderstood: true, sessionsLeft: 0, nextMatch: "game5" })).toBe("find");
+    expect(stageFor({ ...fresh, nextMatch: "game5", latestTest: "game4b", proofSeen: true })).toBe("find");
   });
 });

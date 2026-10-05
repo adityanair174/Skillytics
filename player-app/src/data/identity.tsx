@@ -52,6 +52,8 @@ interface IdentityValue {
   claim: Claim | null;
   setClaim: (claim: Claim) => void;
   clearClaim: () => void;
+  /** only inside another of your matches: "I wasn't in this one" */
+  markAbsent?: () => void;
 }
 
 const IdentityContext = createContext<IdentityValue | null>(null);
@@ -78,15 +80,16 @@ export function IdentityProvider({ children }: { children: ReactNode }) {
 export function LinkedIdentity({ matchId, children }: { matchId: string; children: ReactNode }) {
   const parent = useIdentity();
   const main = parent.claim;
-  const { links, link, unlink } = useLinks(main ? `${main.matchId}:${main.playerKey}` : null);
+  const { links, link, unlink, markAbsent } = useLinks(main ? `${main.matchId}:${main.playerKey}` : null);
   const here = links[matchId];
   const value = useMemo<IdentityValue>(
     () => ({
-      claim: main && here ? { matchId, playerKey: here.playerKey, name: main.name, claimedAt: here.linkedAt } : null,
+      claim: main && here && !here.absent ? { matchId, playerKey: here.playerKey, name: main.name, claimedAt: here.linkedAt } : null,
       setClaim: (next: Claim) => link(matchId, next.playerKey),
       clearClaim: () => unlink(matchId),
+      markAbsent: () => markAbsent(matchId),
     }),
-    [main, here, link, unlink, matchId],
+    [main, here, link, unlink, markAbsent, matchId],
   );
   return <IdentityContext.Provider value={value}>{children}</IdentityContext.Provider>;
 }

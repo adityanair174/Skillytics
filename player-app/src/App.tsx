@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { Grain, Nav, TopBar } from "./components/Chrome";
 import { IdentityProvider, LinkedIdentity, useIdentity } from "./data/identity";
-import { MAIN_MATCH, MATCHES } from "./data/matches";
+import { MAIN_MATCH, MATCHES, matchMeta } from "./data/matches";
 import { MatchProvider, useMatchState } from "./data/match";
 import { Router, useRouter } from "./router";
 import { Cut } from "./screens/Cut";
@@ -109,7 +109,7 @@ function Shell() {
 
   const claimed = !!data && !!claim && data.bundle.players.some((p) => p.key === claim.playerKey);
   const finding = !!data && (path === "/find" || (!claimed && path !== "/how"));
-  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/film/") || path.startsWith("/ghost") || path === "/proof" || path === "/dev/proof");
+  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/film/") || path.startsWith("/ghost") || path.startsWith("/find/") || path === "/proof" || path === "/dev/proof");
 
   if (error) return <Boot>We couldn't load your match. Try refreshing.</Boot>;
   if (!data) return <Boot />;
@@ -123,12 +123,21 @@ function Shell() {
     );
   }
 
-  if (path.startsWith("/ghost/find/")) {
-    const id = path.split("/")[3] ?? "";
-    if (id === MAIN_MATCH || !MATCHES.some((m) => m.id === id)) return <Boot>We couldn't find that match.</Boot>;
+  // Finding yourself in another of your matches: a later one leads to its answer, an earlier
+  // one to You vs you. (/ghost/find/<id> is the older address for the same thing.)
+  if (path.startsWith("/find/") || path.startsWith("/ghost/find/")) {
+    const id = path.split("/").pop() ?? "";
+    const meta = matchMeta(id);
+    if (!meta || id === claim?.matchId) return <Boot>We couldn't find that match.</Boot>;
+    const later = meta.order > (matchMeta(claim?.matchId ?? "")?.order ?? 0);
     return (
       <OtherMatch matchId={id}>
-        <FindYourself done="/ghost" knownName={claim?.name ?? ""} opening="We found your other game." doneLabel="Put the two of you together" />
+        <FindYourself
+          done={later ? "/proof" : "/ghost"}
+          knownName={claim?.name ?? ""}
+          opening={later ? "We found your next game." : "We found your other game."}
+          doneLabel={later ? "See what we found" : "Put the two of you together"}
+        />
         <Grain />
       </OtherMatch>
     );

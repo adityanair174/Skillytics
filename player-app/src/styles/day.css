@@ -4078,6 +4078,7 @@ a.game-row:hover .game-row-arrow {
 }
 
 /* when the answer is in, it's the only thing on the page */
+.today-grid--find,
 .today-grid--proof,
 .today-grid--journey {
   grid-template-columns: minmax(0, 1fr);

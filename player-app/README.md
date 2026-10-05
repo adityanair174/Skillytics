@@ -249,9 +249,26 @@ give a chance doesn't hold you forever. The reveal shows the ladder.
 **Today shows one thing** (`src/data/lifecycle.ts`): the single unresolved stage, from what
 you've actually done. Your game is ready (watch its story) → this is what we're working on
 (Show me what you mean, or "I've got it") → next: N minutes (start the session) → match
-day (your cue and mission card) → we looked for it (when a match after your block arrives,
-everything else steps aside) → journey updated. The week underneath is where you are, not
-a menu. In dev builds `?stage=proof` previews a stage you can't reach yet.
+day (your cue and mission card) → your next match is in (find yourself in it, or "I wasn't
+in this one") → we looked for it → journey updated. When a new match arrives everything
+else steps aside. The week underneath is where you are, not a menu. In dev builds
+`?stage=proof` previews a stage you can't reach yet.
+
+**Finding yourself in another match** is `/find/<match>`: the same ritual, inside that
+match, saving a link to who you are there (`src/data/links.ts`) without touching your main
+claim. A later match then goes straight to its answer; an earlier one to You vs you. "I
+wasn't in this match" answers it for good, so the app stops asking and never counts it.
+
+## Adding a match
+
+1. Run the pipeline on its clips and export the bundle and footage into
+   `public/data/<id>/` (see `export:game2` and `export:replay:game2` in `package.json`).
+2. Add one entry to `src/data/matches.json`: `id` (lowercase, as the folder), `title`,
+   `order` (when it was played, relative to the others) and `when` (how it relates to the
+   first match, in words, never a time of day). The app checks the list when it loads and
+   stops with a clear message if two matches share an id or an order.
+3. Deploy. Players whose block began before the new match see "Your next match is in" on
+   Today.
 
 ## Train in detail
 

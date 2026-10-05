@@ -2,10 +2,11 @@ import { useCallback, useSyncExternalStore } from "react";
 
 // Where you are in the loop, so Today can show one thing: the single unresolved football
 // question for you right now. A match arrives, you watch its story, you understand your
-// edge, you train, you play, we look for your mission, your journey updates. Each stage
-// is decided from what you've actually done; the screens never pick for themselves.
+// edge, you train, you play, you find yourself in the new match, we look for your mission,
+// your journey updates. Each stage is decided from what you've actually done; the screens
+// never pick for themselves.
 
-export type Stage = "story" | "edge" | "train" | "match-day" | "proof" | "journey";
+export type Stage = "story" | "edge" | "train" | "match-day" | "find" | "proof" | "journey";
 
 export interface LifecycleInput {
   storyWatched: boolean;
@@ -14,14 +15,17 @@ export interface LifecycleInput {
   sessionsLeft: number;
   /** your planned match is today */
   matchToday: boolean;
-  /** the latest match after your block began, if there is one */
+  /** a newer match that's in but you haven't found yourself in (or said you weren't in) */
+  nextMatch: string | null;
+  /** the latest match after your block began that you've found yourself in */
   latestTest: string | null;
   /** you've seen what we found in it */
   proofSeen: boolean;
 }
 
 export function stageFor(s: LifecycleInput): Stage {
-  // a new match after training trumps everything: we looked for your mission
+  // a new match after training trumps everything: find yourself in it, then we look for your mission
+  if (s.nextMatch) return "find";
   if (s.latestTest) return s.proofSeen ? "journey" : "proof";
   if (!s.storyWatched) return "story";
   if (!s.edgeUnderstood) return "edge";

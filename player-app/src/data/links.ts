@@ -5,8 +5,11 @@ import { useCallback, useSyncExternalStore } from "react";
 // match, the same way you did in the first. Per player, local to this device.
 
 export interface Link {
+  /** who you are in that match; empty when you said you weren't in it */
   playerKey: string;
   linkedAt: string;
+  /** "I wasn't in this one": the match is answered, so the app stops asking */
+  absent?: boolean;
 }
 
 const KEY = "skillytics.links.v1";
@@ -56,6 +59,14 @@ export function useLinks(owner: string | null) {
     },
     [owner],
   );
+  const markAbsent = useCallback(
+    (matchId: string) => {
+      if (!owner) return;
+      const all = read();
+      write({ ...all, [owner]: { ...(all[owner] ?? {}), [matchId]: { playerKey: "", linkedAt: new Date().toISOString(), absent: true } } });
+    },
+    [owner],
+  );
   const unlink = useCallback(
     (matchId: string) => {
       if (!owner) return;
@@ -66,7 +77,7 @@ export function useLinks(owner: string | null) {
     },
     [owner],
   );
-  return { links, link, unlink };
+  return { links, link, unlink, markAbsent };
 }
 
 export function clearLinks() {

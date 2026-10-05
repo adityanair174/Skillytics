@@ -70,7 +70,7 @@ export function Ghost() {
               Your team played {other.title} too. <em>Find yourself in it.</em>
             </h1>
             <p className="gh-note">Then we'll put the two of you on one pitch. Telling players apart across two games is the hard part, so we ask you rather than guess.</p>
-            <Link to={`/ghost/find/${other.id}`} className="btn btn-cta">
+            <Link to={`/find/${other.id}`} className="btn btn-cta">
               Find yourself in {other.title}
             </Link>
           </div>
@@ -143,7 +143,7 @@ export function Ghost() {
               className="btn-text"
               onClick={() => {
                 history.unlink(other.id);
-                navigate(`/ghost/find/${other.id}`);
+                navigate(`/find/${other.id}`);
               }}
             >
               Find yourself again
