@@ -1,0 +1,513 @@
+<title>Skillytics Logo Concepts</title>
+<meta name="description" content="Four animated reveals of the Skillytics S, each ending on the same lockup.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@700;800&family=DM+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: concept tabs, one 16:9 canvas stage, transport, then the static mark on real backgrounds.
+     Single dark look by choice: the brand lives on a night pitch. */
+  :root {
+    --night: #07100c;
+    --night-2: #0c1712;
+    --lime: #c9ff38;
+    --chalk: #f4f0e8;
+    --line: #223229;
+    --muted: #8a9a8e;
+    --font-display: "Manrope", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--night); color: var(--chalk); font-family: var(--font-display); padding-inline: 16px; padding-block: 24px 48px; }
+  .wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; }
+  h1 { margin: 0; font-size: 1rem; font-weight: 800; }
+  h2 { margin: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); font-family: var(--font-mono); font-weight: 500; }
+  .meta { font: 0.75rem var(--font-mono); color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+
+  .tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .tab { text-align: left; display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; font-family: var(--font-display); }
+  .tab b { font-size: 0.95rem; color: var(--chalk); font-weight: 800; }
+  .tab span { font: 0.68rem var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+  .tab:hover { border-color: #3a5142; }
+  .tab[aria-selected="true"] { border-color: var(--lime); }
+  .tab[aria-selected="true"] span { color: var(--lime); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+  @media (max-width: 760px) { .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  .stage { width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; border: 1px solid #14211a; background: var(--night); }
+  .stage canvas { display: block; width: 100%; height: 100%; }
+  .transport { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .btn { font: 500 0.75rem/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--chalk); background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 9px 12px; cursor: pointer; }
+  .btn:hover { border-color: var(--muted); }
+  #scrub { flex: 1 1 200px; min-width: 0; accent-color: var(--lime); }
+  #clock { font: 0.75rem var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; min-width: 9ch; text-align: right; }
+  #blurb { margin: 0; max-width: 68ch; line-height: 1.55; color: #c9d2cb; font-size: 0.95rem; text-wrap: pretty; }
+
+  .marks { display: grid; gap: 12px; margin-top: 12px; }
+  .markrow { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-end; }
+  .markrow figure { margin: 0; display: grid; gap: 8px; justify-items: start; }
+  .markrow figcaption { font: 0.68rem var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .markrow canvas { display: block; border-radius: 4px; max-width: 100%; }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Skillytics logo concepts</h1>
+    <span class="meta">4 reveals · 7.6 s · same mark, same lockup</span>
+  </header>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Concepts"></nav>
+  <div class="stage"><canvas id="cv" width="1920" height="1080" aria-label="Logo animation preview"></canvas></div>
+  <div class="transport">
+    <button class="btn" id="play" type="button">Pause</button>
+    <button class="btn" id="replay" type="button">Replay</button>
+    <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub timeline">
+    <span id="clock">0.00 s</span>
+  </div>
+  <p id="blurb"></p>
+
+  <section class="marks">
+    <h2>The mark on its own</h2>
+    <div class="markrow" id="marks"></div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const W = 1920, H = 1080, LIME = "#c9ff38", CHALK = "#f4f0e8", BG = "#07100c";
+  const FONT = '800 250px Manrope, "Avenir Next", "Segoe UI", system-ui, sans-serif';
+  const $ = (id) => document.getElementById(id);
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const span = (t, a, b) => clamp01((t - a) / (b - a));
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+  const easeIO = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const smooth = (t) => t * t * (3 - 2 * t);
+  const easeOutBack = (t) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+  function rng(seed) {
+    return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+
+  // ---------- The Skillytics S, rebuilt from the reference mark ----------
+  // Three slabs joined by two 34-degree diagonals; point-symmetric about the origin; 742 x 660 units.
+  const P = {
+    A: [-110, -330], B: [343, -330], C: [296, -227], D: [-62, -227], E: [-179, -55], F: [371, -55],
+    G: [110, 330], H: [-343, 330], I: [-296, 227], J: [62, 227], K: [179, 55], L: [-371, 55],
+  };
+  function buildS() {
+    const p = new Path2D();
+    p.moveTo(...P.L);
+    p.arcTo(...P.A, ...P.B, 56);           // soft outer corner, top left
+    p.lineTo(...P.B); p.lineTo(...P.C);
+    p.arcTo(...P.D, ...P.E, 16);           // small inner corner
+    p.lineTo(...P.E); p.lineTo(...P.F);
+    p.arcTo(...P.G, ...P.H, 56);           // soft outer corner, bottom right
+    p.lineTo(...P.H); p.lineTo(...P.I);
+    p.arcTo(...P.J, ...P.K, 16);
+    p.lineTo(...P.K);
+    p.closePath();
+    return p;
+  }
+  const S_PATH = buildS();
+  const S_W = 742, S_H = 660;
+
+  // The S as a route: six player positions on the pitch lines, and the path the passes take.
+  const N = [[320, -278], [-86, -278], [-275, 0], [275, 0], [86, 278], [-320, 278]];
+  const MASK = [[430, -278], N[1], N[2], N[3], N[4], [-430, 278]];
+  const CUM = [0];
+  for (let i = 1; i < MASK.length; i++) CUM.push(CUM[i - 1] + Math.hypot(MASK[i][0] - MASK[i - 1][0], MASK[i][1] - MASK[i - 1][1]));
+  const MASK_LEN = CUM[CUM.length - 1];
+  const NODE_D = [110, CUM[1], CUM[2], CUM[3], CUM[4], CUM[4] + 406];
+  function pointAt(d) {
+    d = Math.max(0, Math.min(MASK_LEN, d));
+    let i = 1; while (i < MASK.length - 1 && CUM[i] < d) i++;
+    const f = (d - CUM[i - 1]) / (CUM[i] - CUM[i - 1]);
+    return [lerp(MASK[i - 1][0], MASK[i][0], f), lerp(MASK[i - 1][1], MASK[i][1], f)];
+  }
+  function tracePart(c, a, b) {
+    c.moveTo(...pointAt(a));
+    for (let i = 1; i < MASK.length - 1; i++) if (CUM[i] > a && CUM[i] < b) c.lineTo(...MASK[i]);
+    c.lineTo(...pointAt(b));
+  }
+  function projectU(x, y) {
+    let best = 1e9, arc = 0;
+    for (let i = 1; i < MASK.length; i++) {
+      const [x0, y0] = MASK[i - 1], [x1, y1] = MASK[i], dx = x1 - x0, dy = y1 - y0;
+      const f = clamp01(((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy));
+      const d = Math.hypot(x - (x0 + dx * f), y - (y0 + dy * f));
+      if (d < best) { best = d; arc = CUM[i - 1] + f * Math.hypot(dx, dy); }
+    }
+    return arc;
+  }
+
+  // ---------- Canvas plumbing ----------
+  const cv = $("cv"), ctx = cv.getContext("2d");
+  const layer = document.createElement("canvas"); layer.width = W; layer.height = H;
+  const lx = layer.getContext("2d");
+
+  function bg(c) {
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = 1; c.globalCompositeOperation = "source-over";
+    c.fillStyle = BG; c.fillRect(0, 0, W, H);
+    const g = c.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, 1150);
+    g.addColorStop(0, "#0d1b14"); g.addColorStop(1, BG);
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+  }
+  // Draw into a scratch layer, then composite with a lime halo (halo = 0 gives a flat, crisp mark).
+  function glowDraw(c, blur, alpha, fn) {
+    lx.setTransform(1, 0, 0, 1, 0, 0); lx.clearRect(0, 0, W, H);
+    lx.save(); fn(lx); lx.restore();
+    if (blur > 0) {
+      c.save(); c.shadowColor = "rgba(201,255,56,0.95)"; c.shadowBlur = blur; c.globalAlpha = alpha; c.drawImage(layer, 0, 0); c.restore();
+    }
+    c.save(); c.globalAlpha = alpha; c.drawImage(layer, 0, 0); c.restore();
+  }
+
+  // Lockup geometry: S on the left, wordmark on the right, centred as a pair.
+  let GEO = null;
+  function geom() {
+    if (GEO) return GEO;
+    lx.save(); lx.font = FONT; lx.letterSpacing = "-8px";
+    const m = lx.measureText("skillytics"); lx.restore();
+    const wt = m.width, asc = m.actualBoundingBoxAscent, desc = m.actualBoundingBoxDescent;
+    const sTo = ((asc + desc) * 1.12) / S_H, markW = S_W * sTo, gap = (asc + desc) * 0.34, reg = 52;
+    const total = markW + gap + wt + reg, left = W / 2 - total / 2;
+    GEO = { wt, asc, desc, sTo, sx: left + markW / 2, wx: left + markW + gap, base: H / 2 + (asc - desc) / 2, ls: -8 };
+    return GEO;
+  }
+  const lockPos = (p, startY) => {
+    const G = geom(), e = easeIO(p);
+    return { sc: lerp(1, G.sTo, e), x: lerp(W / 2, G.sx, e), y: lerp(startY, H / 2, e) };
+  };
+  function drawWord(c, p, mode) {
+    if (p <= 0) return;
+    const G = geom(), str = "skillytics";
+    c.save(); c.font = FONT; c.letterSpacing = G.ls + "px"; c.fillStyle = CHALK; c.textBaseline = "alphabetic";
+    if (mode === "wipe") {
+      const e = lerp(G.wx - 140, G.wx + G.wt + 160, easeOut(p)), top = G.base - G.asc - 60, bot = G.base + G.desc + 60;
+      c.beginPath(); c.moveTo(G.wx - 400, top); c.lineTo(e + 75, top); c.lineTo(e - 75, bot); c.lineTo(G.wx - 400, bot); c.closePath(); c.clip();
+      c.fillText(str, G.wx, G.base + (1 - easeOut(p)) * 18);
+    } else {
+      for (let i = 0; i < str.length; i++) {
+        const x = G.wx + (i ? c.measureText(str.slice(0, i)).width : 0), lp = easeOut(span(p, i * 0.055, i * 0.055 + 0.45));
+        c.globalAlpha = lp; c.fillText(str[i], x, G.base + (1 - lp) * 40);
+      }
+    }
+    c.restore();
+    c.save(); c.font = '700 44px Manrope, system-ui, sans-serif'; c.fillStyle = CHALK; c.globalAlpha = smooth(span(p, 0.65, 1));
+    c.fillText("®", G.wx + G.wt + 4, G.base - G.asc + 40); c.restore();
+  }
+  function fillS(c, x, y, sc, color) { c.save(); c.translate(x, y); c.scale(sc, sc); c.fillStyle = color; c.fill(S_PATH); c.restore(); }
+
+  // ---------- Shared pitch ----------
+  function drawPitch(c, a, prog) {
+    if (a <= 0) return;
+    c.save(); c.translate(W / 2, H / 2); c.lineWidth = 2.5; c.strokeStyle = `rgba(130,170,140,${0.30 * a})`;
+    const dash = (len) => { c.setLineDash([len, len]); c.lineDashOffset = len * (1 - prog); };
+    dash(3680); c.strokeRect(-420, -500, 840, 1000);
+    dash(840); c.beginPath(); c.moveTo(-420, 0); c.lineTo(420, 0); c.stroke();
+    dash(820); c.beginPath(); c.arc(0, 0, 130, 0, Math.PI * 2); c.stroke();
+    dash(1700); c.strokeRect(-320, -500, 640, 222); c.strokeRect(-320, 278, 640, 222);
+    dash(720); c.strokeRect(-140, -500, 280, 80); c.strokeRect(-140, 420, 280, 80);
+    c.setLineDash([]);
+    c.strokeStyle = `rgba(201,255,56,${0.8 * a * prog})`; c.lineWidth = 3;
+    c.strokeRect(-70, -526, 140, 26); c.strokeRect(-70, 500, 140, 26);
+    c.fillStyle = `rgba(130,170,140,${0.5 * a})`; c.beginPath(); c.arc(0, 0, 4, 0, Math.PI * 2); c.fill();
+    c.restore();
+  }
+
+  // =====================================================================
+  // 1. PASS MOVE: six players, five passes. The passes draw the S.
+  // =====================================================================
+  const OPP = (() => { const r = rng(5), o = []; for (let i = 0; i < 10; i++) { let x, y; do { x = (r() * 2 - 1) * 380; y = (r() * 2 - 1) * 470; } while (N.some((n) => Math.hypot(n[0] - x, n[1] - y) < 90)); o.push({ x, y, ph: r() * 6.28 }); } return o; })();
+  const PASS0 = 1.5, PASS_DUR = 0.55, PASS_STEP = 0.62;
+  function passMask(t) {
+    let s;
+    if (t < PASS0) s = NODE_D[0];
+    else {
+      const k = Math.min(4, Math.floor((t - PASS0) / PASS_STEP)), u = clamp01((t - PASS0 - k * PASS_STEP) / PASS_DUR);
+      s = lerp(NODE_D[k], NODE_D[k + 1], easeIO(u));
+    }
+    return s + (MASK_LEN - NODE_D[5]) * smooth(span(t, 4.3, 4.65));
+  }
+  function drawPass(c, t) {
+    bg(c);
+    const fade = 1 - easeIO(span(t, 4.6, 5.4));
+    drawPitch(c, easeOut(span(t, 0, 1)) * fade, easeOut(span(t, 0, 1.2)));
+    const cx = W / 2, cy = H / 2, ballD = passMask(t);
+    // opponents drift
+    c.save(); c.fillStyle = "#5b6e61";
+    OPP.forEach((o, i) => { c.globalAlpha = easeOut(span(t, 0.6 + i * 0.03, 1.3)) * fade * 0.9; c.beginPath(); c.arc(cx + o.x + Math.sin(t * 0.8 + o.ph) * 16, cy + o.y + Math.cos(t * 0.7 + o.ph) * 16, 11, 0, 6.283); c.fill(); });
+    c.restore();
+    // pass line preview
+    if (t > PASS0 - 0.1) {
+      c.save(); c.translate(cx, cy); c.strokeStyle = LIME; c.lineWidth = 3; c.globalAlpha = 0.65 * fade; c.beginPath(); tracePart(c, NODE_D[0], ballD); c.stroke(); c.restore();
+    }
+    // players on the S route
+    N.forEach((n, i) => {
+      const pop = easeOutBack(span(t, 0.7 + i * 0.12, 1.1 + i * 0.12)), arrive = i === 0 ? PASS0 - 0.1 : PASS0 + (i - 1) * PASS_STEP + PASS_DUR;
+      const pr = span(t, arrive, arrive + 0.6);
+      c.save(); c.translate(cx + n[0], cy + n[1]); c.globalAlpha = fade;
+      if (pr > 0 && pr < 1) { c.strokeStyle = LIME; c.globalAlpha = (1 - pr) * 0.8 * fade; c.lineWidth = 3; c.beginPath(); c.arc(0, 0, 18 + 70 * easeOut(pr), 0, 6.283); c.stroke(); c.globalAlpha = fade; }
+      c.fillStyle = BG; c.strokeStyle = LIME; c.lineWidth = 4; c.beginPath(); c.arc(0, 0, 16 * pop, 0, 6.283); c.fill(); c.stroke();
+      c.restore();
+    });
+    // the S, filled in by the ball
+    const lp = span(t, 5.3, 6.1), pos = lockPos(lp, H / 2);
+    const done = span(t, 4.5, 5.6);
+    glowDraw(c, lerp(46, 14, done), 1, (L) => {
+      L.translate(pos.x, pos.y); L.scale(pos.sc, pos.sc);
+      L.save(); L.clip(S_PATH); L.lineJoin = "round"; L.lineCap = "butt"; L.lineWidth = 290; L.strokeStyle = LIME;
+      L.beginPath(); tracePart(L, 0, Math.max(1, ballD)); L.stroke();
+      if (ballD < MASK_LEN - 1) [[60, 0.85], [120, 0.5], [180, 0.22]].forEach(([d, a]) => { L.strokeStyle = `rgba(250,255,225,${a})`; L.beginPath(); tracePart(L, Math.max(0, ballD - d), Math.max(1, ballD - d + 60)); L.stroke(); });
+      L.restore();
+    });
+    // the ball
+    const bo = easeOut(span(t, 1.2, 1.5)) * (1 - span(t, 4.4, 4.8));
+    if (bo > 0) {
+      const b = pointAt(ballD);
+      c.save(); c.translate(cx + b[0], cy + b[1]); c.globalAlpha = bo;
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, 46); g.addColorStop(0, "rgba(201,255,56,0.7)"); g.addColorStop(1, "rgba(201,255,56,0)");
+      c.fillStyle = g; c.beginPath(); c.arc(0, 0, 46, 0, 6.283); c.fill();
+      c.fillStyle = "#f7ffe0"; c.beginPath(); c.arc(0, 0, 10, 0, 6.283); c.fill(); c.restore();
+    }
+    drawWord(c, span(t, 5.95, 6.8), "wipe");
+  }
+
+  // =====================================================================
+  // 2. HEATMAP: every touch adds heat; the contours snap into the S.
+  // =====================================================================
+  const FW = 640, FH = 360, FS = 3;
+  const HEAT = (() => {
+    const r = rng(21), ev = [];
+    const cell = 14;
+    for (let gy = -330 + cell / 2; gy < 330; gy += cell) for (let gx = -371 + cell / 2; gx < 371; gx += cell) {
+      const x = gx + (r() - 0.5) * cell, y = gy + (r() - 0.5) * cell;
+      if (lx.isPointInPath(S_PATH, x, y)) ev.push({ x, y, u: projectU(x, y) / MASK_LEN });
+    }
+    const amp = 90 / ev.length;
+    ev.forEach((e) => { e.t = 0.7 + 2.8 * (0.5 * r() + 0.5 * e.u); e.fx = Math.round((W / 2 + e.x) / FS); e.fy = Math.round((H / 2 + e.y) / FS); });
+    const R = 17, KS = 2 * R + 1, K = new Float32Array(KS * KS), sg = 6.2;
+    for (let j = 0; j < KS; j++) for (let i = 0; i < KS; i++) K[j * KS + i] = Math.exp(-((i - R) ** 2 + (j - R) ** 2) / (2 * sg * sg));
+    const stops = [[0, 10, 40, 25, 0], [0.12, 14, 64, 36, 0.4], [0.35, 38, 130, 52, 0.82], [0.6, 150, 228, 50, 0.96], [0.85, 201, 255, 56, 1], [1.2, 247, 255, 224, 1]];
+    const LUT = new Uint8ClampedArray(512 * 4);
+    for (let i = 0; i < 512; i++) {
+      const v = (i / 511) * 1.2; let k = 1; while (k < stops.length - 1 && stops[k][0] < v) k++;
+      const a = stops[k - 1], b = stops[k], f = clamp01((v - a[0]) / (b[0] - a[0]));
+      for (let q = 0; q < 4; q++) LUT[i * 4 + q] = lerp(a[q + 1], b[q + 1], f) * (q === 3 ? 255 : 1);
+    }
+    const hc = document.createElement("canvas"); hc.width = FW; hc.height = FH;
+    const hx = hc.getContext("2d"), img = hx.createImageData(FW, FH);
+    return { ev, amp, R, KS, K, LUT, hc, hx, img, field: new Float32Array(FW * FH) };
+  })();
+  function drawHeat(c, t) {
+    bg(c);
+    const fade = 1 - smooth(span(t, 4.4, 5.2));
+    drawPitch(c, easeOut(span(t, 0, 0.9)) * 0.9 * fade, easeOut(span(t, 0, 1)));
+    const { ev, amp, R, KS, K, LUT, hc, hx, img, field } = HEAT;
+    field.fill(0);
+    for (const e of ev) {
+      if (t < e.t) continue;
+      const a = amp * easeOut(clamp01((t - e.t) / 0.6));
+      for (let j = 0; j < KS; j++) { const y = e.fy + j - R; if (y < 0 || y >= FH) continue; for (let i = 0; i < KS; i++) { const x = e.fx + i - R; if (x < 0 || x >= FW) continue; field[y * FW + x] += K[j * KS + i] * a; } }
+    }
+    const q = smooth(span(t, 3.6, 4.4)), w = lerp(0.5, 0.03, q), d = img.data;
+    for (let i = 0; i < FW * FH; i++) {
+      const v = field[i], li = Math.min(511, ((v / 1.2) * 511) | 0) * 4;
+      let r = LUT[li], g = LUT[li + 1], b = LUT[li + 2], a = LUT[li + 3];
+      const band = (v * 7) % 1;
+      if (q < 1 && band < 0.07 && v > 0.08 && v < 1.0) { const k = 60 * (1 - q); r += k; g += k; b += k * 0.6; a = Math.min(255, a + 60 * (1 - q)); }
+      if (q > 0) { let x = clamp01((v - (0.5 - w)) / (2 * w)); x = x * x * (3 - 2 * x); r = lerp(r, 201, q * x); g = lerp(g, 255, q * x); b = lerp(b, 56, q * x); a = lerp(a, 255 * x, q); }
+      const o = i * 4; d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = a;
+    }
+    hx.putImageData(img, 0, 0);
+    c.save(); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = "high"; c.globalAlpha = 1 - smooth(span(t, 4.6, 5.0));
+    c.drawImage(hc, 0, 0, W, H); c.restore();
+    // individual touches
+    c.save();
+    for (let i = 0; i < ev.length; i += 3) {
+      const e = ev[i], age = t - e.t; if (age < 0 || age > 0.5) continue;
+      c.globalAlpha = (1 - age / 0.5) * fade; c.fillStyle = "#f7ffe0"; c.beginPath(); c.arc(W / 2 + e.x, H / 2 + e.y, 6 * (1 - age / 0.5) + 2, 0, 6.283); c.fill();
+    }
+    c.restore();
+    // exact S fades in as the contours harden
+    const sa = smooth(span(t, 4.3, 4.95)), pos = lockPos(span(t, 5.3, 6.1), H / 2);
+    if (sa > 0) glowDraw(c, lerp(44, 14, span(t, 4.6, 5.8)), sa, (L) => fillS(L, pos.x, pos.y, pos.sc, LIME));
+    drawWord(c, span(t, 5.95, 6.9), "letters");
+  }
+
+  // =====================================================================
+  // 3. TRACKING: hundreds of tracked dots drift, then lock into the S.
+  // =====================================================================
+  const SWARM = (() => {
+    const r = rng(11), g = 17, tg = [];
+    let row = 0;
+    for (let y = -322; y < 330; y += g * 0.866, row++) for (let x = -371 + (row % 2 ? g / 2 : 0); x < 371; x += g) if (lx.isPointInPath(S_PATH, x, y)) tg.push([x, y]);
+    return tg.map(([x, y]) => {
+      const u = projectU(x, y) / MASK_LEN, q = [W / 2 + x, H / 2 + y];
+      const bx = 140 + r() * 1640, by = 80 + r() * 920, vx = (r() - 0.5) * 36, vy = (r() - 0.5) * 36, ph = r() * 6.28;
+      const T0 = 1.4 + 1.2 * u + 0.2 * r(), dur = 0.9 + 0.5 * r();
+      const d0 = [bx + vx * T0 + Math.sin(T0 * 1.3 + ph) * 10, by + vy * T0 + Math.cos(T0 * 1.1 + ph) * 10];
+      const dx = q[0] - d0[0], dy = q[1] - d0[1], len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len, curl = (r() < 0.5 ? -1 : 1) * (0.18 + 0.2 * r());
+      const c1 = [d0[0] + dx * 0.3 + nx * len * curl, d0[1] + dy * 0.3 + ny * len * curl], c2 = [d0[0] + dx * 0.78 + nx * len * curl * 0.25, d0[1] + dy * 0.78 + ny * len * curl * 0.25];
+      return { bx, by, vx, vy, ph, T0, dur, d0, c1, c2, q, white: r() < 0.08 };
+    });
+  })();
+  function swPos(p, t) {
+    if (t <= p.T0) return [p.bx + p.vx * t + Math.sin(t * 1.3 + p.ph) * 10, p.by + p.vy * t + Math.cos(t * 1.1 + p.ph) * 10];
+    const s = easeIO(clamp01((t - p.T0) / p.dur)), u = 1 - s;
+    return [u * u * u * p.d0[0] + 3 * u * u * s * p.c1[0] + 3 * u * s * s * p.c2[0] + s * s * s * p.q[0], u * u * u * p.d0[1] + 3 * u * u * s * p.c1[1] + 3 * u * s * s * p.c2[1] + s * s * s * p.q[1]];
+  }
+  function drawSwarm(c, t) {
+    bg(c);
+    const fade = 1 - smooth(span(t, 4.4, 5.2));
+    drawPitch(c, 0.55 * easeOut(span(t, 0, 1)) * fade, easeOut(span(t, 0, 1.2)));
+    const inA = easeOut(span(t, 0, 1.0)), grow = easeIO(span(t, 4.2, 4.85)), dotA = 1 - smooth(span(t, 4.75, 5.2));
+    c.save();
+    for (const p of SWARM) {
+      const [x, y] = swPos(p, t), f = (t - p.T0) / p.dur, flying = f > 0 && f < 1;
+      if (flying || (f >= 1 && f < 1.25)) {
+        c.lineWidth = 2.6; c.lineCap = "round";
+        for (let k = 1; k <= 7; k++) { const a = swPos(p, t - (k - 1) * 0.028), b = swPos(p, t - k * 0.028); c.strokeStyle = `rgba(215,255,120,${0.55 * (1 - k / 8) * (f < 1 ? 1 : (1.25 - f) * 4)})`; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); }
+      }
+      const r = lerp(lerp(2.8, 5, easeOut(clamp01(f))), 11.5, grow);
+      c.globalAlpha = inA * dotA * (f > 0 ? 1 : 0.6); c.fillStyle = p.white && f < 1 ? "#f7ffe0" : LIME;
+      c.beginPath(); c.arc(x, y, r, 0, 6.283); c.fill();
+    }
+    c.restore();
+    const sa = smooth(span(t, 4.7, 5.2)), pos = lockPos(span(t, 5.3, 6.1), H / 2);
+    if (sa > 0) glowDraw(c, lerp(40, 14, span(t, 5, 6)), sa, (L) => fillS(L, pos.x, pos.y, pos.sc, LIME));
+    drawWord(c, span(t, 5.95, 6.95), "letters");
+  }
+
+  // =====================================================================
+  // 4. FLOODLIGHTS: the lights come on, the S turns into place in 3D.
+  // =====================================================================
+  const DUST = (() => { const r = rng(3), d = []; for (let i = 0; i < 90; i++) d.push({ x: 160 + r() * 1600, y: r() * 900, vx: (r() - 0.5) * 8, vy: -4 - r() * 10, s: 1 + r() * 1.6, ph: r() * 6.28 }); return d; })();
+  function stackS(c, cx, cy, th, depth, n, alpha) {
+    for (let k = 0; k < n; k++) {
+      const z = n === 1 ? 0 : (k / (n - 1) - 0.5) * depth, f = n === 1 ? 1 : k / (n - 1);
+      c.save(); c.translate(cx + z * Math.sin(th), cy); c.scale(Math.cos(th), 1);
+      c.globalAlpha = alpha; c.fillStyle = k === n - 1 ? LIME : `rgb(${Math.round(lerp(30, 120, f))},${Math.round(lerp(52, 176, f))},${Math.round(lerp(10, 26, f))})`;
+      c.fill(S_PATH); c.restore();
+    }
+  }
+  function drawLights(c, t) {
+    bg(c);
+    const flick = t < 0.3 ? 0 : t < 0.36 ? 1 : t < 0.44 ? 0.12 : t < 0.52 ? 0.9 : t < 0.6 ? 0.3 : 0.3 + 0.7 * smooth(span(t, 0.6, 1.1));
+    const lockP = span(t, 5.3, 6.1), th = lerp(-1.32, 0, easeOut(span(t, 1.0, 3.8)));
+    const depth = 90 * (1 - easeIO(span(t, 3.9, 4.7))), n = depth < 1 ? 1 : 44, floorY = 800, cy = 470;
+    const env = 1 - smooth(span(t, 4.6, 5.4));
+    // floor
+    c.save(); const fg = c.createLinearGradient(0, floorY, 0, H); fg.addColorStop(0, "#102219"); fg.addColorStop(1, BG); c.fillStyle = fg; c.globalAlpha = env; c.fillRect(0, floorY, W, H - floorY); c.restore();
+    // beams
+    c.save(); c.globalCompositeOperation = "lighter"; c.filter = "blur(34px)";
+    [[-60, -120], [W + 60, -120]].forEach(([sx, sy]) => {
+      const tx = W / 2, ty = floorY, ang = Math.atan2(ty - sy, tx - sx), len = Math.hypot(tx - sx, ty - sy);
+      c.save(); c.translate(sx, sy); c.rotate(ang);
+      const g = c.createLinearGradient(0, 0, len, 0); g.addColorStop(0, `rgba(225,255,170,${0.17 * flick * env})`); g.addColorStop(1, `rgba(225,255,170,${0.02 * flick * env})`);
+      c.fillStyle = g; c.beginPath(); c.moveTo(0, -40); c.lineTo(0, 40); c.lineTo(len, 250); c.lineTo(len, -250); c.closePath(); c.fill(); c.restore();
+    });
+    c.filter = "none";
+    const pool = c.createRadialGradient(W / 2, floorY, 0, W / 2, floorY, 760); pool.addColorStop(0, `rgba(201,255,56,${0.16 * flick * env})`); pool.addColorStop(1, "rgba(201,255,56,0)");
+    c.save(); c.translate(0, floorY); c.scale(1, 0.18); c.translate(0, -floorY); c.fillStyle = pool; c.fillRect(0, 0, W, H * 6); c.restore();
+    c.restore();
+    // dust in the beams
+    c.save(); c.globalCompositeOperation = "lighter";
+    DUST.forEach((d) => { c.globalAlpha = 0.5 * flick * env * (0.5 + 0.5 * Math.sin(t * 1.4 + d.ph)); c.fillStyle = "#e6ffb0"; c.beginPath(); c.arc(d.x + d.vx * t, ((d.y + d.vy * t) % 900 + 900) % 900, d.s, 0, 6.283); c.fill(); });
+    c.restore();
+    // halo behind the mark
+    const face = Math.cos(th);
+    c.save(); c.globalCompositeOperation = "lighter"; const hg = c.createRadialGradient(W / 2, cy, 0, W / 2, cy, 560); hg.addColorStop(0, `rgba(201,255,56,${0.2 * face * env * flick})`); hg.addColorStop(1, "rgba(201,255,56,0)"); c.fillStyle = hg; c.fillRect(0, 0, W, H); c.restore();
+
+    if (lockP <= 0) {
+      // reflection
+      if (env > 0) {
+        c.save(); c.beginPath(); c.rect(0, floorY, W, H - floorY); c.clip(); c.translate(0, 2 * floorY); c.scale(1, -1);
+        stackS(c, W / 2, cy, th, depth, n, 0.22 * env); c.restore();
+        const fo = c.createLinearGradient(0, floorY, 0, floorY + 260); fo.addColorStop(0, `rgba(7,16,12,0.35)`); fo.addColorStop(1, "rgba(7,16,12,1)"); c.fillStyle = fo; c.fillRect(0, floorY, W, 280);
+      }
+      // the 3D S
+      const sc = flick > 0 ? 1 : 0;
+      c.save(); if (sc) stackS(c, W / 2, cy, th, depth, n, 1); c.restore();
+      // sheen across the face
+      const sh = span(t, 3.1, 4.0);
+      if (sh > 0 && sh < 1) {
+        c.save(); c.translate(W / 2, cy); c.clip(S_PATH); const bx = lerp(-720, 720, easeIO(sh)), g = c.createLinearGradient(bx - 150, -330, bx + 150, 330);
+        g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.5, "rgba(255,255,235,0.6)"); g.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = g; c.fillRect(-500, -400, 1000, 800); c.restore();
+      }
+      // anamorphic flare as the S lands
+      const fp = span(t, 3.7, 4.6);
+      if (fp > 0 && fp < 1) {
+        const a = Math.exp(-4.5 * fp) * Math.min(1, fp * 12); c.save(); c.globalCompositeOperation = "lighter";
+        const g = c.createLinearGradient(160, 0, 1760, 0); g.addColorStop(0, "rgba(230,255,170,0)"); g.addColorStop(0.5, `rgba(235,255,185,${0.9 * a})`); g.addColorStop(1, "rgba(230,255,170,0)");
+        c.fillStyle = g; c.fillRect(160, cy - 3, 1600, 6); c.globalAlpha = 0.5 * a; c.fillRect(300, cy - 14, 1320, 28); c.restore();
+      }
+    } else {
+      const pos = lockPos(lockP, cy);
+      glowDraw(c, 14, 1, (L) => fillS(L, pos.x, pos.y, pos.sc, LIME));
+    }
+    drawWord(c, span(t, 5.95, 6.85), "wipe");
+  }
+
+  // ---------- Concept registry ----------
+  const D = 7.6;
+  const CONCEPTS = [
+    { name: "Pass Move", tag: "Football story", draw: drawPass, blurb: "Six players pass the ball across the pitch. The top box line, the halfway line and the bottom box line become the three slabs of the S, and each pass fills in the next stretch of it. The S is a pitch." },
+    { name: "Heatmap", tag: "Analytics story", draw: drawHeat, blurb: "Every touch adds heat. The heatmap builds up in the shape of the S, its contour lines tighten, and the glow snaps into the crisp mark. It says what Skillytics does without a single caption." },
+    { name: "Tracking", tag: "Data story", draw: drawSwarm, blurb: "Hundreds of tracked dots drift across the pitch like raw tracking data, then stream into formation and lock together as the S. Chaos in, insight out." },
+    { name: "Floodlights", tag: "Broadcast feel", draw: drawLights, blurb: "Stadium lights flicker on over a dark pitch. The S turns into place in 3D, catches a flare, then flattens into the lockup. The most cinematic of the four, built for match-day intros." },
+  ];
+
+  // ---------- UI ----------
+  let cur = 0, t = 0, playing = true, last = null, holdUntil = null;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const tabs = $("tabs");
+  CONCEPTS.forEach((k, i) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "tab"; b.setAttribute("role", "tab");
+    b.innerHTML = `<b>${i + 1}. ${k.name}</b><span>${k.tag}</span>`; b.addEventListener("click", () => select(i)); tabs.appendChild(b);
+  });
+  function select(i) { cur = i; t = 0; holdUntil = null; setPlaying(true); [...tabs.children].forEach((b, j) => b.setAttribute("aria-selected", String(j === i))); $("blurb").textContent = CONCEPTS[i].blurb; }
+  function setPlaying(p) { playing = p; $("play").textContent = p ? "Pause" : "Play"; }
+  function render() { CONCEPTS[cur].draw(ctx, t); $("clock").textContent = t.toFixed(2) + " s"; $("scrub").value = String(Math.round((t / D) * 1000)); }
+  function frame(now) {
+    if (playing) {
+      if (last != null) { t += (now - last) / 1000; if (t >= D) { t = D; if (holdUntil == null) holdUntil = now + 1500; else if (now >= holdUntil) { t = 0; holdUntil = null; } } }
+      last = now; render();
+    } else last = null;
+    requestAnimationFrame(frame);
+  }
+  $("play").addEventListener("click", () => { if (!playing && t >= D) t = 0; setPlaying(!playing); });
+  $("replay").addEventListener("click", () => { t = 0; holdUntil = null; setPlaying(true); });
+  $("scrub").addEventListener("input", (e) => { setPlaying(false); t = (e.target.value / 1000) * D; render(); });
+
+  // Hooks for exporting frames deterministically.
+  window.__render = (i, sec) => { cur = i; setPlaying(false); t = sec; render(); };
+  window.__duration = D;
+  window.__count = CONCEPTS.length;
+
+  // ---------- The mark on its own ----------
+  function drawMark(canvas, bgc, fg, radius, frac) {
+    const s = canvas.width, c = canvas.getContext("2d");
+    c.clearRect(0, 0, s, s);
+    if (bgc) { c.fillStyle = bgc; c.beginPath(); c.roundRect(0, 0, s, s, radius * s); c.fill(); }
+    const sc = (s * frac) / S_W; c.save(); c.translate(s / 2, s / 2); c.scale(sc, sc); c.fillStyle = fg; c.fill(S_PATH); c.restore();
+  }
+  function addMark(label, size, bgc, fg, radius, frac, border) {
+    const f = document.createElement("figure"), cnv = document.createElement("canvas"); cnv.width = size; cnv.height = size;
+    if (border) cnv.style.border = "1px solid #223229";
+    const cap = document.createElement("figcaption"); cap.textContent = label; f.append(cnv, cap); $("marks").appendChild(f);
+    drawMark(cnv, bgc, fg, radius, frac);
+  }
+  addMark("App icon", 160, LIME, BG, 0.22, 0.62);
+  addMark("On night", 160, "#0c1712", LIME, 0.04, 0.62, true);
+  addMark("On chalk", 160, CHALK, "#0b1510", 0.04, 0.62);
+  addMark("Favicon 64", 64, "#0c1712", LIME, 0.2, 0.7, true);
+  addMark("32", 32, "#0c1712", LIME, 0.2, 0.7, true);
+  addMark("16", 16, "#0c1712", LIME, 0.2, 0.74, true);
+
+  const start = () => { select(0); if (reduce) { t = D; setPlaying(false); render(); } requestAnimationFrame(frame); };
+  const ready = document.fonts && document.fonts.load ? document.fonts.load(FONT).then(() => document.fonts.ready) : Promise.resolve();
+  ready.then(start, start);
+})();
+</script>
