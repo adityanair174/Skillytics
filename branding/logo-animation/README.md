@@ -4,7 +4,7 @@
 
 The double-l of "skillytics" is a goal: two posts, a lime crossbar and a net. The dot of the first "i" is a football. The S-shaped letter mark was dropped.
 
-Animation (8 s): the goal builds on the goal line, a ball runs an S up the pitch and scores, the net ripples, the ball pops out and lands as the dot of the "i", and the word builds around it.
+Animation (6.8 s): the second i is the player (dot = head, stem = body). A ball drops from above, the i flips into a bicycle kick and strikes it, and the shot flies left through the goal (the net ripples), hits the stem of the k, rebounds off the k's arm, and lands as the dot of the first i. The k's stem and arm positions are measured from the real glyph, so the bounces land on the letters.
 
 Exports: `exports/skillytics-goal-wordmark.mp4` (1920 x 1080, 30 fps), `skillytics-goal-wordmark-poster.png`, `skillytics-goal-wordmark-statics.png` (lockup and goal icon variants). Re-export with `window.__render(seconds)` as described below.
 
