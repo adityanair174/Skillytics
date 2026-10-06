@@ -1,6 +1,6 @@
 # Skillytics logo reveal
 
-The S is a run across the pitch. A ball leaves the far goal, dribbles an S-shaped route, and finishes in the near goal. Then the route locks into the solid Skillytics S, and the wordmark wipes in.
+The S is a run across the pitch. A ball leaves the far goal, dribbles an S-shaped route, and finishes in the near goal. The route itself thickens into the solid Skillytics S, with no shape swap. Then the wordmark wipes in.
 
 | Step | Story cut (s) | What happens |
 |---|---|---|
@@ -8,7 +8,7 @@ The S is a run across the pitch. A ball leaves the far goal, dribbles an S-shape
 | 02 | 2.0 | The run leaves a lime trail; a dashed line previews the route ahead |
 | 03 | 3.0 | The trail reads as an S |
 | 04 | 3.85 | The ball reaches the near goal: goal flash and ripple |
-| 05 | 4.35 | The pitch dissolves; the trail morphs into the S |
+| 05 | 4.35 | The pitch dissolves; the trail thickens into the S |
 | 06 | 5.75 | The S slides left and the `skillytics` wordmark wipes in |
 
 ## Files
@@ -21,7 +21,7 @@ The S is a run across the pitch. A ball leaves the far goal, dribbles an S-shape
 ## Design notes
 
 - Colours come from the website (`#c9ff38` lime on `#07100c`). The wordmark is set in Manrope ExtraBold.
-- The S is a six-point stroke with miter joins, italicised with a 16° skew. Its top and bottom bars sit where the two goals were.
+- The S is the run path itself: two smooth Béziers drawn as a variable-width ribbon (28 units through the diagonal, 17 at the ends). The glow lights only the run and fades, so the final mark is flat and crisp.
 - The pitch is a 40 × 60 m small-sided pitch in a simple perspective projection.
 - With `prefers-reduced-motion`, the page shows the final lockup without animating.
 

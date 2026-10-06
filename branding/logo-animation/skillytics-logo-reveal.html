@@ -116,7 +116,7 @@
       <path id="route" fill="none" stroke="#c9ff38" stroke-width="2" stroke-dasharray="7 9" stroke-linecap="round" opacity="0"/>
       <g id="markGroup">
         <use id="markGlow" href="#mark" filter="url(#glow)"/>
-        <path id="mark" fill="none" stroke="#c9ff38" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="8"/>
+        <path id="mark" fill="#c9ff38" stroke="none"/>
       </g>
       <circle id="ripple" r="0" fill="none" stroke="#c9ff38" stroke-width="2" opacity="0"/>
       <g id="ball" opacity="0">
@@ -231,26 +231,37 @@
   const trail = resample(raw, N);
   $("route").setAttribute("d", polyD(trail));
 
-  // ---------- The Skillytics S: a 6-point stroke, point-symmetric, italicised by the transform ----------
-  const STROKE = 34;
-  const S_CORNERS = [[85, -90], [-45, -90], [-75, 0], [75, 0], [45, 90], [-85, 90]];
-  const sDense = [];
-  for (let i = 0; i < S_CORNERS.length - 1; i++)
-    for (let k = 0; k < 60; k++) {
-      const a = S_CORNERS[i], b = S_CORNERS[i + 1], f = k / 60;
-      sDense.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
-    }
-  sDense.push(S_CORNERS[S_CORNERS.length - 1]);
-  const sLocal = resample(sDense, N);
+  // ---------- The Skillytics S: the run itself, drawn as a smooth ribbon ----------
+  // Same topology as the pitch route (top-right start, curl left, through centre, curl right, end bottom-left),
+  // so the trail only has to ease into it. Local box is 200 x 200, point-symmetric about (100,100).
+  const S_SEGS = [
+    [[150, 44], [60, 30], [38, 86], [100, 100]],
+    [[100, 100], [162, 114], [140, 172], [50, 156]],
+  ];
+  const sRaw = [];
+  S_SEGS.forEach((sg, si) => { for (let i = si ? 1 : 0; i <= 400; i++) sRaw.push(bez(sg[0], sg[1], sg[2], sg[3], i / 400)); });
+  const sLocal = resample(sRaw, N);
+  const SBOX = (() => {
+    const xs = sLocal.map((p) => p[0]), ys = sLocal.map((p) => p[1]);
+    return { w: Math.max(...xs) - Math.min(...xs), mx: (Math.max(...xs) + Math.min(...xs)) / 2, my: (Math.max(...ys) + Math.min(...ys)) / 2 };
+  })();
+  // Stroke weight along the S: slim at the goal-mouth ends, heaviest through the diagonal.
+  const S_W_END = 17, S_W_MID = 28;
+  const profile = (u) => S_W_END + (S_W_MID - S_W_END) * Math.pow(Math.sin(Math.PI * u), 1.3);
 
-  // Affine for the S: scale, italic skew, then place. Returned as [a,b,c,d,e,f] (SVG matrix order).
-  const SKEW = Math.tan((-16 * Math.PI) / 180);
-  const markMatrix = (scale, cx, cy) => [scale, 0, scale * SKEW, scale, cx, cy];
-  const invApply = (m, p) => {
-    const det = m[0] * m[3] - m[1] * m[2];
-    const x = p[0] - m[4], y = p[1] - m[5];
-    return [(m[3] * x - m[2] * y) / det, (-m[1] * x + m[0] * y) / det];
-  };
+  // Variable-width ribbon: offset the centreline by its normal, close with flat cuts at both ends.
+  function ribbon(pts, widths) {
+    const n = pts.length, L = [], R = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len, h = widths[i] / 2;
+      L.push([pts[i][0] + nx * h, pts[i][1] + ny * h]);
+      R.push([pts[i][0] - nx * h, pts[i][1] - ny * h]);
+    }
+    return polyD(L.concat(R.reverse()), true);
+  }
+
   const lerp = (a, b, t) => a + (b - a) * t;
   const clamp01 = (v) => Math.min(1, Math.max(0, v));
   const span = (t, a, b) => clamp01((t - a) / (b - a));
@@ -258,22 +269,22 @@
   const easeOut = (t) => 1 - Math.pow(1 - t, 3);
   const runEase = (t) => 0.5 - Math.cos(Math.PI * t) / 2; // a dribble: accelerate out of the box, settle into the finish
 
-  // Centre-stage S (step 05) and final lockup position (step 06).
-  const CENTER = { s: 1.35, x: 600, y: 350 };
-  let FINAL = { s: 1.0, x: 300, y: 350, wordX: 420 };
+  // Centre-stage S (step 05) and final lockup position (step 06). `s` scales the 200-unit local box.
+  const CENTER = { s: 2.2, x: 600, y: 350 };
+  let FINAL = { s: 1.2, x: 300, y: 350, wordX: 420 };
 
   function layoutLockup() {
     const text = $("wordText");
     const w = text.getBBox().width || 700;
-    const markW = (170 + Math.abs(SKEW) * 180 + STROKE) * 1.0;
-    const gap = 46, total = markW + gap + w + 30; // + room for ®
+    const s = 1.2, markW = SBOX.w * s;
+    const gap = 50, total = markW + gap + w + 30; // + room for the registered mark
     const left = 600 - total / 2;
-    FINAL = { s: 1.0, x: left + markW / 2, y: 350, wordX: left + markW + gap };
+    FINAL = { s, x: left + markW / 2, y: 350, wordX: left + markW + gap };
     text.setAttribute("x", FINAL.wordX);
-    text.setAttribute("y", 350 + 44);        // optical baseline: x-height centred on the S
+    text.setAttribute("y", 388);             // baseline: ascender-to-descender block centred on the S
     const reg = $("regMark");
     reg.setAttribute("x", FINAL.wordX + w + 8);
-    reg.setAttribute("y", 350 - 52);
+    reg.setAttribute("y", 388 - 92);
     $("wipeRect").setAttribute("x", FINAL.wordX - 10);
   }
 
@@ -308,33 +319,25 @@
     route.setAttribute("stroke-dashoffset", "0");
     route.style.strokeDasharray = "";
 
-    // 3. Morph: trail (screen space) -> S (its own local space), drawn through the S matrix.
+    // 3. Morph: the trail eases onto the S centreline while its weight swells to the S profile.
     const m = span(t, ...T.morph), me = easeIO(m);
     const sl = easeIO(span(t, ...T.slide));
     const s = lerp(CENTER.s, FINAL.s, sl), cx = lerp(CENTER.x, FINAL.x, sl), cy = lerp(CENTER.y, FINAL.y, sl);
-    const M = markMatrix(s, cx, cy);
-    markGroup.setAttribute("transform", `matrix(${M.map((v) => v.toFixed(4)).join(" ")})`);
+    const sPts = sLocal.map((p) => [cx + s * (p[0] - SBOX.mx), cy + s * (p[1] - SBOX.my)]);
 
-    let d, width;
+    let pts, widths;
     if (me <= 0) {
-      d = polyD(trail.slice(0, head + 1).map((p) => invApply(M, p)));
-      width = 3.2 / s;
-    } else if (me >= 1) {
-      d = polyD(S_CORNERS);
-      width = STROKE;
+      pts = trail.slice(0, head + 1);
+      widths = pts.map(() => 3.2);
     } else {
-      const pts = trail.map((p, i) => {
-        const a = invApply(M, p), b = sLocal[i];
-        return [lerp(a[0], b[0], me), lerp(a[1], b[1], me)];
-      });
-      d = polyD(pts);
-      width = lerp(3.2 / s, STROKE, Math.pow(me, 1.6));
+      pts = trail.map((p, i) => [lerp(p[0], sPts[i][0], me), lerp(p[1], sPts[i][1], me)]);
+      const k = Math.pow(me, 1.4);
+      widths = pts.map((_, i) => lerp(3.2, s * profile(i / (N - 1)), k));
     }
-    mark.setAttribute("d", t < T.run[0] ? "" : d);
-    mark.setAttribute("stroke-width", width.toFixed(3));
-    // Glow is strong while the line is thin, calmer once it is a solid mark.
-    $("markGlow").style.opacity = (1 - 0.6 * span(t, T.morph[1] - 0.3, T.slide[1])).toFixed(3);
-    mark.setAttribute("stroke", me >= 1 ? "#c9ff38" : "#d4ff5c");
+    mark.setAttribute("d", t < T.run[0] || pts.length < 2 ? "" : ribbon(pts, widths));
+    mark.setAttribute("fill", me >= 1 ? "#c9ff38" : "#d4ff5c");
+    // Glow lights the run, then fades so the final S is a flat, crisp lime shape.
+    $("markGlow").style.opacity = (1 - span(t, 5.3, 6.0)).toFixed(3);
 
     // 4. Ball: appears at the far goal, runs, scores, then dissolves into the mark.
     const bi = easeOut(span(t, ...T.ballIn));
