@@ -29,8 +29,25 @@ npm run dev            # http://127.0.0.1:5180
 fixtures in `tests/fixtures/game4/` (positions, metrics and statuses only: no
 images, no names), so a fresh checkout can run the suite. After re-exporting the
 bundle, refresh them with `npm run fixtures:update`. `npm run build` typechecks
-and builds a static site (`public/_redirects` gives SPA routing on Netlify /
-Cloudflare Pages).
+and builds a static site (`public/_redirects` gives SPA routing on Netlify;
+Cloudflare Pages does that by itself and skips the rule).
+
+## Deploy (app.skillytics.pro)
+
+The app goes live on Cloudflare Pages behind Cloudflare Access: only the email
+addresses on your list can sign in (with a one-time code, no password).
+`functions/_middleware.ts` refuses every request without Access's signed token,
+data files included (`edge/access.ts`). It also serves the replay footage in byte
+ranges, which Pages doesn't do itself and Safari needs (`edge/ranges.ts`). One-time
+setup, inviting players and limits: `docs/launch/skillytics-pro.md`.
+
+```bash
+npm run deploy                                          # build, fit clips under 25 MiB, confirm, upload, check the lock
+npm run check:lock -- https://skillytics-app.pages.dev  # nothing opens without signing in
+```
+
+`public/data/` isn't in git, so the app always deploys from the machine that
+exported it.
 
 ## What's in it
 

@@ -1,0 +1,121 @@
+# Cloudflare launch — 4 October 2026
+
+Worktree: `.claude/worktrees/site-app-launch`, branch `feature/site-app-launch`.
+Continue the prepared launch without modifying the main checkout's ongoing work.
+
+## Requested setup
+
+- Public V6 website at `https://skillytics.pro`, hosted on Cloudflare Pages.
+- Private player app at `https://app.skillytics.pro`, with an explicit email allowlist.
+- User confirmed `nairaditya281994@gmail.com` for enquiries and the initial app login.
+
+## DNS before migration
+
+GoDaddy nameservers: `ns23.domaincontrol.com`, `ns24.domaincontrol.com`.
+Cloudflare assigned nameservers: `dayana.ns.cloudflare.com`, `will.ns.cloudflare.com`.
+GoDaddy DNSSEC is off (the UI offers **Turn On DNSSEC**).
+
+| Type | Name | Value | TTL |
+|---|---|---|---|
+| A | @ | 31.43.160.6 | 1 hour |
+| A | @ | 31.43.161.6 | 1 hour |
+| CNAME | www | sites.framer.app | 1 hour |
+| CNAME | _domainconnect | _domainconnect.gd.domaincontrol.com | 1 hour |
+| TXT | _dmarc | v=DMARC1; p=quarantine; adkim=r; aspf=r; rua=mailto:dmarc_rua@onsecureserver.net; | 1 hour |
+
+NS and SOA records are managed by the DNS provider. No MX records are present.
+Cloudflare has imported all five non-NS/SOA records. Keep the TXT record.
+
+## Initial checks
+
+- Website: `npm test` — 9 tests pass.
+- Wrangler 4.147.0 is installed but not authenticated.
+- App Access configuration is blank and fails closed.
+- The launch worktree has no `player-app/public/data/`; match data exists only in
+  the main checkout. Do not publish that data until the deployment scope is confirmed.
+
+## Progress
+
+- GoDaddy identity verification completed by the user. The GoDaddy Nameservers
+  screen now confirms `dayana.ns.cloudflare.com` and `will.ns.cloudflare.com`.
+- User approved Wrangler OAuth for `account:read`, `user:read`, `pages:write`,
+  and background access. Login succeeded; no credentials are stored in this repo.
+- Created `skillytics-site` using `wrangler pages project create skillytics-site
+  --production-branch main --force`. The force flag prevents Wrangler 4.147.0's
+  automatic attempt to turn a new Pages project into Workers hosting. Future
+  deploys use the existing project and do not need that flag.
+- Published the public homepage: `https://8fdb7f2b.skillytics-site.pages.dev`.
+  Production alias: `https://skillytics-site.pages.dev` (HTTP 200, checked in Chrome).
+- Enquiry dialog now prepares a mailto draft to the confirmed Gmail address;
+  checked with synthetic name/city without sending mail. Website tests: 9 passed;
+  `npm run build:site` and `git diff --check` passed.
+- Registered `www.skillytics.pro` as a Pages custom domain (pending validation).
+  Changed Cloudflare's `www` CNAME to `skillytics-site.pages.dev`, proxied, Auto TTL.
+- Registered `app.skillytics.pro` on the app Pages project (pending validation).
+  Added its CNAME to `skillytics-app.pages.dev`, proxied, Auto TTL.
+- Created `skillytics-app` and deployed its **locked shell without match data**:
+  `https://a2581a89.skillytics-app.pages.dev`.
+  The production alias returns HTTP 403 for `/` and `/data/game4/match.json`.
+  Blank Access variables deliberately keep every request locked.
+- App validation: all 254 tests pass, TypeScript check and production build pass.
+- Zero Trust Free is active. Team domain: `nameless-brook-47cf.cloudflareaccess.com`.
+- Created the self-hosted Access application **Skillytics player app** for
+  `app.skillytics.pro` and `skillytics-app.pages.dev`.
+- Created the allow rule **Skillytics invited players**, with
+  `nairaditya281994@gmail.com` as the only included email. Application ID:
+  `125251ba-a224-4fea-8f03-6c1965053846`; the AUD tag is stored in
+  `player-app/wrangler.toml`.
+- Attached the apex custom domain `skillytics.pro` to `skillytics-site`; the apex now
+  returns HTTP 200. The `www.skillytics.pro` Pages custom-domain association was
+  reinitialized and is still completing validation.
+- Deployed the active Cloudflare Redirect Rule **Redirect www to apex**. It matches
+  `https://www.skillytics.pro/*`, returns a 301 to
+  `https://skillytics.pro/${1}`, and preserves query strings. Live checks at
+  08:17 UTC returned HTTP 200 for the apex and HTTP 301 for `www`, with the
+  expected `Location: https://skillytics.pro/` header.
+- Redeployed the locked player shell with the Access team and AUD values at
+  `https://91c9e16b.skillytics-app.pages.dev`.
+- Anonymous checks now return Cloudflare Access sign-in redirects for the custom app
+  host and a locked 403 for the direct Pages deployment; no match data was uploaded.
+- The Access sign-in page currently offers the Cloudflare identity provider created
+  during Zero Trust activation. The email allowlist still limits the app to the
+  confirmed address; one-time PIN is not enabled while that provider is present.
+
+## Outstanding verification
+
+- Some public resolvers still return GoDaddy's old nameservers and Framer's old
+  `www` CNAME while others already return Cloudflare; wait for DNS caches to expire.
+- Verify that `www.skillytics.pro` becomes active in Pages after propagation; the
+  edge redirect already keeps the alias usable while validation completes.
+- Decide when the approved match bundle should be copied into this clean worktree and
+  uploaded. The current deployment intentionally contains no private match data.
+- Recheck the Access sign-in flow in a browser using the approved Gmail address.
+
+## Files changed by this session
+
+- `website/index.html`: enquiry dialog explains sending an email instead of a demo.
+- `website/src/main.js`: generate an encoded email draft from the supplied name/city.
+- `website/README.md` and `docs/launch/skillytics-pro.md`: document that enquiry flow.
+- This launch record: DNS backup, deployed addresses, checks and remaining steps.
+
+The existing launch worktree's other uncommitted changes came from the prior session.
+No commit or push was requested or performed. No Framer subscription was changed.
+
+Final checks: public site HTTPS 200; `www` HTTPS 301 redirects to the apex; `/login`
+returns 302 to `https://app.skillytics.pro/`; the app's deployment-specific data URL
+returns 403.
+The homepage was also visually verified in Chrome.
+
+## Update, later on 4 October
+
+- Signing in worked, but the app said "We couldn't load your match": both app
+  deployments above were uploaded from this worktree, which had no
+  `player-app/public/data/`. The match data was copied in from the main checkout
+  (gitignored) and the user deployed it with `npm run deploy`: deployment `d2fa04a0`.
+  The app loads after sign-in.
+- Anonymous checks after that deploy: `app.skillytics.pro`, its data and
+  `skillytics-app.pages.dev` all redirect to the Access sign-in.
+- Still open: the sign-in page offers only the **Cloudflare** identity provider
+  (`data-idp="Cloudflare"`), so invited players would need a Cloudflare account. Add
+  **One-time PIN** (Zero Trust → Settings → Authentication) and select it on the
+  application before inviting anyone.
