@@ -1,0 +1,302 @@
+<title>Skillytics Goal Wordmark</title>
+<meta name="description" content="The double-l of skillytics becomes a goal and the dot of the i becomes the ball. Animated reveal and static lockup.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@700;800&family=DM+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: one 16:9 canvas stage with transport, then the static logo and icon variants below.
+     Single dark look by choice: the brand lives on a night pitch. */
+  :root {
+    --night: #07100c; --lime: #c9ff38; --chalk: #f4f0e8; --line: #223229; --muted: #8a9a8e;
+    --font-display: "Manrope", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--night); color: var(--chalk); font-family: var(--font-display); padding-inline: 16px; padding-block: 24px 48px; }
+  .wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; }
+  h1 { margin: 0; font-size: 1rem; font-weight: 800; }
+  h2 { margin: 12px 0 0; font: 500 0.78rem var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+  .meta { font: 0.75rem var(--font-mono); color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+  .stage { width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; border: 1px solid #14211a; }
+  .stage canvas { display: block; width: 100%; height: 100%; }
+  .transport { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .btn { font: 500 0.75rem/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--chalk); background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 9px 12px; cursor: pointer; }
+  .btn:hover { border-color: var(--muted); }
+  .btn:focus-visible, input:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+  #scrub { flex: 1 1 200px; min-width: 0; accent-color: var(--lime); }
+  #clock { font: 0.75rem var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; min-width: 9ch; text-align: right; }
+  .beats { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; font: 0.7rem/1.5 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .beats li { border-top: 1px solid var(--line); padding-top: 8px; }
+  .beats b { color: var(--lime); font-weight: 500; display: block; }
+  @media (max-width: 720px) { .beats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .statics { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; }
+  .statics canvas { display: block; border-radius: 6px; max-width: 100%; }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Skillytics goal wordmark</h1>
+    <span class="meta">The double-l is the goal · the i-dot is the ball</span>
+  </header>
+  <div class="stage"><canvas id="cv" width="1920" height="1080" aria-label="Logo animation preview"></canvas></div>
+  <div class="transport">
+    <button class="btn" id="play" type="button">Pause</button>
+    <button class="btn" id="replay" type="button">Replay</button>
+    <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Scrub timeline">
+    <span id="clock">0.00 s</span>
+  </div>
+  <ol class="beats">
+    <li><b>0.5 s</b>The goal builds on the goal line</li>
+    <li><b>1.7 s</b>The ball runs an S up the pitch</li>
+    <li><b>3.9 s</b>It scores. The net ripples</li>
+    <li><b>4.2 s</b>The ball lands as the dot of the i</li>
+  </ol>
+  <h2>The logo at rest</h2>
+  <div class="statics">
+    <canvas id="st1" width="960" height="270"></canvas>
+    <canvas id="st2" width="270" height="270"></canvas>
+    <canvas id="st3" width="270" height="270"></canvas>
+    <canvas id="st4" width="96" height="96"></canvas>
+  </div>
+</div>
+
+<script>
+(() => {
+  const W = 1920, H = 1080, LIME = "#c9ff38", CHALK = "#f4f0e8", BG = "#07100c";
+  const FS = 290;
+  const FONT = `800 ${FS}px Manrope, "Avenir Next", "Segoe UI", system-ui, sans-serif`;
+  const STR = "skıllytıcs";            // dotless i: the dots are drawn by hand
+  const GOAL_EXTRA = 44;               // extra width between the two l's, so they read as a goal
+  const $ = (id) => document.getElementById(id);
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const span = (t, a, b) => clamp01((t - a) / (b - a));
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+  const easeIO = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const cv = $("cv"), ctx = cv.getContext("2d");
+  const scratch = document.createElement("canvas"); scratch.width = W; scratch.height = H;
+  const sx = scratch.getContext("2d");
+
+  // ---------- Wordmark layout (measured from the real font) ----------
+  let G = null;
+  function layout() {
+    if (G) return G;
+    const c = sx; c.save(); c.font = FONT; c.letterSpacing = "-9px";
+    const pw = (i) => (i ? c.measureText(STR.slice(0, i)).width : 0);
+    const mi = c.measureText("i"), md = c.measureText("ı"), ml = c.measureText("l"), mw = c.measureText("skillytics");
+    const asc = ml.actualBoundingBoxAscent, desc = mw.actualBoundingBoxDescent, stem = ml.actualBoundingBoxLeft + ml.actualBoundingBoxRight;
+    const total = pw(STR.length) + GOAL_EXTRA, x0 = (W - total) / 2, base = H / 2 + (asc - desc) / 2 - 30;
+    const xs = [...STR].map((_, i) => x0 + pw(i) + (i >= 4 ? GOAL_EXTRA : 0));
+    const ink = (i, m) => [xs[i] - m.actualBoundingBoxLeft, xs[i] + m.actualBoundingBoxRight];
+    const [l1a, l1b] = ink(3, ml), [l2a, l2b] = ink(4, ml);
+    const rB = stem * 0.64, barT = stem * 0.5, top = base - asc;
+    const dotCx = (i) => xs[i] + (md.actualBoundingBoxRight - md.actualBoundingBoxLeft) / 2;
+    const dotCy = base - mi.actualBoundingBoxAscent + rB - 2;
+    G = { xs, base, asc, desc, stem, top, barT, rB, l1a, l1b, l2a, l2b, ix0: l1b, ix1: l2a, cx: (l1b + l2a) / 2,
+      iy: base - rB - 10, dotCx, dotCy, goalW: l2b - l1a };
+    c.restore();
+    return G;
+  }
+
+  // ---------- Pieces ----------
+  function drawBall(c, x, y, rot, scx, scy, glow, pal) {
+    const g = layout(), r = g.rB;
+    c.save(); c.translate(x, y);
+    if (glow > 0) { const rg = c.createRadialGradient(0, 0, 0, 0, 0, r * 2.6); rg.addColorStop(0, `rgba(201,255,56,${0.42 * glow})`); rg.addColorStop(1, "rgba(201,255,56,0)"); c.fillStyle = rg; c.beginPath(); c.arc(0, 0, r * 2.6, 0, 6.283); c.fill(); }
+    c.scale(scx, scy); c.fillStyle = pal.accent; c.beginPath(); c.arc(0, 0, r, 0, 6.283); c.fill();
+    c.rotate(rot); c.fillStyle = pal.panel; c.strokeStyle = pal.panel; c.lineWidth = r * 0.1; c.lineCap = "butt";
+    const pr = r * 0.44; c.beginPath();
+    for (let k = 0; k < 5; k++) { const a = (k * 72 - 90) * Math.PI / 180; c.lineTo(pr * Math.cos(a), pr * Math.sin(a)); } c.closePath(); c.fill();
+    for (let k = 0; k < 5; k++) { const a = (k * 72 - 90) * Math.PI / 180; c.beginPath(); c.moveTo(pr * Math.cos(a), pr * Math.sin(a)); c.lineTo(r * Math.cos(a), r * Math.sin(a)); c.stroke(); }
+    c.restore();
+  }
+  function drawNet(c, a, tau, pal) {
+    if (a <= 0) return;
+    const g = layout(), x0 = g.ix0 + 1, x1 = g.ix1 - 1, y0 = g.top + g.barT, y1 = g.base, s = 22;
+    const disp = (x, y) => {
+      if (tau < 0 || tau > 2.4) return [x, y];
+      const d = Math.hypot(x - g.cx, y - g.iy), w = Math.sin(d * 0.055 - tau * 17) * Math.exp(-d / 150) * Math.exp(-tau * 2.5) * 24;
+      return [x + (x - g.cx) * w * 0.004, y - w];
+    };
+    c.save(); c.beginPath(); c.rect(x0, y0, x1 - x0, y1 - y0); c.clip();
+    c.strokeStyle = pal.net.replace("A", (0.5 * a).toFixed(3)); c.lineWidth = 2.2; c.lineJoin = "round";
+    const R = Math.ceil(((x1 - x0) + (y1 - y0)) / s) + 2;
+    for (const dir of [1, -1]) for (let k = -R; k <= R; k++) {
+      c.beginPath(); let first = true;
+      for (let u = -10; u <= y1 - y0 + 10; u += 7) {
+        const px = (dir === 1 ? x0 + k * s : x1 + k * s) + dir * u, [dx, dy] = disp(px, y0 + u);
+        if (first) { c.moveTo(dx, dy); first = false; } else c.lineTo(dx, dy);
+      }
+      c.stroke();
+    }
+    c.restore();
+  }
+  // posts rise, the crossbar draws across, the second post drops, in that order
+  function drawGoal(c, p1, pb, p2, pal) {
+    const g = layout();
+    c.save(); c.font = FONT; c.letterSpacing = "-9px"; c.fillStyle = pal.post; c.textBaseline = "alphabetic";
+    if (p1 > 0) { c.save(); c.beginPath(); c.rect(g.l1a - 20, g.base - g.asc * p1 - 4, g.stem + 40, g.asc * p1 + 14); c.clip(); c.fillText("l", g.xs[3], g.base); c.restore(); }
+    if (p2 > 0) { c.save(); c.beginPath(); c.rect(g.l2a - 20, g.top - 4, g.stem + 40, g.asc * p2 + 4); c.clip(); c.fillText("l", g.xs[4], g.base); c.restore(); }
+    if (pb > 0) { c.fillStyle = pal.accent; c.fillRect(g.l1a, g.top, (g.l2b - g.l1a) * pb, g.barT); c.fillStyle = pal.post; }
+    c.restore();
+  }
+  function drawLetter(c, i, p, pal, rise = 34) {
+    if (p <= 0) return;
+    const g = layout(); c.save(); c.font = FONT; c.letterSpacing = "-9px"; c.fillStyle = pal.ink; c.globalAlpha = p;
+    c.fillText(STR[i], g.xs[i], g.base + (1 - p) * rise); c.restore();
+  }
+  function drawPitch(c, a, prog, pal) {
+    if (a <= 0) return;
+    const g = layout(), u = g.goalW, cx = g.cx, y0 = g.base;
+    c.save(); c.strokeStyle = pal.pitch.replace("A", (0.3 * a).toFixed(3)); c.lineWidth = 2.4;
+    const dash = (len) => { c.setLineDash([len, len]); c.lineDashOffset = len * (1 - prog); };
+    dash(6000); c.beginPath(); c.moveTo(cx - 1100, y0); c.lineTo(cx + 1100, y0); c.stroke();
+    dash(6000); c.strokeRect(cx - u * 1.25, y0, u * 2.5, u * 0.75);
+    dash(6000); c.strokeRect(cx - u * 2.75, y0, u * 5.5, u * 2.25);
+    const sy = y0 + u * 1.5; dash(6000); c.beginPath(); c.arc(cx, sy, u * 1.25, Math.acos(0.6) , Math.PI - Math.acos(0.6)); c.stroke();
+    c.setLineDash([]); c.fillStyle = c.strokeStyle; c.beginPath(); c.arc(cx, sy, 5, 0, 6.283); c.fill();
+    c.restore();
+  }
+
+  // The run: right, left, into the goal. Sampled once so speed and spin follow arc length.
+  let RUN = null;
+  const buildRun = () => { RUN = (() => {
+    const g = layout(), pts = [], n = 500, y1 = g.iy, y0 = H + 160;
+    for (let i = 0; i <= n; i++) { const t = i / n; pts.push([g.cx + 560 * Math.cos(2 * Math.PI * 0.95 * t) * Math.pow(1 - t, 0.9), lerp(y0, y1, t)]); }
+    const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    return { pts, cum, len: cum[cum.length - 1] };
+  })(); };
+  function runAt(s) {
+    const d = clamp01(s) * RUN.len; let i = 1; while (i < RUN.pts.length - 1 && RUN.cum[i] < d) i++;
+    const f = (d - RUN.cum[i - 1]) / (RUN.cum[i] - RUN.cum[i - 1] || 1);
+    return { x: lerp(RUN.pts[i - 1][0], RUN.pts[i][0], f), y: lerp(RUN.pts[i - 1][1], RUN.pts[i][1], f), d, i };
+  }
+  function drawTrail(c, s, alpha) {
+    if (alpha <= 0 || s <= 0) return;
+    const end = runAt(s).i; c.save(); c.lineCap = "round"; c.lineJoin = "round";
+    for (const [w, a, blur] of [[30, 0.10, 0], [12, 0.30, 0], [5, 1, 20]]) {
+      c.shadowColor = "rgba(201,255,56,0.9)"; c.shadowBlur = blur;
+      for (let i = 1; i <= end; i += 4) {
+        const j = Math.min(i + 4, end), age = 1 - (RUN.cum[end] - RUN.cum[i]) / RUN.len;
+        c.strokeStyle = `rgba(201,255,56,${a * alpha * (0.12 + 0.88 * Math.pow(clamp01(age), 1.6))})`; c.lineWidth = w;
+        c.beginPath(); c.moveTo(RUN.pts[i - 1][0], RUN.pts[i - 1][1]); for (let k = i; k <= j; k++) c.lineTo(RUN.pts[k][0], RUN.pts[k][1]); c.stroke();
+      }
+    }
+    c.restore();
+  }
+
+  // ---------- Palettes ----------
+  const NIGHT = { bg: BG, ink: CHALK, accent: LIME, post: CHALK, panel: "#0b1510", net: "rgba(201,255,56,A)", pitch: "rgba(130,170,140,A)" };
+
+  function bgFill(c, pal) {
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = "source-over";
+    c.fillStyle = pal.bg; c.fillRect(0, 0, W, H);
+    const g = c.createRadialGradient(W / 2, H * 0.48, 0, W / 2, H * 0.48, 1150); g.addColorStop(0, "#0d1b14"); g.addColorStop(1, pal.bg);
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+  }
+
+  // ---------- Animation ----------
+  const D = 8.0, IMPACT = 3.9, POP = 4.15, LAND = 5.0;
+  const LETTER_AT = { 0: 4.35, 1: 4.45, 2: 4.7, 5: 5.05, 6: 5.13, 7: 5.21, 8: 5.29, 9: 5.37 };
+  function frame(c, t) {
+    const g = layout(), pal = NIGHT;
+    bgFill(c, pal);
+    const pitchA = easeOut(span(t, 0, 0.8)) * (1 - 0.55 * span(t, 5.4, 6.4));
+    drawPitch(c, pitchA, easeOut(span(t, 0, 1.2)), pal);
+
+    // run, trail, ball
+    const runU = span(t, 1.7, IMPACT), s = 1 - Math.pow(1 - runU, 2);
+    const trailA = 1 - span(t, IMPACT + 0.2, 5.0);
+    if (t >= 1.7) drawTrail(c, s, trailA);
+    let bx, by, rot = 0, scx = 1, scy = 1, glow = 0.8, show = false;
+    if (t >= 1.7 && t < POP) {
+      const r = runAt(s); bx = r.x; by = r.y; rot = r.d / g.rB; show = true;
+      if (t >= IMPACT) { const k = span(t, IMPACT, IMPACT + 0.35); scx = 1 + 0.16 * Math.sin(k * Math.PI) * (1 - k); scy = 1 - 0.16 * Math.sin(k * Math.PI) * (1 - k); rot = RUN.len / g.rB + (t - IMPACT) * 0.5; }
+    } else if (t >= POP) {
+      const u = span(t, POP, LAND), e = easeIO(u);
+      bx = lerp(g.cx, g.dotCx(2), e); by = lerp(g.iy, g.dotCy, e) - 4 * 250 * u * (1 - u) * (0.4 + 0.6 * u) ; rot = RUN.len / g.rB + (t - IMPACT) * 0.5 + u * 6; show = true;
+      if (t >= LAND) { const k = span(t, LAND, LAND + 0.4); const q = Math.sin(k * Math.PI) * 0.22 * (1 - k); scx = 1 + q; scy = 1 - q; by = g.dotCy + q * g.rB; rot = RUN.len / g.rB + (LAND - IMPACT) * 0.5 + 6; glow = 0.8 * (1 - span(t, LAND, LAND + 1.2)) + 0.0; }
+    }
+    if (show) drawBall(c, bx, by, rot, scx, scy, glow, pal);
+
+    // goal
+    const buildAt = 0.55;
+    drawNet(c, easeOut(span(t, 1.35, 1.9)), t - IMPACT, pal);
+    drawGoal(c, easeOut(span(t, buildAt, buildAt + 0.45)), easeIO(span(t, buildAt + 0.4, buildAt + 0.8)), easeOut(span(t, buildAt + 0.75, buildAt + 1.2)), pal);
+
+    // letters, second dot
+    for (const i of [0, 1, 2, 5, 6, 7, 8, 9]) drawLetter(c, i, easeOut(span(t, LETTER_AT[i], LETTER_AT[i] + 0.45)), pal);
+    const d2 = easeOut(span(t, LETTER_AT[7] + 0.12, LETTER_AT[7] + 0.5));
+    if (d2 > 0) { c.save(); c.globalAlpha = d2; c.fillStyle = LIME; c.beginPath(); c.arc(g.dotCx(7), g.dotCy + (1 - d2) * -30, g.rB * 0.88, 0, 6.283); c.fill(); c.restore(); }
+
+    // light sweep across the finished word
+    const sw = span(t, 5.9, 7.0);
+    if (sw > 0 && sw < 1) {
+      const L = sx; L.setTransform(1, 0, 0, 1, 0, 0); L.clearRect(0, 0, W, H); L.globalCompositeOperation = "source-over";
+      L.font = FONT; L.letterSpacing = "-9px"; L.fillStyle = "#fff";
+      for (const i of [0, 1, 2, 5, 6, 7, 8, 9]) L.fillText(STR[i], g.xs[i], g.base);
+      L.globalCompositeOperation = "source-in";
+      const bxs = lerp(g.xs[0] - 300, g.xs[9] + 600, easeIO(sw)), gr = L.createLinearGradient(bxs - 160, 0, bxs + 160, 0);
+      gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(0.5, "rgba(201,255,56,0.85)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+      L.fillStyle = gr; L.fillRect(0, 0, W, H); L.globalCompositeOperation = "source-over";
+      c.save(); c.globalCompositeOperation = "lighter"; c.drawImage(scratch, 0, 0); c.restore();
+    }
+  }
+
+  // ---------- UI ----------
+  let t = 0, playing = true, last = null, holdUntil = null;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function render() { frame(ctx, t); $("clock").textContent = t.toFixed(2) + " s"; $("scrub").value = String(Math.round((t / D) * 1000)); }
+  const setPlaying = (p) => { playing = p; $("play").textContent = p ? "Pause" : "Play"; };
+  function tick(now) {
+    if (playing) {
+      if (last != null) { t += (now - last) / 1000; if (t >= D) { t = D; if (holdUntil == null) holdUntil = now + 1500; else if (now >= holdUntil) { t = 0; holdUntil = null; } } }
+      last = now; render();
+    } else last = null;
+    requestAnimationFrame(tick);
+  }
+  $("play").addEventListener("click", () => { if (!playing && t >= D) t = 0; setPlaying(!playing); });
+  $("replay").addEventListener("click", () => { t = 0; holdUntil = null; setPlaying(true); });
+  $("scrub").addEventListener("input", (e) => { setPlaying(false); t = (e.target.value / 1000) * D; render(); });
+  window.__render = (sec) => { setPlaying(false); t = sec; render(); };
+  window.__duration = D;
+
+  // ---------- Static logo and icon ----------
+  function staticLockup(canvas) {
+    const c = canvas.getContext("2d"), s = canvas.width / W; c.setTransform(1, 0, 0, 1, 0, 0);
+    const g = layout(), pal = NIGHT;
+    c.fillStyle = BG; c.fillRect(0, 0, canvas.width, canvas.height);
+    c.save(); c.scale(s * 1.12, s * 1.12); c.translate(-(W / 2) + canvas.width / (s * 1.12) / 2, -(g.base - g.asc / 2) + canvas.height / (s * 1.12) / 2);
+    drawNet(c, 1, -1, pal); drawGoal(c, 1, 1, 1, pal);
+    for (const i of [0, 1, 2, 5, 6, 7, 8, 9]) drawLetter(c, i, 1, pal);
+    drawBall(c, g.dotCx(2), g.dotCy, 0.4, 1, 1, 0, pal);
+    c.fillStyle = LIME; c.beginPath(); c.arc(g.dotCx(7), g.dotCy, g.rB * 0.88, 0, 6.283); c.fill(); c.restore();
+  }
+  // icon: the goal with the ball in it
+  function iconTile(canvas, bgc, fg, ballc, panel, radius) {
+    const c = canvas.getContext("2d"), S = canvas.width; c.clearRect(0, 0, S, S);
+    c.fillStyle = bgc; c.beginPath(); c.roundRect(0, 0, S, S, radius * S); c.fill();
+    const gw = S * 0.5, gh = S * 0.46, x0 = (S - gw) / 2, y0 = S * 0.27, pw = S * 0.1;
+    c.strokeStyle = fg === LIME ? "rgba(201,255,56,0.35)" : "rgba(7,16,12,0.3)"; c.lineWidth = Math.max(1, S * 0.008);
+    c.save(); c.beginPath(); c.rect(x0 + pw, y0 + pw, gw - 2 * pw, gh - pw); c.clip();
+    const st = S * 0.065; for (let k = -12; k < 14; k++) { c.beginPath(); c.moveTo(x0 + k * st, y0); c.lineTo(x0 + k * st + gh, y0 + gh); c.stroke(); c.beginPath(); c.moveTo(x0 + k * st + gh, y0); c.lineTo(x0 + k * st, y0 + gh); c.stroke(); }
+    c.restore();
+    c.fillStyle = fg; c.fillRect(x0, y0, pw, gh); c.fillRect(x0 + gw - pw, y0, pw, gh); c.fillRect(x0, y0, gw, pw * 0.85);
+    const r = S * 0.1, cx = S / 2, cy = y0 + gh - r - S * 0.02;
+    c.fillStyle = ballc; c.beginPath(); c.arc(cx, cy, r, 0, 6.283); c.fill();
+    c.fillStyle = panel; c.beginPath(); for (let k = 0; k < 5; k++) { const a = (k * 72 - 90) * Math.PI / 180; c.lineTo(cx + r * 0.4 * Math.cos(a), cy + r * 0.4 * Math.sin(a)); } c.closePath(); c.fill();
+  }
+  function statics() {
+    staticLockup($("st1"));
+    iconTile($("st2"), LIME, "#07100c", "#07100c", LIME, 0.22);
+    iconTile($("st3"), "#0c1712", LIME, LIME, "#0c1712", 0.04);
+    iconTile($("st4"), "#0c1712", LIME, LIME, "#0c1712", 0.2);
+  }
+
+  const start = () => { layout(); buildRun(); statics(); if (reduce) { t = D; setPlaying(false); render(); } requestAnimationFrame(tick); };
+  const ready = document.fonts && document.fonts.load ? document.fonts.load(FONT, "skıllytics").then(() => document.fonts.ready) : Promise.resolve();
+  ready.then(start, start);
+})();
+</script>

@@ -1,5 +1,15 @@
 # Skillytics logo animation
 
+## Current direction: the goal wordmark (`skillytics-goal-wordmark.html`)
+
+The double-l of "skillytics" is a goal: two posts, a lime crossbar and a net. The dot of the first "i" is a football. The S-shaped letter mark was dropped.
+
+Animation (8 s): the goal builds on the goal line, a ball runs an S up the pitch and scores, the net ripples, the ball pops out and lands as the dot of the "i", and the word builds around it.
+
+Exports: `exports/skillytics-goal-wordmark.mp4` (1920 x 1080, 30 fps), `skillytics-goal-wordmark-poster.png`, `skillytics-goal-wordmark-statics.png` (lockup and goal icon variants). Re-export with `window.__render(seconds)` as described below.
+
+## Earlier explorations (not approved)
+
 The mark is the S from the original brand reference: three slanted slabs joined by two 34° diagonals, rebuilt as exact geometry (742 × 660 units, point-symmetric). Every concept ends on the same lockup: the S on the left, `skillytics®` on the right.
 
 ## Concepts (`skillytics-logo-concepts.html`)
