@@ -1,12 +1,13 @@
 import { bandSpan } from "../../data/analysis";
 import { positionAt } from "../../data/load";
 import type { PlayerView } from "../../data/match";
-import type { KeyMoment } from "../../data/moments";
-import { formatClock } from "../../data/trust";
+import type { KeyMoment, MomentGroup } from "../../data/moments";
+import { formatClock, numberWord, timesWord } from "../../data/trust";
 import type { MatchData } from "../../data/types";
 
-// The moments worth going back to, each with a real camera crop of you when we have
-// one, or a tiny map of where you and the ball were.
+// The moments worth going back to, as a row of cards: each with a real camera crop of
+// you when we have one, or a tiny map of where you and the ball were. A pattern that
+// came back several times is one card that plays every time it happened.
 
 export function MiniPitch({ data, view, moment }: { data: MatchData; view: PlayerView; moment: KeyMoment }) {
   const f = data.bundle.match.field;
@@ -34,46 +35,54 @@ function BookmarkIcon({ on }: { on: boolean }) {
   );
 }
 
-export function MomentList({
+/** When a card happened: one time, a stretch, or every time the pattern came back. */
+function when(group: MomentGroup): string {
+  const [first] = group.moments;
+  if (group.moments.length > 1) return `${cap(timesWord(group.moments.length))} · ${group.moments.map((m) => formatClock(m.at)).join(", ")}`;
+  return first.kind === "busiest" ? `${formatClock(first.start)}–${formatClock(first.end)}` : formatClock(first.at);
+}
+
+const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+export function MomentRow({
   data,
   view,
-  moments,
-  activeId,
+  groups,
   saved,
-  onPlay,
+  onOpen,
   onSave,
 }: {
   data: MatchData;
   view: PlayerView;
-  moments: KeyMoment[];
-  activeId: string | null;
+  groups: MomentGroup[];
   saved: string[];
-  onPlay: (m: KeyMoment) => void;
-  onSave: (id: string) => void;
+  onOpen: (group: MomentGroup) => void;
+  onSave: (group: MomentGroup) => void;
 }) {
   return (
-    <ol className="gm-moments">
-      {moments.map((m) => {
-        const isSaved = saved.includes(m.id);
+    <ol className="mg-moments">
+      {groups.map((g) => {
+        const count = g.moments.length;
+        const isSaved = g.moments.every((m) => saved.includes(m.id));
+        const photo = g.moments.find((m) => m.photo)?.photo ?? null;
         return (
-          <li key={m.id} className={`gm-moment ${m.id === activeId ? "is-active" : ""} ${m.edge ? "is-edge" : ""}`}>
-            <button type="button" className="gm-moment-main" onClick={() => onPlay(m)} aria-label={`Play ${m.title} at ${formatClock(m.at)}`}>
-              <span className="gm-moment-visual night">
-                {m.photo ? <img src={`${data.base}${m.photo}`} alt="" loading="lazy" /> : <MiniPitch data={data} view={view} moment={m} />}
-                <span className="gm-moment-play" aria-hidden="true">
+          <li key={g.id} className={`mg-moment ${g.edge ? "is-edge" : ""} ${count > 1 ? "is-stack" : ""}`}>
+            <button type="button" className="mg-moment-main" onClick={() => onOpen(g)} aria-label={`Watch ${g.title}${count > 1 ? `, all ${numberWord(count)}` : ""}, ${when(g)}`}>
+              <span className="mg-moment-visual night">
+                {photo ? <img src={`${data.base}${photo}`} alt="" loading="lazy" /> : <MiniPitch data={data} view={view} moment={g.moments[0]} />}
+                {g.edge && <span className="mg-moment-tag">Your edge</span>}
+                {count > 1 && <span className="mg-moment-count">×{count}</span>}
+                <span className="mg-moment-play" aria-hidden="true">
                   <span className="play-glyph" />
                 </span>
               </span>
-              <span className="gm-moment-text">
-                <span className="gm-moment-time">
-                  {m.kind === "busiest" ? `${formatClock(m.start)}–${formatClock(m.end)}` : formatClock(m.at)}
-                  {m.edge && <span className="gm-moment-tag">Your edge</span>}
-                </span>
-                <strong>{m.title}</strong>
-                <span className="gm-moment-detail">{m.detail}</span>
+              <span className="mg-moment-text">
+                <span className="mg-moment-when">{when(g)}</span>
+                <strong>{g.title}</strong>
+                <span className="mg-moment-detail">{g.detail}</span>
               </span>
             </button>
-            <button type="button" className={`gm-moment-save ${isSaved ? "is-on" : ""}`} onClick={() => onSave(m.id)} aria-pressed={isSaved} aria-label={isSaved ? `Remove ${m.title} from saved` : `Save ${m.title}`}>
+            <button type="button" className={`mg-moment-save ${isSaved ? "is-on" : ""}`} onClick={() => onSave(g)} aria-pressed={isSaved} aria-label={isSaved ? `Remove ${g.title} from saved` : `Save ${g.title}`}>
               <BookmarkIcon on={isSaved} />
             </button>
           </li>

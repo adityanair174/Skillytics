@@ -34,7 +34,7 @@ export function paceOf(speed: number): Pace {
   return speed < 2 ? "walk" : speed < 4 ? "jog" : speed < 6 ? "run" : "sprint";
 }
 
-const PACE_WORD: Record<Pace, string> = { walk: "Walking", jog: "Jogging", run: "Running", sprint: "Sprinting" };
+export const PACE_WORD: Record<Pace, string> = { walk: "Walking", jog: "Jogging", run: "Running", sprint: "Sprinting" };
 
 function photoNear(view: PlayerView, start: number, end: number, at: number): string | null {
   const inside = view.report.moments.filter((m) => m.t >= start - 1.5 && m.t <= end + 1.5);
@@ -108,6 +108,37 @@ export function keyMoments(data: MatchData, view: PlayerView): KeyMoment[] {
   }
 
   return out.sort((a, b) => a.start - b.start);
+}
+
+/** Ball moments that say the same thing, gathered into one card: "three times". */
+export interface MomentGroup {
+  /** the first moment's id: stable across visits, unique on the page */
+  id: string;
+  kind: MomentKind;
+  title: string;
+  detail: string;
+  edge: boolean;
+  /** in time order */
+  moments: KeyMoment[];
+}
+
+/** Repeats of a ball pattern become one group; every other moment stands alone. Your edge first, then time order. */
+export function groupMoments(moments: KeyMoment[]): MomentGroup[] {
+  const groups: MomentGroup[] = [];
+  const byKey = new Map<string, MomentGroup>();
+  for (const m of moments) {
+    const key = m.kind === "ball" ? `ball:${m.title}` : m.id;
+    const group = byKey.get(key);
+    if (group) {
+      group.moments.push(m);
+      group.edge ||= !!m.edge;
+      continue;
+    }
+    const next: MomentGroup = { id: m.id, kind: m.kind, title: m.title, detail: m.detail, edge: !!m.edge, moments: [m] };
+    byKey.set(key, next);
+    groups.push(next);
+  }
+  return groups.sort((a, b) => Number(b.edge) - Number(a.edge));
 }
 
 /** What was happening at second `t`, in a few words, for the replay caption. */
