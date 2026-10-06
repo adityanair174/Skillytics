@@ -48,8 +48,8 @@
     <span id="clock">0.00 s</span>
   </div>
   <ol class="beats">
-    <li><b>1.6 s</b>The ball drops. The i flips into a bicycle kick</li>
-    <li><b>2.4 s</b>The shot goes through the goal. The net ripples</li>
+    <li><b>1.5 s</b>The ball drops. The i tilts 60° and the t's bar kicks</li>
+    <li><b>2.5 s</b>A blaze trails the ball as it blasts through the net</li>
     <li><b>3.1 s</b>It hits the k, then rebounds off its arm</li>
     <li><b>4.2 s</b>The ball lands as the dot of the i</li>
   </ol>
@@ -75,6 +75,7 @@
   const span = (t, a, b) => clamp01((t - a) / (b - a));
   const easeOut = (t) => 1 - Math.pow(1 - t, 3);
   const easeIO = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   const cv = $("cv"), ctx = cv.getContext("2d");
   const scratch = document.createElement("canvas"); scratch.width = W; scratch.height = H;
   const sx = scratch.getContext("2d");
@@ -105,29 +106,58 @@
     G.kStemR = xs[1] + (stemCol + 1 - 150);
     G.kSurface = (x) => { const col = Math.round(x - xs[1] + 150); const y = topY[col]; return y === null ? base : base + (y - 330); };
     G.pivotY = (G.dotCy - 0.88 * rB + base) / 2; G.Lh = base - G.pivotY;
+    // the t: stem and crossbar. Its right arm becomes a leg, hinged at the stem.
+    const tc = document.createElement("canvas"); tc.width = 500; tc.height = 420;
+    const tx = tc.getContext("2d"); tx.font = FONT; tx.letterSpacing = "-9px"; tx.fillStyle = "#fff"; tx.fillText("t", 150, 330);
+    const td = tx.getImageData(0, 0, 500, 420).data, tInk = (x, y) => td[(y * 500 + x) * 4 + 3] > 128, colTop = [];
+    let tTop = 420; for (let x = 0; x < 500; x++) { let y = 0; while (y < 420 && !tInk(x, y)) y++; colTop.push(y < 420 ? y : null); if (y < tTop) tTop = y; }
+    let sL = -1, sR = -1; for (let x = 0; x < 500; x++) if (colTop[x] !== null && colTop[x] <= tTop + 3) { if (sL < 0) sL = x; sR = x; }
+    let bt = -1, bb = -1; for (let y = 0; y < 420; y++) if (tInk(sL - 6, y)) { if (bt < 0) bt = y; bb = y; }
+    const mid = Math.round((bt + bb) / 2); let bR = sR; while (tInk(bR + 1, mid)) bR++;
+    const TX = (col) => xs[6] + (col - 150), TY = (row) => base + (row - 330);
+    G.t = { stemR: TX(sR + 1), barTop: TY(bt), barBot: TY(bb + 1), barR: TX(bR + 1) };
     c.restore();
     return G;
   }
 
   // ---------- Pieces ----------
-  function drawBall(c, x, y, rot, scx, scy, glow, pal) {
+  const PANEL = "#0b1510";
+  function pent(c, cx, cy, rad, deg) {
+    c.beginPath();
+    for (let k = 0; k < 5; k++) { const a = ((deg + k * 72) * Math.PI) / 180; c.lineTo(cx + rad * Math.cos(a), cy + rad * Math.sin(a)); }
+    c.closePath();
+  }
+  // A classic football seen down a pentagon: centre pentagon, seams to five rim pentagons.
+  function footballAt(c, r, rot) {
+    c.save();
+    const g = c.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.1, 0, 0, r);
+    g.addColorStop(0, "#ffffff"); g.addColorStop(0.65, "#ece9df"); g.addColorStop(1, "#b9b7aa");
+    c.fillStyle = g; c.beginPath(); c.arc(0, 0, r, 0, 6.283); c.fill();
+    c.beginPath(); c.arc(0, 0, r, 0, 6.283); c.clip();
+    c.rotate(rot); c.fillStyle = PANEL; c.strokeStyle = PANEL; c.lineJoin = "round"; c.lineCap = "round";
+    const pr = r * 0.36; pent(c, 0, 0, pr, -90); c.fill();
+    c.lineWidth = Math.max(1.2, r * 0.07);
+    for (let k = 0; k < 5; k++) {
+      const a = ((-90 + k * 72) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+      c.beginPath(); c.moveTo(pr * ca, pr * sa); c.lineTo(r * 0.7 * ca, r * 0.7 * sa); c.stroke();
+      pent(c, r * 1.02 * ca, r * 1.02 * sa, r * 0.4, (a * 180) / Math.PI + 180); c.fill();
+    }
+    c.restore();
+    c.save(); c.strokeStyle = "rgba(11,21,16,0.55)"; c.lineWidth = Math.max(1, r * 0.05); c.beginPath(); c.arc(0, 0, r - c.lineWidth / 2, 0, 6.283); c.stroke(); c.restore();
+  }
+  function drawBall(c, x, y, rot, scx, scy, glow) {
     const g = layout(), r = g.rB;
     c.save(); c.translate(x, y);
-    if (glow > 0) { const rg = c.createRadialGradient(0, 0, 0, 0, 0, r * 2.6); rg.addColorStop(0, `rgba(201,255,56,${0.42 * glow})`); rg.addColorStop(1, "rgba(201,255,56,0)"); c.fillStyle = rg; c.beginPath(); c.arc(0, 0, r * 2.6, 0, 6.283); c.fill(); }
-    c.scale(scx, scy); c.fillStyle = pal.accent; c.beginPath(); c.arc(0, 0, r, 0, 6.283); c.fill();
-    c.rotate(rot); c.fillStyle = pal.panel; c.strokeStyle = pal.panel; c.lineWidth = r * 0.1; c.lineCap = "butt";
-    const pr = r * 0.44; c.beginPath();
-    for (let k = 0; k < 5; k++) { const a = (k * 72 - 90) * Math.PI / 180; c.lineTo(pr * Math.cos(a), pr * Math.sin(a)); } c.closePath(); c.fill();
-    for (let k = 0; k < 5; k++) { const a = (k * 72 - 90) * Math.PI / 180; c.beginPath(); c.moveTo(pr * Math.cos(a), pr * Math.sin(a)); c.lineTo(r * Math.cos(a), r * Math.sin(a)); c.stroke(); }
-    c.restore();
+    if (glow > 0) { const rg = c.createRadialGradient(0, 0, 0, 0, 0, r * 2.6); rg.addColorStop(0, `rgba(201,255,56,${0.4 * glow})`); rg.addColorStop(1, "rgba(201,255,56,0)"); c.fillStyle = rg; c.beginPath(); c.arc(0, 0, r * 2.6, 0, 6.283); c.fill(); }
+    c.scale(scx, scy); footballAt(c, r, rot); c.restore();
   }
   function drawNet(c, a, tau, pal) {
     if (a <= 0) return;
     const g = layout(), x0 = g.ix0 + 1, x1 = g.ix1 - 1, y0 = g.top + g.barT, y1 = g.base, s = 22;
     const disp = (x, y) => {
-      if (tau < 0 || tau > 2.4) return [x, y];
-      const d = Math.hypot(x - g.cx, y - g.iy), w = Math.sin(d * 0.055 - tau * 17) * Math.exp(-d / 150) * Math.exp(-tau * 2.5) * 24;
-      return [x + (x - g.cx) * w * 0.004, y - w];
+      if (tau < -0.3 || tau > 2.4) return [x, y];
+      const d = Math.hypot(x - g.cx, y - g.iy), w = Math.sin(d * 0.055 - tau * 17) * Math.exp(-d / 150) * Math.exp(-tau * 2.5) * 30 * (tau < 0 ? 0 : 1);
+      return [x + (x - g.cx) * w * 0.004 - 38 * Math.exp(-Math.pow(tau / 0.09, 2)) * Math.exp(-(d * d) / (2 * 60 * 60)), y - w];
     };
     c.save(); c.beginPath(); c.rect(x0, y0, x1 - x0, y1 - y0); c.clip();
     c.strokeStyle = pal.net.replace("A", (0.5 * a).toFixed(3)); c.lineWidth = 2.2; c.lineJoin = "round";
@@ -154,7 +184,14 @@
   function drawLetter(c, i, p, pal, rise = 34) {
     if (p <= 0) return;
     const g = layout(); c.save(); c.font = FONT; c.letterSpacing = "-9px"; c.fillStyle = pal.ink; c.globalAlpha = p;
+    if (i === 6) { const t = g.t; c.beginPath(); c.rect(0, 0, W, t.barTop - 1 + (1 - p) * rise); c.rect(0, t.barBot + 1, W, H); c.rect(0, t.barTop - 1, t.stemR, t.barBot - t.barTop + 2); c.clip(); }
     c.fillText(STR[i], g.xs[i], g.base + (1 - p) * rise); c.restore();
+  }
+  // the t's right arm, hinged at the stem. angle < 0 swings it up (anti-clockwise)
+  function drawLeg(c, p, angle, pal) {
+    if (p <= 0) return;
+    const t = layout().t, hy = (t.barTop + t.barBot) / 2;
+    c.save(); c.globalAlpha = p; c.fillStyle = pal.ink; c.translate(t.stemR - 1, hy); c.rotate(angle); c.fillRect(0, -(t.barBot - t.barTop) / 2, t.barR - t.stemR + 1, t.barBot - t.barTop); c.restore();
   }
   function drawPitch(c, a, prog, pal) {
     if (a <= 0) return;
@@ -179,19 +216,23 @@
     c.fillStyle = g; c.fillRect(0, 0, W, H);
   }
 
-  // ---------- Animation: drop, bicycle kick, through the goal, off the k, onto the i ----------
+  // ---------- Animation: drop, leg kick, blaze through the goal, off the k, onto the i ----------
   const D = 6.8;
-  const T = { drop: 1.55, flip0: 1.95, kick: 2.35, flip1: 3.05, stem: 3.12, arm: 3.5, land: 4.2 };
-  const RF = 0.78;                       // ball scale in flight so it fits under the crossbar
-  const THETA_KICK = (150 * Math.PI) / 180;
+  const T = { drop: 1.5, legUp: 2.2, kick: 2.45, stem: 3.12, arm: 3.5, land: 4.2, hop0: 1.95, hop1: 2.95 };
+  const RF = 0.78, HOP = 125, SHIFT = 50, DEG = Math.PI / 180;
   const LETTER_AT = { 0: 0.5, 1: 0.58, 2: 0.66, 5: 0.74, 6: 0.82, 7: 0.9, 8: 0.98, 9: 1.06 };
-  const jump = (t) => 78 * Math.sin(Math.PI * span(t, T.flip0, T.flip1));
-  const theta = (t) => (t < T.kick ? THETA_KICK * Math.pow(span(t, T.flip0, T.kick), 1.5) : lerp(THETA_KICK, 2 * Math.PI, 1 - Math.pow(1 - span(t, T.kick, T.flip1), 2)));
-  function playerPose(t) {
-    const g = layout(), px = g.dotCx(7), py = g.pivotY - jump(t);
-    return { px, py, th: theta(t) };
+  const bump = (t) => Math.sin(Math.PI * span(t, T.hop0, T.hop1));
+  // the i: hops, and turns 60 degrees anti-clockwise
+  function playerPose(t) { const g = layout(), b = bump(t); return { px: g.dotCx(7) + SHIFT * b, py: g.pivotY - HOP * b, th: -60 * DEG * Math.pow(b, 0.7) }; }
+  // the t's right arm swings up and kicks
+  function legAngle(t) {
+    const k = -35 * DEG;
+    if (t < T.legUp) return 0;
+    if (t < T.kick) return k * Math.pow(span(t, T.legUp, T.kick), 1.5);
+    if (t < T.kick + 0.15) return lerp(k, -60 * DEG, span(t, T.kick, T.kick + 0.15));
+    return lerp(-60 * DEG, 0, easeIO(span(t, T.kick + 0.15, T.kick + 0.65)));
   }
-  function crPoint(P, u) {              // Catmull-Rom through the points
+  function crPoint(P, u) {
     const n = P.length - 1, f = u * n, i = Math.min(n - 1, Math.floor(f)), k = f - i;
     const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(n, i + 2)];
     const q = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * k + (2 * a - 5 * b + 4 * c - d) * k * k + (-a + 3 * b - 3 * c + d) * k * k * k);
@@ -200,47 +241,56 @@
   let PLAN = null;
   function plan() {
     if (PLAN) return PLAN;
-    const g = layout(), r = g.rB * RF, pose = playerPose(T.kick);
-    const dx = -Math.sin(pose.th), dy = Math.cos(pose.th), reach = g.Lh + r;
-    const Pc = [pose.px + dx * reach, pose.py + dy * reach];
+    const g = layout(), r = g.rB * RF, t = g.t, hy = (t.barTop + t.barBot) / 2, len = t.barR - t.stemR, ak = -35 * DEG;
+    const tip = [t.stemR + len * Math.cos(ak), hy + len * Math.sin(ak)], nrm = [Math.sin(ak), -Math.cos(ak)];
+    const Pc = [tip[0] + nrm[0] * r * 0.9, tip[1] + nrm[1] * r * 0.9];
     const stemX = g.kStemR + r, stemY = g.base - 192;
-    const flight = [Pc, [g.l2b + 120, g.base - 222], [g.cx, g.base - 170], [g.l1a - 40, g.base - 178], [stemX + 40, g.base - 188], [stemX, stemY]];
-    // arm landing: the top surface of the k's arm
-    const ax = g.kStemR + 64, ay = g.kSurface(ax) - r - 2;
-    const fin = [g.dotCx(2), g.dotCy];
-    // when does the ball cross the middle of the goal?
+    const flight = [Pc, [Pc[0] - 45, Pc[1] - 75], [Pc[0] - 120, g.base - 252], [g.l2b + 110, g.base - 214], [g.cx, g.base - 172], [g.l1a - 40, g.base - 178], [stemX + 40, g.base - 188], [stemX, stemY]];
+    const ax = g.kStemR + 64, ay = g.kSurface(ax) - r - 2, fin = [g.dotCx(2), g.dotCy];
     let ug = 0.5; for (let u = 0; u <= 1; u += 0.002) if (crPoint(flight, u)[0] <= g.cx) { ug = u; break; }
     const yGoal = crPoint(flight, ug)[1]; g.iy = yGoal;
-    PLAN = { r, Pc, flight, stemX, stemY, ax, ay, fin, tGoal: T.kick + ug * (T.stem - T.kick) };
+    const rs = rng(9), sparks = [];
+    for (let i = 0; i < 40; i++) { const a = Math.PI + (rs() - 0.5) * 2.1, sp = 260 + 700 * rs(); sparks.push({ vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 120, life: 0.4 + 0.45 * rs(), w: 1.5 + 2.5 * rs() }); }
+    PLAN = { r, Pc, flight, stemX, stemY, ax, ay, fin, tGoal: T.kick + ug * (T.stem - T.kick), yGoal, sparks };
     return PLAN;
   }
-  // ball state at time t: position, scale, spin, visible
   function ballAt(t) {
     const g = layout(), p = plan(); let x, y, sc = RF, vis = true, sq = [1, 1];
     if (t < T.drop) vis = false;
     else if (t < T.kick) { const u = span(t, T.drop, T.kick); x = p.Pc[0]; y = lerp(-50, p.Pc[1], u * u); }
     else if (t < T.stem) { const u = span(t, T.kick, T.stem); [x, y] = crPoint(p.flight, u); }
     else if (t < T.arm) { const u = span(t, T.stem, T.arm); x = lerp(p.stemX, p.ax, u); y = lerp(p.stemY, p.ay, u * u); }
-    else if (t < T.land) { const u = span(t, T.arm, T.land), e = easeIO(u); x = lerp(p.ax, p.fin[0], u); y = lerp(p.ay, p.fin[1], e) - 4 * 120 * u * (1 - u); sc = lerp(RF, 1, easeIO(span(u, 0.3, 1))); }
+    else if (t < T.land) { const u = span(t, T.arm, T.land); x = lerp(p.ax, p.fin[0], u); y = lerp(p.ay, p.fin[1], easeIO(u)) - 4 * 120 * u * (1 - u); sc = lerp(RF, 1, easeIO(span(u, 0.3, 1))); }
     else { const k = span(t, T.land, T.land + 0.4), q = Math.sin(k * Math.PI) * 0.2 * (1 - k); x = p.fin[0]; y = p.fin[1] + q * g.rB; sc = 1; sq = [1 + q, 1 - q]; }
-    const spin = -(Math.max(0, t - T.kick) * 11) * (t < T.land ? 1 : 0) - (t >= T.land ? (T.land - T.kick) * 11 : 0);
+    const spin = -Math.max(0, Math.min(t, T.land) - T.kick) * 14;
     return { x, y, sc, vis, sq, spin };
   }
-  function drawBallState(c, t, pal, alpha = 1) {
+  function drawBallState(c, t) {
     const b = ballAt(t); if (!b.vis) return;
-    c.save(); c.globalAlpha = alpha;
-    drawBall(c, b.x, b.y, b.spin, b.sc * b.sq[0], b.sc * b.sq[1], t < T.land + 1.2 ? 0.7 * (1 - span(t, T.land, T.land + 1.2)) + 0.25 : 0, pal);
+    drawBall(c, b.x, b.y, b.spin, b.sc * b.sq[0], b.sc * b.sq[1], t < T.land + 1.2 ? 0.55 * (1 - span(t, T.land, T.land + 1.2)) + 0.15 : 0);
+  }
+  // the blaze: white-hot flames streaming off the ball between the kick and the k
+  function drawBlaze(c, t) {
+    const a = span(t, T.kick, T.kick + 0.05) * (1 - span(t, T.stem - 0.05, T.stem + 0.3)); if (a <= 0) return;
+    const g = layout(); c.save(); c.globalCompositeOperation = "lighter";
+    const N = 30, b0 = ballAt(t);
+    for (let k = N; k >= 0; k--) {
+      const q = ballAt(Math.max(T.kick, t - k * 0.011)), f = 1 - k / (N + 1), fl = 0.78 + 0.22 * Math.sin(t * 70 + k * 1.9);
+      const off = Math.sin(t * 45 + k * 2.3) * 9 * (1 - f), rad = (g.rB * 1.35 * (0.4 + 0.9 * f) + 8) * fl, al = a * Math.pow(f, 1.2);
+      const gr = c.createRadialGradient(q.x + off * 0.3, q.y + off, 0, q.x + off * 0.3, q.y + off, rad);
+      gr.addColorStop(0, `rgba(255,255,232,${0.9 * al})`); gr.addColorStop(0.35, `rgba(214,255,90,${0.7 * al})`); gr.addColorStop(1, "rgba(40,150,30,0)");
+      c.fillStyle = gr; c.beginPath(); c.arc(q.x + off * 0.3, q.y + off, rad, 0, 6.283); c.fill();
+    }
     c.restore();
   }
-  function drawBallTrail(c, t) {
-    if (t < T.kick || t > T.land + 0.2) return;
-    c.save(); c.lineCap = "round"; c.lineJoin = "round"; let prev = ballAt(t);
-    for (let k = 1; k <= 16; k++) {
-      const q = ballAt(Math.max(T.kick, t - k * 0.016)); if (!q.vis) break;
-      const f = 1 - k / 17; c.strokeStyle = `rgba(201,255,56,${0.55 * f * f})`; c.lineWidth = 3 + 12 * f * f;
-      c.shadowColor = "rgba(201,255,56,0.8)"; c.shadowBlur = 14 * f;
-      c.beginPath(); c.moveTo(prev.x, prev.y); c.lineTo(q.x, q.y); c.stroke(); prev = q;
+  function drawSparks(c, t) {
+    const p = plan(), tau = t - p.tGoal; if (tau < 0 || tau > 1) return;
+    c.save(); c.globalCompositeOperation = "lighter"; c.lineCap = "round";
+    for (const s of p.sparks) {
+      if (tau > s.life) continue; const f = 1 - tau / s.life, x = layout().cx + s.vx * tau, y = p.yGoal + s.vy * tau + 900 * tau * tau;
+      c.strokeStyle = `rgba(230,255,150,${f})`; c.lineWidth = s.w * f + 0.5; c.beginPath(); c.moveTo(x, y); c.lineTo(x - s.vx * 0.025, y - (s.vy + 1800 * tau) * 0.025); c.stroke();
     }
+    const ring = span(tau, 0, 0.32); if (ring > 0 && ring < 1) { c.strokeStyle = `rgba(230,255,160,${(1 - ring) * 0.8})`; c.lineWidth = 4; c.beginPath(); c.arc(layout().cx, p.yGoal, 20 + 150 * easeOut(ring), 0, 6.283); c.stroke(); }
     c.restore();
   }
   function frame(c, t) {
@@ -248,24 +298,25 @@
     bgFill(c, pal);
     drawPitch(c, easeOut(span(t, 0, 0.8)) * (1 - 0.5 * span(t, 4.4, 5.4)), easeOut(span(t, 0, 1.0)), pal);
 
-    drawBallTrail(c, t);
-    drawBallState(c, t, pal);
-
+    drawBlaze(c, t);
+    drawBallState(c, t);
     drawNet(c, easeOut(span(t, 0.7, 1.2)), t - p.tGoal, pal);
     const b0 = 0.2;
     drawGoal(c, easeOut(span(t, b0, b0 + 0.4)), easeIO(span(t, b0 + 0.35, b0 + 0.7)), easeOut(span(t, b0 + 0.65, b0 + 1.05)), pal);
+    drawSparks(c, t);
 
     // the k takes a knock when the ball hits its stem
     const tk = t - T.stem, nudge = tk > 0 ? 7 * Math.exp(-tk * 14) * Math.cos(tk * 40) : 0;
     for (const i of [0, 1, 2, 5, 6, 8, 9]) { c.save(); if (i === 1) c.translate(-nudge, 0); drawLetter(c, i, easeOut(span(t, LETTER_AT[i], LETTER_AT[i] + 0.4)), pal); c.restore(); }
+    drawLeg(c, easeOut(span(t, LETTER_AT[6], LETTER_AT[6] + 0.4)), legAngle(t), pal);
 
-    // the player: the second i. Dot = head, stem = body. Flips into a bicycle kick.
+    // the player: the second i. Dot = head, stem = body.
     const pl = playerPose(t), pa = easeOut(span(t, LETTER_AT[7], LETTER_AT[7] + 0.4));
     if (pa > 0) {
-      c.save(); c.translate(pl.px, pl.py); c.rotate(pl.th); c.translate(-pl.px, -g.pivotY);
-      drawLetter(c, 7, pa, pal); c.globalAlpha = pa; c.fillStyle = LIME; c.beginPath(); c.arc(pl.px, g.dotCy, g.rB * 0.88, 0, 6.283); c.fill(); c.restore();
+      c.save(); c.translate(pl.px, pl.py); c.rotate(pl.th); c.translate(-g.dotCx(7), -g.pivotY);
+      drawLetter(c, 7, pa, pal); c.globalAlpha = pa; c.fillStyle = LIME; c.beginPath(); c.arc(g.dotCx(7), g.dotCy, g.rB * 0.88, 0, 6.283); c.fill(); c.restore();
     }
-    // impact flashes: foot on ball, ball on k
+    // impact rings: leg on ball, ball on k, ball on the k's arm
     for (const [t0, x, y] of [[T.kick, p.Pc[0], p.Pc[1]], [T.stem, p.stemX, p.stemY], [T.arm, p.ax, p.ay]]) {
       const u = span(t, t0, t0 + 0.28); if (u > 0 && u < 1) { c.save(); c.strokeStyle = LIME; c.lineWidth = 3; c.globalAlpha = (1 - u) * 0.9; c.beginPath(); c.arc(x, y, 14 + 46 * easeOut(u), 0, 6.283); c.stroke(); c.restore(); }
     }
@@ -310,7 +361,8 @@
     c.save(); c.scale(s * 1.12, s * 1.12); c.translate(-(W / 2) + canvas.width / (s * 1.12) / 2, -(g.base - g.asc / 2) + canvas.height / (s * 1.12) / 2);
     drawNet(c, 1, -1, pal); drawGoal(c, 1, 1, 1, pal);
     for (const i of [0, 1, 2, 5, 6, 7, 8, 9]) drawLetter(c, i, 1, pal);
-    drawBall(c, g.dotCx(2), g.dotCy, 0.4, 1, 1, 0, pal);
+    drawLeg(c, 1, 0, pal);
+    drawBall(c, g.dotCx(2), g.dotCy, 0.4, 1, 1, 0);
     c.fillStyle = LIME; c.beginPath(); c.arc(g.dotCx(7), g.dotCy, g.rB * 0.88, 0, 6.283); c.fill(); c.restore();
   }
   // icon: the goal with the ball in it
@@ -324,8 +376,7 @@
     c.restore();
     c.fillStyle = fg; c.fillRect(x0, y0, pw, gh); c.fillRect(x0 + gw - pw, y0, pw, gh); c.fillRect(x0, y0, gw, pw * 0.85);
     const r = S * 0.1, cx = S / 2, cy = y0 + gh - r - S * 0.02;
-    c.fillStyle = ballc; c.beginPath(); c.arc(cx, cy, r, 0, 6.283); c.fill();
-    c.fillStyle = panel; c.beginPath(); for (let k = 0; k < 5; k++) { const a = (k * 72 - 90) * Math.PI / 180; c.lineTo(cx + r * 0.4 * Math.cos(a), cy + r * 0.4 * Math.sin(a)); } c.closePath(); c.fill();
+    c.save(); c.translate(cx, cy); footballAt(c, r, 0.3); c.restore();
   }
   function statics() {
     staticLockup($("st1"));
