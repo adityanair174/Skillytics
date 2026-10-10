@@ -38,8 +38,9 @@ the 80% publish gate.
 ## Decision
 
 Add `run_game --session-type practice`. A practice decides players by presence
-and movement: at least 45 frames, at least 15% of the polished minimap, and at
-least 10 m/min, which excludes people sitting by the goal. The report (schema and
+and movement: at least 45 frames, at least 15% of the polished minimap, at
+least 10 m/min, and a sustained top speed of at least 1.5 m/s, which excludes
+people sitting by the goal even when jitter or a brief ID swap fakes some distance. The report (schema and
 gate policy 0.5.0) confirms practice players without teams, publishes touches
 without team labels, and marks possession and passing withheld as
 `not_applicable_practice_session`. A practice's production readiness skips the

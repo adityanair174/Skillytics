@@ -25,6 +25,9 @@ DEFAULT_PRACTICE_CONFIG: Dict[str, Any] = {
     "core_player_min_presence_ratio": DEFAULT_TEAM_DETECTION_CONFIG["core_player_min_presence_ratio"],
     # Walking is ~60-80 m/min; anyone below this over their whole time on the minimap is not playing.
     "core_player_min_distance_per_min_m": 10.0,
+    # Jitter and brief ID swaps can fake distance for someone sitting down, but not a sustained pace:
+    # on the 2026-10-10 practice a sitting group reached 1.08 m/s, every player 2.3-4.0 m/s.
+    "core_player_min_sustained_top_speed_mps": 1.5,
 }
 
 
@@ -45,11 +48,17 @@ def practice_core_players(
         presence = float(presence_by_gid.get(gid, 0.0))
         pace = row.get("distance_per_min_m")
         pace = float(pace) if pace is not None else None
+        top = row.get("sustained_top_speed_mps")
+        top = float(top) if top is not None else None
         if frames_seen < int(cfg["core_player_min_frames"]):
             reason = "low_frames_seen"
         elif presence < float(cfg["core_player_min_presence_ratio"]):
             reason = "low_polished_presence"
-        elif pace is None or pace < float(cfg["core_player_min_distance_per_min_m"]):
+        elif (
+            pace is None
+            or pace < float(cfg["core_player_min_distance_per_min_m"])
+            or (top is not None and top < float(cfg["core_player_min_sustained_top_speed_mps"]))
+        ):
             reason = "stationary_not_playing"
         else:
             reason = None
@@ -59,5 +68,6 @@ def practice_core_players(
             "frames_seen": frames_seen,
             "presence_ratio": presence,
             "distance_per_min_m": pace,
+            "sustained_top_speed_mps": top,
         }
     return flags
