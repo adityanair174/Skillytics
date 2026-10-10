@@ -27,6 +27,15 @@ SESSION_MATCH = "match"
 SESSION_PRACTICE = "practice"
 INSIGHT_POLICY_VERSION = "post_game_report_insights/0.1.0"
 COMPETITIVE_TEAM_IDS = {"team_a", "team_b"}
+# game_analytics warnings that describe team labels or pass candidates, not touch measurement.
+TEAM_OR_PASS_ANALYTICS_WARNINGS = frozenset(
+    {
+        "implausible_pass_candidates_rejected",
+        "team_labels_missing_on_touches",
+        "team_labels_sparse_for_touches",
+        "team_possession_collapsed",
+    }
+)
 MIN_PUBLISH_EXACT_PROJECTION_PCT = 80.0
 MIN_TOUCH_TEAM_LABEL_COVERAGE_PCT = 80.0
 MIN_POSSESSION_BALL_COVERAGE_PCT = 50.0
@@ -440,6 +449,11 @@ def _metric_eligibility(
         quality = game_analytics.get("quality") or {}
         summary = game_analytics.get("summary") or {}
         low_confidence = quality.get("low_confidence", summary.get("low_confidence"))
+        warnings = quality.get("warnings")
+        if practice and isinstance(warnings, Sequence) and not isinstance(warnings, (str, bytes)):
+            # Every analytics warning today is about team labels or pass candidates. In a practice
+            # neither exists, so they say nothing about whether a player's touches were measured.
+            low_confidence = any(str(warning) not in TEAM_OR_PASS_ANALYTICS_WARNINGS for warning in warnings)
         team_stats = game_analytics.get("team_stats") or {}
         team_stats_suppressed = quality.get("team_stats_suppressed") is True
         total_touches = _integer(summary.get("total_touches"))

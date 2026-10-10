@@ -47,7 +47,10 @@ presence and longest-gap continuity gates, because people step off and come back
 and ReID correctly reconnects them across the gap (distance already splits at
 gaps; the teleport and calibration gates still apply), and the 80% exact-projection
 publish gate is graded on the confirmed players' positions only
-(`projection_support_confirmed_players`), not on spectators by the sideline. Match
+(`projection_support_confirmed_players`), not on spectators by the sideline.
+Practice touches also ignore the analytics warnings that only describe team labels
+or pass candidates (`TEAM_OR_PASS_ANALYTICS_WARNINGS`); any other warning still
+marks them low confidence. Match
 semantics are unchanged.
 
 In all sessions, projection-support percentages exclude detections projecting
