@@ -16,8 +16,11 @@ These decisions are intentionally explicit and should be treated as default prod
 7. Practice sessions (`--session-type practice`, no sides) decide players by
    presence on the pitch and movement instead of Team A / Team B, publish
    individual metrics and touches without team labels, and mark possession and
-   passing not applicable. Match semantics are unchanged. Approved by
-   adityanair174, 2026-10-10.
+   passing not applicable. Their readiness skips the presence and longest-gap
+   continuity gates (people step off and come back; teleport and calibration
+   gates still apply), and the 80% exact-projection publish gate is graded on
+   the confirmed players' positions only. Match semantics are unchanged.
+   Approved by adityanair174, 2026-10-10 and 2026-10-11.
 
 ## Distance and Mapping
 

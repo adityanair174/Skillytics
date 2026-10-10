@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Iterable, Tuple
 
 import cv2
 import numpy as np
@@ -529,7 +529,10 @@ def project_detections_to_field(
 def summarize_projection_support(
     detections_by_camera: Dict[str, Dict[str, Any]],
     field_spec: FieldSpec,
+    identity_filter: Iterable[int] | None = None,
 ) -> Dict[str, Any]:
+    allowed_ids = {int(gid) for gid in identity_filter} if identity_filter is not None else None
+
     def _depth_band(y_m: float) -> str:
         if y_m <= (field_spec.width_m / 3.0):
             return "near"
@@ -593,6 +596,8 @@ def summarize_projection_support(
                     continue
                 field_xy = track.get("field_xy_m")
                 if not field_xy:
+                    continue
+                if allowed_ids is not None and track.get("global_player_id") not in allowed_ids:
                     continue
                 if _metres_outside_field(track.get("field_xy_m_unclamped"), field_spec) > _OFF_PITCH_MARGIN_M:
                     # Someone on the next ground or far beyond the lines is not a player on this pitch;

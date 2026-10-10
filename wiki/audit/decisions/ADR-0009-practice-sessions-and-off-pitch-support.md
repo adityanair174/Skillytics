@@ -2,7 +2,7 @@
 title: ADR-0009 Practice Sessions and Off-Pitch Projection Support
 page_type: decision
 status: canonical
-updated: 2026-10-10
+updated: 2026-10-11
 summary: Practice sessions confirm players by presence and movement instead of team seeds, and detections far beyond the pitch no longer count against projection support.
 decision_id: ADR-0009
 decision_date: 2026-10-10
@@ -42,11 +42,17 @@ and movement: at least 45 frames, at least 15% of the polished minimap, and at
 least 10 m/min, which excludes people sitting by the goal. The report (schema and
 gate policy 0.5.0) confirms practice players without teams, publishes touches
 without team labels, and marks possession and passing withheld as
-`not_applicable_practice_session`. Match semantics are unchanged.
+`not_applicable_practice_session`. A practice's production readiness skips the
+presence and longest-gap continuity gates, because people step off and come back
+and ReID correctly reconnects them across the gap (distance already splits at
+gaps; the teleport and calibration gates still apply), and the 80% exact-projection
+publish gate is graded on the confirmed players' positions only
+(`projection_support_confirmed_players`), not on spectators by the sideline. Match
+semantics are unchanged.
 
 In all sessions, projection-support percentages exclude detections projecting
 more than 3 m outside the pitch, reported separately as `off_pitch_excluded_count`.
-Both approved by adityanair174 on 2026-10-10.
+Approved by adityanair174 on 2026-10-10 (practice sessions, off-pitch filter) and 2026-10-11 (practice continuity and publish-gate basis).
 
 ## Consequences
 

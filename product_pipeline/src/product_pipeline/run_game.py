@@ -1157,7 +1157,9 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     analytics_team_map: Dict[int, str] = {}
     player_reports: Dict[int, Dict[str, Any]] = {}
     keeper_intervals: Dict[int, list] = {}
-    if getattr(args, "session_type", MATCH) == PRACTICE:
+    practice_flags: Dict[int, Dict[str, Any]] = {}
+    practice_session = getattr(args, "session_type", MATCH) == PRACTICE
+    if practice_session:
         # No sides to seed: players are decided by presence and movement on the pitch.
         t0 = time.time()
         practice_flags = practice_core_players(player_metrics, polished_field_map_timeline)
@@ -1325,17 +1327,25 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             player_reports,
             keeper_intervals,
         )
-    # Gates judge the product surface: outfield team players. Refs, spectators
-    # and rotating keepers legitimately leave the pitch; team analytics do not.
-    product_identity_ids = [gid for gid, role in team_map.items() if role in (TEAM_A_ROLE, TEAM_B_ROLE)] or None
+    # Gates judge the product surface: outfield team players (or, in a practice, the confirmed
+    # practice players). Refs, spectators and rotating keepers legitimately leave the pitch.
+    if practice_session:
+        product_identity_ids = [gid for gid, flags in practice_flags.items() if flags["is_core_player"]] or None
+    else:
+        product_identity_ids = [gid for gid, role in team_map.items() if role in (TEAM_A_ROLE, TEAM_B_ROLE)] or None
     production_readiness = compute_production_readiness(
         render_field_map_timeline,
         fps=fps,
         identity_filter=product_identity_ids,
         calibration_validated=bool(calibration_accuracy_validation.get("validated")),
         calibration_validation_status=str(calibration_accuracy_validation.get("status", "unvalidated")),
+        # People step off and come back in a practice; ADR-0009 (approved 2026-10-11).
+        continuity_gates=not practice_session,
     )
-    production_readiness["identity_filter"] = "team_players" if product_identity_ids else "all_sustained_identities"
+    if product_identity_ids:
+        production_readiness["identity_filter"] = "practice_core_players" if practice_session else "team_players"
+    else:
+        production_readiness["identity_filter"] = "all_sustained_identities"
     field_map_info = export_field_map_overlay(
         field_map_timeline=render_field_map_timeline,
         field_spec=field_spec,
@@ -1528,6 +1538,24 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         {"left": left_detections, "right": right_detections},
         field_spec=field_spec,
     )
+    if practice_session and product_identity_ids:
+        # The publish gate grades the positions that get published: the confirmed players,
+        # not spectators standing by the sideline (ADR-0009).
+        confirmed_support = summarize_projection_support(
+            {"left": left_detections, "right": right_detections},
+            field_spec=field_spec,
+            identity_filter=product_identity_ids,
+        )
+        manifest["projection_support_confirmed_players"] = {
+            key: confirmed_support[key]
+            for key in (
+                "exact_pct",
+                "degraded_pct",
+                "unsupported_pct",
+                "total_person_tracks",
+                "off_pitch_excluded_count",
+            )
+        }
     manifest["projection_support"]["undistort_mode"] = projection_mode
     manifest["projection_support"]["projection_mode"] = next(
         (

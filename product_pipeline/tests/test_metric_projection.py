@@ -329,3 +329,14 @@ def test_project_detections_transforms_footpoints_before_homography() -> None:
 def test_fisheye_mode_requires_fisheye_candidate_intrinsics() -> None:
     with pytest.raises(ValueError, match="fisheye_K"):
         make_image_point_transform("fisheye", {"K": np.eye(3).tolist(), "dist": [0.0, 0.0, 0.0, 0.0]})
+
+
+def test_projection_support_can_be_limited_to_confirmed_players() -> None:
+    tracks = [
+        {"class_name": "person", "global_player_id": 1, "field_xy_m": [10.0, 10.0], "projection_quality": "exact"},
+        {"class_name": "person", "global_player_id": 9, "field_xy_m": [0.5, 1.0], "projection_quality": "degraded"},
+    ]
+    detections = {"left": {"frames": [{"tracks": tracks}]}}
+    field = FieldSpec(length_m=37.25, width_m=27.75)
+    assert summarize_projection_support(detections, field)["exact_pct"] == 50.0
+    assert summarize_projection_support(detections, field, identity_filter=[1])["exact_pct"] == 100.0

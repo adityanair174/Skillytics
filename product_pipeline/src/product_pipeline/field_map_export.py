@@ -594,8 +594,13 @@ def compute_production_readiness(
     identity_filter: Iterable[int] | None = None,
     calibration_validated: bool = False,
     calibration_validation_status: str = "unvalidated",
+    continuity_gates: bool = True,
 ) -> Dict[str, Any]:
     """Score the render timeline against the production-minimap gates.
+
+    ``continuity_gates=False`` (practice sessions) leaves presence and longest
+    gap unenforced: people step off and come back, distance already splits at
+    gaps, and the teleport and calibration gates still apply.
 
     Evaluated on sustained identities (>= min_identity_frames) over each
     identity's own active span (first to last observation): presence ratio,
@@ -639,8 +644,10 @@ def compute_production_readiness(
     worst_presence = min(presence_values) if presence_values else None
     longest_gap = max((row["longest_gap_frames"] for row in per_identity), default=0)
     gates = {
-        "presence": worst_presence is not None and worst_presence >= float(min_presence_ratio),
-        "max_gap": longest_gap <= int(max_gap_s * fps),
+        "presence": (worst_presence is not None and worst_presence >= float(min_presence_ratio))
+        if continuity_gates
+        else None,
+        "max_gap": longest_gap <= int(max_gap_s * fps) if continuity_gates else None,
         "teleports": teleports == 0,
         # Identity continuity says nothing about whether the metres those
         # identities are placed at are correct. Without held-out calibration
@@ -662,8 +669,9 @@ def compute_production_readiness(
             "teleport_distance_m": float(teleport_distance_m),
         },
         "gates": gates,
+        "continuity_gates": "enforced" if continuity_gates else "not_applicable_practice_session",
         "calibration_validation": str(calibration_validation_status),
-        "passes": all(gates.values()),
+        "passes": all(value for value in gates.values() if value is not None),
         "per_identity": per_identity,
     }
 

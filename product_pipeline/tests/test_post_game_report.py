@@ -887,3 +887,18 @@ def test_practice_touches_ignore_team_labels_and_team_stats_do_not_apply() -> No
 
     match_report = build_post_game_report(_validated_manifest("match"), _practice_players(), analytics, _visuals())
     assert "touch_team_labels_incomplete" in match_report["metric_eligibility"]["touches"]["reason_codes"]
+
+
+def test_practice_projection_gate_grades_confirmed_players_only() -> None:
+    manifest = _validated_manifest("practice")
+    manifest["projection_support"] = {"exact_pct": 72.0}  # sideline spectators drag the overall figure
+    manifest["projection_support_confirmed_players"] = {"exact_pct": 89.0}
+    report = build_post_game_report(manifest, _practice_players(), None, _visuals())
+    assert "projection_support_incomplete" not in report["metric_eligibility"]["distance"]["reason_codes"]
+    assert report["data_quality"]["projection"]["publish_gate_basis"] == "confirmed_players"
+
+    match = _validated_manifest("match")
+    match["projection_support"] = {"exact_pct": 72.0}
+    match["projection_support_confirmed_players"] = {"exact_pct": 89.0}
+    match_report = build_post_game_report(match, _metric_players(), None, _visuals())
+    assert "projection_support_incomplete" in match_report["metric_eligibility"]["distance"]["reason_codes"]

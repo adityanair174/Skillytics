@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-10
+updated: 2026-10-11
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-11] practice-session-gates | Practice readiness without continuity gates; publish gate graded on confirmed players
+
+- change_type: `pipeline`
+- summary: For `--session-type practice` only: `compute_production_readiness(continuity_gates=False)` leaves the presence (>=99%) and longest-gap (<=1 s) gates unenforced and judges the confirmed practice players, because in a practice people step off and come back and ReID now reconnects them across the gap (on the 2026-10-10 practice one correctly merged identity had a 107 s absence); distance already splits trajectories at gaps, and the teleport and calibration gates still apply. The 80% exact-projection publish gate is graded on `projection_support_confirmed_players` (the confirmed players' positions) instead of every detection within 3 m of the pitch: on that practice, on-pitch people were 87-90% exact while sideline spectators (1-6% exact) pulled the overall figure to ~72%. The report records `publish_gate_basis`. Match semantics are unchanged. Approved by adityanair174 on 2026-10-11.
+- affected_areas: [[wiki/core/calibration]]
+- decision_refs: [[wiki/audit/decisions/ADR-0009-practice-sessions-and-off-pitch-support]]
+- evidence: [production readiness](../../product_pipeline/src/product_pipeline/field_map_export.py), [post-game report](../../product_pipeline/src/product_pipeline/post_game_report.py), [run_game](../../product_pipeline/src/product_pipeline/run_game.py), [ADR-0009](decisions/ADR-0009-practice-sessions-and-off-pitch-support.md), [readiness tests](../../product_pipeline/tests/test_field_map_export.py), [report tests](../../product_pipeline/tests/test_post_game_report.py)
 
 ## [2026-10-10] per-game-pose-check | Ground registry and per-game camera pose check, with an approved inheritance rule
 

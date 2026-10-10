@@ -291,6 +291,9 @@ def _metric_eligibility(
         return reasons
 
     projection = run_manifest.get("projection_support") or {}
+    if practice and run_manifest.get("projection_support_confirmed_players"):
+        # A practice grades the positions it publishes: the confirmed players only.
+        projection = run_manifest["projection_support_confirmed_players"]
     exact_pct = _number(projection.get("exact_pct"))
     clamp_events = _integer(distance_quality.get("distance_clamp_events_total")) or 0
 
@@ -962,6 +965,14 @@ def build_post_game_report(
             "low_support_pct": _number(projection.get("low_support_pct")),
             "clamped_pct": _number(projection.get("clamped_projection_pct")),
             "trusted_position_count": _integer(visuals_summary.get("trusted_position_count")),
+            "publish_gate_basis": (
+                "confirmed_players"
+                if session_type == SESSION_PRACTICE and run_manifest.get("projection_support_confirmed_players")
+                else "all_on_pitch_detections"
+            ),
+            "confirmed_players_exact_pct": _number(
+                (run_manifest.get("projection_support_confirmed_players") or {}).get("exact_pct")
+            ),
         },
         "ball_analytics": {
             "available": game_analytics is not None,
