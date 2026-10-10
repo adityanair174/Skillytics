@@ -114,6 +114,33 @@ def test_qf1_calibration_preserves_all_manual_support_clicks() -> None:
     assert support["right_camera"]["point_count"] == 36
 
 
+def test_projection_support_ignores_people_far_beyond_the_pitch() -> None:
+    def person(unclamped, quality):
+        clamped = [min(max(unclamped[0], 0.0), 37.25), min(max(unclamped[1], 0.0), 27.75)]
+        return {
+            "class_name": "person",
+            "field_xy_m": clamped,
+            "field_xy_m_unclamped": unclamped,
+            "projection_quality": quality,
+            "projection_support_score": 1.0 if quality == "exact" else 0.0,
+        }
+
+    tracks = [
+        person([12.0, 10.0], "exact"),  # on the pitch
+        person([20.0, -2.5], "exact"),  # substitute on the far sideline: still counted
+        person([35.0, -30.0], "unsupported"),  # the next ground over, ~30 m beyond the far touchline
+    ]
+    summary = summarize_projection_support(
+        detections_by_camera={"left": {"frames": [{"tracks": tracks}]}},
+        field_spec=FieldSpec(length_m=37.25, width_m=27.75),
+    )
+
+    assert summary["total_person_tracks"] == 2
+    assert summary["off_pitch_excluded_count"] == 1
+    assert summary["exact_pct"] == 100.0
+    assert summary["per_camera"]["left"]["off_pitch_excluded_count"] == 1
+
+
 def test_summarize_projection_support_reports_percentages() -> None:
     detections = {
         "left": {

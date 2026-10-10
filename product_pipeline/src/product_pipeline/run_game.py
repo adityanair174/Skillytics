@@ -67,6 +67,7 @@ from .pipeline_constants import (
     PROJECTION_QUALITY_EXACT,
 )
 from .post_game_report import build_post_game_report
+from .practice_session import MATCH, PRACTICE, SESSION_TYPES, practice_core_players
 from .report_export import export_output_bundle
 from .team_detection import GOALKEEPER, UNASSIGNED, detect_teams
 from .team_detection import TEAM_A as TEAM_A_ROLE
@@ -330,6 +331,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Global identity association: geometry (mutual-best field distance) or reid (de-cross split + OSNet appearance merge).",
     )
     parser.add_argument(
+        "--session-type",
+        choices=list(SESSION_TYPES),
+        default=MATCH,
+        help=(
+            "match (default): players count once seeded into Team A / Team B. practice: no sides; players are "
+            "decided by presence and movement, and team statistics are not applicable."
+        ),
+    )
+    parser.add_argument(
         "--identity-split-feature",
         choices=["torso", "cnn", "osnet"],
         default=None,
@@ -406,6 +416,7 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         "assoc_min_matches": args.assoc_min_matches
         if args.assoc_min_matches is not None
         else int(assoc_cfg.get("min_matches", 3)),
+        "session_type": str(getattr(args, "session_type", MATCH)),
         "identity_mode": str(getattr(args, "identity_mode", "geometry")),
         "identity": identity_cfg,
         "min_step_m": args.min_step_m if args.min_step_m is not None else float(dist_cfg.get("min_step_m", 0.03)),
@@ -1146,7 +1157,31 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     analytics_team_map: Dict[int, str] = {}
     player_reports: Dict[int, Dict[str, Any]] = {}
     keeper_intervals: Dict[int, list] = {}
-    if not getattr(args, "skip_team_detection", False):
+    if getattr(args, "session_type", MATCH) == PRACTICE:
+        # No sides to seed: players are decided by presence and movement on the pitch.
+        t0 = time.time()
+        practice_flags = practice_core_players(player_metrics, polished_field_map_timeline)
+        for row in player_metrics:
+            flags = practice_flags.get(int(row["global_player_id"]), {})
+            row["team_id"] = None
+            row["team_assignment_source"] = "practice_session"
+            row["team_assignment_margin"] = None
+            row["is_core_player"] = bool(flags.get("is_core_player", False))
+            row["practice_filtered_reason"] = flags.get("filtered_reason")
+        team_identification_result.update(
+            {
+                "status": "not_applicable_practice_session",
+                "method": "practice_presence_and_movement_v1",
+                "warning_flags": [],
+                "warnings": [],
+            }
+        )
+        team_identification_result["summary"]["core_player_count"] = sum(
+            1 for flags in practice_flags.values() if flags["is_core_player"]
+        )
+        team_identification_result["practice_core_players"] = {str(k): v for k, v in practice_flags.items()}
+        timings["team_detection"] = time.time() - t0
+    elif not getattr(args, "skip_team_detection", False):
         t0 = time.time()
         goalkeeper_schedule = compute_goalkeeper_schedule(
             field_map_timeline,

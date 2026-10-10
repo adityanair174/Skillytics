@@ -1,0 +1,14 @@
+# Ground registry entry: the validated calibration and empty-pitch reference frames of one camera pose.
+# Games at this ground are checked against these frames by product_pipeline.calibration_drift_gate.
+ground: prokick
+display_name: Pro Kick
+field_m: {length: 37.25, width: 27.75}
+reference_recorded_on: "2026-10-10"
+reference_calibration: product_pipeline/calibration/calibration_prokick_marking3.yaml
+reference_frames:
+  cam0: product_pipeline/calibration/reference_frames/prokick_marking3_cam0_reference.png
+  cam1: product_pipeline/calibration/reference_frames/prokick_marking3_cam1_reference.png
+camera_intrinsics: product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json
+notes: >-
+  Reference pose from the Marking-3 cone clip (Pi clock stamped 2026-06-27). Daylight reference;
+  record ~10 s of empty pitch under floodlights to extend checks to night games.

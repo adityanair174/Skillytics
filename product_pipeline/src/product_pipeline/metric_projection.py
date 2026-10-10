@@ -15,6 +15,17 @@ from .pipeline_constants import (
 
 _LOW_SUPPORT_SCORE_THRESHOLD = 0.6
 _CLAMP_DELTA_THRESHOLD_M = 0.05
+# Sidelines, substitutes and a keeper behind the line stay in; the next ground over does not.
+_OFF_PITCH_MARGIN_M = 3.0
+
+
+def _metres_outside_field(xy: Any, field_spec: FieldSpec) -> float:
+    if not xy:
+        return 0.0
+    x, y = float(xy[0]), float(xy[1])
+    dx = max(0.0 - x, 0.0, x - float(field_spec.length_m))
+    dy = max(0.0 - y, 0.0, y - float(field_spec.width_m))
+    return float(np.hypot(dx, dy))
 
 
 @dataclass(frozen=True)
@@ -558,11 +569,13 @@ def summarize_projection_support(
     edge_saturated_count = 0
     clamped_count = 0
     low_support_count = 0
+    off_pitch_excluded_count = 0
     global_depth_bands = {name: _new_band_stats() for name in ("near", "mid", "far_lower_band")}
 
     for camera_id, detections in detections_by_camera.items():
         stats: Dict[str, Any] = {
             "person_tracks": 0,
+            "off_pitch_excluded_count": 0,
             "outside_hull_count": 0,
             "exact_count": 0,
             "degraded_count": 0,
@@ -580,6 +593,12 @@ def summarize_projection_support(
                     continue
                 field_xy = track.get("field_xy_m")
                 if not field_xy:
+                    continue
+                if _metres_outside_field(track.get("field_xy_m_unclamped"), field_spec) > _OFF_PITCH_MARGIN_M:
+                    # Someone on the next ground or far beyond the lines is not a player on this pitch;
+                    # counting them would grade the calibration on people it was never meant to map.
+                    stats["off_pitch_excluded_count"] += 1
+                    off_pitch_excluded_count += 1
                     continue
                 stats["person_tracks"] += 1
                 total_person_tracks += 1
@@ -731,6 +750,8 @@ def summarize_projection_support(
         "left_person_tracks": left_total,
         "right_person_tracks": right_total,
         "total_person_tracks": int(total_person_tracks),
+        "off_pitch_excluded_count": int(off_pitch_excluded_count),
+        "off_pitch_margin_m": _OFF_PITCH_MARGIN_M,
         "per_camera": per_camera,
         "by_depth_band": global_depth_bands,
         "weaker_camera": weaker_camera,
@@ -740,5 +761,7 @@ def summarize_projection_support(
             "Exact metric mapping is only trusted inside the calibrated upper/mid support region.",
             "Degraded and unsupported projections are kept for display diagnostics, not exact field truth.",
             "Depth-band summaries expose whether the lower field remains the dominant trust bottleneck.",
+            f"Detections projecting more than {_OFF_PITCH_MARGIN_M:g} m outside the pitch are counted in "
+            "off_pitch_excluded_count, not in the support percentages.",
         ],
     }

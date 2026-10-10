@@ -24,6 +24,22 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-10] per-game-pose-check | Ground registry and per-game camera pose check, with an approved inheritance rule
+
+- change_type: `calibration`
+- summary: Added `product_pipeline.calibration_drift_gate` and the ground registry entry `calibration/grounds/prokick.yaml`. Before a game is trusted, each camera is matched against the ground's empty-pitch reference frame in windows across the whole game; the motion model is a pure camera rotation (3 parameters), because a free homography extrapolated badly when matches clustered on the fence and buildings (it rejected the right camera on grid coverage despite 800+ inliers). Each window is `unchanged` (covered-area shift p90 <= 0.25 m), `corrected`, or `not_verified` (fewer than 150 inliers, inlier ratio under 0.5, median fit over 1.0 px, or matches covering under 10% of the image). Validation against independent truth: cones left on the pitch during the 2026-10-10 practice crept 1-2.3 px over 25 minutes, and the rotation fit predicted every cone's shift to 0.32 px (cam0) / 0.35 px (cam1) mean error. On the last five minutes of that practice both cameras verified in every window and had turned 0.10-0.20 degrees since the marker clip (covered-area shift p90 0.29-0.46 m, within-game spread 0.03 m). Inheritance policy `corrected_pose_inheritance/1.0.0`, approved by adityanair174 on 2026-10-10: a corrected pose keeps the reference's held-out validation only when every window passes the rotation fit, the pose is steady within the game (spread p90 <= 0.25 m) and the correction is under 2 m (p90); the inheritance is recorded under `held_out_validation.pose_inheritance`, and anything else is written with held-out validation unavailable. Limits: daylight reference only; one pose per game (no mid-game switching); not yet wired into the launcher.
+- affected_areas: [[wiki/core/calibration]], [[wiki/research/calibration-evolution]]
+- decision_refs: none
+- evidence: [drift gate](../../product_pipeline/src/product_pipeline/calibration_drift_gate.py), [Pro Kick ground entry](../../product_pipeline/calibration/grounds/prokick.yaml), [ground registry and drift gate](../../product_pipeline/calibration/GROUND_REGISTRY_AND_DRIFT_GATE.md), [product decisions](../../product_pipeline/PRODUCT_DECISIONS.md), [tests](../../product_pipeline/tests/test_calibration_drift_gate.py)
+
+## [2026-10-10] practice-sessions-and-off-pitch-support | Practice sessions without sides; off-pitch detections no longer grade projection support
+
+- change_type: `pipeline`
+- summary: `run_game --session-type practice` decides players by presence on the pitch and movement (`practice_session.practice_core_players`: >=45 frames, >=15% polished minimap presence, >=10 m/min, so people sitting by the goal are excluded) instead of Team A / Team B seeds. The post-game report (schema and gate policy 0.5.0) reads `settings.session_type`: a practice confirms players without teams, publishes touches without team labels, and marks possession and passing withheld as `not_applicable_practice_session`; match semantics are unchanged. Separately, `summarize_projection_support` now excludes detections projecting more than 3 m outside the pitch and reports them as `off_pitch_excluded_count`: in daylight the Pro Kick cameras see people on the neighbouring ground ~30 m beyond the far touchline, which had dragged the exact-support share to ~40% while on-pitch players sat at ~84%, below the 80% publish gate. Both approved by adityanair174 on 2026-10-10.
+- affected_areas: [[wiki/core/calibration]]
+- decision_refs: none
+- evidence: [practice session](../../product_pipeline/src/product_pipeline/practice_session.py), [post-game report](../../product_pipeline/src/product_pipeline/post_game_report.py), [projection support](../../product_pipeline/src/product_pipeline/metric_projection.py), [product decisions](../../product_pipeline/PRODUCT_DECISIONS.md), [report tests](../../product_pipeline/tests/test_post_game_report.py), [practice tests](../../product_pipeline/tests/test_practice_session.py)
+
 ## [2026-10-10] prokick-marking3-calibration | Pro Kick ground calibrated from a taped cone grid, validated on held-out touchline cones
 
 - change_type: `calibration`

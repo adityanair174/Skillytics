@@ -18,8 +18,13 @@ REPORT_VERSION = "post_game_report_v2"
 # efforts, touches, possession, passing) now additionally require validated
 # calibration accuracy. Consumers pinned to 0.3.0 semantics will see metrics
 # withheld under calibration_accuracy_unvalidated that 0.3.0 published.
-SCHEMA_VERSION = "post_game_report/0.4.0"
-GATE_POLICY_VERSION = "post_game_report_gates/0.4.0"
+# 0.5.0: practice sessions (match.session_type == "practice") confirm players by
+# presence and movement instead of Team A / Team B, publish touches without team
+# labels, and mark possession and passing not applicable. Match semantics unchanged.
+SCHEMA_VERSION = "post_game_report/0.5.0"
+GATE_POLICY_VERSION = "post_game_report_gates/0.5.0"
+SESSION_MATCH = "match"
+SESSION_PRACTICE = "practice"
 INSIGHT_POLICY_VERSION = "post_game_report_insights/0.1.0"
 COMPETITIVE_TEAM_IDS = {"team_a", "team_b"}
 MIN_PUBLISH_EXACT_PROJECTION_PCT = 80.0
@@ -82,6 +87,7 @@ REASON_MESSAGES = {
     "sustained_windows_insufficient": (
         "Too little fully-observed window time exists for a reliable sustained top speed."
     ),
+    "not_applicable_practice_session": "Team statistics do not apply to a practice session without sides.",
     "team_stats_suppressed": "The analytics pipeline suppressed team statistics for this run.",
     "team_stats_unavailable": "Two-team statistics were not available.",
     "touch_team_labels_incomplete": "Too many touch events are missing a confirmed team label.",
@@ -150,19 +156,26 @@ def _player_rows(player_metrics: Any) -> list[Dict[str, Any]]:
     return [dict(row) for row in rows if isinstance(row, Mapping)]
 
 
-def _confirmed_player(row: Mapping[str, Any]) -> bool:
-    return (
-        row.get("global_player_id") is not None
-        and row.get("is_core_player") is True
-        and str(row.get("team_id")) in COMPETITIVE_TEAM_IDS
-    )
+def _session_type(run_manifest: Mapping[str, Any]) -> str:
+    settings = run_manifest.get("settings") or {}
+    return SESSION_PRACTICE if settings.get("session_type") == SESSION_PRACTICE else SESSION_MATCH
 
 
-def _excluded_player_reasons(rows: Sequence[Mapping[str, Any]]) -> Dict[str, int]:
+def _confirmed_player(row: Mapping[str, Any], session_type: str = SESSION_MATCH) -> bool:
+    if row.get("global_player_id") is None or row.get("is_core_player") is not True:
+        return False
+    # A practice has no sides; its core-player flag already encodes presence and movement.
+    return session_type == SESSION_PRACTICE or str(row.get("team_id")) in COMPETITIVE_TEAM_IDS
+
+
+def _excluded_player_reasons(rows: Sequence[Mapping[str, Any]], session_type: str = SESSION_MATCH) -> Dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
         if row.get("global_player_id") is None:
             counts["missing_player_id"] += 1
+        elif session_type == SESSION_PRACTICE:
+            if row.get("is_core_player") is not True:
+                counts[str(row.get("practice_filtered_reason") or "not_confirmed_core_player")] += 1
         elif str(row.get("team_id")) not in COMPETITIVE_TEAM_IDS:
             counts["non_competitive_or_unassigned_role"] += 1
         elif row.get("is_core_player") is not True:
@@ -255,7 +268,9 @@ def _metric_eligibility(
     confirmed_rows: Sequence[Mapping[str, Any]],
     game_analytics: Mapping[str, Any] | None,
     analytics_visuals_manifest: Mapping[str, Any] | None,
+    session_type: str = SESSION_MATCH,
 ) -> Dict[str, Dict[str, Any]]:
+    practice = session_type == SESSION_PRACTICE
     production_ready = (run_manifest.get("production_readiness") or {}).get("passes") is True
     distance_quality = run_manifest.get("distance_quality") or {}
     # Two independent conditions, deliberately not merged. The residual bound
@@ -438,11 +453,13 @@ def _metric_eligibility(
             common_reasons.append("analytics_low_confidence")
         elif low_confidence is not False:
             common_reasons.append("analytics_confidence_unverified")
-        if team_stats_suppressed:
+        # A practice has no teams, so team suppression and missing team labels say nothing
+        # about whether a player's own touches were measured.
+        if team_stats_suppressed and not practice:
             common_reasons.append("team_stats_suppressed")
         if total_touches is None or total_touches <= 0:
             common_reasons.append("no_touch_events")
-        if label_coverage is None or label_coverage < MIN_TOUCH_TEAM_LABEL_COVERAGE_PCT:
+        if not practice and (label_coverage is None or label_coverage < MIN_TOUCH_TEAM_LABEL_COVERAGE_PCT):
             common_reasons.append("touch_team_labels_incomplete")
 
         touch_reasons = list(common_reasons)
@@ -461,6 +478,10 @@ def _metric_eligibility(
         if unknown_passes > 0:
             passing_reasons.append("unknown_team_passes")
         passing = _eligibility("withheld", *passing_reasons) if passing_reasons else _eligibility("available")
+
+    if practice:
+        possession = _eligibility("withheld", "not_applicable_practice_session")
+        passing = _eligibility("withheld", "not_applicable_practice_session")
 
     return {
         "movement_heatmap": movement,
@@ -887,12 +908,14 @@ def build_post_game_report(
     """Build a conservative, versioned consumer contract from saved run artifacts."""
 
     rows = _player_rows(player_metrics)
-    confirmed_rows = [row for row in rows if _confirmed_player(row)]
+    session_type = _session_type(run_manifest)
+    confirmed_rows = [row for row in rows if _confirmed_player(row, session_type)]
     eligibility = _metric_eligibility(
         run_manifest,
         confirmed_rows,
         game_analytics,
         analytics_visuals_manifest,
+        session_type,
     )
     visuals_summary = (analytics_visuals_manifest or {}).get("summary") or {}
     production = run_manifest.get("production_readiness") or {}
@@ -951,7 +974,7 @@ def build_post_game_report(
             "accel_capped_players": sum(1 for row in confirmed_rows if row.get("accel_capped") is True),
         },
     }
-    match = _match_metadata(run_manifest)
+    match = {**_match_metadata(run_manifest), "session_type": session_type}
     players = _player_summaries(confirmed_rows, eligibility, analytics_visuals_manifest, match)
 
     return {
@@ -1008,14 +1031,17 @@ def build_post_game_report(
         "metric_eligibility": eligibility,
         "player_filter": {
             "policy": (
-                "operator-preview core outfield tracks with team_a/team_b assignment; "
+                "practice session: core tracks by presence on the pitch and movement, no sides; "
+                "this is not roster identity confirmation"
+                if session_type == SESSION_PRACTICE
+                else "operator-preview core outfield tracks with team_a/team_b assignment; "
                 "this is not roster identity confirmation"
             ),
             "input_player_count": len(rows),
             "eligible_track_count": len(confirmed_rows),
             "confirmed_player_count": len(confirmed_rows),
             "excluded_player_count": len(rows) - len(confirmed_rows),
-            "excluded_by_reason": _excluded_player_reasons(rows),
+            "excluded_by_reason": _excluded_player_reasons(rows, session_type),
         },
         "players": players,
         "insight_cards": _insight_cards(players, eligibility, data_quality, game_analytics),
