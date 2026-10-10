@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-05
+updated: 2026-10-10
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-10] prokick-marking3-calibration | Pro Kick ground calibrated from a taped cone grid, validated on held-out touchline cones
+
+- change_type: `calibration`
+- summary: Added `calibration_prokick_marking3.yaml` for the Pro Kick ground at the camera pose of 2026-10-10 (Marking-3 cone clip; the Raspberry Pi clock stamped the files 2026-06-27). 45 cones: length taped every 5 m from the left goal line plus the right goal line; interior rows were laid by eye, so both cameras are solved jointly in fisheye-undistorted pixel space with the four interior row widths as shared unknowns (estimated 4.12 / 9.00 / 13.89 / 23.60 m), and the far-edge (W=0) and painted near-touchline (W=27.75) cones fix the width scale. Held-out cones `F5, F15, F25, F35, N5, N37.25` were excluded from the solve in both cameras: cam0 n=5 mean `0.221m` / max `0.484m`, cam1 n=5 mean `0.217m` / max `0.317m`; exhaustive k=4 over the nine far-edge cones (126 folds) has 0 folds over `1.0m` (worst fold mean 0.315 m cam0 / 0.544 m cam1); decision `pass` (adityanair174, 2026-10-10). Re-estimating the right-goal-line cones with L free gives 37.17 m against the nominal 37.25 m. The bridged YAML declares `support_image_points` from the measured cones, because the synthetic bridge points alone shrank the projection-support hull (practice preview, on-pitch detections graded exact: 52% -> 84%). In that preview the 12 players matched by both cameras sat 0.09-0.29 m apart per player. Limitations: one 16 s clip at one pose, so this is interpolation within the pose, not drift across days; interior cones validate length only, reported separately as single-axis deviations and never in `mean_m`; one near-touchline held-out cone per camera; a ~2-3 m strip along the near touchline around halfway is outside both views. Also adds the empty-pitch reference frames of this pose for later pose recovery. No runtime default, profile or threshold references the new file yet.
+- affected_areas: [[wiki/core/calibration]], [[wiki/research/calibration-evolution]]
+- decision_refs: none
+- evidence: [Pro Kick calibration](../../product_pipeline/calibration/calibration_prokick_marking3.yaml), [labelled cone observations](../../product_pipeline/calibration/prokick_marking3_observations.json), [solver](../../scripts/solve_prokick_marking3_calibration.py), [cam0 held-out overlay](../../product_pipeline/calibration/evidence/prokick_marking3/cam0_marking3_heldout.jpg), [cam1 held-out overlay](../../product_pipeline/calibration/evidence/prokick_marking3/cam1_marking3_heldout.jpg), [top-down view](../../product_pipeline/calibration/evidence/prokick_marking3/topdown_marking3.jpg), [solve report](../../product_pipeline/calibration/evidence/prokick_marking3/solve_report.json)
 
 ## [2026-09-23] game4-pose-recovered-calibration | Game-4 pose recovered from the January marking reference passes held-out validation
 
