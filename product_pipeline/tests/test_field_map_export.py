@@ -1053,9 +1053,10 @@ def test_export_field_map_overlay_breaks_trail_at_uncertain_ball_but_draws_marke
     assert stats["ball_trail_resets"] == 1
     assert stats["ball_trail_reset_reasons"] == {"trail_ineligible": 1}
     assert stats["ball_uncertainty_reasons"] == {"uncertain_edge": 1}
-    # Even product rendering keeps an excluded measurement visible, but hollow.
+    # Even product rendering keeps an excluded measurement visible, but hollow (positive thickness),
+    # and at least as large as the trusted ball marker so it is never hidden under a player.
     assert any(
-        radius == 7 and color == (0, 165, 255) and thickness == 2 for _center, radius, color, thickness in circle_calls
+        radius >= 10 and color == (0, 165, 255) and thickness > 0 for _center, radius, color, thickness in circle_calls
     )
 
 

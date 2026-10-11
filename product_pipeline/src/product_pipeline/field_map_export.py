@@ -1035,6 +1035,9 @@ def export_field_map_overlay(
     last_ball_trail_xy: Tuple[float, float] | None = None
     ball_gap_frames: int = 0  # frames since last real/interpolated ball position
     _BALL_GHOST_MAX_FRAMES = 12  # show ghost dot for up to this many frames after last known position
+    _BALL_MARKER_PX = 8  # ball fill radius; larger than a player dot so possession never hides it
+    _BALL_MARKER_OUTLINE_PX = 10
+    _BALL_MARKER_RING_PX = 12
     ghost_player_frames = 0
     ghost_player_fade_frames = 0
     history_speed_resets = 0
@@ -1296,9 +1299,11 @@ def export_field_map_overlay(
                 [np.asarray(trail_pixels, dtype=np.int32)],
                 False,
                 (255, 255, 255),
-                2,
+                3,
             )
 
+        # The ball is drawn after the players and larger than a player dot: at the old
+        # 5 px it vanished under whoever had it (Pro Kick practice review, 2026-10-11).
         if ball_frame and ball_frame_pixel:
             bpx, bpy = ball_frame_pixel
             is_interp = str(ball_frame.get("source", "detection")) == "interpolated"
@@ -1307,22 +1312,24 @@ def export_field_map_overlay(
                 # An uncertain projection remains visible for operator context,
                 # but a hollow marker makes clear that it is excluded from the
                 # trusted trail.
-                cv2.circle(canvas, (bpx, bpy), 7, (0, 165, 255), 2)
+                cv2.circle(canvas, (bpx, bpy), _BALL_MARKER_RING_PX, (0, 165, 255), 3)
             elif is_interp:
-                # Interpolated: filled dot + dashed ring to indicate estimated position
-                cv2.circle(canvas, (bpx, bpy), 4, (200, 200, 200), -1)
-                cv2.circle(canvas, (bpx, bpy), 6, (30, 180, 255), 1)
+                # Interpolated: grey ball + thin ring to indicate an estimated position
+                cv2.circle(canvas, (bpx, bpy), _BALL_MARKER_OUTLINE_PX, (0, 0, 0), -1)
+                cv2.circle(canvas, (bpx, bpy), _BALL_MARKER_PX, (200, 200, 200), -1)
+                cv2.circle(canvas, (bpx, bpy), _BALL_MARKER_RING_PX, (30, 180, 255), 1)
             else:
-                # Real detection: solid bright dot + ring
-                cv2.circle(canvas, (bpx, bpy), 5, (255, 255, 255), -1)
-                cv2.circle(canvas, (bpx, bpy), 7, (30, 180, 255), 2)
+                # Real detection: white ball, black outline, orange ring
+                cv2.circle(canvas, (bpx, bpy), _BALL_MARKER_OUTLINE_PX, (0, 0, 0), -1)
+                cv2.circle(canvas, (bpx, bpy), _BALL_MARKER_PX, (255, 255, 255), -1)
+                cv2.circle(canvas, (bpx, bpy), _BALL_MARKER_RING_PX, (30, 180, 255), 2)
         elif last_ball_pixel and ball_gap_frames <= _BALL_GHOST_MAX_FRAMES:
             # Ghost: faded ring only — "ball was last seen here"
             fade = max(0.15, 1.0 - ball_gap_frames / float(_BALL_GHOST_MAX_FRAMES))
             ghost_color = (int(255 * fade), int(255 * fade), int(255 * fade))
             ring_color = (int(30 * fade), int(180 * fade), int(255 * fade))
-            cv2.circle(canvas, last_ball_pixel, 5, ghost_color, 1)
-            cv2.circle(canvas, last_ball_pixel, 7, ring_color, 1)
+            cv2.circle(canvas, last_ball_pixel, _BALL_MARKER_PX, ghost_color, 1)
+            cv2.circle(canvas, last_ball_pixel, _BALL_MARKER_RING_PX, ring_color, 1)
 
         cv2.putText(
             canvas,

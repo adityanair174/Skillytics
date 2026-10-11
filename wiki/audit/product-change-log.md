@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-11] minimap-ball-visibility | Bigger minimap ball marker; operator clean-up for marker-contaminated ball tracks
+
+- change_type: `pipeline`
+- summary: The field-map renderer now draws the ball at 8 px with a 10 px black outline and a 12 px orange ring (was a 5 px dot and a 7 px ring), after the players and larger than a player dot, so it is no longer hidden under whoever has it; uncertain projections stay a single hollow orange ring (now 12 px). Separately, `scripts/mask_session_ball_static_objects.py` is an operator clean-up, outside the frozen ball pipeline (ADR-0003), for sessions played with calibration markers on the pitch: on the 2026-10-10 Pro Kick practice 44% of the right camera's filtered ball detections sat on marker spots (yellow disc D20 alone for ~35 s) and a spare ball lay still for ~98 s, all surviving the product static filter because it only removes objects present for at least half the clip. Colour was rejected as a cue because the match ball's red/yellow panels show near the cameras. A product fix to the static filter is a separate change that must pass the paired ball benchmark.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [field map renderer](../../product_pipeline/src/product_pipeline/field_map_export.py), [renderer tests](../../product_pipeline/tests/test_field_map_export.py), [operator clean-up](../../scripts/mask_session_ball_static_objects.py)
+
 ## [2026-10-11] practice-session-gates | Practice readiness without continuity gates; publish gate graded on confirmed players
 
 - change_type: `pipeline`
