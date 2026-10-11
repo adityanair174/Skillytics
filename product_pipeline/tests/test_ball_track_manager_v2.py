@@ -1018,3 +1018,87 @@ def test_continuity_gate_low_score_resets_high_score_streak():
     assert obs.confirmed is True
     assert manager.state.consecutive_high_score_hits == 0
     assert manager.stats["continuity_score_streak_resets"] == 1
+
+
+class ScriptedSceneDetector:
+    """Returns every scripted object whose centre lies inside the searched ROI (absolute boxes)."""
+
+    def __init__(self, objects_at):
+        self.objects_at = objects_at
+        self.frame_index = 0
+
+    def detect(self, frame_bgr, roi_xyxy, upscale, raw_threshold):
+        x0, y0, x1, y1 = [float(v) for v in roi_xyxy]
+        out = []
+        for cx, cy, score in self.objects_at(self.frame_index):
+            if x0 <= cx <= x1 and y0 <= cy <= y1:
+                out.append(
+                    RoiDetection(bbox_xyxy=np.asarray([cx - 4, cy - 4, cx + 4, cy + 4], np.float32), score=score)
+                )
+        return out
+
+
+def _disc_then_ball(frame_index):
+    """A marker disc that never moves (always confident) and, from frame 10, a ball rolling to and fro."""
+    objects = [(60.0, 60.0, 0.92)]
+    if frame_index >= 10:
+        phase = (frame_index - 10) % 120
+        x = 160.0 + (phase if phase < 60 else 120 - phase) * 2.0
+        objects.append((x, 150.0, 0.6))
+    return objects
+
+
+def _run(detector, manager, frames):
+    centres = []
+    for frame_index in range(frames):
+        detector.frame_index = frame_index
+        obs, _ = manager.step(_frame(), frame_index)
+        centres.append(None if obs is None else (float(obs.center_xy[0]), float(obs.center_xy[1])))
+    return centres
+
+
+def _static_manager(detector, **overrides):
+    return _manager(
+        detector,
+        local_roi_half_w_px=30.0,
+        local_roi_half_h_px=30.0,
+        global_sweep_interval=1000,
+        full_frame_fallback_enabled=True,
+        full_frame_reacquire_after_misses=1,
+        full_frame_tile_rows=1,
+        full_frame_tile_cols=1,
+        full_frame_tile_upscale=1.0,
+        full_frame_score_min=0.27,
+        fallback_probation_frames=1,
+        static_spot_survey_interval=5,
+        static_spot_min_frames=30,
+        static_spot_min_hits=3,
+        static_spot_competitor_window_frames=15,
+        **overrides,
+    )
+
+
+def test_confident_static_disc_locks_the_tracker_without_static_spot_memory():
+    detector = ScriptedSceneDetector(_disc_then_ball)
+    centres = _run(detector, _static_manager(detector), 200)
+    tail = [c for c in centres[100:] if c is not None]
+    assert tail and all(abs(x - 60.0) < 5 and abs(y - 60.0) < 5 for x, y in tail)
+
+
+def test_static_spot_memory_releases_the_disc_and_follows_the_moving_ball():
+    detector = ScriptedSceneDetector(_disc_then_ball)
+    manager = _static_manager(detector, static_spot_memory_enabled=True)
+    centres = _run(detector, manager, 200)
+    tail = [c for c in centres[100:] if c is not None]
+    assert len(tail) >= 80
+    assert all(abs(y - 150.0) < 5 for _x, y in tail), "after release the tracker must follow the rolling ball"
+    assert manager.stats["static_spots_created"] >= 1
+    assert manager.stats["static_spot_suppressed_candidates"] > 0
+
+
+def test_static_spot_memory_keeps_a_ball_resting_alone():
+    detector = ScriptedSceneDetector(lambda frame_index: [(60.0, 60.0, 0.92)])
+    manager = _static_manager(detector, static_spot_memory_enabled=True)
+    centres = _run(detector, manager, 200)
+    assert sum(c is not None for c in centres[100:]) >= 95
+    assert manager.stats["static_spot_suppressed_candidates"] == 0

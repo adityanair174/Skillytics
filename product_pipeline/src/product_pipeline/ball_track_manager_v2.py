@@ -140,6 +140,24 @@ class BallTrackConfig:
     static_invalid_max_mean_score: float = 0.36
     static_invalid_history: int = 20
 
+    # Optional static-spot memory (disabled by default; enable via experiment config JSON).
+    # A confident static object (marker disc, spare ball, bottle) is never lost, so the local
+    # search never yields to the broad search that would find the real ball, and the
+    # static_invalid gate above exempts it for scoring over its 0.36 ceiling. When enabled, a
+    # full-frame survey runs every static_spot_survey_interval frames while a track is held;
+    # candidates that stay within static_spot_max_wander_px for static_spot_min_frames become
+    # static spots, dropped from every candidate list while a non-static candidate has been seen
+    # within static_spot_competitor_window_frames. A ball resting alone is therefore still kept.
+    static_spot_memory_enabled: bool = False
+    static_spot_survey_interval: int = 15
+    static_spot_cell_px: float = 12.0
+    static_spot_min_frames: int = 90
+    static_spot_min_hits: int = 4
+    static_spot_max_wander_px: float = 6.0
+    static_spot_radius_px: float = 10.0
+    static_spot_ttl_frames: int = 600
+    static_spot_competitor_window_frames: int = 45
+
     motion_norm: float = 20.0
     acquire_min_motion: float = 2.0
     trace_history: int = 45
@@ -354,6 +372,9 @@ class BallTrackManagerV2:
         self.frames_since_confirmed_ball = 0
         self.frame_exit_cooldown_until = -1
         self.post_track_loss_broad_search_cooldown_until = -1
+        self.current_frame_index = 0
+        self.static_cells: List[Dict[str, float]] = []
+        self.static_spots: List[Dict[str, float]] = []
         self.stats = {
             "frames_with_detection": 0,
             "frames_with_prediction": 0,
@@ -381,6 +402,10 @@ class BallTrackManagerV2:
             "post_track_loss_high_conf_overrides": 0,
             "continuity_jump_rejects": 0,
             "continuity_score_streak_resets": 0,
+            "static_spot_surveys": 0,
+            "static_spots_created": 0,
+            "static_spots_expired": 0,
+            "static_spot_suppressed_candidates": 0,
             "max_local_half_w_px": float(self.config.local_roi_half_w_px),
             "max_local_half_h_px": float(self.config.local_roi_half_h_px),
         }
@@ -555,21 +580,121 @@ class BallTrackManagerV2:
 
     def _global_candidates(self, frame_bgr: np.ndarray) -> List[BallCandidate]:
         self.stats["global_sweeps"] += 1
-        return self._tiled_candidates(
-            frame_bgr,
-            self._build_tiles(),
-            self.config.global_tile_upscale,
-            self.config.global_score_min,
+        return self._static_spot_filter(
+            self._tiled_candidates(
+                frame_bgr,
+                self._build_tiles(),
+                self.config.global_tile_upscale,
+                self.config.global_score_min,
+            )
         )
 
     def _full_frame_candidates(self, frame_bgr: np.ndarray) -> List[BallCandidate]:
         self.stats["full_frame_sweeps"] += 1
         self.stats["fallback_frames"] += 1
-        return self._tiled_candidates(
-            frame_bgr,
-            self._build_full_frame_tiles(),
-            self.config.full_frame_tile_upscale,
-            self.config.full_frame_score_min,
+        return self._static_spot_filter(
+            self._tiled_candidates(
+                frame_bgr,
+                self._build_full_frame_tiles(),
+                self.config.full_frame_tile_upscale,
+                self.config.full_frame_score_min,
+            )
+        )
+
+    # --- static-spot memory (config.static_spot_memory_enabled) ---
+
+    def _static_spot_at(self, x: float, y: float) -> Optional[Dict[str, float]]:
+        radius = float(self.config.static_spot_radius_px)
+        for spot in self.static_spots:
+            if float(np.hypot(x - spot["x"], y - spot["y"])) <= radius:
+                return spot
+        return None
+
+    def _observe_static_candidates(self, candidates: List[BallCandidate]) -> None:
+        """Accumulate where candidates appear; promote spots that never move to static spots."""
+        cfg = self.config
+        frame_index = int(self.current_frame_index)
+        for candidate in candidates:
+            x, y = float(candidate.center_xy[0]), float(candidate.center_xy[1])
+            spot = self._static_spot_at(x, y)
+            if spot is not None:
+                spot["last"] = frame_index
+                continue
+            cell = next(
+                (
+                    c
+                    for c in self.static_cells
+                    if float(np.hypot(x - c["cx"], y - c["cy"])) <= float(cfg.static_spot_cell_px)
+                ),
+                None,
+            )
+            if cell is None:
+                self.static_cells.append(
+                    {
+                        "cx": x,
+                        "cy": y,
+                        "x0": x,
+                        "x1": x,
+                        "y0": y,
+                        "y1": y,
+                        "first": frame_index,
+                        "last": frame_index,
+                        "hits": 1,
+                    }
+                )
+                continue
+            x0, x1 = min(cell["x0"], x), max(cell["x1"], x)
+            y0, y1 = min(cell["y0"], y), max(cell["y1"], y)
+            if max(x1 - x0, y1 - y0) > float(cfg.static_spot_max_wander_px):
+                # It moved: start this cell over from the new position.
+                cell.update({"cx": x, "cy": y, "x0": x, "x1": x, "y0": y, "y1": y, "first": frame_index, "hits": 0})
+                x0, x1, y0, y1 = x, x, y, y
+            cell.update({"x0": x0, "x1": x1, "y0": y0, "y1": y1, "last": frame_index, "hits": cell["hits"] + 1})
+            if cell["last"] - cell["first"] >= int(cfg.static_spot_min_frames) and cell["hits"] >= int(
+                cfg.static_spot_min_hits
+            ):
+                self.static_spots.append(
+                    {"x": (x0 + x1) / 2.0, "y": (y0 + y1) / 2.0, "first": cell["first"], "last": frame_index}
+                )
+                self.static_cells.remove(cell)
+                self.stats["static_spots_created"] += 1
+
+    def _expire_static_state(self, frame_index: int) -> None:
+        ttl = int(self.config.static_spot_ttl_frames)
+        kept = [spot for spot in self.static_spots if frame_index - spot["last"] <= ttl]
+        self.stats["static_spots_expired"] += len(self.static_spots) - len(kept)
+        self.static_spots = kept
+        self.static_cells = [cell for cell in self.static_cells if frame_index - cell["last"] <= ttl]
+
+    def _has_recent_competitor(self) -> bool:
+        """A non-static candidate seen recently. Cells are only the not-yet-static places, so a spot
+        promoted from its own cell cannot count as its own competitor."""
+        window = int(self.config.static_spot_competitor_window_frames)
+        return any(int(self.current_frame_index) - int(cell["last"]) <= window for cell in self.static_cells)
+
+    def _static_spot_filter(self, candidates: List[BallCandidate]) -> List[BallCandidate]:
+        if not self.config.static_spot_memory_enabled:
+            return candidates
+        self._observe_static_candidates(candidates)
+        if not self.static_spots or not self._has_recent_competitor():
+            return candidates
+        kept = [c for c in candidates if self._static_spot_at(float(c.center_xy[0]), float(c.center_xy[1])) is None]
+        self.stats["static_spot_suppressed_candidates"] += len(candidates) - len(kept)
+        return kept
+
+    def _static_spot_survey(self, frame_bgr: np.ndarray, frame_index: int) -> None:
+        """While a track is held, look at the whole frame now and then so static locks can be seen."""
+        interval = max(1, int(self.config.static_spot_survey_interval))
+        if self.state is None or frame_index % interval != 0:
+            return
+        self.stats["static_spot_surveys"] += 1
+        self._observe_static_candidates(
+            self._tiled_candidates(
+                frame_bgr,
+                self._build_full_frame_tiles(),
+                self.config.full_frame_tile_upscale,
+                self.config.full_frame_score_min,
+            )
         )
 
     def _local_candidates(
@@ -594,7 +719,7 @@ class BallTrackManagerV2:
             "detection",
             "local",
         )
-        return self._nms(candidates), roi_xyxy, (half_w, half_h)
+        return self._static_spot_filter(self._nms(candidates)), roi_xyxy, (half_w, half_h)
 
     def _append_trace(self) -> None:
         if self.state is None:
@@ -1434,6 +1559,10 @@ class BallTrackManagerV2:
 
     def step(self, frame_bgr: np.ndarray, frame_index: int) -> Tuple[Optional[BallTrackObservation], Dict[str, object]]:
         self.pending_commit_context = None
+        self.current_frame_index = int(frame_index)
+        if self.config.static_spot_memory_enabled:
+            self._expire_static_state(int(frame_index))
+            self._static_spot_survey(frame_bgr, int(frame_index))
         if self.pending_fallback is not None and int(frame_index) - int(self.pending_fallback.frame_index) > 1:
             self._clear_pending_fallback()
         self._prune_recoverable_track(frame_index)
