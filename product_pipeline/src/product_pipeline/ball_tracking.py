@@ -12,7 +12,9 @@ from .ball_track_manager_v2 import (
     BallTrackManagerV2,
     BallTrackObservation,
     RFDETRRoiBallDetector,
+    frames_on_static_spots,
 )
+from .field_of_play import build_field_of_play_mask
 from .io_models import FieldSpec
 from .metric_projection import (
     ImagePointTransform,
@@ -71,6 +73,17 @@ def run_ball_tracking_single_camera(
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
+    field_of_play = None
+    if config.field_of_play_filter_enabled:
+        field_of_play = build_field_of_play_mask(
+            width,
+            height,
+            homography_img_to_field,
+            field_spec,
+            image_point_transform,
+            margin_m=float(config.field_of_play_margin_m),
+        )
+
     detector = RFDETRRoiBallDetector(
         model_name=model_name,
         pretrain_weights=str(weights_path),
@@ -80,6 +93,7 @@ def run_ball_tracking_single_camera(
         frame_width=width,
         frame_height=height,
         config=config,
+        field_of_play=field_of_play,
     )
 
     frames: List[Dict[str, Any]] = []
@@ -105,12 +119,32 @@ def run_ball_tracking_single_camera(
     cap.release()
 
     stats = manager.stats
+    if config.static_spot_memory_enabled and config.static_spot_retroactive_drop:
+        centres = {int(e["frame_index"]): tuple(e["center_px"]) for e in frames if e.get("ball_detected")}
+        dropped = frames_on_static_spots(centres, manager.static_spot_history, float(config.static_spot_radius_px))
+        for index in dropped:
+            frames[index] = {
+                "frame_index": index,
+                "camera_id": camera_id,
+                "ball_detected": False,
+                "dropped_on_static_spot_px": frames[index]["center_px"],
+            }
+        stats["static_spot_retro_dropped_frames"] = len(dropped)
     return {
         "camera_id": camera_id,
         "fps": fps,
         "total_frames": frame_index,
         "frames": frames,
         "stats": stats,
+        "field_of_play": (
+            {"margin_m": field_of_play.margin_m, "frame_coverage": round(field_of_play.coverage, 4)}
+            if field_of_play is not None
+            else None
+        ),
+        "static_spots": [
+            {"x_px": float(s["x"]), "y_px": float(s["y"]), "first_frame": int(s["first"]), "last_frame": int(s["last"])}
+            for s in manager.static_spot_history
+        ],
     }
 
 

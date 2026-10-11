@@ -3,10 +3,29 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Protocol, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Protocol, Tuple
 
 import cv2
 import numpy as np
+
+if TYPE_CHECKING:
+    from .field_of_play import FieldOfPlayMask
+
+
+def frames_on_static_spots(
+    centres_by_frame: Dict[int, Tuple[float, float]],
+    static_spots: List[Dict[str, float]],
+    radius_px: float,
+) -> List[int]:
+    """Frames whose reported ball sat on a spot later learned to be static, within its lifetime."""
+    dropped = []
+    for frame_index, (x, y) in centres_by_frame.items():
+        if any(
+            spot["first"] <= frame_index <= spot["last"] and float(np.hypot(x - spot["x"], y - spot["y"])) <= radius_px
+            for spot in static_spots
+        ):
+            dropped.append(int(frame_index))
+    return sorted(dropped)
 
 
 def clip_box_xyxy(box_xyxy: np.ndarray, width: int, height: int) -> np.ndarray:
@@ -148,6 +167,10 @@ class BallTrackConfig:
     # candidates that stay within static_spot_max_wander_px for static_spot_min_frames become
     # static spots, dropped from every candidate list while a non-static candidate has been seen
     # within static_spot_competitor_window_frames. A ball resting alone is therefore still kept.
+    # With static_spot_require_competitor off they are dropped unconditionally, and a ball resting
+    # alone for static_spot_min_frames is not followed while it rests. Turn it off together with
+    # the field-of-play filter: that filter removes the off-pitch activity which otherwise counts
+    # as a competitor, so a static spot would come back whenever nothing else moves on the pitch.
     static_spot_memory_enabled: bool = False
     static_spot_survey_interval: int = 15
     static_spot_cell_px: float = 12.0
@@ -157,6 +180,24 @@ class BallTrackConfig:
     static_spot_radius_px: float = 10.0
     static_spot_ttl_frames: int = 600
     static_spot_competitor_window_frames: int = 45
+    static_spot_require_competitor: bool = True
+    # A spot is only known once it has been static for static_spot_min_frames, but the tracker
+    # may have reported it as the ball all along. With static_spot_retroactive_drop the runners
+    # drop, after the run, every reported position within static_spot_radius_px of a learned
+    # spot during that spot's lifetime (first sighting to last). Without it, releasing a lock
+    # early shortens the object's presence below the product static filter's half-clip span,
+    # and the frames before the release survive it (paired benchmark night_cam0, 2026-10-11).
+    static_spot_retroactive_drop: bool = False
+
+    # Optional field-of-play filter (disabled by default). It needs the camera's calibration, so
+    # the caller builds a FieldOfPlayMask and hands it to the manager. On a ground with another
+    # pitch behind the fence the broad searches find that game's ball and follow it. When
+    # enabled, the broad searches (global, full-frame, static-spot survey) skip tiles lying wholly
+    # off the pitch and drop candidates more than field_of_play_margin_m outside it, so a track
+    # can only start on the pitch. The local search is not filtered: a ball in the air near the
+    # far touchline projects metres beyond it, and an existing track must survive that.
+    field_of_play_filter_enabled: bool = False
+    field_of_play_margin_m: float = 3.0
 
     motion_norm: float = 20.0
     acquire_min_motion: float = 2.0
@@ -358,11 +399,15 @@ class BallTrackManagerV2:
         frame_width: int,
         frame_height: int,
         config: Optional[BallTrackConfig] = None,
+        field_of_play: Optional[FieldOfPlayMask] = None,
     ):
         self.detector = detector
         self.frame_width = int(frame_width)
         self.frame_height = int(frame_height)
         self.config = config or BallTrackConfig()
+        if self.config.field_of_play_filter_enabled and field_of_play is None:
+            raise ValueError("field_of_play_filter_enabled needs a FieldOfPlayMask built from the camera calibration")
+        self.field_of_play = field_of_play if self.config.field_of_play_filter_enabled else None
         self.state: Optional[BallTrackState] = None
         self.pending_fallback: Optional[PendingFallbackCandidate] = None
         self.pending_commit_context: Optional[PendingCommitContext] = None
@@ -375,6 +420,8 @@ class BallTrackManagerV2:
         self.current_frame_index = 0
         self.static_cells: List[Dict[str, float]] = []
         self.static_spots: List[Dict[str, float]] = []
+        # Every spot ever learned, expired ones included (same dicts, so "last" keeps updating).
+        self.static_spot_history: List[Dict[str, float]] = []
         self.stats = {
             "frames_with_detection": 0,
             "frames_with_prediction": 0,
@@ -406,6 +453,8 @@ class BallTrackManagerV2:
             "static_spots_created": 0,
             "static_spots_expired": 0,
             "static_spot_suppressed_candidates": 0,
+            "field_of_play_tiles_skipped": 0,
+            "field_of_play_candidates_dropped": 0,
             "max_local_half_w_px": float(self.config.local_roi_half_w_px),
             "max_local_half_h_px": float(self.config.local_roi_half_h_px),
         }
@@ -566,6 +615,9 @@ class BallTrackManagerV2:
     ) -> List[BallCandidate]:
         all_candidates: List[BallCandidate] = []
         for tile_id, tile_xyxy in tiles:
+            if self.field_of_play is not None and not self.field_of_play.overlaps_box(tile_xyxy):
+                self.stats["field_of_play_tiles_skipped"] += 1
+                continue
             all_candidates.extend(
                 self._detect_in_roi(
                     frame_bgr,
@@ -576,6 +628,11 @@ class BallTrackManagerV2:
                     tile_id,
                 )
             )
+        if self.field_of_play is not None:
+            # Before NMS, so an off-pitch box cannot suppress an overlapping on-pitch one.
+            on_pitch = [c for c in all_candidates if self.field_of_play.contains(*map(float, c.center_xy))]
+            self.stats["field_of_play_candidates_dropped"] += len(all_candidates) - len(on_pitch)
+            all_candidates = on_pitch
         return self._nms(all_candidates)
 
     def _global_candidates(self, frame_bgr: np.ndarray) -> List[BallCandidate]:
@@ -653,9 +710,9 @@ class BallTrackManagerV2:
             if cell["last"] - cell["first"] >= int(cfg.static_spot_min_frames) and cell["hits"] >= int(
                 cfg.static_spot_min_hits
             ):
-                self.static_spots.append(
-                    {"x": (x0 + x1) / 2.0, "y": (y0 + y1) / 2.0, "first": cell["first"], "last": frame_index}
-                )
+                spot = {"x": (x0 + x1) / 2.0, "y": (y0 + y1) / 2.0, "first": cell["first"], "last": frame_index}
+                self.static_spots.append(spot)
+                self.static_spot_history.append(spot)
                 self.static_cells.remove(cell)
                 self.stats["static_spots_created"] += 1
 
@@ -676,7 +733,7 @@ class BallTrackManagerV2:
         if not self.config.static_spot_memory_enabled:
             return candidates
         self._observe_static_candidates(candidates)
-        if not self.static_spots or not self._has_recent_competitor():
+        if not self.static_spots or (self.config.static_spot_require_competitor and not self._has_recent_competitor()):
             return candidates
         kept = [c for c in candidates if self._static_spot_at(float(c.center_xy[0]), float(c.center_xy[1])) is None]
         self.stats["static_spot_suppressed_candidates"] += len(candidates) - len(kept)

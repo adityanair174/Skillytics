@@ -14,8 +14,10 @@ from ..ball_track_manager_v2 import (
     BallTrackConfig,
     BallTrackManagerV2,
     RFDETRRoiBallDetector,
+    frames_on_static_spots,
     xyxy_to_xywh,
 )
+from ..field_of_play import load_field_of_play_mask
 
 
 def _draw_polyline(
@@ -70,6 +72,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Maximum number of frames to process after --start-frame. Default: full remaining clip.",
+    )
+    parser.add_argument(
+        "--field-of-play-mask",
+        type=Path,
+        default=None,
+        help="Mask from research.build_field_of_play_mask; required when the config enables the field-of-play filter.",
     )
     return parser
 
@@ -187,8 +195,21 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         config_json=args.config_json,
         config_overrides=args.config_override,
     )
+    mask_path = getattr(args, "field_of_play_mask", None)
+    field_of_play = load_field_of_play_mask(mask_path) if mask_path is not None else None
+    if field_of_play is not None and field_of_play.inside.shape != (
+        int(np.ceil(frame_height / field_of_play.cell_px)),
+        int(np.ceil(frame_width / field_of_play.cell_px)),
+    ):
+        raise ValueError(f"Field-of-play mask {mask_path} was built for a different frame size")
     detector = RFDETRRoiBallDetector(model_name=args.model_name, pretrain_weights=str(args.weights))
-    manager = BallTrackManagerV2(detector=detector, frame_width=frame_width, frame_height=frame_height, config=config)
+    manager = BallTrackManagerV2(
+        detector=detector,
+        frame_width=frame_width,
+        frame_height=frame_height,
+        config=config,
+        field_of_play=field_of_play,
+    )
 
     coco_data = {
         "info": {
@@ -282,6 +303,12 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
     if writer is not None:
         writer.release()
 
+    if config.static_spot_memory_enabled and config.static_spot_retroactive_drop:
+        centres = {int(a["image_id"]) - 1: tuple(a["center_xy"]) for a in coco_data["annotations"]}
+        dropped = set(frames_on_static_spots(centres, manager.static_spot_history, float(config.static_spot_radius_px)))
+        coco_data["annotations"] = [a for a in coco_data["annotations"] if int(a["image_id"]) - 1 not in dropped]
+        manager.stats["static_spot_retro_dropped_frames"] = len(dropped)
+
     with local_coco_json_path.open("w", encoding="utf-8") as f:
         json.dump(coco_data, f, indent=2)
 
@@ -311,6 +338,10 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "frames_with_prediction": frames_with_prediction,
         "coverage_ratio": (frames_with_ball / len(coco_data["images"])) if coco_data["images"] else 0.0,
         "manager_stats": manager.stats,
+        "static_spots": [
+            {"x_px": float(s["x"]), "y_px": float(s["y"]), "first_frame": int(s["first"]), "last_frame": int(s["last"])}
+            for s in manager.static_spot_history
+        ],
         "config": config.__dict__,
     }
     with local_meta_json_path.open("w", encoding="utf-8") as f:
