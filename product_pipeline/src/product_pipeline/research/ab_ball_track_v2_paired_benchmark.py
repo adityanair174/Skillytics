@@ -1,0 +1,147 @@
+"""A/B two BallTrackV2 configs on paired_benchmark_v2 with the production post-filter stack.
+
+Both variants run with the same code, weights and clips; only the tracker config differs. Each run's
+detections go through the production post stack before scoring (static-object filter, the
+human-confirmed static locations for that clip, short-excursion filter), as in
+``BALL_TRACKER_PHASE2I_PROMOTION_2026_07_04.md``, then are scored against the corrected GT labels.
+Reports visible (loose) recall, position-aware hits (IoU >= 0.25 on GT-boxed frames) and
+non-visible false-positive frames, per clip and in total, with candidate-minus-baseline deltas.
+
+Usage (from the repo root; keep the Mac awake):
+  DYLD_LIBRARY_PATH=/opt/homebrew/opt/expat/lib PYTORCH_ENABLE_MPS_FALLBACK=1 PYTHONPATH=product_pipeline/src \\
+  caffeinate -i .vision/bin/python -m product_pipeline.research.ab_ball_track_v2_paired_benchmark \\
+    --baseline-config product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json \\
+    --candidate-config product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.json \\
+    --output-root data_output/ball_track_v2_runs/ab_static_spots_2026_10_11
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Sequence
+
+from product_pipeline.ball_static_object_filter import (
+    filter_coco_detections,
+    filter_confirmed_static_locations,
+    filter_track_excursions,
+)
+from product_pipeline.research.evaluate_ball_track_v2_gt import evaluate_run
+
+DATA = Path("/Users/adityanair/Dev/skillytics")
+VARIANTS = ("baseline", "candidate")
+
+
+def post_stack(coco: Dict[str, Any], clip: str, classifications: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    filtered, _ = filter_coco_detections(coco)
+    spots = [tuple(c["center_xy"]) for c in classifications if c.get("clip") == clip and c.get("verdict") == "not_ball"]
+    if spots:
+        filtered, _ = filter_confirmed_static_locations(filtered, spots)
+    filtered, _ = filter_track_excursions(filtered)
+    return filtered
+
+
+def run_variant(video: Path, weights: Path, config: Path, out_dir: Path, tag: str) -> None:
+    coco = out_dir / f"detections_coco_{tag}.json"
+    if coco.exists():
+        return
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        sys.executable,
+        "-m",
+        "product_pipeline.research.run_ball_track_v2",
+        "--input-video",
+        str(video),
+        "--weights",
+        str(weights),
+        "--config-json",
+        str(config),
+        "--output-dir",
+        str(out_dir),
+        "--run-tag",
+        tag,
+        "--no-annotated-video",
+    ]
+    env = dict(os.environ, PYTORCH_ENABLE_MPS_FALLBACK="1")
+    subprocess.run(cmd, check=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def score(report: Dict[str, Any]) -> Dict[str, int]:
+    visible = report["visible_frame_metrics"]
+    non_visible = report["non_visible_frame_metrics"]
+    bbox = report["bbox_metrics"]
+    return {
+        "visible_labeled": int(visible["visible_labeled_frames"]),
+        "visible_hits": int(visible["visible_hits"]),
+        "boxed_frames": int(bbox["visible_frames_with_gt_bbox"]),
+        "iou_0_25_hits": int(bbox["iou_at_0_25_count"]),
+        "non_visible_labeled": int(non_visible["non_visible_labeled_frames"]),
+        "non_visible_fp_frames": int(non_visible["non_visible_false_positive_frames"]),
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--baseline-config", type=Path, required=True)
+    parser.add_argument("--candidate-config", type=Path, required=True)
+    parser.add_argument("--output-root", type=Path, required=True)
+    parser.add_argument("--weights", type=Path, default=Path("models/ball-rfdetr-base-phase2i.pth"))
+    parser.add_argument("--video-root", type=Path, default=DATA / "data/test_videos/paired_benchmark_v2")
+    parser.add_argument(
+        "--gt-root", type=Path, default=DATA / "data_output/ball_track_v2_gt/paired_benchmark_v2/gt_labels"
+    )
+    parser.add_argument(
+        "--classifications",
+        type=Path,
+        default=Path("product_pipeline/samples/static_object_classifications.paired_benchmark_v2.json"),
+    )
+    parser.add_argument("--clip", action="append", default=None, help="Restrict to clip ids (repeatable).")
+    args = parser.parse_args(argv)
+
+    classifications = json.loads(args.classifications.read_text())["classifications"]
+    clips = args.clip or sorted(p.stem for p in args.video_root.glob("*.mp4"))
+    configs = {"baseline": args.baseline_config, "candidate": args.candidate_config}
+    rows: List[Dict[str, Any]] = []
+    for clip in clips:
+        gt = args.gt_root / f"{clip}.gt.json"
+        row: Dict[str, Any] = {"clip": clip}
+        for variant in VARIANTS:
+            out_dir = args.output_root / variant / clip
+            run_variant(args.video_root / f"{clip}.mp4", args.weights, configs[variant], out_dir, variant)
+            coco = json.loads((out_dir / f"detections_coco_{variant}.json").read_text())
+            post = out_dir / f"detections_coco_{variant}.post.json"
+            post.write_text(json.dumps(post_stack(coco, clip, classifications)))
+            report = evaluate_run(out_dir / f"detections_meta_{variant}.json", post, gt)
+            (out_dir / f"gt_report_{variant}.json").write_text(json.dumps(report, indent=1, default=str))
+            row[variant] = score(report)
+        rows.append(row)
+        print(json.dumps(row), flush=True)
+
+    totals = {v: {k: sum(r[v][k] for r in rows) for k in rows[0][v]} for v in VARIANTS}
+    for v in VARIANTS:
+        t = totals[v]
+        t["visible_recall"] = round(t["visible_hits"] / max(t["visible_labeled"], 1), 4)
+        t["iou_0_25_recall"] = round(t["iou_0_25_hits"] / max(t["boxed_frames"], 1), 4)
+    summary = {
+        "baseline_config": str(args.baseline_config),
+        "candidate_config": str(args.candidate_config),
+        "weights": str(args.weights),
+        "post_stack": ["static_object_filter", "confirmed_static_locations", "track_excursions"],
+        "per_clip": rows,
+        "totals": totals,
+        "delta_candidate_minus_baseline": {
+            k: round(totals["candidate"][k] - totals["baseline"][k], 4) for k in totals["baseline"]
+        },
+    }
+    args.output_root.mkdir(parents=True, exist_ok=True)
+    (args.output_root / "ab_summary.json").write_text(json.dumps(summary, indent=1) + "\n")
+    print(json.dumps({"totals": totals, "delta": summary["delta_candidate_minus_baseline"]}, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
