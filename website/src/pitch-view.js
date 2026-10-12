@@ -25,9 +25,10 @@ export function viewAngles(rise, upright = false, nudge = 0) {
 
 // Where things land on screen. `bounds` is the play area (playBounds), `box` is in pixels and
 // `extra` lists [x, y, z] points of the drawing that must stay on screen while the camera is
-// low; as it rises, the fit hands over to the pitch alone. at(x, y, z) gives pixels for a
-// point z metres above the pitch.
-export function pitchView(bounds, box, { rise = 1, upright = box.h > box.w * 1.05, extra = [], nudge = 0 } = {}) {
+// low; as it rises, the fit hands over to the pitch alone (unless `whole`, which keeps the
+// whole drawing in the box at any height). at(x, y, z) gives pixels for a point z metres
+// above the pitch.
+export function pitchView(bounds, box, { rise = 1, upright = box.h > box.w * 1.05, extra = [], nudge = 0, whole = false } = {}) {
   const cx = (bounds.x0 + bounds.x1) / 2;
   const cy = (bounds.y0 + bounds.y1) / 2;
   const view = (scale, turn, tilt, at) => ({
@@ -77,7 +78,7 @@ export function pitchView(bounds, box, { rise = 1, upright = box.h > box.w * 1.0
   const corners = [[bounds.x0, bounds.y0, 0], [bounds.x1, bounds.y0, 0], [bounds.x1, bounds.y1, 0], [bounds.x0, bounds.y1, 0]];
   const pitch = spread(still, corners);
   const drawing = extra.length ? spread(still, [...corners, ...extra]) : pitch;
-  const w = smoothstep(rise);
+  const w = whole ? 0 : smoothstep(rise);
   const u0 = lerp(drawing.u0, pitch.u0, w);
   const u1 = lerp(drawing.u1, pitch.u1, w);
   const v0 = lerp(drawing.v0, pitch.v0, w);

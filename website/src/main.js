@@ -63,8 +63,9 @@ if ('ResizeObserver' in window) new ResizeObserver(measureProgress).observe(docu
 measureProgress();
 
 const find = mountFind(document.querySelector('[data-find]'));
-// The card holds the screen while scroll turns one match into a long-term record.
-const card = mountCard(document.querySelector('[data-card-scene]'), V8_CARD_STAGES);
+// The card holds the screen while scroll turns one match into a long-term record: its
+// picture is a contour model of the real zones that grows a plate at a time.
+const card = mountCard(document.querySelector('[data-card-scene]'), V8_CARD_STAGES, { relief: true });
 const scenes = [find, card];
 
 // The card's surface has a chalk centre circle: keep it centred on the card at any size.
