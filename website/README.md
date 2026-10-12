@@ -34,7 +34,10 @@ watched. The match steps are Play, Your match, Find yourself, Your movement, One
 to try and Next game, using the supplied headlines and supporting copy. The match holds
 while visitors choose a dot or ask for an example; the selected player's path draws,
 smoothed and broken where tracking lost them. The run and passes are an illustrated
-example on the same pitch, labelled “Run into space” and “Ball back.”
+example on the same pitch, labelled “Run into space” and “Ball back.” For Next game the
+camera comes back down to match day: the cameras film again (“Filming · next game”) and
+the pass, the run and the ball back play out with the players standing on the pitch, so
+the story ends where it began.
 
 A short dusk band (24–48px) hands over to “Every match adds to your card”: the card
 pins (360svh) and scroll takes it through Beginner, Amateur, Rising and Advanced

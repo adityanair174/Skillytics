@@ -16,6 +16,8 @@ export const STEPS = [0.17, 0.27, 0.39, 0.59, 0.75, 0.88];
 export const ILLUSTRATED_FROM = STEPS[4];
 // The camera has risen to the match view by here, before anyone can be picked.
 export const RISEN_AT = 0.36;
+// 06 Next game: from here the camera comes back down to the pitch for your next match.
+export const NEXT_GAME_AT = STEPS[5];
 
 // Under the opening line the match plays on its own, in real time; from here scroll
 // takes over the match clock, carrying on from wherever it had got to.
@@ -33,9 +35,10 @@ export function findFrame(p, { start, freeze, idle = 0 }) {
     crowd: 1,
     // 01 Play: the two cameras switch on, and each shows the half it films
     lit: ramp(p, 0.12, 0.17),
-    cover: ramp(p, 0.17, 0.25),
-    // 02 Your match: the camera rises until it looks straight down, the match view
-    rise: ramp(p, 0.27, RISEN_AT),
+    cover: ramp(p, 0.17, 0.25) * (1 - ramp(p, 0.29, RISEN_AT)),
+    // 02 Your match: the camera rises until it looks straight down, the match view;
+    // 06 Next game: it comes back down to the pitch, where the cameras film again
+    rise: ramp(p, 0.27, RISEN_AT) * (1 - ramp(p, NEXT_GAME_AT, NEXT_GAME_AT + 0.05)),
     kf: lerp(start + idle, freeze, ramp(p, PLAYS_ON_ITS_OWN_UNTIL, RISEN_AT)),
     // rings round every player while you look for yourself
     hint: ramp(p, 0.39, 0.43) * (1 - ramp(p, 0.57, 0.61)),
@@ -50,10 +53,10 @@ export function findFrame(p, { start, freeze, idle = 0 }) {
     ghost: ramp(p, 0.78, 0.85),
     ghostFade: 1 - ramp(p, 0.9, 0.94),
     tryTag: ramp(p, 0.83, 0.86) * (1 - ramp(p, 0.89, 0.91)),
-    // and the next match: pass, run, the ball back, "There."
-    pass: ramp(p, 0.88, 0.91),
-    run: ramp(p, 0.9, 0.95),
-    back: ramp(p, 0.95, 0.98),
+    // and the next match, once the camera is down: pass, run, the ball back, "Ball back."
+    pass: ramp(p, 0.905, 0.935),
+    run: ramp(p, 0.92, 0.96),
+    back: ramp(p, 0.955, 0.98),
     there: ramp(p, 0.97, 0.995),
     step: STEPS.filter((at) => p >= at).length,
     illustrated: p >= ILLUSTRATED_FROM,
