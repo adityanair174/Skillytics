@@ -267,3 +267,26 @@ The homepage was also visually verified in Chrome.
   browser console errors were reported.
 - Rollback target: `a98a4f4e` (approved hero and match-copy release). The consumer
   app was not deployed.
+
+## Update: match-day opening and card contour model, 13 October
+
+- Pushed `d214c49` (PR #14) and `de4972e` (PR #15, stacked on #14) on
+  `feature/website-card-relief`, then ran `npm run deploy` from `website/` on a clean
+  tree at `de4972e`. Production deployment: `https://75ebea7c.skillytics-site.pages.dev`
+  (Cloudflare Pages project `skillytics-site`, production branch `main`). Verified
+  `https://skillytics.pro/` serves `/assets/index-CBAbBwWN.js`, matching the build.
+- The match story opens on an isometric drawing of the pitch on match day: turf, both
+  goals, the camera mast at the halfway line and the real pilot-match players, playing
+  on their own until the visitor scrolls. Play lights the two cameras and shows what
+  each films; Your match raises the camera to overhead, landing exactly on the existing
+  match view, so choosing a player and every step after it are unchanged. The FAQ
+  names the pitch-and-camera drawing as an illustration.
+- The card's picture is a contour model of the same real zones, rising a plate at a
+  time from Beginner to Advanced; the top plate is lit and marked "Most time here".
+  The shelved V7 page keeps the flat map.
+- Validation: all 78 website tests passed and the production build passed (through
+  the deploy script). Headless Chrome on the live domain at 1440×900 and 390×844
+  showed the opening, the cameras step, the rise, the choose-a-player beat and the card
+  at Amateur and Advanced, with no console errors.
+- Rollback target: `75cac136` (stadium menu and football interaction release). The
+  consumer app was not deployed.
