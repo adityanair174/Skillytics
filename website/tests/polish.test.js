@@ -28,7 +28,7 @@ test('the real match comes straight after the opening, before anything illustrat
 
 test('the FAQ explains the real data and illustrated examples while the scene copy stays readable', () => {
   assert.match(page, /The players moving on the pitch, the path you see and the zones on the card come from a real pilot match\./);
-  assert.match(page, /The pass-and-run example and the card’s progression stages show how it works; they’re illustrations\./);
+  assert.match(page, /The drawing of the pitch and its cameras, the pass-and-run example and the card’s progression stages show how it works; they’re illustrations\./);
   assert.doesNotMatch(page, /AI-generated|Development footage/);
   assert.match(v8css, /\.find__steps small\s*{[^}]*font-size:\s*15px/s);
 });

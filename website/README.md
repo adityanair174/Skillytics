@@ -17,15 +17,24 @@ about who you could've been” → “Find out how good you can become.” The
 second and final thoughts are emphasised; the longer fourth thought has smaller
 responsive type. The hero spans 250svh, and reduced-motion/no-script visitors see
 the final thought.
-One pinned match scene (420svh, `src/find.js`) follows with
-*Your next game could tell you* on a pitch drawn from a real pilot match
-(`public/data/territory_hero.json`, players as dots, no ball because its track is too
-noisy). The match steps are Play, Your match, Find yourself, Your
-movement, One thing to try and Next game, using the supplied headlines and
-supporting copy. The match holds while visitors choose a dot or ask for an
-example; the selected player's path draws, smoothed and broken where tracking lost
-them. The run and passes are an illustrated example on the same pitch, labelled
-“Run into space” and “Ball back.”
+One pinned match scene (420svh, `src/find.js`) follows. *Your next game could tell
+you* sits over a drawing of the pitch on match day (`src/pitch-view.js`): isometric,
+looking down at 30° from a corner, with the turf, both goals and one mast at the
+halfway line behind the near touchline carrying the two cameras. The players of a real
+pilot match (`public/data/territory_hero.json`, no ball because its track is too noisy)
+stand on it and play on their own, in real time, until the visitor scrolls; scroll then
+takes over the match clock from wherever it got to. The drawing follows the rules of
+the “Anatomy” explainer figures: one camera, solids shaded by the way they face the
+light, one lit part (the cameras while they film, later the player you pick) and no
+words inside the drawing. In Play the cameras light up and each shows the half it
+films; in Your match the camera rises until it looks straight down, the goals and mast
+fall away and every player shortens into a dot. That overhead view is exactly the
+match view (`fitPitch`), so the dots visitors choose from are the players they just
+watched. The match steps are Play, Your match, Find yourself, Your movement, One thing
+to try and Next game, using the supplied headlines and supporting copy. The match holds
+while visitors choose a dot or ask for an example; the selected player's path draws,
+smoothed and broken where tracking lost them. The run and passes are an illustrated
+example on the same pitch, labelled “Run into space” and “Ball back.”
 
 A short dusk band (24–48px) hands over to “Every match adds to your card”: the card
 pins (360svh) and scroll takes it through Beginner, Amateur, Rising and Advanced
@@ -105,6 +114,7 @@ The live build leaves out the `versions/` shelf, which stays a local tool.
 - `src/styles/main.css` — the shared visual system; `src/styles/v8.css` — the V8 page on top of it (the find scene, the dusk band, the card's surface and tiers)
 - `src/main.js` — wires the hero, the scenes, the card and the reveals
 - `src/find.js`, `src/find-model.js` — the "Find yourself in the game" scene and its pure maths (steps, freeze frame, path smoothing, the next-match geometry)
+- `src/pitch-view.js` — the scene's camera (isometric, rising to overhead, landing on `fitPitch`) and the match-day drawing's geometry (turf, goals, the camera mast and what each camera films)
 - `src/card-stages.js` — the card's four tiers and their colours
 - `src/modules/story.js`, `nav.js`, `territory.js` — the four-beat hero, header and menu with the FAQ, and the hero pitch canvas
 - `src/modules/scenes.js`, `timeline.js` — pinned and scroll-through scenes and their maths
