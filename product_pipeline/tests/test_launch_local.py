@@ -910,3 +910,46 @@ def test_launch_local_run_keeps_pipeline_success_when_brain_refresh_warns(
     assert result["status"] == "ok"
     assert result["brain_refresh"] == "warning"
     assert result["warnings"] == ["post-run brain refresh failed: gbrain unavailable"]
+
+
+def test_practice_session_launches_without_team_seeds(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    local = repo_root / "product_pipeline" / "configs" / "local" / "launch.local.yaml"
+    local.write_text(local.read_text(encoding="utf-8") + "session_type: practice\n", encoding="utf-8")
+    config = replace(launch_local.load_launch_config(repo_root), skip_team_detection=False, team_seeds=None)
+
+    assert config.session_type == "practice"
+    launch_local.validate_launch_inputs(config)  # a practice has no sides, so no seeds are required
+    argv = launch_local.build_run_game_argv(config, (repo_root / "output" / "practice").resolve())
+    args = launch_local.run_game.build_parser().parse_args(argv)
+    assert args.session_type == "practice"
+    # A practice output carries no team surfaces, so the seeded-team contract does not apply.
+    launch_local._validate_team_output_contract(config, repo_root / "output", {"team_identification": {}})
+
+
+def test_practice_session_rejects_team_seeds(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    seed_path = repo_root / "team_seeds.json"
+    seed_path.write_text(json.dumps({"team_a_global_ids": [1], "team_b_global_ids": [2]}), encoding="utf-8")
+    config = replace(
+        launch_local.load_launch_config(repo_root),
+        session_type="practice",
+        team_seeds=seed_path,
+        skip_team_detection=False,
+    )
+
+    with pytest.raises(SystemExit, match="team_seeds is configured for a practice"):
+        launch_local.validate_launch_inputs(config)
+
+
+def test_launch_defaults_to_a_match_and_rejects_unknown_session_types(tmp_path: Path) -> None:
+    repo_root = _build_launch_repo(tmp_path)
+    config = launch_local.load_launch_config(repo_root)
+    assert config.session_type == "match"
+    argv = launch_local.build_run_game_argv(config, repo_root / "out")
+    assert argv[argv.index("--session-type") + 1] == "match"
+
+    local = repo_root / "product_pipeline" / "configs" / "local" / "launch.local.yaml"
+    local.write_text(local.read_text(encoding="utf-8") + "session_type: scrimmage\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="session_type must be one of"):
+        launch_local.load_launch_config(repo_root)

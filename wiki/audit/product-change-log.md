@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-12] practice-visuals-and-launcher | Practice players on the charts and heatmaps; practice sessions from the launcher
+
+- change_type: `pipeline`
+- summary: Two gaps from the PR #13 review. (1) The analytics visuals trusted only Team A/B rows, so every confirmed practice player (`team_id` None) was left off the distance, speed, work-rate and speed-zone charts and got no individual heatmap, while the post-game report could mark the movement heatmap available with a null reference. Confirmed practice core players now count as trusted (spectators and fragments stay hidden and are counted by their practice reason), and every trusted player gets an individual heatmap, not the top six by distance, because the report links each player's heatmap by id. On the 2026-10-10 practice all 9 confirmed players now get one (before: none). (2) The canonical launcher had no session type: `session_type` (`match` default, `practice`) is now a launch setting, passed to `run_game --session-type`; a practice needs no `team_seeds` (and rejects them) and skips the seeded-team output contract. Match behaviour is unchanged apart from heatmaps for every team player.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0009-practice-sessions-and-off-pitch-support]]
+- evidence: [analytics visuals](../../product_pipeline/src/product_pipeline/analytics_visuals.py), [launcher](../../product_pipeline/src/product_pipeline/launch_local.py), [visuals tests](../../product_pipeline/tests/test_analytics_visuals.py), [launcher tests](../../product_pipeline/tests/test_launch_local.py)
+
 ## [2026-10-12] ball-static-spots-pitch-filter-default | Ball tracker default: learned static spots and a pitch filter
 
 - change_type: `model`

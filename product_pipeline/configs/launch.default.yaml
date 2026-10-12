@@ -7,6 +7,8 @@ camera_intrinsics: product_pipeline/calibration/camera_intrinsics.json
 undistort_mode: pinhole
 fisheye_balance:
 identity_mode: geometry
+# match (seeded teams) or practice (no sides: players by presence and movement, no team_seeds)
+session_type: match
 team_seeds:
 reuse_detections_from:
 # Product-facing checkpoints are local/ignored. Copy or symlink the promoted
