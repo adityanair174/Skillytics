@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-11
+updated: 2026-10-12
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-12] ball-static-spots-pitch-filter-default | Ball tracker default: learned static spots and a pitch filter
+
+- change_type: `model`
+- summary: The production ball-tracker config is now `ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json` (phase2i weights unchanged; ADR-0010, approved by adityanair174 on 2026-10-12). It builds on the static-spot memory below with a 30-second rule (`static_spot_min_frames` 900, `min_hits` 8; the 3-second rule cut `anchor_jan19_cam0` visible hits 74 -> 54 because the real ball rested ~3 s), `static_spot_retroactive_drop` (positions reported on a learned spot during its lifetime are dropped after the run; without it, releasing a lock early shortened the object's span below the product static filter's half-clip rule and its earlier frames survived: `night_cam0` false sightings 5 -> 21, 7 with it), `static_spot_require_competitor` off, and a new field-of-play filter (`field_of_play.py`): broad searches skip tiles wholly more than 3 m off the pitch and drop candidates there, using a per-camera mask that `run_game` builds from the game's calibration; the local search stays unfiltered so a ball in the air is still followed. On the 2026-10-10 Pro Kick practice (4.9 min) the ball marker sat on junk in 0 of 32 evenly spaced moments (old 9; next-door game 0, the 30-s rule alone 4), on the white ball in 17 (old 8), both cameras agree on the ball in 83% of shared frames (old 36%), touches 62 -> 86, ball tracking 5,863 -> 9,808 s. Paired benchmark (night clips without the pitch filter: no calibration for that pose): IoU>=0.25 hits 59 -> 71 of 133, false sightings 115 -> 107 of 512, loose found 401 -> 403 of 474. A ball resting untouched for 30 s or more is not shown while it rests. `research.build_field_of_play_mask` writes masks for research runs (`run_ball_track_v2 --field-of-play-mask`, `ab_ball_track_v2_paired_benchmark --candidate-field-of-play-masks`).
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0010-ball-static-spots-and-pitch-filter-default]], [[wiki/audit/decisions/ADR-0003-frozen-hybrid-moderate-ball-baseline]], [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
+- evidence: [promotion record](../../product_pipeline/BALL_TRACKER_STATIC_SPOTS_PITCH_FILTER_2026_10_12.md), [promoted config](../../product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json), [field-of-play mask](../../product_pipeline/src/product_pipeline/field_of_play.py), [ball track manager](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [product ball tracking](../../product_pipeline/src/product_pipeline/ball_tracking.py), [tracker tests](../../product_pipeline/tests/test_ball_track_manager_v2.py), [mask tests](../../product_pipeline/tests/test_field_of_play.py)
 
 ## [2026-10-11] ball-static-spot-memory | Opt-in static-spot memory so a confident static object cannot hold the ball tracker
 

@@ -20,17 +20,26 @@ from product_pipeline.ball_tracking import (
 from product_pipeline.io_models import FieldSpec
 
 
-def test_integrated_ball_config_defaults_to_promoted_4x8_exit_gate() -> None:
+def test_integrated_ball_config_defaults_to_promoted_static_spots_field_of_play() -> None:
     config_path = default_product_ball_track_config_path()
     config = load_ball_track_config()
 
-    assert config_path.name == ("ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json")
+    assert (
+        config_path.name == "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json"
+    )
     assert config_path.is_file()
     assert config.tile_rows == 4
     assert config.tile_cols == 8
     assert config.full_frame_tile_rows == 4
     assert config.full_frame_tile_cols == 4
     assert config.exit_gate_enabled is True
+    # ADR-0010: a 30 s static object is never the ball, and broad searches stay on the pitch.
+    assert config.static_spot_memory_enabled is True
+    assert config.static_spot_min_frames == 900
+    assert config.static_spot_retroactive_drop is True
+    assert config.static_spot_require_competitor is False
+    assert config.field_of_play_filter_enabled is True
+    assert config.field_of_play_margin_m == 3.0
 
 
 def test_fuse_picks_higher_confidence():

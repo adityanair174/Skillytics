@@ -12,7 +12,7 @@ reuse_detections_from:
 # Product-facing checkpoints are local/ignored. Copy or symlink the promoted
 # Phase2i RF-DETR Base checkpoint to this stable repo-relative alias.
 ball_weights: models/ball-rfdetr-base-phase2i.pth
-ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json
+ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json
 skip_team_detection: false
 run_name_prefix: skillytics_local
 output_root: output

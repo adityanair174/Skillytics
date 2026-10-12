@@ -33,7 +33,7 @@ camera_intrinsics: product_pipeline/calibration/camera_intrinsics.json
 undistort_mode: pinhole
 fisheye_balance:
 ball_weights: models/ball-rfdetr-base-phase2i.pth
-ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json
+ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json
 skip_team_detection: false
 run_name_prefix: launch_smoke
 output_root: output
@@ -61,7 +61,10 @@ run_name_prefix: local_match
         repo_root / "product_pipeline" / "calibration" / "calibration_undistorted_8pt.yaml",
         repo_root / "product_pipeline" / "calibration" / "camera_intrinsics.json",
         repo_root / "product_pipeline" / "calibration" / "field_37_25x27_75.yaml",
-        repo_root / "product_pipeline" / "configs" / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json",
+        repo_root
+        / "product_pipeline"
+        / "configs"
+        / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json",
         repo_root / "models" / "ball-rfdetr-base-phase2i.pth",
         repo_root / "models" / "ball-small.pth",
     ):
@@ -85,7 +88,10 @@ def test_load_launch_config_merges_defaults_and_local_overrides(tmp_path: Path) 
     assert (
         config.ball_config
         == (
-            repo_root / "product_pipeline" / "configs" / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
+            repo_root
+            / "product_pipeline"
+            / "configs"
+            / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json"
         ).resolve()
     )
     assert config.ball_weights == (repo_root / "models" / "ball-small.pth").resolve()
@@ -158,7 +164,10 @@ right_video: data/test_clips/right.mp4
     assert (
         config.ball_config
         == (
-            repo_root / "product_pipeline" / "configs" / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
+            repo_root
+            / "product_pipeline"
+            / "configs"
+            / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json"
         ).resolve()
     )
 
@@ -793,7 +802,10 @@ def test_canonical_launcher_inherits_promoted_ball_minimap_defaults(tmp_path: Pa
     assert (
         args.ball_config
         == (
-            repo_root / "product_pipeline" / "configs" / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
+            repo_root
+            / "product_pipeline"
+            / "configs"
+            / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json"
         ).resolve()
     )
 

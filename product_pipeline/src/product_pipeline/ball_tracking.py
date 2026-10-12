@@ -23,7 +23,9 @@ from .metric_projection import (
     transform_point,
 )
 
-PROMOTED_BALL_TRACK_CONFIG_NAME = "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
+PROMOTED_BALL_TRACK_CONFIG_NAME = (
+    "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json"
+)
 
 
 def default_product_ball_track_config_path() -> Path:

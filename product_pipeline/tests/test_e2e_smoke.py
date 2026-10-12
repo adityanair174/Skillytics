@@ -276,7 +276,7 @@ def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypat
     assert manifest["ball_tracking"]["weights_path"] == str(weights_path)
     assert manifest["ball_tracking"]["model_name"] == "rfdetr-ball-provenance-test"
     assert manifest["ball_tracking"]["config_path"].endswith(
-        "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json"
+        "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json"
     )
     assert manifest["outputs"]["ball_timeline_json"].endswith("ball_timeline.json")
     assert manifest["ball_tracking"]["post_filter"]["input_source"] == "fresh_tracker"

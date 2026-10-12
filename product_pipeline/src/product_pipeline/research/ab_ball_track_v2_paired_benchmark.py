@@ -45,7 +45,9 @@ def post_stack(coco: Dict[str, Any], clip: str, classifications: Sequence[Dict[s
     return filtered
 
 
-def run_variant(video: Path, weights: Path, config: Path, out_dir: Path, tag: str) -> None:
+def run_variant(
+    video: Path, weights: Path, config: Path, out_dir: Path, tag: str, extra_args: Sequence[str] = ()
+) -> None:
     coco = out_dir / f"detections_coco_{tag}.json"
     if coco.exists():
         return
@@ -65,6 +67,7 @@ def run_variant(video: Path, weights: Path, config: Path, out_dir: Path, tag: st
         "--run-tag",
         tag,
         "--no-annotated-video",
+        *extra_args,
     ]
     env = dict(os.environ, PYTORCH_ENABLE_MPS_FALLBACK="1")
     subprocess.run(cmd, check=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -100,6 +103,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=Path("product_pipeline/samples/static_object_classifications.paired_benchmark_v2.json"),
     )
     parser.add_argument("--clip", action="append", default=None, help="Restrict to clip ids (repeatable).")
+    parser.add_argument(
+        "--candidate-field-of-play-masks",
+        type=Path,
+        default=None,
+        help=(
+            "Folder of <clip>.npz masks (research.build_field_of_play_mask) for a candidate config that enables "
+            "the field-of-play filter; clips without a mask run the candidate with the filter off."
+        ),
+    )
     args = parser.parse_args(argv)
 
     classifications = json.loads(args.classifications.read_text())["classifications"]
@@ -111,7 +123,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         row: Dict[str, Any] = {"clip": clip}
         for variant in VARIANTS:
             out_dir = args.output_root / variant / clip
-            run_variant(args.video_root / f"{clip}.mp4", args.weights, configs[variant], out_dir, variant)
+            extra: List[str] = []
+            if variant == "candidate" and args.candidate_field_of_play_masks is not None:
+                mask = args.candidate_field_of_play_masks / f"{clip}.npz"
+                extra = (
+                    ["--field-of-play-mask", str(mask)]
+                    if mask.exists()
+                    else ["--config-override", "field_of_play_filter_enabled=false"]
+                )
+                row["candidate_field_of_play"] = mask.exists()
+            run_variant(args.video_root / f"{clip}.mp4", args.weights, configs[variant], out_dir, variant, extra)
             coco = json.loads((out_dir / f"detections_coco_{variant}.json").read_text())
             post = out_dir / f"detections_coco_{variant}.post.json"
             post.write_text(json.dumps(post_stack(coco, clip, classifications)))
