@@ -139,23 +139,66 @@ records at most 5 minutes apart. Measured against the unbounded rule:
   better or worse, so they are not used.
 - On the synthetic 60-min match the identity stage takes **6.3 min instead of 11.7** (peak
   memory 9.7 GB).
-- On a real full match it drops links between moments more than 5 minutes apart: unmeasured,
-  because no full match has identity ground truth, but those are the links most likely to join
-  two people who took turns in goal (keepers rotate in these games), on appearance alone.
+- **On a real full match it matters (measured later, QF-1 below):** a third of the player boxes are
+  grouped differently from the unbounded rule, for 7 s saved. Which grouping is right is unknown (no
+  full-match ground truth); the unbounded rule is the one the Game 4 ground truth scored. The
+  synthetic match exaggerated the cost: practice players stand in the goal areas far more than
+  match players do.
 - For reference, today's identity code scores **0.930 approximate IDF1** on the Game 4 ground truth
   (28 identity switches, 1 cross-camera conflict), against 0.771 for the July product run (v4).
 
-## A 60-min match (T4, 4 CPUs; projected from the practice's per-frame costs)
+## A real match: QF-1 (24.4 min) on 10 GPUs (2026-10-13)
+
+Pro Kick QF-1 (2025-07-05, 43,969 frames per camera) with the QF-era calibration
+(`calibration/QF_ERA_CAMERA_MODEL_2026_10_13.md`), split into 10 chunks of 4,440 frames (2.5 min)
+on 10 T4s with 4 CPUs each, then joined and finished on one more T4. Production settings, ReID
+identity, match session; team detection skipped (no team seeds: the first pass of the match flow).
+`deploy/gpu/cloud_tests/chunked_match.py --game qf1 --chunks 10 --no-whole`.
+
+| Step | Wall time | Notes |
+|---|---|---|
+| Upload of both videos from the Mac (2.6 GB) | 6.8 min | before the run; ~50 Mbps |
+| 10 chunks at once | **37.5 min** | each 24-37 min: ball tracking 18-31 min (80% of chunk time), player detection 2.5 min, identity features 3.5 min |
+| Join (`merge`) | 0.7 min | |
+| Finish: videos | **41.3 min** | field map 27.0 min, camera overlays 14.3 min |
+| Finish: identity | 4.0 min | 696 identities from 13,650 track pieces |
+| Finish: the rest | 5.1 min | setup, projection, distances, statistics |
+| **Total after the upload** | **90.8 min** | |
+
+GPU time 6.1 h (chunks 5.2 h, finish 0.85 h); Modal charged $5.92 (credit). Outputs: ball found in
+73% of frames (both cameras together), 77% of player positions with full calibration support.
+
+What it says about a 60-min match:
+
+- **Chunks:** with the same 2.5-min chunks (24 GPUs) they still take about 37 min, and ball
+  tracking is most of it. A real match tracks the ball much more slowly than the practice did
+  (0.29 s per frame of both cameras, warm-ups included, against 0.19 s for the practice's whole
+  run), presumably because the ball is in play far more of the time.
+- **Videos:** about 100 min on one machine. They must be split across machines or cut to the ones
+  the app shows.
+- **GPU time and cost:** about 15 GPU-hours, so about $8.60 on on-demand T4s (AWS Mumbai), about
+  $3.40 on spot, about $13.50 on Modal. That is about 1.5 times the practice-based estimate.
+- **Upload:** about 17 min at this upload speed, unless the cameras upload during the match.
+
+**Goal-zone window on QF-1.** Identity run twice on the stitched bundle (CPU container), 300 s
+against an unbounded window: 696 against 681 identities (83 against 68 merge clusters), 103,813
+against 206,334 goal-zone link pairs, 133.5 s against 140.5 s. Box-level agreement: 66.6% purity,
+66.7% coverage. On a real match the window regroups a third of the boxes and saves almost no time.
+(A first attempt with `goal_zone_link_max_gap_s: null` in the config silently ran with 300 s:
+`merge_identity_config` dropped every null override. Fixed: a null now reaches the identity stage
+as "any gap". The unbounded run above used a 1e9-s window. Earlier comparisons were unaffected:
+every clip they used was 5 minutes or shorter, where 300 s and unbounded are the same.)
+
+## A 60-min match (projected from the practice's per-frame costs, before QF-1)
 
 | | Wall time | GPU time |
 |---|---|---|
 | Whole on one GPU | ~9.7 h | ~9.7 h |
 | 12 chunks of 5 min + finish | ~3.6 h (chunks ~37 min, finish ~3 h) | ~10.4 h |
 
-This table predates the identity work above. It took the identity stage as linear (81 min); it
-grows with the square of the match length instead (about 3 h on its own), until the speedups
-above brought it to minutes. The finish's long step is now the renders: 461 s on the 4.9-min
-practice, so about 1.5 h for a 60-min match on one machine. Next:
+Superseded by the QF-1 run above (a real match costs more ball tracking). This table also took the
+identity stage as linear (81 min); it grows with the square of the match length instead (about
+3 h on its own), until the speedups above brought it to minutes. Next:
 
 1. done: identity appearance features inside the chunks (the finish no longer reads video for
    identity);
@@ -169,7 +212,10 @@ practice, so about 1.5 h for a 60-min match on one machine. Next:
 
 ```bash
 modal run --detach deploy/gpu/cloud_tests/chunked_match.py --chunks 4
+modal run --detach deploy/gpu/cloud_tests/chunked_match.py --game qf1 --chunks 10 --no-whole
 ```
 
-Outputs on the `skillytics-bench` volume under `/chunked/4chunks/{whole,chunks,bundle,game}`; the
-stitching report is `bundle/match_chunks.json`.
+Outputs on the `skillytics-bench` volume under `/chunked/<tag>/{whole,chunks,bundle,game}` (tags
+`4chunks`, `qf1_10chunks`); the stitching report is `bundle/match_chunks.json`. QF-1 needs its
+videos under `/qf1_videos` and the QF-era calibration and lens file under
+`/payload/output/qf_era_calibration` on the volume.

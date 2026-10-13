@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-13
+updated: 2026-10-14
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-14] qf1-full-match-on-gpus | First real full match on cloud GPUs: QF-1 in 91 minutes on 10 T4s; a null goal-zone window now means any gap
+
+- change_type: `benchmark`
+- summary: Pro Kick QF-1 (24.4 min, two cameras, QF-era calibration) split into 10 chunks of 2.5 min on 10 T4s (4 CPUs each), joined and finished on one more: 90.8 min after the upload (chunks 37.5 min, join 0.7, finish 50.4 of which videos 41.3 and identity 4.0), 6.1 GPU-hours, $5.92 on Modal; uploading the two videos from the MacBook took 6.8 min. Ball tracking is 80% of every chunk (18-31 min per 2.5-min chunk) and runs about 1.5 times slower per frame than on the practice, so a 60-min match needs about 15 GPU-hours (about $8.60 on-demand, $3.40 spot on AWS Mumbai T4s; about 1.5 times the practice-based estimate) and its chunks alone take about 37 min. The 5-minute goal-zone window, measured on a real full match for the first time: against the unbounded rule it regroups a third of the player boxes (purity 0.666, coverage 0.667; 696 against 681 identities) and saves 7 of 140 s; which grouping is right is unknown without full-match ground truth. Fix found on the way: `merge_identity_config` dropped every null override, so `goal_zone_link_max_gap_s: null` in a config silently kept 300 s; nulls of that setting now reach the identity stage as "any gap" (`NULLABLE_IDENTITY_KEYS`). Earlier window comparisons were unaffected (all their clips were 5 minutes or shorter).
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/MATCH_CHUNKS_2026_10_13.md), [identity config](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [test](../../product_pipeline/tests/test_associate_global_reid.py), [cloud test script](../../deploy/gpu/cloud_tests/chunked_match.py)
 
 ## [2026-10-13] goal-zone-link-window | Goal-zone identity links only between records at most 5 minutes apart
 

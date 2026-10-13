@@ -46,21 +46,27 @@ Done and measured (T4 GPUs with 4 CPUs, like an AWS g4dn.xlarge):
 | Both cameras at once | 9-16% faster, byte-identical outputs, same GPU memory (10.1 GB) | same record |
 | A match split across GPUs | 4.9-min practice: 47.5 min on one GPU, 24.6 min on four, the same players and stats | `product_pipeline/MATCH_CHUNKS_2026_10_13.md` |
 | Identity features computed in the slices | the finish no longer reads video for identity; identical identity results | same record |
-| Identity at full-match size | a 60-min match's identity stage in about 6 min instead of about 3 h; identical identities on every clip we can check | same record |
+| Identity at full-match size | a 60-min match's identity stage in minutes instead of about 3 h, with identical results; the 5-minute goal-zone window (default) regroups a third of the boxes on a real match, decision pending | same record |
+| A real match: QF-1, 24.4 min, 10 GPUs | 90.8 min after the upload: chunks 37.5 min (ball tracking 80% of each), videos 41.3 min, identity 4.0 min; $5.92 on Modal | same record |
 
 Not done yet, in order:
 
-1. **Videos**: split the rendering across machines and/or render only the videos the app uses.
-2. **Production orchestration**: today the slices run from a Modal test script
+1. **Videos**: split the rendering across machines and/or render only the videos the app uses
+   (41 of the 50 finishing minutes on QF-1).
+2. **Ball tracking speed**: 80% of every chunk on a real match; 2.5-min chunks still take about
+   37 min, so the chunks alone miss the target.
+3. **Production orchestration**: today the slices run from a Modal test script
    (`deploy/gpu/cloud_tests/chunked_match.py`). Production needs the AWS job queue to send slice
    jobs to several GPU workers, then the finish job.
-3. **Ball benchmark on the production GPU**: every ball number so far was measured on the Mac (71
+4. **Ball benchmark on the production GPU**: every ball number so far was measured on the Mac (71
    position-checked hits there against 63-64 on NVIDIA). Re-run the benchmark of record on the
    production GPU, old and new ball settings alike, before switching.
-4. **AWS GPU quota**: still 0 in ap-south-1 (support case open), so no AWS GPU machine can start yet.
+5. **AWS GPU quota**: still 0 in ap-south-1 (support case open), so no AWS GPU machine can start yet.
 
-Target: results within 30-40 min of the final whistle, at about $5-6 per 60-min match on on-demand
-T4 machines or about $2 on spot machines.
+Target: results within 30-40 min of the final whistle. Measured on a real match (QF-1), a 60-min
+match needs about 15 GPU-hours: about $8.60 on on-demand T4 machines (AWS Mumbai), about $3.40 on
+spot. Uploading its videos takes about 17 min at the ~50 Mbps measured from the MacBook, unless
+the cameras upload during the match.
 
 Every change is logged in `wiki/audit/product-change-log.md` (and infrastructure changes in
 `wiki/audit/infra-change-log.md`).

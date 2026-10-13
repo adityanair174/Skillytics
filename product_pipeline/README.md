@@ -249,8 +249,9 @@ catches sustained track-tail identity swaps whose overall median still looks saf
 candidates that pass the goal-zone dwell, appearance, and geometry checks may use the relaxed
 9 m keeper ceiling. This prevents a valid cross-camera edge from transitively pulling a
 different same-kit fragment into the identity. Goal-zone links join only records at most
-5 minutes apart (`goal_zone_link_max_gap_s`, 300 s): identical identities on every validated
-clip, and on a full match it keeps the links from growing with the square of its length.
+5 minutes apart (`goal_zone_link_max_gap_s`, 300 s; `null` = any gap): no change on clips up to
+5 minutes, but on the 24-min QF-1 match it regroups a third of the player boxes against the
+unbounded rule, with no ground truth to say which is right (`MATCH_CHUNKS_2026_10_13.md`).
 Candidate-union rejection count, tail-only rejection count, distinct tail-member-pair count,
 and rejected-distance/run diagnostics are recorded under `run_manifest.json -> identity`.
 
