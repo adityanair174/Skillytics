@@ -97,6 +97,32 @@ projections below assumed it grows linearly; that was wrong. Making these compar
 identical results (cheap time checks first, distances from precomputed norms, a vectorised
 pre-filter before the exact per-pair checks) is the next step.
 
+## Identity at full-match size (added the same day)
+
+The pairwise steps were rewritten to give the same output with far fewer comparisons; the identity
+stage's full output on the practice bundle is byte-identical before and after (a 396 MB JSON
+fingerprint), and randomised tests check the new pair finder against the original:
+
+- **Candidate pairs** (`_feasible_candidate_pairs`): the physics filter rejects every same-camera
+  pair more than 12 s apart, so those are only counted (one matrix product per camera; pairs within
+  0.001 of the appearance threshold re-decided with the exact per-pair distance); every other pair
+  gets the original per-pair checks, with each record's norm computed once. Cross-camera pairs are
+  compared only when their field-frame spans overlap. Practice: 24.4 s -> 1.7 s.
+- **Cluster merging**: a cluster's frames are kept as runs, and the overlap test stops at the
+  2nd shared frame instead of intersecting two whole players' frame sets.
+- **Geometry links**: only records whose spans overlap by the required 50 frames are compared.
+- **Handoff trim**: outgoing tracks are looked up by end frame instead of trying every track.
+
+Practice identity stage: 58 s -> 15.6 s. A synthetic 60-min match (the practice repeated 12 times
+in time: 105,672 frames per camera) takes **11.7 min** instead of the ~3 h the old comparisons
+would need. What remains is one rule whose output itself grows with the square of the match
+length: **goal-zone links** (`_goal_zone_link_pairs`) pair every two records from different
+cameras that dwell in the same goal zone with close appearance, however far apart in time. On the
+practice 60% of records dwell in a goal zone, so the synthetic match produced 21.5 million such
+pairs: 230 s to generate, about 60 s to de-duplicate and sort, and most of the merge's 210 s. Every
+other step together takes about 3 min. Bounding that rule (for example to records within a time
+window of each other) would change identity results, so it needs the identity GT before it ships.
+
 ## A 60-min match (T4, 4 CPUs; projected from the practice's per-frame costs)
 
 | | Wall time | GPU time |

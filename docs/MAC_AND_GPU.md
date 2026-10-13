@@ -40,8 +40,10 @@ Done and measured (T4 GPUs with 4 CPUs, like an AWS g4dn.xlarge):
 
 Not done yet, in order:
 
-1. **Identity stage scaling** (in progress). It compares every pair of player-track pieces, so it
-   grows with the square of match length: about 3 h on a 60-min match on any setup.
+1. **Identity stage scaling** (mostly done). Its pairwise steps were rewritten with byte-identical
+   output: a 60-min match now takes about 12 min instead of about 3 h. The rest is the goal-zone
+   linker, whose output grows with the square of match length; bounding it changes identity
+   results, so it needs validating on the identity GT first.
 2. **Videos**: split the rendering across machines and/or render only the videos the app uses.
 3. **Production orchestration**: today the slices run from a Modal test script
    (`product_pipeline/scripts/modal_gpu/chunked_match.py`). Production needs the AWS job queue to

@@ -1047,3 +1047,67 @@ def test_teleport_diagnostic_does_not_splice_raw_camera_positions() -> None:
         }
     }
     assert _count_teleport_events(same_camera) == 1
+
+
+def _random_track_records(seed: int, count: int) -> list:
+    """Track records across two cameras: gappy tracks, missing field positions or embeddings, and
+    embeddings scattered around a few players so appearance distances straddle the gate."""
+    from product_pipeline.merge_player_tracklets_reid import TrackRecord
+
+    rng = np.random.default_rng(seed)
+    players = rng.normal(size=(6, 16))
+    records = []
+    for index in range(count):
+        camera = "left" if rng.random() < 0.5 else "right"
+        start = int(rng.integers(0, 4000))
+        frames = set(range(start, start + int(rng.integers(5, 500))))
+        if rng.random() < 0.3:
+            frames = {frame for frame in frames if rng.random() < 0.6} or {start}
+        field = (
+            {}
+            if rng.random() < 0.05
+            else {
+                frame: (float(rng.uniform(0, 37)), float(rng.uniform(0, 27))) for frame in frames if rng.random() < 0.9
+            }
+        )
+        roll = rng.random()
+        if roll < 0.05:
+            embedding = None
+        elif roll < 0.08:
+            embedding = np.zeros(16, np.float32)
+        else:
+            vector = players[int(rng.integers(0, 6))] + rng.normal(scale=float(rng.uniform(0.3, 1.2)), size=16)
+            embedding = (vector / np.linalg.norm(vector)).astype(np.float32)
+        records.append(
+            TrackRecord(
+                key=(camera, index),
+                clip_id=camera,
+                camera=camera,
+                frames=frames,
+                start_frame=min(frames),
+                end_frame=max(frames),
+                embedding=embedding,
+                field_xy_by_frame=field,
+                detection_count=len(frames),
+            )
+        )
+    return records
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize("max_gap_s", [12.0, None])
+def test_fast_candidate_pairs_equal_candidate_pairs_then_physics_filter(seed: int, max_gap_s) -> None:
+    from product_pipeline.associate_global_reid import (
+        _feasible_candidate_pairs,
+        _filter_physically_feasible_pairs,
+    )
+    from product_pipeline.merge_player_tracklets_reid import _candidate_pairs
+
+    records = _random_track_records(seed, 320)
+    gates = dict(
+        appearance_distance_max=0.5, field_distance_max_m=2.5, appearance_weight=0.6, min_cooccurrence_frames=3
+    )
+    physics = dict(max_speed_mps=9.0, slack_m=2.0, fps=30.0, max_gap_s=max_gap_s)
+    expected = _filter_physically_feasible_pairs(_candidate_pairs(records, **gates), records, **physics)
+    assert _feasible_candidate_pairs(records, **gates, **physics) == expected
+    assert expected[0] and (max_gap_s is None or expected[1])  # the case exercises kept and rejected pairs

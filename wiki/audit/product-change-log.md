@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-13] identity-pairwise-speedups | The identity stage's pairwise steps compare far fewer pairs, with byte-identical output
+
+- change_type: `pipeline`
+- summary: The identity stage compared every pair of track pieces in Python (3.6 million pairs on the 4.9-min practice), which grows with the square of match length. Rewritten with identical output: `_feasible_candidate_pairs` replaces `_candidate_pairs` + `_filter_physically_feasible_pairs` (same kept pairs, order and rejected count: same-camera pairs beyond the 12-s physics gap are only counted, by one matrix product per camera with near-threshold pairs re-decided exactly; the rest keep the original per-pair checks with per-record norms; cross-camera pairs need overlapping field-frame spans); `_merge_clusters` keeps cluster frames as runs and stops the overlap count at the tolerance; `_geometry_strong_pairs` compares only records whose spans overlap by the co-occurrence minimum; `_trim_overlap_handoffs` looks outgoing tracks up by end frame. The identity output on the practice bundle is byte-identical (fingerprint dcc0f107df401f3d before and after) and randomised tests check the new pair finder against the original. Practice identity stage 58 s -> 15.6 s; a synthetic 60-min match (the practice repeated 12 times) 11.7 min instead of about 3 h. The remaining super-linear cost is the goal-zone linker, whose output grows with the square of match length (21.5 million pairs on the synthetic match, about 8 of the 11.7 min); bounding it changes identity results and needs the identity GT.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/MATCH_CHUNKS_2026_10_13.md), [identity stage](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [cluster merge](../../product_pipeline/src/product_pipeline/merge_player_tracklets_reid.py), [identity tests](../../product_pipeline/tests/test_associate_global_reid.py)
+
 ## [2026-10-13] identity-features-in-chunks | Match chunks compute the identity appearance features; the finish no longer reads video for identity
 
 - change_type: `pipeline`
