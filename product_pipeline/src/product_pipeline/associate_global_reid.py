@@ -144,11 +144,15 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
 }
 
 
+# Settings where an explicit null is a value, not "unset": a null goal-zone window means any gap.
+NULLABLE_IDENTITY_KEYS = frozenset({"goal_zone_link_max_gap_s"})
+
+
 def merge_identity_config(config: Dict[str, Any] | None) -> Dict[str, Any]:
     merged = dict(DEFAULT_IDENTITY_CONFIG)
     overrides = config or {}
     for key, value in overrides.items():
-        if value is not None:
+        if value is not None or key in NULLABLE_IDENTITY_KEYS:
             merged[key] = value
     if overrides.get("split_feature") is not None and overrides.get("split_change_threshold") is None:
         feature = str(merged["split_feature"])
