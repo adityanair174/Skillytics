@@ -1,0 +1,714 @@
+{
+  "name": "Skillytics Touchline Cam",
+  "version": "2.0.0",
+  "units": "mm and degrees",
+  "frame": {
+    "axes": "x right, y forward (toward the pitch), z up",
+    "origin": "centre of the front arc, on the underside of the chassis plate (z = 0)"
+  },
+  "provenance": {
+    "datasheet": "published by the maker or a reseller listing",
+    "photo": "estimated from the owner's photos of the v1 rig",
+    "design": "a choice made in this design; change it here and rebuild",
+    "approx": "board feature whose exact position could not be verified offline; it does not affect any printed part"
+  },
+  "print": {
+    "material": "PETG (ASA for long outdoor use). Not PLA: it softens near 55 C in direct sun and the cameras would move.",
+    "nozzle": 0.4,
+    "layer": 0.2,
+    "clearance": 0.3,
+    "density_g_cm3": 1.27,
+    "infill_equivalent": 0.55,
+    "colours": {
+      "cover": "warm white",
+      "cap": "warm white",
+      "chassis": "warm white",
+      "bench": "black",
+      "foot": "black",
+      "halo": "clear PETG",
+      "clamp_saddle": "warm white",
+      "clamp_bar": "warm white",
+      "knob": "black",
+      "coupon": "any"
+    }
+  },
+  "body": {
+    "front_radius": 54.0,
+    "rear_y": -56.0,
+    "rear_corner_radius": 8.0,
+    "top_z": 44.0,
+    "wall": 2.4,
+    "roof": 2.4,
+    "floor": 3.0,
+    "roof_edge_chamfer": 2.0,
+    "_src": "design",
+    "bottom_chamfer": 1.0
+  },
+  "front": {
+    "visor_half_angle": 75.0,
+    "skirt_top_z": 11.0,
+    "visor_top_z": 37.0,
+    "_src": "design: white skirt / black visor band / white brow",
+    "reveal_z": [
+      11.0
+    ],
+    "reveal": {
+      "depth": 0.6,
+      "height": 0.8,
+      "_note": "carries the visor's top and bottom edges round the sides and back"
+    },
+    "halo": {
+      "z": 37.0,
+      "channel_h": 2.0,
+      "channel_d": 1.2,
+      "strip_h": 1.85,
+      "strip_t": 1.1,
+      "leds": [
+        [
+          -30.0,
+          -56.0
+        ],
+        [
+          30.0,
+          -56.0
+        ]
+      ],
+      "led_d": 3.1,
+      "_note": "clear PETG strip in a channel round the sides and back, lit from behind by two 3 mm LEDs on GPIO 17 (recording)",
+      "gpio": 17
+    },
+    "window_chamfer": 1.0,
+    "joint": {
+      "gap": 0.25,
+      "land": 0.8,
+      "chamfer": 0.3,
+      "liner_t": 1.7,
+      "liner_half_angle": 70.0,
+      "_note": "the band carries a liner down inside the skirt to the chassis floor (so it prints from the bed) and sits on the skirt on a 45-degree scarf; both outer edges of each joint get a 0.3 mm chamfer, a 0.85 mm reveal like the one round the sides"
+    }
+  },
+  "cameras": {
+    "model": "Arducam 12MP IMX708, 102 deg (H) wide, M12 lens with clear protective cap",
+    "sensor": {
+      "name": "Sony IMX708",
+      "pixels": [
+        4608,
+        2592
+      ],
+      "pixel_um": 1.4,
+      "format": "1/2.43 in",
+      "_src": "datasheet"
+    },
+    "optics": {
+      "hfov": 102.0,
+      "vfov": 67.0,
+      "dfov": 120.0,
+      "efl": 2.75,
+      "f_number": 2.2,
+      "_src": "datasheet"
+    },
+    "toe_out": 30.0,
+    "lens_axis_z": 24.0,
+    "pcb": {
+      "w": 25.0,
+      "h": 24.0,
+      "t": 1.0,
+      "hole_d": 2.2,
+      "holes_dx": 21.0,
+      "holes_dy": 12.5,
+      "holes_top_inset": 2.0,
+      "lens_from_bottom": 12.0,
+      "ffc_connector": {
+        "w": 16.0,
+        "h": 5.5,
+        "t": 2.5,
+        "_note": "on the back face, along the bottom edge"
+      },
+      "_src": "datasheet for 25 x 24 and the 21 x 12.5 hole pattern; photo for the lens position"
+    },
+    "lens": {
+      "holder": 14.0,
+      "holder_h": 4.5,
+      "barrel_d": 14.0,
+      "barrel_len": 9.5,
+      "cap_d": 18.0,
+      "cap_len": 6.0,
+      "_src": "photo"
+    },
+    "lens_front_radius": 49.0,
+    "pupil_behind_front": 2.0,
+    "standoff": 1.0,
+    "plate_t": 3.0,
+    "plate_half_w": 15.5,
+    "window": {
+      "w": 30.0,
+      "h": 18.0,
+      "r": 8.5
+    },
+    "tunnel_wall": 2.0,
+    "_src": "design",
+    "mount": "top-loading: the module drops into an open-top tunnel, its lens holder slides down a U-slot in the plate and the board seats on 4 standoffs behind the plate (4 x M2 into heat-set inserts). The cover's roof closes the tunnels.",
+    "tunnel_half_w": 15.5,
+    "tunnel_half_h": 12.0,
+    "slot_half_w": 7.6,
+    "slot_bottom_below_axis": 10.5,
+    "_tolerance_note": "tunnel and slot leave ~3 mm for an unmeasured lens height; measure lens_from_bottom on your module before printing",
+    "pilot_d": 1.8,
+    "pilot_depth": 3.6
+  },
+  "pi5": {
+    "pcb": [
+      85.0,
+      56.0,
+      1.6
+    ],
+    "corner_r": 3.0,
+    "holes": [
+      [
+        3.5,
+        3.5
+      ],
+      [
+        61.5,
+        3.5
+      ],
+      [
+        3.5,
+        52.5
+      ],
+      [
+        61.5,
+        52.5
+      ]
+    ],
+    "hole_d": 2.7,
+    "board_frame": "x_b from the PCIe end, y_b from the HDMI edge; world x = pcie_end_x - x_b, world y = hdmi_edge_y - y_b",
+    "pcie_end_x": 45.5,
+    "hdmi_edge_y": 6.0,
+    "pcb_bottom_z": 13.5,
+    "_src": "datasheet (same outline and holes as the Pi 4); placement is design",
+    "parts": {
+      "usb_c": {
+        "x": [
+          6.7,
+          15.7
+        ],
+        "y": [
+          -1.2,
+          6.2
+        ],
+        "h": 3.3,
+        "_src": "datasheet"
+      },
+      "hdmi0": {
+        "x": [
+          22.5,
+          29.1
+        ],
+        "y": [
+          -1.0,
+          6.5
+        ],
+        "h": 3.0,
+        "_src": "datasheet"
+      },
+      "hdmi1": {
+        "x": [
+          35.9,
+          42.5
+        ],
+        "y": [
+          -1.0,
+          6.5
+        ],
+        "h": 3.0,
+        "_src": "datasheet"
+      },
+      "mipi1": {
+        "x": [
+          30.0,
+          42.5
+        ],
+        "y": [
+          8.0,
+          11.5
+        ],
+        "h": 1.3,
+        "_src": "approx: behind HDMI1, clear of the HAT+ standoffs (the cables must pass them)"
+      },
+      "mipi0": {
+        "x": [
+          44.0,
+          56.5
+        ],
+        "y": [
+          8.0,
+          11.5
+        ],
+        "h": 1.3,
+        "_src": "approx: beside CAM/DISP 1, clear of the HAT+ standoff at x 61.5"
+      },
+      "ethernet": {
+        "x": [
+          64.0,
+          87.0
+        ],
+        "y": [
+          0.5,
+          16.5
+        ],
+        "h": 13.5,
+        "_src": "datasheet"
+      },
+      "usb3": {
+        "x": [
+          68.0,
+          87.5
+        ],
+        "y": [
+          21.0,
+          36.0
+        ],
+        "h": 16.0,
+        "_src": "datasheet"
+      },
+      "usb2": {
+        "x": [
+          68.0,
+          87.5
+        ],
+        "y": [
+          39.0,
+          54.0
+        ],
+        "h": 16.0,
+        "_src": "datasheet"
+      },
+      "gpio": {
+        "x": [
+          7.0,
+          58.0
+        ],
+        "y": [
+          50.0,
+          55.0
+        ],
+        "h": 2.5,
+        "_src": "datasheet",
+        "_note": "plastic base of the male header; the stacking header body sits on it up to the HAT"
+      },
+      "pcie_fpc": {
+        "x": [
+          0.5,
+          4.0
+        ],
+        "y": [
+          22.0,
+          36.0
+        ],
+        "h": 1.6,
+        "_src": "photo"
+      },
+      "fan_jst": {
+        "x": [
+          62.0,
+          66.0
+        ],
+        "y": [
+          44.0,
+          48.0
+        ],
+        "h": 3.0,
+        "_src": "approx"
+      }
+    }
+  },
+  "active_cooler": {
+    "size": [
+      63.5,
+      42.5,
+      11.5
+    ],
+    "board_x": [
+      5.0,
+      61.5
+    ],
+    "board_y": [
+      12.5,
+      49.5
+    ],
+    "fan_d": 30.0,
+    "_src": "datasheet for 63.5 x 42.5; height above the board and position are approx"
+  },
+  "m2_hat": {
+    "pcb": [
+      65.0,
+      56.5,
+      1.6
+    ],
+    "spacer": 16.0,
+    "header_pin_above": 5.5,
+    "ssd": {
+      "size": [
+        30.0,
+        22.0,
+        2.4
+      ],
+      "board_x": [
+        19.0,
+        49.0
+      ],
+      "board_y": [
+        17.5,
+        39.5
+      ],
+      "label": "Raspberry Pi SSD 256 GB NVMe (2230)",
+      "_src": "photo: long axis along the board"
+    },
+    "leds_board_xy": [
+      [
+        2.4,
+        9.6
+      ],
+      [
+        2.4,
+        13.5
+      ]
+    ],
+    "_src": "datasheet for 65 x 56.5 and the 16 mm stacking header; layout from the owner's photo",
+    "m2_connector_board_x": [
+      15.0,
+      19.0
+    ],
+    "pcie_connector": {
+      "board_x": [
+        6.0,
+        10.5
+      ],
+      "board_y": [
+        22.0,
+        35.6
+      ],
+      "h": 1.8,
+      "_note": "on the HAT's top face; the flex loops over the board end to the Pi"
+    }
+  },
+  "pichondria": {
+    "name": "Pichondria USB-PD 2.0/3.0 to 5 V 5 A converter",
+    "pcb": [
+      22.0,
+      56.0,
+      1.6
+    ],
+    "parts_h": 4.0,
+    "port": {
+      "w": 9.0,
+      "h": 3.3,
+      "depth": 7.4,
+      "overhang": 2.0
+    },
+    "centre_x": 25.0,
+    "board_y": [
+      -53.4,
+      2.6
+    ],
+    "pcb_bottom_z": 4.5,
+    "input": "rear (USB-C, through the rear wall)",
+    "output": "front (USB-C, short right-angle lead to the Pi 5)",
+    "_src": "datasheet says about 60 x 25 x 5 overall; 22 x 56 board from the photo; placement is design"
+  },
+  "fasteners": {
+    "pi_insert": "M2.5 x 4 heat-set insert in each Pi boss (3.6 mm hole, 6.5 mm deep)",
+    "pi_standoff": "M2.5 brass standoff, male-female, 16 mm body + 6 mm thread, x4 (the male end goes through the Pi into the insert; the HAT's own screws go in the top)",
+    "camera_screw": "M2 x 4 pan-head self-tapping screw, x8 (1.8 mm pilot, 3.6 mm deep; the plate is too thin round the U-slot for inserts)",
+    "m3_insert": "M3 x 5 heat-set insert, 4.0 mm hole",
+    "tripod_nut": "1/4-20 UNC hex nut, 11.1 mm across flats, 5.6 mm thick",
+    "_src": "design"
+  },
+  "pi_bosses": {
+    "d": 6.5,
+    "hole_d": 3.6,
+    "hole_depth": 6.5,
+    "_src": "design"
+  },
+  "pichondria_cradle": {
+    "rail_w": 2.0,
+    "rail_h": 4.5,
+    "ledge": 1.5,
+    "_src": "design"
+  },
+  "cover_screws": [
+    [
+      -46.28,
+      10.69
+    ],
+    [
+      46.28,
+      10.69
+    ],
+    [
+      -47.0,
+      -49.6
+    ]
+  ],
+  "cover_rib": {
+    "d": 9.0,
+    "h": 5.5,
+    "cone_h": 4.5,
+    "_note": "placed where nothing sits above them in plan, so the cover drops straight down"
+  },
+  "bench_foot": {
+    "z": [
+      3.0,
+      6.0
+    ],
+    "min_y": 9.0,
+    "side_limit_x": 24.0,
+    "side_limit_until_y": 16.5
+  },
+  "cap": {
+    "front_radius": 56.5,
+    "front_centre_y": 7.5,
+    "rear_y": -58.5,
+    "rear_corner_radius": 10.5,
+    "gap": 6.0,
+    "t": 3.2,
+    "top_chamfer": 1.6,
+    "posts": [
+      [
+        -36.0,
+        -40.0
+      ],
+      [
+        36.0,
+        -40.0
+      ],
+      [
+        -36.0,
+        20.0
+      ],
+      [
+        36.0,
+        20.0
+      ]
+    ],
+    "post_d": 9.0,
+    "level": {
+      "at": [
+        0.0,
+        -40.0
+      ],
+      "d": 12.4,
+      "depth": 6.2,
+      "cup_d": 16.0
+    },
+    "wordmark": "SKILLYTICS",
+    "_src": "design"
+  },
+  "vents": {
+    "slot_w": 2.4,
+    "intake_slots_x": [
+      -38.0,
+      -34.4,
+      -30.8,
+      -27.2,
+      -23.6,
+      40.0,
+      43.6,
+      47.2
+    ],
+    "intake_y": [
+      -42.0,
+      -12.0
+    ],
+    "exhaust_slots_x": [
+      -26.0,
+      -19.5,
+      -13.0,
+      -6.5,
+      0.0,
+      6.5,
+      13.0,
+      19.5,
+      26.0
+    ],
+    "exhaust_y": [
+      -44.0,
+      -6.0
+    ],
+    "_src": "design"
+  },
+  "rear_port": {
+    "x": 25.0,
+    "notch_w": 10.4,
+    "clear_above": 0.5,
+    "tongue_gap": 0.3,
+    "_note": "a notch open at the bottom so the cover drops past the Pichondria's USB-C; a chassis tongue fills it below the port",
+    "tongue_top": 4.2
+  },
+  "foot": {
+    "y": [
+      -36.0,
+      28.0
+    ],
+    "bottom_w": 38.0,
+    "neck_w": 30.0,
+    "h": 12.0,
+    "vertical": 1.5,
+    "bevel": 4.0,
+    "tripod_at": [
+      0.0,
+      -4.0
+    ],
+    "_src": "design: Arca-Swiss compatible 38 mm dovetail with a captured 1/4-20 nut",
+    "counterbore": {
+      "d": 6.4,
+      "depth": 3.5
+    }
+  },
+  "cables": {
+    "csi": "Pi 5 / Pi Zero camera cable, 22-pin 0.5 mm to 15-pin 1 mm, 60 mm (150 mm also fits, folded)",
+    "power_internal": "USB-C to USB-C 5 A, 10 cm, right-angle ends",
+    "power_external": "USB-C PD cable from the 65 W power bank, 2 m, 5 A e-marked",
+    "_src": "design"
+  },
+  "power": {
+    "pi5_typical_w": 7.5,
+    "pi5_peak_w": 12.0,
+    "nvme_w": 1.5,
+    "cameras_w": 0.6,
+    "converter_eff": 0.9,
+    "bank_wh": 74.0,
+    "bank_usable": 0.8,
+    "_src": "datasheet ranges; 20000 mAh x 3.7 V = 74 Wh"
+  },
+  "recording": {
+    "streams": 2,
+    "mode": [
+      4608,
+      2592
+    ],
+    "fps": 9.96,
+    "mbps_each": 10.0,
+    "ssd_gb": 256,
+    "_src": "product_pipeline/HIGHRES_BALL_TRACKER_VALIDATION.md (current full-res capture)"
+  },
+  "pitch": {
+    "length_m": 37.25,
+    "width_m": 27.75,
+    "_src": "product_pipeline/calibration/field_37_25x27_75.yaml"
+  },
+  "pole_mount": {
+    "type": "sandwich clamp for rectangular poles: printed saddle + printed rear bar, two M8 threaded rods, two star knobs, EPDM pads",
+    "pole_range": {
+      "w": [
+        30.0,
+        102.0
+      ],
+      "d": [
+        30.0,
+        140.0
+      ]
+    },
+    "demo_pole": {
+      "w": 60.0,
+      "d": 40.0,
+      "wall": 3.0,
+      "_note": "60 x 40 x 3 mm RHS used in the drawing"
+    },
+    "rod": {
+      "d": 8.0,
+      "spacing": 112.0,
+      "length": 220.0
+    },
+    "saddle": {
+      "w": 140.0,
+      "h": 50.0,
+      "t": 16.0
+    },
+    "bar": {
+      "w": 140.0,
+      "h": 40.0,
+      "t": 14.0
+    },
+    "pad": {
+      "t": 2.0,
+      "recess": 1.0,
+      "_note": "self-adhesive EPDM, 96 mm wide so it stays inside the rods: 96 x 40 on the saddle face, 96 x 28 in the rear bar's recess",
+      "w": 96.0
+    },
+    "pan_offset": 80.0,
+    "arm": {
+      "w": 56.0,
+      "depth_root": 30.0,
+      "depth_tip": 16.0
+    },
+    "platform": {
+      "d": 62.0,
+      "t": 10.0
+    },
+    "ball_head": {
+      "height": 50.0,
+      "base_d": 40.0,
+      "ball_d": 28.0,
+      "clamp": [
+        52.0,
+        52.0,
+        14.0
+      ],
+      "_note": "any mini ball head with an Arca-Swiss clamp and a 3/8-16 base; drawn as a stand-in (base, ball, stem, clamp). ball_z is the ball centre above the platform, the pivot used by the head-vs-pole sweep",
+      "ball_z": 24.0
+    },
+    "stud": "3/8-16 x 16 mm hex bolt captured from below (use 1/4-20 if your ball head has that base)",
+    "knob": {
+      "d": 40.0,
+      "t": 16.0,
+      "lobes": 5
+    },
+    "tether_d": 6.0,
+    "yaw_range": 30.0,
+    "tilt_range": 35.0,
+    "_src": "design"
+  },
+  "bench_boss_d": 8.0,
+  "base_screws": {
+    "foot_to_bench": [
+      [
+        -7.0,
+        20.0
+      ],
+      [
+        7.0,
+        20.0
+      ]
+    ],
+    "foot_to_chassis": [
+      [
+        -7.0,
+        -28.0
+      ],
+      [
+        7.0,
+        -28.0
+      ]
+    ],
+    "bench_front": [
+      [
+        0.0,
+        45.0
+      ]
+    ],
+    "_note": "all driven from below. The four foot screws (M3 x 16 socket head) go up through the Arca foot; the front pair also holds the bench, the rear pair goes into two chassis bosses. The bench's front screw and the 3 cover screws are M3 x 8 countersunk.",
+    "foot_screw_len": 16.0,
+    "csk_screw_len": 8.0
+  },
+  "chassis_boss": {
+    "d": 7.5,
+    "top_z": 10.0,
+    "insert_hole_depth": 8.5
+  },
+  "countersink": {
+    "d": 6.4,
+    "_note": "90 degree, for M3 countersunk heads (6.0 mm)"
+  }
+}

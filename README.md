@@ -120,6 +120,11 @@ whitespace validation. It does not run model inference or overwrite outputs.
   `models/`, so the built container cannot ball-track or run ReID as-is.
 - `website/` — marketing site. Every homepage direction lives in its own folder
   under [website/versions/](website/versions/README.md).
+- `hardware/touchline-cam/` — the printable two-camera head (Pi 5, 2 × IMX708)
+  and its rectangular-pole clamp: one spec, a CAD build that checks every fit,
+  print-ready STL/STEP, print and assembly guide, and the design extrinsics
+  (`rig_geometry.yaml`) as a calibration prior. See
+  [hardware/touchline-cam/README.md](hardware/touchline-cam/README.md).
 
 **Knowledge**
 
