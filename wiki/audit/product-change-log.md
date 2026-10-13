@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-14] live-split-processing | A match is tracked in slices on several GPUs while it is recorded
+
+- change_type: `pipeline`
+- summary: Grounds published with `product-ground-ingest publish-ground --processing live` are processed during the match (`gpu/live_slices.py`). Every segment sidecar's S3 event makes the ingest record the segment and queue a slice job as soon as both cameras cover a 2.5-min slice (strictly inside the uploaded frames, so the match's last frame always lands in a slice queued at the end); the manifest queues the rest as 40-s tail slices (the last 6,240 frames at most; a longer remainder after a slow upload gets full slices first) before the whole videos are joined. A slice job fetches only the segments its frames and warm-up need and runs `match_chunks slice`, whose files start mid-recording (`video_frames.set_first_frame`; frame numbers stay the recording's), then encodes its stretch of both cameras for the app (`gpu/app_replay.py`, the encoding `player-app/scripts/export_replay.py` uses). The last slice to finish queues the finish job once (conditional S3 write): `match_chunks merge` (live slices accepted once they cover the match end to end), `run_game --reuse-detections-from` without review videos, and the app's footage joined without re-encoding. `job_worker` runs `live_slice` and `live_finish` messages and keeps extending a running job's visibility. Tested on the Mac end to end with a real 48-s two-camera H.264 recording cut into Pi-style segments: same people in the same frames as one whole-video run, every frame of the app's footage; 655 tests pass. Not yet run on AWS. Estimated from the QF-1 run: about 20-30 min from the final whistle to results, with about 20 T4 machines at once at the whistle for a 60-min match.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [live slices](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [app footage](../../product_pipeline/src/product_pipeline/gpu/app_replay.py), [match chunks](../../product_pipeline/src/product_pipeline/gpu/match_chunks.py), [ground ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [tests](../../product_pipeline/tests/test_live_slices.py), [GPU guide](../../deploy/gpu/README.md)
+
 ## [2026-10-14] review-videos-optional | run_game can skip the review videos; matches from the ground do
 
 - change_type: `pipeline`

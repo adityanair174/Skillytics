@@ -1,0 +1,317 @@
+"""Live split processing: slices queued while a match uploads, run on their own segments, finished once."""
+
+from __future__ import annotations
+
+import importlib
+import io
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import product_pipeline.gpu.match_chunks as match_chunks_module
+import product_pipeline.run_game as run_game_module
+import pytest
+from product_pipeline.gpu.live_slices import (
+    LivePlan,
+    contiguous_segments,
+    maybe_queue_finish,
+    plan_slices,
+    segments_for,
+)
+from product_pipeline.gpu.match_chunks import Chunk
+from product_pipeline.job_worker import process_message
+
+from product_pipeline import ground_ingest
+
+REPO = Path(__file__).resolve().parents[2]
+ROOT = REPO / "product_pipeline"
+GROUND_DIR = REPO / "deploy" / "ground"
+if str(GROUND_DIR) not in sys.path:
+    sys.path.insert(0, str(GROUND_DIR))
+spool = importlib.import_module("skillytics_ground.spool")
+segments_module = importlib.import_module("skillytics_ground.segments")
+uplink = importlib.import_module("skillytics_ground.uplink")
+
+BUCKET = "skillytics-test"
+FRAME_US = 33_333
+HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+
+
+# ---- planning ------------------------------------------------------------------------------------
+def test_slices_are_queued_strictly_inside_the_uploaded_frames() -> None:
+    plan = LivePlan()
+    assert plan_slices(0, 0, 9000, None, plan) == [(Chunk(0, 0, 4440), False), (Chunk(1, 4440, 8880), False)]
+    # 8880 frames uploaded: the second slice waits, so the match's last frame is never in a queued slice.
+    assert plan_slices(0, 0, 8880, None, plan) == [(Chunk(0, 0, 4440), False)]
+    assert plan_slices(2, 8880, 9000, None, plan) == []
+
+
+def test_the_rest_of_the_match_becomes_tail_slices_when_it_ends() -> None:
+    plan = LivePlan()
+    tail = plan_slices(2, 8880, 9000, 15000, plan)
+    assert [(c.start, c.end) for c, _ in tail] == [
+        (8880, 10080),
+        (10080, 11280),
+        (11280, 12480),
+        (12480, 13680),
+        (13680, 14880),
+        (14880, 15000),
+    ]
+    assert [final for _, final in tail] == [False] * 5 + [True]
+    assert [c.index for c, _ in tail] == [2, 3, 4, 5, 6, 7]
+    # After a slow upload the remainder is long: full slices first, tail slices only for the last 6240 frames.
+    late = plan_slices(0, 0, 0, 30000, plan)
+    starts = [c.start for c, _ in late]
+    assert all(start % 120 == 0 for start in starts)
+    assert [c.end - c.start for c, _ in late][:5] == [4440] * 5 and late[-1][0].end == 30000 and late[-1][1]
+    assert all(c.end - c.start <= 1200 for c, _ in late if c.start >= 30000 - 6240)
+    with pytest.raises(ValueError, match="multiple of 120"):
+        LivePlan(slice_frames=4000)
+
+
+def test_a_slice_gets_the_segments_that_cover_it_from_its_warmup() -> None:
+    segments = {str(i): {"frames": 1800, "key": f"seg_{i}"} for i in range(5)}
+    segments["6"] = {"frames": 1800, "key": "seg_6"}  # 5 is missing: the run stops at 4
+    assert len(contiguous_segments(segments)) == 5
+    first, items = segments_for(segments, 4440 - 960, 8880)
+    assert first == 1800 and [item["key"] for item in items] == ["seg_1", "seg_2", "seg_3", "seg_4"]
+    with pytest.raises(ValueError, match="do not cover"):
+        segments_for({"1": {"frames": 10, "key": "x"}}, 0, 10)
+
+
+# ---- fakes ---------------------------------------------------------------------------------------
+class FakeClientError(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.response = {"Error": {"Code": code}}
+
+
+class FakeS3:
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.order: list[str] = []
+
+    def upload_file(self, Filename, Bucket, Key, ExtraArgs=None, Config=None):
+        self.put_object(Bucket=Bucket, Key=Key, Body=Path(Filename).read_bytes())
+
+    def put_object(self, Bucket, Key, Body, ContentType=None, IfNoneMatch=None, **kwargs):
+        if IfNoneMatch == "*" and f"{Bucket}/{Key}" in self.objects:
+            raise FakeClientError("PreconditionFailed")
+        self.objects[f"{Bucket}/{Key}"] = bytes(Body)
+        self.order.append(Key)
+
+    def get_object(self, Bucket, Key):
+        if f"{Bucket}/{Key}" not in self.objects:
+            raise FakeClientError("NoSuchKey")
+        return {"Body": io.BytesIO(self.objects[f"{Bucket}/{Key}"])}
+
+    def download_file(self, Bucket, Key, Filename):
+        if f"{Bucket}/{Key}" not in self.objects:
+            raise FakeClientError("NoSuchKey")
+        Path(Filename).write_bytes(self.objects[f"{Bucket}/{Key}"])
+
+    def list_objects_v2(self, Bucket, Prefix, ContinuationToken=None):
+        keys = sorted(k.split("/", 1)[1] for k in self.objects if k.startswith(f"{Bucket}/{Prefix}"))
+        return {"Contents": [{"Key": key} for key in keys], "IsTruncated": False}
+
+    def json(self, key: str) -> dict:
+        return json.loads(self.objects[f"{BUCKET}/{key}"])
+
+
+class FakeSqs:
+    def __init__(self) -> None:
+        self.messages: list[dict] = []
+
+    def send_message(self, QueueUrl, MessageBody):
+        self.messages.append(json.loads(MessageBody))
+        return {"MessageId": f"m-{len(self.messages)}"}
+
+
+def test_the_finish_is_queued_once_when_every_slice_is_done() -> None:
+    s3, sent = FakeS3(), []
+    base = "matches/prokick/m1"
+    state = {
+        "slices": [{"index": 0, "final": False}, {"index": 1, "final": True}],
+        "finish_job": {"job_id": "prokick_m1", "kind": "live_finish"},
+    }
+    s3.put_object(Bucket=BUCKET, Key=f"{base}/live/state.json", Body=json.dumps(state).encode())
+
+    def send(job):
+        sent.append(job)
+        return f"m-{len(sent)}"
+
+    s3.put_object(Bucket=BUCKET, Key=f"{base}/live/slices/slice_0000/done.json", Body=b"{}")
+    assert maybe_queue_finish(s3, BUCKET, base, send) is None  # slice 1 still running
+    s3.put_object(Bucket=BUCKET, Key=f"{base}/live/slices/slice_0001/done.json", Body=b"{}")
+    assert maybe_queue_finish(s3, BUCKET, base, send) == "m-1"
+    assert maybe_queue_finish(s3, BUCKET, base, send) is None  # a second caller finds the marker
+    assert [job["job_id"] for job in sent] == ["prokick_m1"]
+
+
+# ---- end to end ----------------------------------------------------------------------------------
+def _encode_h264(path: Path, pattern: str, seconds: int) -> bytes:
+    """Like the Pi's stream: a keyframe every 30 frames, the headers repeated before each one."""
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"]
+    cmd += ["-i", f"{pattern}=size=320x240:rate=30", "-t", str(seconds), "-c:v", "libx264", "-profile:v", "baseline"]
+    cmd += ["-preset", "ultrafast", "-g", "30", "-keyint_min", "30", "-sc_threshold", "0", "-pix_fmt", "yuv420p"]
+    cmd += ["-x264-params", "repeat-headers=1"]
+    subprocess.run(cmd + ["-f", "h264", str(path)], check=True)
+    return path.read_bytes()
+
+
+def _access_units(stream: bytes) -> list[tuple[bytes, bool]]:
+    import re
+
+    starts = [m.start() for m in re.finditer(b"\x00\x00\x01", stream)]
+    begins = [s - 1 if s and stream[s - 1] == 0 else s for s in starts]
+    units, pending, key = [], b"", False
+    for i, start in enumerate(starts):
+        nal = stream[begins[i] : begins[i + 1] if i + 1 < len(begins) else len(stream)]
+        nal_type = stream[start + 3] & 0x1F
+        pending += nal
+        key = key or nal_type == 5
+        if nal_type in (1, 5):
+            units.append((pending, key))
+            pending, key = b"", False
+    return units
+
+
+def _fake_ball(video_path, camera_id, *args, start_frame=0, end_frame=None, **kwargs):
+    frames = range(start_frame, end_frame)
+    return {
+        "camera_id": camera_id,
+        "fps": 30.0,
+        "total_frames": len(frames),
+        "frames": [
+            {
+                "frame_index": i,
+                "camera_id": camera_id,
+                "ball_detected": True,
+                "ball_xy_m": [10.0 + i * 0.01, 10.0],
+                "center_px": [100.0, 100.0],
+                "raw_center_px": [100.0, 100.0],
+                "bbox_xyxy": [95.0, 95.0, 105.0, 105.0],
+                "score": 0.9,
+                "source": "detection",
+                "mode": "visible",
+            }
+            for i in frames
+        ],
+        "stats": {},
+        "static_spots": [],
+    }
+
+
+@pytest.mark.skipif(not HAVE_FFMPEG, reason="needs ffmpeg and ffprobe")
+def test_a_match_processed_live_gives_the_whole_video_run(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(match_chunks_module, "run_ball_tracking_single_camera", _fake_ball)
+    seconds, frames_total = 48, 48 * 30
+    match = spool.start_match(
+        tmp_path / "spool",
+        "prokick",
+        {"cam0": {"target_fps": 30}, "cam1": {"target_fps": 30}},
+        session_type="match",
+        match_id="2026-10-14_18-00-00_live01",
+    )
+    for camera, pattern in (("cam0", "testsrc"), ("cam1", "testsrc2")):
+        units = _access_units(_encode_h264(tmp_path / f"{camera}.h264", pattern, seconds))
+        assert len(units) == frames_total
+        writer = segments_module.SegmentWriter(match.camera_dir(camera), camera, 1.0, origin_us=7_000_000)
+        for i, (data, key) in enumerate(units):
+            writer.write(data, key, i * FRAME_US)
+        writer.close()
+    spool.finish_match(match)
+
+    s3, sqs = FakeS3(), FakeSqs()
+    uplink.Uplink(s3, uplink.Settings(bucket=BUCKET, ground_id="prokick", spool=tmp_path / "spool")).run_once()
+    for name, source in (
+        ("calibration_points.yaml", ROOT / "samples" / "tiny_calibration_points.yaml"),
+        ("field_spec.yaml", ROOT / "calibration" / "field_template.yaml"),
+    ):
+        s3.upload_file(str(source), BUCKET, f"grounds/prokick/{name}")
+    weights = tmp_path / "ball.pth"
+    weights.write_text("stub", encoding="utf-8")
+    profile = {
+        "schema": ground_ingest.PROFILE_SCHEMA,
+        "ground_id": "prokick",
+        "cameras": {"left": "cam0", "right": "cam1"},
+        "inputs": {
+            "calibration_points_s3_uri": f"s3://{BUCKET}/grounds/prokick/calibration_points.yaml",
+            "field_spec_s3_uri": f"s3://{BUCKET}/grounds/prokick/field_spec.yaml",
+        },
+        "settings": {"detection_mode": "mock", "ball_weights": str(weights)},
+        "right_offset_frames": 0,
+        "processing": {"mode": "live", "plan": {"slice_frames": 360, "tail_frames": 120, "tail_window_frames": 240}},
+    }
+    s3.put_object(Bucket=BUCKET, Key="grounds/prokick/ground.json", Body=json.dumps(profile).encode())
+    config = ground_ingest.IngestConfig(pipeline_queue_url="https://sqs/jobs", work_root=tmp_path / "ingest")
+
+    # The segments land one by one; slices are queued as soon as both cameras cover them.
+    sidecars = [k for k in s3.order if ground_ingest.SEGMENT_SIDECAR_RE.match(k)]
+    assert len(sidecars) == 2 * seconds
+    for key in sidecars:
+        ground_ingest.process_segment(s3, sqs, BUCKET, key, config)
+    during = [m for m in sqs.messages if m["kind"] == "live_slice"]
+    assert [(m["slice"]["start"], m["slice"]["end"]) for m in during] == [(0, 360), (360, 720), (720, 1080)]
+    work = tmp_path / "worker"
+    for message in list(during):
+        process_message(json.dumps(message), sqs, s3, "https://sqs/jobs", work)
+        sqs.messages.remove(message)
+
+    # The manifest: the rest of the match becomes the last slices, then the whole videos are joined.
+    status = ground_ingest.process_manifest(s3, sqs, BUCKET, f"ingest/prokick/{match.match_id}/manifest.json", config)
+    assert status["status"] == "DISPATCHED" and status["live"]["slices"] == 6
+    assert status["live"]["finish_queued"] is False
+    tail = [m for m in sqs.messages if m["kind"] == "live_slice"]
+    assert [(m["slice"]["start"], m["slice"]["end"], m["slice"]["final"]) for m in tail] == [
+        (1080, 1200, False),
+        (1200, 1320, False),
+        (1320, 1440, True),
+    ]
+    assert [m["segments"]["left"]["first_frame"] for m in tail] == [120, 240, 360]  # only the segments needed
+    for message in list(tail):
+        process_message(json.dumps(message), sqs, s3, "https://sqs/jobs", work)
+        sqs.messages.remove(message)
+    finish = [m for m in sqs.messages if m["kind"] == "live_finish"]
+    assert len(finish) == 1 and finish[0]["slices"] == 6  # queued by the last slice to finish
+    process_message(json.dumps(finish[0]), sqs, s3, "https://sqs/jobs", work)
+
+    prefix = f"jobs/prokick_{match.match_id}"
+    assert s3.json(f"{prefix}/job_status.json")["status"] == "SUCCEEDED"
+    out = tmp_path / "live_out"
+    for key in [k.split("/", 1)[1] for k in s3.objects if k.startswith(f"{BUCKET}/{prefix}/outputs/")]:
+        dest = out / key[len(prefix) + len("/outputs/") :]
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        s3.download_file(BUCKET, key, str(dest))
+    assert not list(out.glob("*.mp4"))  # no review videos (ground default)
+    from product_pipeline.gpu.app_replay import count_frames
+
+    for side in ("left", "right"):
+        assert count_frames(out / "replay" / f"{side}.mp4") == frames_total
+
+    # The same match run whole, the old way, finds the same people in the same frames.
+    videos = tmp_path / "whole_videos"
+    videos.mkdir()
+    for camera in ("cam0", "cam1"):
+        s3.download_file(BUCKET, f"matches/prokick/{match.match_id}/video/{camera}.mp4", str(videos / f"{camera}.mp4"))
+    whole = tmp_path / "whole"
+    game = ["--left-video", str(videos / "cam0.mp4"), "--right-video", str(videos / "cam1.mp4")]
+    game += ["--calibration-points", str(ROOT / "samples" / "tiny_calibration_points.yaml")]
+    game += ["--field-spec", str(ROOT / "calibration" / "field_template.yaml"), "--right-offset-frames", "0"]
+    game += ["--detection-mode", "mock", "--skip-team-detection", "--videos", "none", "--output-dir", str(whole)]
+    assert run_game_module.main(game) == 0
+
+    def person_rows(path: Path):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        first_seen: dict = {}
+        return [
+            (f["frame_index"], first_seen.setdefault(t["local_track_id"], len(first_seen)), tuple(t["bbox_xyxy"]))
+            for f in payload["frames"]
+            for t in f["tracks"]
+        ]
+
+    for side in ("left", "right"):
+        name = f"detections_{side}_tracks.json"
+        assert person_rows(out / name) == person_rows(whole / name)

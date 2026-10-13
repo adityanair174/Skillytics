@@ -2,7 +2,7 @@
 title: Infra Change Log
 page_type: log
 status: canonical
-updated: 2026-10-13
+updated: 2026-10-14
 summary: Append-only log of major backend, storage, queue, worker, deployment, and operational changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -18,6 +18,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major infrastructure and operational truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-14] ground-events-for-live-slices | Segment uploads reach the ingest, for live processing
+
+- change_type: `infra`
+- summary: The data bucket's S3 event rule now sends every `.json` under `ingest/` to the ground ingest queue (segment sidecars as well as manifests); the ingest records segments for grounds published with `--processing live` and ignores other files (the rig's heartbeat). The worker policy already allowed what live slices need (reading segments, listing slice results, extending message visibility, queueing the finish). Live GPU workers run with `--visibility-timeout-seconds 900`, kept alive by `job_worker` while a job runs. Not deployed.
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: [[wiki/audit/decisions/ADR-0002-thin-s3-api-sqs-worker-backend]]
+- evidence: [template](../../deploy/ground/aws/ground-uplink.cloudformation.yaml), [ground guide](../../deploy/ground/README.md), [GPU guide](../../deploy/gpu/README.md)
 
 ## [2026-10-13] ground-uplink | The ground rig uploads each match to S3 while it is recorded
 

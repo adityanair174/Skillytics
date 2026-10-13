@@ -32,7 +32,8 @@ Resources:
         deadLetterTargetArn: !GetAtt GroundIngestDeadLetterQueue.Arn
         maxReceiveCount: 3
 
-  # S3 may post manifest events to the ingest queue, and only from this account's bucket.
+  # S3 may post upload events (segment sidecars and manifests) to the ingest queue, and only from
+  # this account's bucket.
   GroundIngestQueuePolicy:
     Type: AWS::SQS::QueuePolicy
     Properties:
@@ -41,7 +42,7 @@ Resources:
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
-          - Sid: ManifestEventsFromTheBucket
+          - Sid: UploadEventsFromTheBucket
             Effect: Allow
             Principal:
               Service: s3.amazonaws.com
@@ -60,6 +61,8 @@ Resources:
       MessageRetentionPeriod: 1209600
 
   # A whole match runs for hours on one GPU: start job_worker with --visibility-timeout-seconds 43200.
+  # Live slices take about half an hour: start those workers with 900; job_worker keeps extending a
+  # running job's message, so a worker that dies hands its job to another within 15 min.
   PipelineJobsQueue:
     Type: AWS::SQS::Queue
     Properties:
@@ -109,8 +112,10 @@ Resources:
                 Rules:
                   - Name: prefix
                     Value: ingest/
+                  # Every .json: segment sidecars drive live processing (ground profiles published
+                  # with --processing live); manifests finish a match. The ingest ignores the rest.
                   - Name: suffix
-                    Value: manifest.json
+                    Value: .json
 
   # The rig sits on a pole at the ground: its key can only add files under its own ground's
   # prefix. It cannot read, list or delete anything, so a stolen Pi exposes no footage.

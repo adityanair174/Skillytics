@@ -60,8 +60,39 @@ the identity appearance features of its player boxes; `merge` stitches the slice
 runs identity, statistics and renders over the whole match. How it works and what it was checked
 against: `product_pipeline/MATCH_CHUNKS_2026_10_13.md`.
 
-A worker job takes `"settings": {"compute_profile": "gpu"}`; the AWS job queue does not yet send
-slices to several workers (below).
+A worker job takes `"settings": {"compute_profile": "gpu"}`.
+
+## Live: a match processed while it is recorded
+
+A ground published with `--processing live` ([../ground/README.md](../ground/README.md), section
+6) is tracked in slices while the match is played (`product_pipeline/gpu/live_slices.py`):
+
+1. The Pi uploads each camera's recording as 60-s segments. Every segment's sidecar sends an S3
+   event; the ingest records the segment and queues a **slice job** as soon as both cameras cover
+   a 2.5-min slice (4,440 frames).
+2. A GPU worker runs the slice: it fetches only the segments the slice and its warm-up need,
+   tracks players and the ball on both cameras (`match_chunks slice`), stores the identity
+   features, and encodes its stretch of both cameras for the app (`gpu/app_replay.py`).
+3. When the manifest lands (the match is over), the rest of the match becomes **tail slices** of
+   40 s, which finish in minutes, and the ingest joins the whole videos meanwhile.
+4. The last slice to finish queues the **finish job** (once: a conditional S3 write): it joins
+   the slices, runs identity, statistics and reports over the whole match
+   (`run_game --reuse-detections-from`), draws no review videos (`--videos none`, the ground
+   default) and joins the app's footage pieces (`replay/left.mp4`, `replay/right.mp4`).
+
+Expected time after the final whistle, from the QF-1 run's per-frame costs (not yet measured live):
+about 1 min for the last segment to upload, about 12 min for a tail slice, and about 8 min (24-min
+match) to 15 min (60-min match) for the finish: about 20-30 min in all. It needs enough GPU
+workers for the slices in flight: a slice takes about 25-37 min for 2.5 min of match, so about 14
+during the match and about 20 at the whistle (the AWS GPU quota has to allow that many T4s).
+
+Run the GPU workers with `--visibility-timeout-seconds 900`: `job_worker` keeps extending a running
+job's message, so a worker that dies hands its slice to another within 15 min.
+
+Tested on the Mac (`product_pipeline/tests/test_live_slices.py`): a real 48-s two-camera H.264
+recording, cut into Pi-style segments by the uplink's own code, goes through the ingest, slice
+jobs and the finish; the result matches one run over the whole video, and the app's footage has
+every frame. Not yet run on AWS.
 
 ## Measured
 
@@ -72,5 +103,5 @@ slices to several workers (below).
 
 ## Not done yet
 
-See [../README.md](../README.md), "Status": the videos, production orchestration, the ball
-benchmark on the production GPU, and the AWS GPU quota.
+See [../README.md](../README.md), "Status": running live processing on AWS, the ball tracker's
+speed, the ball benchmark on the production GPU, and the AWS GPU quota.

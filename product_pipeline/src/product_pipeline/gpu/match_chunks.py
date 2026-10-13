@@ -269,7 +269,9 @@ def check_live_slices(chunks: Sequence[Chunk], finals: Sequence[bool]) -> None:
         if chunk.index != position or chunk.start != expected or chunk.end <= chunk.start:
             raise ValueError(f"Live slice {chunk.index} ({chunk.start}-{chunk.end}) does not follow frame {expected}")
         if chunk.start % CHUNK_ALIGN_FRAMES:
-            raise ValueError(f"Live slice {chunk.index} starts at {chunk.start}, not a multiple of {CHUNK_ALIGN_FRAMES}")
+            raise ValueError(
+                f"Live slice {chunk.index} starts at {chunk.start}, not a multiple of {CHUNK_ALIGN_FRAMES}"
+            )
         if final != (position == len(chunks) - 1):
             raise ValueError(f"Live slice {chunk.index} is {'marked' if final else 'not marked'} as the last one")
         expected = chunk.end
@@ -470,7 +472,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         own.add_argument("--end-frame", type=int, required=True)
         own.add_argument("--final", action="store_true", help="The last slice of the match.")
         own.add_argument("--left-first-frame", type=int, default=0, help="Frame of the match the left file starts at.")
-        own.add_argument("--right-first-frame", type=int, default=0, help="Frame of the match the right file starts at.")
+        own.add_argument(
+            "--right-first-frame", type=int, default=0, help="Frame of the match the right file starts at."
+        )
         slice_args, game_argv = own.parse_known_args(rest)
         meta = run_live_slice(
             run_game.build_parser().parse_args(game_argv),

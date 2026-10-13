@@ -3,10 +3,12 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Iterator, List, Tuple
 
 from .io_models import now_utc_iso
 from .run_game import build_parser as build_run_game_parser
@@ -302,6 +304,59 @@ def process_job(job: PipelineJob, s3_client: Any, work_root: Path) -> Dict[str, 
     return manifest
 
 
+@contextmanager
+def _keep_message_visible(sqs: Any, queue_url: str, receipt_handle: str, timeout_s: int) -> Iterator[None]:
+    """Keep extending a message's visibility while its job runs: a live slice takes about half an hour,
+    longer than the visibility timeout, and must not be handed to a second worker meanwhile."""
+    stop = threading.Event()
+
+    def beat() -> None:
+        while not stop.wait(max(30, int(timeout_s) // 2)):
+            try:
+                sqs.change_message_visibility(
+                    QueueUrl=queue_url, ReceiptHandle=receipt_handle, VisibilityTimeout=int(timeout_s)
+                )
+            except Exception as exc:  # noqa: BLE001 - a missed beat is retried at the next one
+                print(json.dumps({"status": "visibility_extend_failed", "error": str(exc)}))
+
+    thread = threading.Thread(target=beat, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=5)
+
+
+def process_message(body: str, sqs: Any, s3: Any, queue_url: str, work_root: Path) -> str:
+    """Run one queued job: a run_game job, or a live slice or finish (gpu/live_slices.py). Returns its id."""
+    payload = json.loads(body)
+    kind = payload.get("kind") if isinstance(payload, dict) else None
+    if kind in ("live_slice", "live_finish"):
+        from .gpu import live_slices
+
+        if kind == "live_slice":
+
+            def send(job: Dict[str, Any]) -> str:
+                return str(sqs.send_message(QueueUrl=queue_url, MessageBody=json.dumps(job))["MessageId"])
+
+            live_slices.process_live_slice(payload, s3, work_root, send)
+        else:
+            live_slices.process_live_finish(payload, s3, work_root)
+        return str(payload["job_id"])
+    job = parse_job_message(body)
+    process_job(job=job, s3_client=s3, work_root=work_root)
+    return job.job_id
+
+
+def _record_live_failure(s3: Any, body: str, error: str) -> None:
+    payload = json.loads(body)
+    bucket, prefix = parse_s3_uri(str(payload["output"]["s3_uri"]))
+    name = "failed.json" if payload.get("kind") == "live_slice" else "job_status.json"
+    status = {"job_id": payload.get("job_id"), "status": "FAILED", "updated_at_utc": now_utc_iso(), "error": error}
+    s3.put_object(Bucket=bucket, Key=f"{prefix}/{name}", Body=json.dumps(status, indent=2).encode("utf-8"))
+
+
 def run_worker_loop(
     queue_url: str,
     region: str,
@@ -336,24 +391,27 @@ def run_worker_loop(
             body = message.get("Body", "")
 
             try:
-                job = parse_job_message(body)
-                process_job(job=job, s3_client=s3, work_root=work_root)
+                with _keep_message_visible(sqs, queue_url, receipt_handle, visibility_timeout_seconds):
+                    job_id = process_message(body, sqs, s3, queue_url, work_root)
                 sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=receipt_handle)
                 print(
                     json.dumps(
-                        {"job_id": job.job_id, "status": "SUCCEEDED", "time_utc": now_utc_iso()},
+                        {"job_id": job_id, "status": "SUCCEEDED", "time_utc": now_utc_iso()},
                         indent=2,
                     )
                 )
             except Exception as exc:
                 try:
-                    job = parse_job_message(body)
-                    _put_status(
-                        s3,
-                        job,
-                        status="FAILED",
-                        detail={"error": str(exc)},
-                    )
+                    if json.loads(body).get("kind") in ("live_slice", "live_finish"):
+                        _record_live_failure(s3, body, str(exc))
+                    else:
+                        job = parse_job_message(body)
+                        _put_status(
+                            s3,
+                            job,
+                            status="FAILED",
+                            detail={"error": str(exc)},
+                        )
                 except Exception:
                     pass
                 print(

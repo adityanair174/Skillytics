@@ -241,11 +241,16 @@ keyframe. `session_type` is `match` or `practice`; it decides how the cloud runs
    PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.ground_ingest publish-ground \
      product_pipeline/calibration/grounds/prokick.yaml --bucket <bucket> \
      --field-spec product_pipeline/calibration/field_37_25x27_75.yaml \
-     --settings-json '{"compute_profile": "gpu", "ball_weights": "/models/ball-rfdetr-base-phase2i.pth"}'
+     --settings-json '{"compute_profile": "gpu", "identity_mode": "reid", "ball_weights": "/models/ball-rfdetr-base-phase2i.pth"}' \
+     --processing live
    ```
 
    The calibration's own `undistort_mode` and `fisheye_balance` are added for you (Pro Kick's
-   Marking-3 calibration is fisheye). Republish after every recalibration.
+   Marking-3 calibration is fisheye). Republish after every recalibration. `--processing live`
+   tracks each match in slices on several GPUs while it is recorded
+   ([../gpu/README.md](../gpu/README.md), "Live"); without it a match runs as one job once its
+   manifest lands. Matches from the ground draw no review videos (the app draws its own
+   overlays); add `"videos": "all"` to the settings to get them.
 
 4. Run the two workers on the cloud machine (the GPU image has ffmpeg; give the machine's role
    the `skillytics-cloud-worker` policy):
@@ -254,6 +259,10 @@ keyframe. `session_type` is `match` or `practice`; it decides how the cloud runs
    product-ground-ingest run --queue-url <GroundIngestQueueUrl> --pipeline-queue-url <PipelineJobsQueueUrl>
    product-worker --queue-url <PipelineJobsQueueUrl> --region ap-south-1 --visibility-timeout-seconds 43200
    ```
+
+   For a live ground, run one ingest consumer (it keeps each match's slice plan) and as many GPU
+   workers as slices can be in flight (about 14 during a 60-min match, 20 at the whistle), with
+   `--visibility-timeout-seconds 900`.
 
 What the cloud does with a match:
 
@@ -264,6 +273,9 @@ What the cloud does with a match:
 - **Queues:** `practice` sessions run in one step. A `match` runs the identity-discovery pass
   (`skip_team_detection`), because a team-coloured run still needs a person to pick seeds (root
   README, "Running a match").
+- **Live grounds:** every segment's sidecar event records the segment and queues the slices both
+  cameras now cover; the manifest queues the rest as 40-s slices and joins the whole videos; the
+  last slice to finish queues the finish. The plan is in `matches/<ground>/<match>/live/state.json`.
 - **Does not repeat itself:** a manifest event delivered twice does not queue the match twice.
   Run a match again by hand with
   `product-ground-ingest dispatch s3://<bucket>/ingest/<ground>/<match>/manifest.json --pipeline-queue-url <q> --rerun`.
@@ -295,7 +307,6 @@ Not yet tested:
   offline, not by AWS.
 - **Upload speed at the ground.**
 
-Next, beyond the upload: the cloud runs a match as one job on one GPU today (about 9-10 h for 60
-min). The 30-40 min target needs the job queue to split a match across GPUs
-([../README.md](../README.md), "Not done yet"). The segments arriving during the match mean those
-slices could start before the final whistle.
+Live processing (`--processing live`) is tested on the Mac the same way, end to end with real
+H.264 segments (`product_pipeline/tests/test_live_slices.py`), and not yet against real S3 and
+SQS. Without it the cloud runs a match as one job on one GPU (about 9-10 h for 60 min).

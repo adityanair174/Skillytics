@@ -948,6 +948,12 @@ With ReID identity a chunk also stores an appearance feature for every tracked p
 (`gpu/identity_features.py`); the finish's identity stage samples them from the bundle instead of
 reading the video. `match_chunks.json` in the bundle reports how many tracks each boundary linked.
 
+Live slices (`match_chunks slice`) are chunks whose frames are given instead of planned, run on a
+file holding only the recording's segments they need (`--left-first-frame`/`--right-first-frame`
+say which frame each file starts at): production queues them while the match uploads
+(`gpu/live_slices.py`, `deploy/gpu/README.md`, "Live"). `merge` takes them once they cover the
+match end to end, the last marked `--final`.
+
 ### Review videos (`--videos`)
 
 `run_game` draws four review videos: the camera overlay (`global_overlay.mp4`), the field map
