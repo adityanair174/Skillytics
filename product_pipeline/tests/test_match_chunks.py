@@ -410,3 +410,172 @@ def test_chunked_identity_features_give_the_whole_run_identity(tmp_path: Path) -
     assert [round(p["distance_m"], 6) for p in chunked_metrics] == [round(p["distance_m"], 6) for p in whole_metrics]
     summary = json.loads((chunked / "run_manifest.json").read_text(encoding="utf-8"))["identity"]
     assert summary["feature_passes_from_match_chunks"] == 2
+
+
+def _write_boxes_video_range(path: Path, start: int, stop: int, boxes, size=(96, 64)) -> None:
+    """Frames `start` to `stop` of the video `_write_boxes_video` draws: a later part of one recording."""
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 30.0, size)
+    for index in range(start, stop):
+        image = np.full((size[1], size[0], 3), 10, np.uint8)
+        for x, y, first, last in boxes:
+            if first <= index <= last:
+                x0 = x + (index - first) % 60
+                cv2.rectangle(image, (x0, y), (x0 + 6, y + 14), (255, 255, 255), -1)
+        writer.write(image)
+    writer.release()
+
+
+def test_frame_reader_reads_a_file_that_starts_later_by_the_recordings_frame_numbers(tmp_path: Path) -> None:
+    from product_pipeline.video_frames import frame_reader, set_first_frame
+
+    boxes = [(2, 2, 0, 299)]
+    whole, part = tmp_path / "whole.avi", tmp_path / "part.avi"
+    _write_boxes_video(whole, 300, boxes)
+    _write_boxes_video_range(part, 90, 300, boxes)
+    set_first_frame(part, 90)
+    cap_whole, cap_part = cv2.VideoCapture(str(whole)), cv2.VideoCapture(str(part))
+    read_whole, read_part = frame_reader(cap_whole, whole, 150, 160), frame_reader(cap_part, part, 150, 160)
+    for _ in range(10):
+        (ok_a, a), (ok_b, b) = read_whole(), read_part()
+        assert ok_a and ok_b and np.array_equal(a, b)
+    assert read_part() == (False, None)
+    with pytest.raises(ValueError, match="starts at frame 90"):
+        frame_reader(cv2.VideoCapture(str(part)), part, 60, 100)
+
+
+def test_live_slices_must_cover_the_match_end_to_end() -> None:
+    from product_pipeline.gpu.match_chunks import check_live_slices
+
+    check_live_slices([Chunk(0, 0, 240), Chunk(1, 240, 300)], [False, True])
+    for chunks, finals, message in (
+        ([Chunk(0, 0, 240), Chunk(1, 360, 400)], [False, True], "does not follow"),
+        ([Chunk(0, 0, 250), Chunk(1, 250, 300)], [False, True], "not a multiple"),
+        ([Chunk(0, 0, 240), Chunk(1, 240, 300)], [False, False], "not marked"),
+        ([Chunk(0, 0, 240), Chunk(1, 240, 300)], [True, True], "marked"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            check_live_slices(chunks, finals)
+
+
+def test_live_slices_on_partial_files_stitch_back_to_the_whole_video_run(tmp_path: Path) -> None:
+    from product_pipeline.video_frames import set_first_frame
+    from trackers import ByteTrackTracker
+
+    boxes = [(2, 2, 0, 329), (2, 24, 40, 200), (40, 44, 100, 300), (60, 4, 230, 260)]
+    video = tmp_path / "whole.avi"
+    _write_boxes_video(video, 330, boxes)
+    ByteTrackTracker().reset()
+    whole = _player_tracker().process_video(video, "left")
+    slices = [Chunk(0, 0, 120), Chunk(1, 120, 240), Chunk(2, 240, 330)]
+    pieces = []
+    for chunk in slices:
+        # Each slice gets only the "segments" it needs: a file starting before its warm-up.
+        first = max(0, chunk.player_from - 37)
+        part = tmp_path / f"slice_{chunk.index}.avi"
+        _write_boxes_video_range(part, first, chunk.end, boxes)
+        set_first_frame(part, first)
+        ByteTrackTracker().reset()
+        pieces.append(_player_tracker().process_video(part, "left", chunk.player_from, chunk.end))
+    stitched, _ = stitch_player_tracks(pieces, slices)
+    assert stitched["frames"] == whole["frames"]
+
+
+def test_slice_command_on_partial_files_feeds_merge_and_run_game(tmp_path: Path, monkeypatch) -> None:
+    root = Path(__file__).resolve().parents[1]
+    weights = tmp_path / "ball.pth"
+    weights.write_text("stub", encoding="utf-8")
+    boxes = [(20, 100, 0, 299)]
+    frames_total = 300
+    whole_videos = {}
+    for camera in ("left", "right"):
+        whole_videos[camera] = tmp_path / f"{camera}.avi"
+        _write_boxes_video(whole_videos[camera], frames_total, boxes, size=(320, 240))
+    ball_ranges = []
+
+    def fake_ball(video_path, camera_id, *args, start_frame=0, end_frame=None, **kwargs):
+        ball_ranges.append((camera_id, start_frame, end_frame))
+        frames = range(start_frame, end_frame)
+        return {
+            "camera_id": camera_id,
+            "fps": 30.0,
+            "total_frames": len(frames),
+            "frames": [
+                {
+                    "frame_index": i,
+                    "camera_id": camera_id,
+                    "ball_detected": True,
+                    "ball_xy_m": [10.0 + i * 0.01, 10.0],
+                    "center_px": [100.0, 100.0],
+                    "raw_center_px": [100.0, 100.0],
+                    "bbox_xyxy": [95.0, 95.0, 105.0, 105.0],
+                    "score": 0.9,
+                    "source": "detection",
+                    "mode": "visible",
+                }
+                for i in frames
+            ],
+            "stats": {},
+            "static_spots": [],
+        }
+
+    monkeypatch.setattr(match_chunks_module, "run_ball_tracking_single_camera", fake_ball)
+    inputs = [
+        "--calibration-points",
+        str(root / "samples" / "tiny_calibration_points.yaml"),
+        "--field-spec",
+        str(root / "calibration" / "field_template.yaml"),
+        "--right-offset-frames",
+        "0",
+        "--detection-mode",
+        "mock",
+        "--skip-team-detection",
+    ]
+    for index, (start, end) in enumerate(((0, 120), (120, 240), (240, frames_total))):
+        chunk = Chunk(index, start, end)
+        first = max(0, chunk.ball_from - 13)  # files start at a segment boundary before the warm-up
+        parts = {}
+        for camera in ("left", "right"):
+            parts[camera] = tmp_path / "parts" / f"{camera}_{index}.avi"
+            parts[camera].parent.mkdir(exist_ok=True)
+            _write_boxes_video_range(parts[camera], first, end, boxes, size=(320, 240))
+        argv = ["slice", "--slice-index", str(index), "--start-frame", str(start), "--end-frame", str(end)]
+        argv += ["--left-first-frame", str(first), "--right-first-frame", str(first)]
+        argv += ["--final"] if end == frames_total else []
+        argv += ["--left-video", str(parts["left"]), "--right-video", str(parts["right"]), *inputs]
+        argv += ["--ball-weights", str(weights), "--output-dir", str(tmp_path / "slices" / f"chunk_{index}")]
+        assert match_chunks_module.main(argv) == 0
+    assert sorted(set(ball_ranges)) == [("left", 0, 120), ("left", 0, 240), ("left", 0, 300)] + [
+        ("right", 0, 120),
+        ("right", 0, 240),
+        ("right", 0, 300),
+    ]
+    report = merge_chunks(tmp_path / "slices", tmp_path / "bundle")
+    assert report["plan"] == "live" and report["frame_count"] == frames_total
+    assert report["ball"]["left"]["detected_frames"] == frames_total
+    stitched = json.loads((tmp_path / "bundle" / "detections_left_tracks.json").read_text(encoding="utf-8"))
+    assert stitched["video_meta"]["num_frames"] == frames_total
+
+    game = ["--left-video", str(whole_videos["left"]), "--right-video", str(whole_videos["right"]), *inputs]
+    whole, live = tmp_path / "whole", tmp_path / "live"
+    assert run_game_module.main([*game, "--output-dir", str(whole)]) == 0
+    assert run_game_module.main([*game, "--reuse-detections-from", str(tmp_path / "bundle"), "--output-dir", str(live)]) == 0
+
+    def person_rows(path: Path):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        first_seen: dict = {}
+        return [
+            (f["frame_index"], first_seen.setdefault(t["local_track_id"], len(first_seen)), tuple(t["bbox_xyxy"]))
+            for f in payload["frames"]
+            for t in f["tracks"]
+        ]
+
+    for camera in ("left", "right"):
+        name = f"detections_{camera}_tracks.json"
+        assert person_rows(live / name) == person_rows(whole / name)
+
+    # A missing middle slice, or a last slice not marked final, is refused.
+    import shutil
+
+    shutil.rmtree(tmp_path / "slices" / "chunk_1")
+    with pytest.raises(ValueError, match="does not follow"):
+        merge_chunks(tmp_path / "slices", tmp_path / "bundle_gap")
