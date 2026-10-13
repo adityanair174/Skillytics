@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-13] goal-zone-link-window | Goal-zone identity links only between records at most 5 minutes apart
+
+- change_type: `model`
+- summary: New identity setting `goal_zone_link_max_gap_s`, default 300 s: `_goal_zone_link_pairs` pairs only goal-zone records whose time gap is at most 5 minutes (found by a sorted sweep, so the work grows with match length; None restores the unbounded rule exactly). The unbounded rule paired every two same-zone records from different cameras however far apart in time, and its output grows with the square of match length (21.5 million pairs, about 8 of the 11.7 min identity stage, on a synthetic 60-min match). 5 minutes changes no identity on any clip available: the Game 4 identity ground truth (90 s) scores identically (approximate IDF1 0.930, 28 switches, 1 cross-camera conflict; 30 s scored 0.929, 30 switches) and the 4.9-min Pro Kick practice's identity output is byte-identical apart from the setting itself (windows of 30 s-2 min regrouped 9-16% of its player boxes, with no ground truth to judge, so they are not used). Synthetic 60-min match: identity 11.7 -> 6.3 min, peak memory 9.7 GB. On real full matches it drops links between moments more than 5 minutes apart, unmeasured for lack of full-match ground truth; those are the links most likely to join two people who took turns in goal on appearance alone. The setting applies on the MacBook and the GPU machines alike.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/MATCH_CHUNKS_2026_10_13.md), [identity stage](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [identity tests](../../product_pipeline/tests/test_associate_global_reid.py)
+
 ## [2026-10-13] gpu-code-layout | GPU-only code and the Mac and GPU run instructions get their own folders
 
 - change_type: `pipeline`

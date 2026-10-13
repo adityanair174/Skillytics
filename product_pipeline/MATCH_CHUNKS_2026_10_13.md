@@ -123,6 +123,28 @@ pairs: 230 s to generate, about 60 s to de-duplicate and sort, and most of the m
 other step together takes about 3 min. Bounding that rule (for example to records within a time
 window of each other) would change identity results, so it needs the identity GT before it ships.
 
+### Goal-zone links within 5 minutes (added the same day)
+
+New identity setting `goal_zone_link_max_gap_s`, default **300 s**: goal-zone links only between
+records at most 5 minutes apart. Measured against the unbounded rule:
+
+| Check | 30 s | 60 s | 120 s | 300 s |
+|---|---|---|---|---|
+| Game 4 identity ground truth (90 s; unbounded IDF1 0.930, 28 switches) | 0.929, 30 switches | identical | (cannot differ on a 90-s clip) | identical |
+| Pro Kick practice (4.9 min, no GT): player boxes grouped as before | 85% | 84-86% | 87-91% | **100%** |
+
+- 5 minutes changes no identity on any clip we have (all are 5 minutes or shorter): the practice
+  identity output is byte-identical to the unbounded rule's apart from the new setting itself.
+  Shorter windows change who is who on the practice, which has no ground truth to say whether for
+  better or worse, so they are not used.
+- On the synthetic 60-min match the identity stage takes **6.3 min instead of 11.7** (peak
+  memory 9.7 GB).
+- On a real full match it drops links between moments more than 5 minutes apart: unmeasured,
+  because no full match has identity ground truth, but those are the links most likely to join
+  two people who took turns in goal (keepers rotate in these games), on appearance alone.
+- For reference, today's identity code scores **0.930 approximate IDF1** on the Game 4 ground truth
+  (28 identity switches, 1 cross-camera conflict), against 0.771 for the July product run (v4).
+
 ## A 60-min match (T4, 4 CPUs; projected from the practice's per-frame costs)
 
 | | Wall time | GPU time |

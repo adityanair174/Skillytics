@@ -118,6 +118,12 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     "goal_zone_depth_m": 6.0,
     "goal_zone_link_min_dwell_ratio": 0.5,
     "goal_zone_link_field_distance_max_m": 9.0,
+    # Goal-zone links only between records at most this many seconds apart (None: any gap). 5 min
+    # changes no identity on any validated clip (Game 4 ground truth, the Pro Kick practice: all
+    # up to 5 min long) and drops the links that grow with the square of a full match's length
+    # (identity on a synthetic 60-min match 11.7 -> 6.3 min), where appearance alone could join
+    # two people who took turns in goal.
+    "goal_zone_link_max_gap_s": 300.0,
     # Greedy pair unions are transitive. Recheck every co-observed cross-camera
     # member pair before accepting a cluster union so a valid A-B edge cannot
     # pull a simultaneous, physically distant C track into the same identity.
@@ -827,6 +833,8 @@ def _goal_zone_link_pairs(
     appearance_distance_max: float,
     relaxed_field_max_m: float,
     min_cooccurrence_frames: int,
+    max_gap_s: float | None = None,
+    fps: float = 30.0,
 ) -> List[Tuple[float, int, int]]:
     """Supplemental cross-camera pairs for keepers the standard gate refuses.
 
@@ -835,35 +843,51 @@ def _goal_zone_link_pairs(
     evidence, so the field gate is relaxed (not removed — a keeper and a
     lurking defender can share a zone, so co-occurring records must still
     roughly agree, and non-co-occurring ones need stronger appearance).
+
+    With ``max_gap_s`` only records at most that many seconds apart are paired. Unbounded, every
+    two same-zone records across the whole match are compared, and the pairs grow with the square
+    of match length (21.5 million on a synthetic 60-min match).
     """
     if field_length_m is None or field_length_m <= 2 * depth_m:
         return []
     from .stitch_player_tracklets import _feature_distance
 
     zones = [_record_goal_zone(r, float(field_length_m), depth_m, min_dwell) for r in records]
+    if max_gap_s is None:
+        candidates: Any = (
+            (i, j) for i in range(len(records)) if zones[i] is not None for j in range(i + 1, len(records))
+        )
+    else:
+        # Each pair once, from its earlier-starting record: partners start at most max_gap_s after
+        # it ends, which is exactly a time gap of at most max_gap_s.
+        window = float(max_gap_s) * max(float(fps), 1e-6)
+        zoned = sorted((records[k].start_frame, k) for k in range(len(records)) if zones[k] is not None)
+        starts = [start for start, _k in zoned]
+        found = set()
+        for position, (_start, x) in enumerate(zoned):
+            limit = bisect.bisect_right(starts, records[x].end_frame + window)
+            found.update((min(x, y), max(x, y)) for _s, y in zoned[position + 1 : limit])
+        candidates = sorted(found)
     pairs: List[Tuple[float, int, int]] = []
-    for i in range(len(records)):
-        if zones[i] is None:
+    for i, j in candidates:
+        if zones[j] != zones[i]:
             continue
-        for j in range(i + 1, len(records)):
-            if zones[j] != zones[i]:
+        a, b = records[i], records[j]
+        if a.camera == b.camera:
+            continue
+        if a.embedding is None or b.embedding is None:
+            continue
+        app = _feature_distance(a.embedding, b.embedding)
+        shared = set(a.field_xy_by_frame) & set(b.field_xy_by_frame)
+        if len(shared) >= int(min_cooccurrence_frames):
+            distance = _median_field_distance(a, b)
+            if distance is None or distance > relaxed_field_max_m:
                 continue
-            a, b = records[i], records[j]
-            if a.camera == b.camera:
+            if app > appearance_distance_max:
                 continue
-            if a.embedding is None or b.embedding is None:
-                continue
-            app = _feature_distance(a.embedding, b.embedding)
-            shared = set(a.field_xy_by_frame) & set(b.field_xy_by_frame)
-            if len(shared) >= int(min_cooccurrence_frames):
-                distance = _median_field_distance(a, b)
-                if distance is None or distance > relaxed_field_max_m:
-                    continue
-                if app > appearance_distance_max:
-                    continue
-            elif app > 0.8 * appearance_distance_max:
-                continue
-            pairs.append((float(app), i, j))
+        elif app > 0.8 * appearance_distance_max:
+            continue
+        pairs.append((float(app), i, j))
     return pairs
 
 
@@ -1291,6 +1315,8 @@ def associate_global_tracks_reid(
         appearance_distance_max=float(cfg["appearance_distance_max"]),
         relaxed_field_max_m=float(cfg["goal_zone_link_field_distance_max_m"]),
         min_cooccurrence_frames=int(cfg["min_cooccurrence_frames"]),
+        max_gap_s=None if cfg["goal_zone_link_max_gap_s"] is None else float(cfg["goal_zone_link_max_gap_s"]),
+        fps=float(cfg["fps"]),
     )
     geometry_pairs = _geometry_strong_pairs(
         records,

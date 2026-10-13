@@ -248,7 +248,9 @@ of shared samples exceed that ceiling in a run of 15 consecutive aligned frames.
 catches sustained track-tail identity swaps whose overall median still looks safe. Only link
 candidates that pass the goal-zone dwell, appearance, and geometry checks may use the relaxed
 9 m keeper ceiling. This prevents a valid cross-camera edge from transitively pulling a
-different same-kit fragment into the identity.
+different same-kit fragment into the identity. Goal-zone links join only records at most
+5 minutes apart (`goal_zone_link_max_gap_s`, 300 s): identical identities on every validated
+clip, and on a full match it keeps the links from growing with the square of its length.
 Candidate-union rejection count, tail-only rejection count, distinct tail-member-pair count,
 and rejected-distance/run diagnostics are recorded under `run_manifest.json -> identity`.
 

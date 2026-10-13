@@ -72,5 +72,5 @@ slices to several workers (below).
 
 ## Not done yet
 
-See [../README.md](../README.md), "Status": the goal-zone linker, the videos, production
-orchestration, the ball benchmark on the production GPU, and the AWS GPU quota.
+See [../README.md](../README.md), "Status": the videos, production orchestration, the ball
+benchmark on the production GPU, and the AWS GPU quota.

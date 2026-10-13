@@ -1111,3 +1111,29 @@ def test_fast_candidate_pairs_equal_candidate_pairs_then_physics_filter(seed: in
     expected = _filter_physically_feasible_pairs(_candidate_pairs(records, **gates), records, **physics)
     assert _feasible_candidate_pairs(records, **gates, **physics) == expected
     assert expected[0] and (max_gap_s is None or expected[1])  # the case exercises kept and rejected pairs
+
+
+@pytest.mark.parametrize("max_gap_s", [2.0, 10.0, 60.0])
+def test_bounded_goal_zone_links_are_the_unbounded_links_within_the_gap(max_gap_s: float) -> None:
+    from product_pipeline.associate_global_reid import _goal_zone_link_pairs
+
+    records = _random_track_records(7, 260)
+    rng = np.random.default_rng(7)
+    for record in records:  # most records dwell in one of the two goal zones
+        if record.field_xy_by_frame and rng.random() < 0.8:
+            x0 = float(rng.uniform(0.5, 5.0)) if rng.random() < 0.5 else float(rng.uniform(32.5, 36.5))
+            record.field_xy_by_frame = {
+                f: (x0 + float(rng.normal(0, 0.3)), xy[1]) for f, xy in record.field_xy_by_frame.items()
+            }
+    settings = dict(
+        depth_m=6.0, min_dwell=0.5, appearance_distance_max=0.5, relaxed_field_max_m=9.0, min_cooccurrence_frames=3
+    )
+    unbounded = _goal_zone_link_pairs(records, 37.25, **settings)
+
+    def gap_s(i: int, j: int) -> float:
+        a, b = records[i], records[j]
+        return max(a.start_frame - b.end_frame, b.start_frame - a.end_frame, 0) / 30.0
+
+    bounded = _goal_zone_link_pairs(records, 37.25, **settings, max_gap_s=max_gap_s, fps=30.0)
+    assert bounded == [pair for pair in unbounded if gap_s(pair[1], pair[2]) <= max_gap_s]
+    assert unbounded and len(bounded) < len(unbounded)
