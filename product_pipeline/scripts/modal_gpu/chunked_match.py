@@ -6,7 +6,7 @@ and runs the whole-match stages on the stitched bundle (`run_game --reuse-detect
 Outputs land in /chunked/<chunks>/{whole,chunks,bundle,game} on the `skillytics-bench` volume.
 Code: /code_gpu.tar.gz; inputs under /payload.
 
-  modal run --detach product_pipeline/scripts/modal_gpu/chunked_match.py --chunks 4
+  modal run --detach product_pipeline/scripts/modal_gpu/chunked_match.py --chunks 4 [--no-whole --tag NAME]
 """
 
 import json
@@ -119,8 +119,8 @@ def merge_and_finish(tag: str) -> dict:
 
 
 @app.local_entrypoint()
-def main(chunks: int = 4, whole: bool = True):
-    tag = f"{chunks}chunks"
+def main(chunks: int = 4, whole: bool = True, tag: str = ""):
+    tag = tag or f"{chunks}chunks"
     started = time.time()
     whole_call = whole_run.spawn(tag) if whole else None
     for row in chunk_run.map(range(chunks), kwargs={"chunks": chunks, "tag": tag}):

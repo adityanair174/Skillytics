@@ -941,7 +941,9 @@ static-spot rule), keeping each frame's index in the whole video. Chunk boundari
 player batches, so the detections two chunks share in a warm-up are identical: `merge` links
 player tracks across each boundary through them and numbers ids as one whole run does, joins the
 ball frames, and drops positions on spots any chunk learned to be static across the whole match.
-`match_chunks.json` in the bundle reports how many tracks each boundary linked.
+With ReID identity a chunk also stores an appearance feature for every tracked person box
+(`identity_features.py`); the finish's identity stage samples them from the bundle instead of
+reading the video. `match_chunks.json` in the bundle reports how many tracks each boundary linked.
 
 ### S3 + SQS Worker
 

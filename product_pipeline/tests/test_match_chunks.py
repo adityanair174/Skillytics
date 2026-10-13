@@ -339,3 +339,74 @@ def test_chunk_and_merge_commands_feed_run_game(tmp_path: Path, monkeypatch) -> 
             [*game, "--reuse-detections-from", str(tmp_path / "bundle"), "--ball-weights", str(weights)]
             + ["--output-dir", str(tmp_path / "refused")]
         )
+
+
+def test_chunked_identity_features_give_the_whole_run_identity(tmp_path: Path) -> None:
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load((root / "configs" / "pipeline.default.yaml").read_text(encoding="utf-8"))
+    config["identity"].update({"split_feature": "torso", "merge_feature": "torso"})  # no OSNet download in tests
+    config_path = tmp_path / "pipeline.yaml"
+    config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    videos = {}
+    for camera in ("left", "right"):
+        videos[camera] = tmp_path / f"{camera}.avi"
+        _write_boxes_video(videos[camera], 300, [(20, 100, 0, 299), (150, 60, 50, 280)], size=(320, 240))
+    game = [
+        "--left-video",
+        str(videos["left"]),
+        "--right-video",
+        str(videos["right"]),
+        "--calibration-points",
+        str(root / "samples" / "tiny_calibration_points.yaml"),
+        "--field-spec",
+        str(root / "calibration" / "field_template.yaml"),
+        "--right-offset-frames",
+        "0",
+        "--detection-mode",
+        "mock",
+        "--skip-team-detection",
+        "--identity-mode",
+        "reid",
+        "--config",
+        str(config_path),
+    ]
+    for index in range(3):
+        out = tmp_path / "chunks" / f"chunk_{index}"
+        assert (
+            match_chunks_module.main(
+                ["chunk", "--chunk-index", str(index), "--chunks", "3", *game, "--output-dir", str(out)]
+            )
+            == 0
+        )
+        assert (out / "identity_left" / "store.json").exists()
+    report = merge_chunks(tmp_path / "chunks", tmp_path / "bundle")
+    assert report["identity"]["left"]["feature"] == "torso" and report["identity"]["left"]["rows"] == 300
+
+    whole, chunked = tmp_path / "whole", tmp_path / "chunked"
+    assert run_game_module.main([*game, "--output-dir", str(whole)]) == 0
+    assert (
+        run_game_module.main([*game, "--reuse-detections-from", str(tmp_path / "bundle"), "--output-dir", str(chunked)])
+        == 0
+    )
+
+    def identity_rows(path: Path):
+        """(frame, box, global id numbered by first appearance) for every person row."""
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        first_seen: dict = {}
+        return [
+            (f["frame_index"], tuple(t["bbox_xyxy"]), first_seen.setdefault(t.get("global_player_id"), len(first_seen)))
+            for f in payload["frames"]
+            for t in f["tracks"]
+            if t["class_name"] == "person"
+        ]
+
+    for camera in ("left", "right"):
+        name = f"detections_{camera}_tracks.json"
+        assert identity_rows(chunked / name) == identity_rows(whole / name)
+    whole_metrics = json.loads((whole / "player_metrics.json").read_text(encoding="utf-8"))
+    chunked_metrics = json.loads((chunked / "player_metrics.json").read_text(encoding="utf-8"))
+    assert [round(p["distance_m"], 6) for p in chunked_metrics] == [round(p["distance_m"], 6) for p in whole_metrics]
+    summary = json.loads((chunked / "run_manifest.json").read_text(encoding="utf-8"))["identity"]
+    assert summary["feature_passes_from_match_chunks"] == 2

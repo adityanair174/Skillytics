@@ -9,7 +9,8 @@ tracking a stretch of it:
   python -m product_pipeline.run_game <run_game inputs> --reuse-detections-from bundle --output-dir game
 
 A chunk runs player detection + tracking and ball tracking for both cameras over its stretch of
-frames plus a warm-up before it, so that each tracker reaches the chunk's first frame in the state
+frames plus a warm-up before it, and with ReID identity the appearance features of its person boxes
+(identity_features.py), so that each tracker reaches the chunk's first frame in the state
 a whole-video run would be in; frames keep their index in the whole video. `merge` stitches the
 chunks into a bundle that `run_game --reuse-detections-from` takes for the whole-match stages
 (identity, statistics, renders):
@@ -46,7 +47,9 @@ from .ball_tracking import (
 )
 from .calibrate_field import load_field_spec, solve_field_calibration
 from .compute_profile import resolve_compute_profile
+from .identity_features import FeatureStore, compute_feature_store, person_boxes_by_frame
 from .parallel_cameras import run_cameras
+from .split_player_impure_tracklets import _make_featurizer
 
 # Chunk boundaries fall on whole player batches (8 frames) and ball surveys (every 30 frames).
 CHUNK_ALIGN_FRAMES = 120
@@ -134,6 +137,39 @@ def run_chunk(args: argparse.Namespace, chunk_index: int, chunks: int) -> Dict[s
     for (_video, camera), payload in zip(videos, detections):
         _write_json(args.output_dir / f"detections_{camera}.json", payload)
 
+    identity: Dict[str, Any] | None = None
+    if str(getattr(args, "identity_mode", "geometry")) == "reid":
+        # The identity stage's one pass over the video, done here: a feature for every tracked person
+        # box this chunk reports (identity_features.py).
+        t0 = time.time()
+        cfg = settings["identity"]
+        feature = str(cfg["split_feature"] if cfg["split_enabled"] else cfg["merge_feature"])
+        featurizer = _make_featurizer(
+            feature,
+            cnn_backbone=str(cfg["cnn_backbone"]),
+            num_threads=int(cfg["num_threads"]),
+            device=compute_profile.featurizer_device,
+        )
+        stores = run_cameras(
+            [
+                partial(
+                    compute_feature_store,
+                    video,
+                    person_boxes_by_frame(payload, chunk.start, chunk.end),
+                    chunk.start,
+                    chunk.end,
+                    featurizer,
+                    feature,
+                )
+                for (video, _camera), payload in zip(videos, detections)
+            ],
+            compute_profile.parallel_cameras,
+        )
+        for (_video, camera), store in zip(videos, stores):
+            store.save(args.output_dir / f"identity_{camera}")
+        timings["identity_features"] = time.time() - t0
+        identity = {"feature": feature, "rows": {camera: len(store) for (_video, camera), store in zip(videos, stores)}}
+
     ball: Dict[str, Any] | None = None
     if getattr(args, "ball_weights", None):
         t0 = time.time()
@@ -186,6 +222,7 @@ def run_chunk(args: argparse.Namespace, chunk_index: int, chunks: int) -> Dict[s
         "player_from": chunk.player_from,
         "ball_from": chunk.ball_from if ball is not None else None,
         "ball": ball,
+        "identity": identity,
         "compute_profile": compute_profile.to_dict(),
         "timings_s": timings,
         "inputs": {"left_video": str(args.left_video), "right_video": str(args.right_video)},
@@ -336,6 +373,7 @@ def merge_chunks(chunks_dir: Path, output_dir: Path) -> Dict[str, Any]:
         "chunk_timings_s": [meta["timings_s"] for meta in metas],
         "players": {},
         "ball": {},
+        "identity": {},
     }
     next_id = 0
     for camera in CAMERAS:
@@ -355,6 +393,11 @@ def merge_chunks(chunks_dir: Path, output_dir: Path) -> Dict[str, Any]:
                 "detected_frames": sum(1 for f in joined["frames"] if f.get("ball_detected")),
                 "dropped_on_static_spots_across_chunks": dropped,
             }
+    if metas[0].get("identity") is not None:
+        for camera in CAMERAS:
+            store = FeatureStore.concatenate([FeatureStore.load(path / f"identity_{camera}") for path in chunk_dirs])
+            store.save(output_dir / f"identity_{camera}")
+            report["identity"][camera] = {"feature": store.feature, "rows": len(store)}
     _write_json(output_dir / "match_chunks.json", report)
     return report
 

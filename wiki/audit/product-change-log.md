@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-13] identity-features-in-chunks | Match chunks compute the identity appearance features; the finish no longer reads video for identity
+
+- change_type: `pipeline`
+- summary: With ReID identity, `match_chunks chunk` stores an appearance feature for every tracked person box it reports (new `identity_features.py`: a `FeatureStore` keyed by frame and box, since a chunk cannot know where in a stitched track its boxes fall), `merge` joins the stores into the bundle, and `run_game --reuse-detections-from` passes them to `associate_global_tracks_reid(features_from=...)`, which takes exactly the boxes its video pass would sample (every `stride`-th box of each track) from the store, without loading the appearance model; passes the store does not cover still read the video. The identity summary reports `feature_passes_from_match_chunks`. On synthetic video the stored features are bit-identical to the video pass's and the identity result is identical. 4.9-min Pro Kick practice, 4 chunks on T4s: features cost 86-93 s per chunk, the finish's identity stage fell from 390 s to 111 s and the run from 29.8 to 24.6 min, with the same identity outcome as reading the video (96 identities, 29 merge clusters, same splits, same 9 confirmed players and distances). Profiling the remaining 111 s found the identity stage quadratic in the number of track pieces (3.6 million pairs from 2,648 pieces in `_candidate_pairs` alone): a 60-min match would need about 3 h for identity on any setup, which the earlier linear projection missed; making it scale with identical results is the next step.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/MATCH_CHUNKS_2026_10_13.md), [identity features](../../product_pipeline/src/product_pipeline/identity_features.py), [identity stage](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [match chunks](../../product_pipeline/src/product_pipeline/match_chunks.py), [identity tests](../../product_pipeline/tests/test_associate_global_reid.py), [chunk tests](../../product_pipeline/tests/test_match_chunks.py)
+
 ## [2026-10-13] match-chunks | Split a match into time chunks that track on separate GPUs, then stitch them
 
 - change_type: `pipeline`

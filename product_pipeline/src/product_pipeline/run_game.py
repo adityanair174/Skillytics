@@ -50,6 +50,7 @@ from .field_map_export import (
 )
 from .game_analytics import compute_game_analytics
 from .goalkeeper_schedule import compute_goalkeeper_schedule, is_keeper_at
+from .identity_features import FeatureStore
 from .io_models import now_utc_iso
 from .merge_player_tracklets_reid import resolve_osnet_checkpoint
 from .metric_projection import (
@@ -699,6 +700,14 @@ _STALE_TRACK_FIELDS = (
 )
 
 
+def _load_identity_features(bundle: Path) -> Dict[str, FeatureStore] | None:
+    """Identity features a stitched match-chunk bundle carries (identity_features.py), if any."""
+    folders = {camera: bundle / f"identity_{camera}" for camera in ("left", "right")}
+    if not all((folder / "store.json").exists() for folder in folders.values()):
+        return None
+    return {camera: FeatureStore.load(folder) for camera, folder in folders.items()}
+
+
 def _load_reused_detections(path: Path) -> Dict[str, Any]:
     if not path.exists():
         raise FileNotFoundError(f"Missing reusable detections: {path}")
@@ -925,9 +934,11 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     calibration_guidance_summary = _maybe_load_calibration_guidance_summary(args.calibration_points)
 
     t0 = time.time()
+    identity_features = None
     if getattr(args, "reuse_detections_from", None):
         left_detections = _load_reused_detections(args.reuse_detections_from / "detections_left_tracks.json")
         right_detections = _load_reused_detections(args.reuse_detections_from / "detections_right_tracks.json")
+        identity_features = _load_identity_features(args.reuse_detections_from)
     else:
         detector = player_detector_for(settings, compute_profile)
         left_detections, right_detections = detector.process_videos(
@@ -1002,6 +1013,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             field_length_m=float(field_spec.length_m),
             featurizer_device=compute_profile.featurizer_device,
             parallel_cameras=compute_profile.parallel_cameras,
+            features_from=identity_features,
         )
     else:
         association = associate_global_tracks(

@@ -66,6 +66,37 @@ Costs of chunking: every chunk loads its models and warms up, so GPU time grows 
 11%). Ball tracking time also varies with play (378-722 s for equal chunks), so the slowest chunk
 sets the pace.
 
+## Identity in the chunks (added the same day)
+
+With ReID identity a chunk also stores an appearance feature for every tracked person box it
+reports (`identity_features.py`, keyed by frame and box: a chunk cannot know where in a stitched
+track its boxes fall), and `merge` joins the stores into the bundle. The identity stage then takes
+exactly the boxes it would have sampled (every 3rd box of each track) from the store instead of
+reading the video, and does not even load the appearance model. On synthetic video the stored
+features are bit-identical to the video pass's, and the identity result is identical.
+
+Same practice, 4 chunks (against the 4-chunk run above; the whole run is unchanged):
+
+| | Before | Features in the chunks |
+|---|---|---|
+| Chunk (slowest) | 830 s | 796 s (features 86-93 s per chunk) |
+| Finish | 909 s (identity 390 s) | 619 s (identity 111 s) |
+| **Wall time** | **29.8 min** | **24.6 min** |
+
+The identity outcome is the same as reading the video in the finish: 96 identities, 29 merge
+clusters, the same splits (left 107 tracks into 1,018 pieces, right 175 into 1,630), the same 9
+confirmed players and distances.
+
+**What the remaining 111 s are, and why they matter.** Profiled locally (94 s): about 80 s are
+comparisons of every pair of track pieces, mostly `_candidate_pairs` (3.6 million pairs from the
+2,648 pieces, each computing an appearance distance and re-normalising both vectors in Python),
+`_merge_clusters`, `_geometry_strong_pairs`, the duplicate-fragment check and the physics filter.
+Pairs grow with the square of the match length: a 60-min match has about 12 times the pieces and
+144 times the pairs, so identity alone would take about 3 h on one machine, chunking or not. The
+projections below assumed it grows linearly; that was wrong. Making these comparisons fast with
+identical results (cheap time checks first, distances from precomputed norms, a vectorised
+pre-filter before the exact per-pair checks) is the next step.
+
 ## A 60-min match (T4, 4 CPUs; projected from the practice's per-frame costs)
 
 | | Wall time | GPU time |
@@ -73,17 +104,16 @@ sets the pace.
 | Whole on one GPU | ~9.7 h | ~9.7 h |
 | 12 chunks of 5 min + finish | ~3.6 h (chunks ~37 min, finish ~3 h) | ~10.4 h |
 
-The finish is now the bottleneck: identity and renders still run over the whole match on one
-machine (81 + 94 min of the ~3 h). Next:
+The finish is now the bottleneck. These projections took the identity stage as linear (81 min);
+it is not (see above: about 3 h on its own, all in pairwise comparisons). Next:
 
-1. compute the identity appearance features inside the chunks, which already decode every frame
-   (`split_tracklets` and the merge already take precomputed features), leaving the finish only
-   the identity logic;
-2. split the renders across machines (each renders its stretch, then join the videos) and/or
+1. done: identity appearance features inside the chunks (the finish no longer reads video for
+   identity);
+2. make identity's pairwise comparisons scale (identical results), so it takes minutes on a full
+   match;
+3. split the renders across machines (each renders its stretch, then join the videos) and/or
    render only the videos the app uses;
-3. run chunk jobs on several AWS GPU workers from the job queue, then the finish job.
-
-With 1 and 2 the finish should take minutes, and a 60-min match about 40-45 min on 12 GPUs.
+4. run chunk jobs on several AWS GPU workers from the job queue, then the finish job.
 
 ## Reproduce
 
