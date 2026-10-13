@@ -44,6 +44,14 @@ or artifact access gating.
 git checkout feature/pilot-release-candidate && git pull
 ```
 
+## Mac or GPU machine
+
+The MacBook and an NVIDIA GPU machine run the same code; one setting picks how the models run. On
+the Mac use the default. In production (NVIDIA GPU) use `--compute-profile gpu`, which the GPU
+Docker image sets for you. What to run where, what is validated and what is still open:
+[docs/MAC_AND_GPU.md](docs/MAC_AND_GPU.md). The GPU work is on `feature/prokick-marking3-calibration`
+(PR #13) until it merges.
+
 ## Setup
 
 Python 3.11 (3.14 is not supported by the pinned NumPy wheel set):
