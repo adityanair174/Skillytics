@@ -129,7 +129,8 @@ def resolve_osnet_checkpoint(
 
 
 class _OsnetFeaturizer:
-    """Per-crop OSNet person-ReID embedding (CPU, batched). Vendored arch + HF weights."""
+    """Per-crop OSNet person-ReID embedding (batched; CPU unless the GPU compute profile asks for
+    "cuda"). Vendored arch + HF weights."""
 
     def __init__(
         self,
@@ -139,6 +140,7 @@ class _OsnetFeaturizer:
         num_threads: int = 4,
         min_box_hw: Tuple[int, int] = (24, 12),
         size_hw: Tuple[int, int] = (256, 128),
+        device: str = "cpu",
     ) -> None:
         import torch
 
@@ -157,11 +159,12 @@ class _OsnetFeaturizer:
             state = state["state_dict"]
         model.load_state_dict(state, strict=True)
         model.eval()
-        self._model = model
+        self._device = torch.device(device)
+        self._model = model.to(self._device)
         self._size_hw = size_hw
         self._min_box_hw = min_box_hw
-        self._mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
-        self._std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+        self._mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1).to(self._device)
+        self._std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1).to(self._device)
 
     def __call__(self, crops: Sequence[np.ndarray]) -> FeatureBatch:
         torch = self._torch
@@ -178,7 +181,7 @@ class _OsnetFeaturizer:
             valid_index.append(index)
         results: FeatureBatch = [(np.zeros(1, dtype=np.float32), 0.0) for _ in crops]
         if tensors:
-            batch = (torch.stack(tensors, dim=0) - self._mean) / self._std
+            batch = (torch.stack(tensors, dim=0).to(self._device) - self._mean) / self._std
             with torch.no_grad():
                 embeddings = self._model(batch).cpu().numpy().astype(np.float32)
             for row, index in enumerate(valid_index):
@@ -197,10 +200,11 @@ def _merge_featurizer(
     num_threads: int,
     osnet_repo: str = _OSNET_DEFAULT_REPO,
     osnet_weight_file: str = _OSNET_DEFAULT_FILE,
+    device: str = "cpu",
 ) -> Callable[[Sequence[np.ndarray]], FeatureBatch]:
     if feature == "osnet":
-        return _OsnetFeaturizer(osnet_repo, osnet_weight_file, num_threads=num_threads)
-    return _make_featurizer(feature, cnn_backbone=cnn_backbone, num_threads=num_threads)
+        return _OsnetFeaturizer(osnet_repo, osnet_weight_file, num_threads=num_threads, device=device)
+    return _make_featurizer(feature, cnn_backbone=cnn_backbone, num_threads=num_threads, device=device)
 
 
 @dataclass

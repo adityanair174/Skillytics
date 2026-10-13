@@ -886,8 +886,11 @@ def associate_global_tracks_reid(
     right_video: Path,
     config: Dict[str, Any] | None = None,
     field_length_m: float | None = None,
+    featurizer_device: str = "cpu",
 ) -> Dict[str, Any]:
     """Drop-in alternative to `associate_global_tracks` (adds `identity_summary`).
+
+    `featurizer_device` places the OSNet appearance model ("cuda" under the GPU compute profile).
 
     Mutates the detections payloads: local track ids are rewritten by the
     de-cross split (originals preserved per-track as `source_local_track_id`)
@@ -927,6 +930,7 @@ def associate_global_tracks_reid(
             str(cfg["split_feature"]),
             cnn_backbone=str(cfg["cnn_backbone"]),
             num_threads=int(cfg["num_threads"]),
+            device=featurizer_device,
         )
         for camera, payload, video in (
             ("left", left_detections, left_video),
@@ -977,6 +981,7 @@ def associate_global_tracks_reid(
         str(cfg["merge_feature"]),
         cnn_backbone=str(cfg["cnn_backbone"]),
         num_threads=int(cfg["num_threads"]),
+        device=featurizer_device,
     )
 
     records: List[TrackRecord] = []

@@ -17,6 +17,7 @@ from ..ball_track_manager_v2 import (
     frames_on_static_spots,
     xyxy_to_xywh,
 )
+from ..compute_profile import COMPUTE_PROFILES, STANDARD, resolve_compute_profile
 from ..field_of_play import load_field_of_play_mask
 
 
@@ -72,6 +73,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Maximum number of frames to process after --start-frame. Default: full remaining clip.",
+    )
+    parser.add_argument(
+        "--compute-profile",
+        choices=list(COMPUTE_PROFILES),
+        default=STANDARD,
+        help="standard (default) or gpu: traced detector and batched search tiles on an NVIDIA GPU.",
     )
     parser.add_argument(
         "--field-of-play-mask",
@@ -202,13 +209,21 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         int(np.ceil(frame_width / field_of_play.cell_px)),
     ):
         raise ValueError(f"Field-of-play mask {mask_path} was built for a different frame size")
-    detector = RFDETRRoiBallDetector(model_name=args.model_name, pretrain_weights=str(args.weights))
+    compute_profile = resolve_compute_profile(getattr(args, "compute_profile", STANDARD))
+    detector = RFDETRRoiBallDetector(
+        model_name=args.model_name,
+        pretrain_weights=str(args.weights),
+        gpu_inference=compute_profile.gpu_inference,
+        half_precision=compute_profile.half_precision,
+        batch_size=compute_profile.ball_tile_batch,
+    )
     manager = BallTrackManagerV2(
         detector=detector,
         frame_width=frame_width,
         frame_height=frame_height,
         config=config,
         field_of_play=field_of_play,
+        batch_tiles=compute_profile.batch_ball_tiles,
     )
 
     coco_data = {
@@ -343,6 +358,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
             for s in manager.static_spot_history
         ],
         "config": config.__dict__,
+        "compute_profile": compute_profile.to_dict(),
     }
     with local_meta_json_path.open("w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)

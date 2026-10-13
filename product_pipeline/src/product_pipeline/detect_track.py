@@ -19,6 +19,9 @@ class VideoDetectorTracker:
         tracker_high_conf_threshold: float,
         tracker_lost_buffer: int,
         detection_mode: str = "model",
+        batch_frames: int = 1,
+        gpu_inference: bool = False,
+        half_precision: bool = False,
     ):
         self.model_name = model_name
         self.detection_threshold = float(detection_threshold)
@@ -27,6 +30,11 @@ class VideoDetectorTracker:
         self.tracker_high_conf_threshold = float(tracker_high_conf_threshold)
         self.tracker_lost_buffer = int(tracker_lost_buffer)
         self.detection_mode = detection_mode
+        # GPU compute profile: detect several frames per model call with a traced model on CUDA
+        # (tracking still runs frame by frame), optionally at half precision. Off by default.
+        self.batch_frames = max(1, int(batch_frames))
+        self.gpu_inference = bool(gpu_inference)
+        self.half_precision = bool(half_precision)
 
         self._sv = None
         self._coco_classes = None
@@ -74,6 +82,14 @@ class VideoDetectorTracker:
                 "Use values like 'person' and 'sports ball'."
             )
 
+        if self.gpu_inference:
+            import torch
+
+            # Traced for a fixed batch: untraced, the model is driven layer by layer from Python and
+            # a cloud machine's few CPU cores, not the GPU, set the speed. Short batches are padded.
+            dtype = torch.float16 if self.half_precision else torch.float32
+            model.optimize_for_inference(compile=True, batch_size=self.batch_frames, dtype=dtype)
+
         self._model = model
         self._sv = sv
         self._coco_classes = COCO_CLASSES
@@ -114,7 +130,29 @@ class VideoDetectorTracker:
     def _predict_detections_model(self, frame_bgr: np.ndarray):
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         detections = self._model.predict(frame_rgb, threshold=self.detection_threshold)
+        return self._keep_wanted_classes(detections)
 
+    def _predict_detections_model_batch(self, frames_bgr: List[np.ndarray]) -> list:
+        """One model call for several frames; each result is what `_predict_detections_model` gives."""
+        images = []
+        for frame_bgr in frames_bgr:
+            rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+            if self.gpu_inference:
+                import torch
+
+                # Convert on the GPU: the same [0, 1] CHW tensor F.to_tensor builds on the CPU.
+                rgb = torch.from_numpy(rgb).to("cuda", non_blocking=True).permute(2, 0, 1).float().div_(255.0)
+            images.append(rgb)
+        real = len(images)
+        if self.gpu_inference:
+            # The traced model takes exactly batch_frames images; pad, then drop the padding.
+            images += [images[-1]] * (self.batch_frames - real)
+        batch = self._model.predict(images, threshold=self.detection_threshold)
+        if not isinstance(batch, list):
+            batch = [batch]
+        return [self._keep_wanted_classes(detections) for detections in batch[:real]]
+
+    def _keep_wanted_classes(self, detections):
         if not isinstance(detections, self._sv.Detections):
             detections = self._sv.Detections.from_transformers(detections)
 
@@ -146,7 +184,9 @@ class VideoDetectorTracker:
         return rows
 
     def _predict_tracks_model(self, frame_bgr: np.ndarray, tracker) -> List[Dict[str, Any]]:
-        detections = self._predict_detections_model(frame_bgr)
+        return self._track_detections(self._predict_detections_model(frame_bgr), tracker)
+
+    def _track_detections(self, detections, tracker) -> List[Dict[str, Any]]:
         if detections is None or len(detections) == 0:
             return []
 
@@ -256,7 +296,31 @@ class VideoDetectorTracker:
         frames: List[Dict[str, Any]] = []
         frame_index = 0
 
-        while True:
+        if self.detection_mode == "model" and self.batch_frames > 1:
+            # Detect a batch of frames in one model call, then track them in order: the tracker
+            # sees the same detections, one frame at a time, as on the per-frame path.
+            done = False
+            while not done:
+                batch: List[np.ndarray] = []
+                while len(batch) < self.batch_frames:
+                    ok, frame = cap.read()
+                    if not ok:
+                        done = True
+                        break
+                    batch.append(frame)
+                if not batch:
+                    break
+                for detections in self._predict_detections_model_batch(batch):
+                    frames.append(
+                        {
+                            "frame_index": frame_index,
+                            "timestamp_s": (frame_index / fps) if fps > 0 else 0.0,
+                            "tracks": self._track_detections(detections, tracker),
+                        }
+                    )
+                    frame_index += 1
+
+        while self.detection_mode != "model" or self.batch_frames == 1:
             ok, frame = cap.read()
             if not ok:
                 break

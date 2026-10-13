@@ -123,6 +123,7 @@ def _settings_to_cli_args(settings: Dict[str, Any]) -> List[str]:
         "overlay_scale": "--overlay-scale",
         "field_map_trail_frames": "--field-map-trail-frames",
         "field_map_pixels_per_meter": "--field-map-pixels-per-meter",
+        "compute_profile": "--compute-profile",
     }
 
     args: List[str] = []

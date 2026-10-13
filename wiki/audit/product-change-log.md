@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-12
+updated: 2026-10-13
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-13] gpu-compute-profile | A GPU compute profile for NVIDIA machines; the Mac path unchanged
+
+- change_type: `pipeline`
+- summary: `run_game --compute-profile {standard,gpu}` (also a launch setting and a worker job setting; default `standard`, the validated Mac path, unchanged). The code already ran on CUDA, but the standard profile drives the models one image at a time from Python, and on a cloud GPU machine's few CPU cores that overhead set the speed (a T4 at 0% use, players at 0.55 frames/s against the MacBook's 8.7). The `gpu` profile runs the player detector 8 frames per call and the ball tracker's broad search 32 tiles per call, both as half-precision TorchScript traces of that fixed batch size (short batches padded, image conversion on the GPU), and the OSNet ReID model on the GPU; it changes how the models run, never what the pipeline decides, and refuses to start without CUDA. On a 30-s two-camera Pro Kick practice slice (4 CPUs per GPU): MacBook 1,000 s, T4 321 s, L4 299 s, about 10-11x real time on one GPU. Parity on that slice: 6 confirmed players on all three, distances within 1 m, ball shown in 722 / 718 / 717 of 900 frames. Paired ball benchmark (production config): MacBook 403 found / 71 IoU>=0.25 / 107 false sightings, L4 unchanged standard profile 393 / 63 / 104, L4 gpu profile 397 / 64 / 106; the gpu profile matches the unchanged code on the same machine, and the drop from the Mac comes with the NVIDIA machine, so the ball benchmark of record must be re-run on the production GPU before it becomes the runner. Full precision was 30% slower, no more accurate, and did not fit a T4. Adds `Dockerfile.gpu` (PyTorch 2.8 + CUDA 12.8, cv2 pinned to 4.10) and the Modal scripts used for the measurements.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
+- evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [compute profile](../../product_pipeline/src/product_pipeline/compute_profile.py), [profile tests](../../product_pipeline/tests/test_compute_profile.py), [GPU image](../../product_pipeline/Dockerfile.gpu), [Modal scripts](../../product_pipeline/scripts/modal_gpu/README.md)
 
 ## [2026-10-12] practice-visuals-and-launcher | Practice players on the charts and heatmaps; practice sessions from the launcher
 

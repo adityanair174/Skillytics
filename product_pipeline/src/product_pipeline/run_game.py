@@ -31,6 +31,7 @@ from .calibrate_field import (
     solve_field_calibration,
 )
 from .calibration_guidance import validate_candidate_calibration_points
+from .compute_profile import COMPUTE_PROFILES, STANDARD, resolve_compute_profile
 from .detect_track import VideoDetectorTracker
 from .distance_metrics import compute_player_metrics_with_quality
 from .field_map_export import (
@@ -340,6 +341,16 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--compute-profile",
+        choices=list(COMPUTE_PROFILES),
+        default=STANDARD,
+        help=(
+            "standard (default): runs anywhere, one image per model call, the validated path. gpu: for an "
+            "NVIDIA GPU; batches frames and ball search tiles into traced detectors, identity model on the "
+            "GPU. It changes how the models run, not what the pipeline decides."
+        ),
+    )
+    parser.add_argument(
         "--identity-split-feature",
         choices=["torso", "cnn", "osnet"],
         default=None,
@@ -417,6 +428,7 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         if args.assoc_min_matches is not None
         else int(assoc_cfg.get("min_matches", 3)),
         "session_type": str(getattr(args, "session_type", MATCH)),
+        "compute_profile": str(getattr(args, "compute_profile", STANDARD)),
         "identity_mode": str(getattr(args, "identity_mode", "geometry")),
         "identity": identity_cfg,
         "min_step_m": args.min_step_m if args.min_step_m is not None else float(dist_cfg.get("min_step_m", 0.03)),
@@ -810,6 +822,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     cfg = _load_yaml(args.config)
     settings = _resolve_settings(args, cfg)
     _validate_inputs(args, identity_config=settings["identity"])
+    compute_profile = resolve_compute_profile(settings["compute_profile"])
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
     timings: Dict[str, float] = {}
@@ -854,6 +867,9 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             tracker_high_conf_threshold=settings["tracker_high_conf_threshold"],
             tracker_lost_buffer=settings["tracker_lost_buffer"],
             detection_mode=settings["detection_mode"],
+            batch_frames=compute_profile.player_batch_frames,
+            gpu_inference=compute_profile.gpu_inference,
+            half_precision=compute_profile.half_precision,
         )
         left_detections = detector.process_video(args.left_video, "left")
         right_detections = detector.process_video(args.right_video, "right")
@@ -939,6 +955,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             right_video=args.right_video,
             config=settings["identity"],
             field_length_m=float(field_spec.length_m),
+            featurizer_device=compute_profile.featurizer_device,
         )
     else:
         association = associate_global_tracks(
@@ -1004,6 +1021,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             field_spec=field_spec,
             config=ball_config,
             image_point_transform=image_point_transforms.get("left_camera"),
+            compute_profile=compute_profile,
         )
         right_ball = run_ball_tracking_single_camera(
             video_path=args.right_video,
@@ -1014,6 +1032,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             field_spec=field_spec,
             config=ball_config,
             image_point_transform=image_point_transforms.get("right_camera"),
+            compute_profile=compute_profile,
         )
         # Keep the unclamped projection as audit evidence. This also makes the
         # fresh and reused paths obey the same projection-quality contract.

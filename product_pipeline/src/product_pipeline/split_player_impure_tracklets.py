@@ -146,7 +146,8 @@ class _CnnFeaturizer:
         return results
 
 
-def _make_featurizer(feature: str, *, cnn_backbone: str, num_threads: int):
+def _make_featurizer(feature: str, *, cnn_backbone: str, num_threads: int, device: str = "cpu"):
+    """`device` applies to OSNet only (the GPU compute profile passes "cuda")."""
     if feature == "torso":
         return _torso_featurizer
     if feature == "cnn":
@@ -158,7 +159,7 @@ def _make_featurizer(feature: str, *, cnn_backbone: str, num_threads: int):
         # makes the splitter/merger A/B genuinely like-for-like.
         from product_pipeline.merge_player_tracklets_reid import _OsnetFeaturizer
 
-        return _OsnetFeaturizer(num_threads=num_threads)
+        return _OsnetFeaturizer(num_threads=num_threads, device=device)
     raise ValueError(f"Unsupported feature {feature!r}; expected 'torso', 'cnn', or 'osnet'")
 
 

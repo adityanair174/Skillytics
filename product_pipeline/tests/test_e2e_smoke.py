@@ -215,8 +215,10 @@ def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypat
         field_spec,
         config=None,
         image_point_transform=None,
+        compute_profile=None,
     ):
         del video_path, weights_path, model_name, homography_img_to_field, field_spec, config, image_point_transform
+        assert compute_profile is not None and compute_profile.name == "standard"
         ball_tracker_calls.append(camera_id)
         return {
             "camera_id": camera_id,

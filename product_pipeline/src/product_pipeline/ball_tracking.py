@@ -14,6 +14,7 @@ from .ball_track_manager_v2 import (
     RFDETRRoiBallDetector,
     frames_on_static_spots,
 )
+from .compute_profile import ComputeProfile
 from .field_of_play import build_field_of_play_mask
 from .io_models import FieldSpec
 from .metric_projection import (
@@ -56,6 +57,7 @@ def run_ball_tracking_single_camera(
     field_spec: FieldSpec,
     config: Optional[BallTrackConfig] = None,
     image_point_transform: ImagePointTransform | None = None,
+    compute_profile: ComputeProfile | None = None,
 ) -> Dict[str, Any]:
     """Run ball tracker on a single camera and return per-frame ball positions in metric coords.
 
@@ -66,6 +68,7 @@ def run_ball_tracking_single_camera(
     """
     if config is None:
         config = load_ball_track_config()
+    compute_profile = compute_profile or ComputeProfile()
 
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
@@ -89,12 +92,16 @@ def run_ball_tracking_single_camera(
     detector = RFDETRRoiBallDetector(
         model_name=model_name,
         pretrain_weights=str(weights_path),
+        gpu_inference=compute_profile.gpu_inference,
+        half_precision=compute_profile.half_precision,
+        batch_size=compute_profile.ball_tile_batch,
     )
     manager = BallTrackManagerV2(
         detector=detector,
         frame_width=width,
         frame_height=height,
         config=config,
+        batch_tiles=compute_profile.batch_ball_tiles,
         field_of_play=field_of_play,
     )
 

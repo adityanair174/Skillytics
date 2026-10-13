@@ -1,0 +1,62 @@
+"""How the pipeline uses the machine it runs on.
+
+`standard` is the validated default and runs anywhere (Apple GPU, NVIDIA GPU or CPU): one image
+per model call, at full precision, with the identity model on the CPU. `gpu` is for an NVIDIA GPU:
+the player detector takes 8 frames per call, a ball sweep sends its search tiles 32 per call, both
+RF-DETR detectors run as half-precision TorchScript traces of a fixed batch size (short batches are
+padded), and the identity model runs on the GPU. Tracing matters more than the GPU itself: an
+untraced model is driven layer by layer from Python, and on a cloud machine's few slow CPU cores
+that launch overhead, not the GPU, sets the speed (2026-10-13: 0% GPU use on a T4).
+
+A profile changes how the models run, never what the pipeline decides: the same tiles, frames,
+thresholds and tracking steps. Half precision is not what separates a GPU run from a Mac run: on the
+paired ball benchmark (2026-10-13) full precision scored 63 position-checked hits and half 64,
+against the Mac's 71, while running 30% slower and not fitting a T4's 16 GB.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Any, Dict
+
+STANDARD = "standard"
+GPU = "gpu"
+COMPUTE_PROFILES = (STANDARD, GPU)
+
+
+@dataclass(frozen=True)
+class ComputeProfile:
+    name: str = STANDARD
+    player_batch_frames: int = 1
+    batch_ball_tiles: bool = False
+    ball_tile_batch: int = 1
+    gpu_inference: bool = False
+    half_precision: bool = False
+    featurizer_device: str = "cpu"
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+def resolve_compute_profile(name: str | None) -> ComputeProfile:
+    key = str(name or STANDARD).strip().lower()
+    if key == STANDARD:
+        return ComputeProfile()
+    if key == GPU:
+        import torch
+
+        if not torch.cuda.is_available():
+            raise ValueError(
+                "--compute-profile gpu needs an NVIDIA GPU with CUDA, and none is visible here. "
+                "Use --compute-profile standard (the default) on this machine."
+            )
+        return ComputeProfile(
+            name=GPU,
+            player_batch_frames=8,
+            batch_ball_tiles=True,
+            ball_tile_batch=32,
+            gpu_inference=True,
+            half_precision=True,
+            featurizer_device="cuda",
+        )
+    raise ValueError(f"--compute-profile must be one of {', '.join(COMPUTE_PROFILES)}; got {name!r}")

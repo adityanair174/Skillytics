@@ -890,6 +890,31 @@ Use `Next Target` to reclick only recommended visible cones and avoid far-field 
 
 Primary runtime target is AWS GPU instances. Default model is `rfdetr-large`.
 
+### GPU machines: the compute profile
+
+`run_game` runs unchanged on an NVIDIA GPU (the RF-DETR detectors pick CUDA themselves), but the
+validated default (`--compute-profile standard`) drives the models one image at a time from
+Python. A cloud GPU machine has few, slow CPU cores, and that launch overhead (not the GPU) then
+sets the speed: on 2026-10-13 a T4 sat at 0% use and found players at 0.55 frames/s against a
+MacBook's 8.7. On a GPU, pass `--compute-profile gpu`:
+
+- player detector: 8 frames per call (tracking still runs frame by frame);
+- ball tracker: broad-search tiles 32 per call, the local search one ROI per call;
+- both detectors as half-precision TorchScript traces of that fixed batch size (short batches
+  padded), image conversion on the GPU (full precision was 30% slower, no more accurate, and did not
+  fit a T4's 16 GB);
+- the ReID appearance model (OSNet) on the GPU.
+
+It changes how the models run, never what the pipeline decides (same frames, tiles, thresholds and
+tracking steps; `tests/test_compute_profile.py`). CUDA and Apple GPUs round differently, so a `gpu`
+run is close to, not identical with, a Mac run. Without CUDA the profile refuses to start. The launcher takes `compute_profile: gpu`; a worker job takes
+`"settings": {"compute_profile": "gpu"}`. The default stays `standard` everywhere, so the Mac path
+is unchanged.
+
+GPU image: `docker build -f Dockerfile.gpu -t skillytics-gpu .` (PyTorch 2.8 + CUDA 12.8, defaults
+to the gpu profile; cv2 pinned to 4.10 like the Mac). Weights are not baked in: mount them,
+e.g. `-v ~/skillytics/models:/models`.
+
 ### S3 + SQS Worker
 
 Run the EC2 worker:
