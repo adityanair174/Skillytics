@@ -921,6 +921,28 @@ GPU image: `docker build -f Dockerfile.gpu -t skillytics-gpu .` (PyTorch 2.8 + C
 to the gpu profile; cv2 pinned to 4.10 like the Mac). Weights are not baked in: mount them,
 e.g. `-v ~/skillytics/models:/models`.
 
+### Splitting a match across GPUs
+
+One GPU is held back by per-frame tracking logic, not by its own speed, so a long match finishes
+sooner on several GPUs, each tracking a stretch of it (`match_chunks.py`):
+
+```bash
+# one per chunk, each on its own GPU machine (same run_game inputs everywhere)
+python -m product_pipeline.match_chunks chunk --chunk-index 0 --chunks 4 <run_game inputs> --output-dir chunks/chunk_0
+# when all chunks are done, anywhere (CPU only)
+python -m product_pipeline.match_chunks merge --chunks-dir chunks --output-dir bundle
+# the whole-match stages (identity, statistics, renders) on the stitched bundle, without --ball-weights
+python -m product_pipeline.run_game <run_game inputs> --reuse-detections-from bundle --output-dir game
+```
+
+A chunk tracks players and the ball on both cameras over its stretch plus a warm-up before it
+(players 120 frames, longer than a lost track is kept; ball 960 frames, longer than the 30-s
+static-spot rule), keeping each frame's index in the whole video. Chunk boundaries fall on whole
+player batches, so the detections two chunks share in a warm-up are identical: `merge` links
+player tracks across each boundary through them and numbers ids as one whole run does, joins the
+ball frames, and drops positions on spots any chunk learned to be static across the whole match.
+`match_chunks.json` in the bundle reports how many tracks each boundary linked.
+
 ### S3 + SQS Worker
 
 Run the EC2 worker:

@@ -39,6 +39,9 @@ modal volume put skillytics-bench output/pose_check_practice_1710_end_v2 /payloa
   the other). Per-stage times and peak GPU memory come from the run manifest; every output JSON is
   fingerprinted and the script lists the files where variants differ. Outputs land in
   `/slice_results/` on the volume.
+- `chunked_match.py`: the 4.9-min Pro Kick practice whole on one T4 and split into `--chunks N`
+  on N T4s (4 CPUs capped each), then stitched and finished; outputs under `/chunked/<N>chunks/`
+  (`../../MATCH_CHUNKS_2026_10_13.md`).
 - `ball_parity.py`: the paired ball benchmark, one clip per L4, scored against the validated Mac
   run of the same production config. Default is the gpu profile; `--profile standard` runs the
   unchanged default path on the GPU, which separates NVIDIA-vs-Apple numerics from the gpu

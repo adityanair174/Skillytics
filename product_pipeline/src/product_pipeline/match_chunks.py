@@ -1,0 +1,388 @@
+"""Split a match into time chunks that run on separate GPUs, then stitch them back together.
+
+One GPU is held back by per-frame tracking logic, not by its own speed (a 60-min match takes about
+9 h on a T4; GPU_COMPUTE_PROFILE_2026_10_13.md), so a match finishes sooner on more GPUs, each
+tracking a stretch of it:
+
+  python -m product_pipeline.match_chunks chunk --chunk-index K --chunks N <run_game inputs> --output-dir chunks/chunk_K
+  python -m product_pipeline.match_chunks merge --chunks-dir chunks --output-dir bundle
+  python -m product_pipeline.run_game <run_game inputs> --reuse-detections-from bundle --output-dir game
+
+A chunk runs player detection + tracking and ball tracking for both cameras over its stretch of
+frames plus a warm-up before it, so that each tracker reaches the chunk's first frame in the state
+a whole-video run would be in; frames keep their index in the whole video. `merge` stitches the
+chunks into a bundle that `run_game --reuse-detections-from` takes for the whole-match stages
+(identity, statistics, renders):
+
+- player tracks are linked across each boundary by the detections both chunks reported in the
+  warm-up frames. Chunk boundaries fall on whole player batches, so those detections are identical,
+  and ids are numbered as one run numbers them (left camera first, in order of first appearance);
+- ball frames are joined, and positions on spots any chunk learned to be static are dropped across
+  the whole match, as one run drops them after the fact.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+import time
+from collections import Counter
+from dataclasses import asdict, dataclass, replace
+from functools import partial
+from pathlib import Path
+from typing import Any, Dict, List, Sequence, Tuple
+
+import cv2
+import numpy as np
+
+from .ball_track_manager_v2 import frames_on_static_spots
+from .ball_tracking import (
+    default_product_ball_track_config_path,
+    load_ball_track_config,
+    make_ball_detector,
+    run_ball_tracking_single_camera,
+)
+from .calibrate_field import load_field_spec, solve_field_calibration
+from .compute_profile import resolve_compute_profile
+from .parallel_cameras import run_cameras
+
+# Chunk boundaries fall on whole player batches (8 frames) and ball surveys (every 30 frames).
+CHUNK_ALIGN_FRAMES = 120
+# Longer than the player tracker keeps a lost track (90 frames), so every track a whole run could
+# still continue at a boundary is already known to the next chunk.
+PLAYER_WARMUP_FRAMES = 120
+# Longer than the ball tracker's 30-s static-spot rule (900 frames) plus two surveys, so a spot a
+# whole run already knows at a boundary is learned again before the next chunk's own frames.
+BALL_WARMUP_FRAMES = 960
+# Warm-up frames in which two chunks' tracks must share a detection to be stitched into one.
+MIN_LINK_FRAMES = 3
+# Each chunk's ball tracker numbers its tracks from 1; the merge moves chunk k's to k * this, so
+# track numbers stay unique over the match.
+BALL_TRACK_ID_STRIDE = 10_000_000
+CAMERAS = ("left", "right")
+
+
+@dataclass(frozen=True)
+class Chunk:
+    """Frames `start` to `end` (exclusive) of a match: the stretch one chunk reports."""
+
+    index: int
+    start: int
+    end: int
+
+    @property
+    def player_from(self) -> int:
+        return max(0, self.start - PLAYER_WARMUP_FRAMES)
+
+    @property
+    def ball_from(self) -> int:
+        return max(0, self.start - BALL_WARMUP_FRAMES)
+
+
+def plan_chunks(frame_count: int, chunks: int) -> List[Chunk]:
+    """Split frames 0..frame_count into at most `chunks` near-equal stretches on aligned boundaries."""
+    if frame_count <= 0 or chunks <= 0:
+        raise ValueError(f"Cannot split {frame_count} frames into {chunks} chunks")
+    step = max(1, math.ceil(frame_count / chunks / CHUNK_ALIGN_FRAMES)) * CHUNK_ALIGN_FRAMES
+    return [
+        Chunk(index, start, min(start + step, frame_count)) for index, start in enumerate(range(0, frame_count, step))
+    ]
+
+
+def _frame_count(video: Path) -> int:
+    cap = cv2.VideoCapture(str(video))
+    try:
+        if not cap.isOpened():
+            raise RuntimeError(f"Failed to open video: {video}")
+        return int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    finally:
+        cap.release()
+
+
+def _write_json(path: Path, payload: Any) -> None:
+    with path.open("w", encoding="utf-8") as f:
+        json.dump(payload, f)
+
+
+def run_chunk(args: argparse.Namespace, chunk_index: int, chunks: int) -> Dict[str, Any]:
+    """Track one chunk of the match (both cameras) and write it to `args.output_dir`."""
+    from . import run_game
+
+    settings = run_game._resolve_settings(args, run_game._load_yaml(args.config))
+    run_game._validate_inputs(args, identity_config=settings["identity"])
+    compute_profile = resolve_compute_profile(settings["compute_profile"])
+    if getattr(args, "sequential_cameras", False):
+        compute_profile = replace(compute_profile, parallel_cameras=False)
+
+    frame_count = max(_frame_count(args.left_video), _frame_count(args.right_video))
+    plan = plan_chunks(frame_count, chunks)
+    if not 0 <= chunk_index < len(plan):
+        raise ValueError(f"Chunk {chunk_index} does not exist: {frame_count} frames make {len(plan)} chunks")
+    chunk = plan[chunk_index]
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    videos = [(args.left_video, "left"), (args.right_video, "right")]
+    timings: Dict[str, float] = {}
+
+    t0 = time.time()
+    detector = run_game.player_detector_for(settings, compute_profile)
+    detections = detector.process_videos(
+        videos, parallel=compute_profile.parallel_cameras, start_frame=chunk.player_from, end_frame=chunk.end
+    )
+    timings["detect_track"] = time.time() - t0
+    for (_video, camera), payload in zip(videos, detections):
+        _write_json(args.output_dir / f"detections_{camera}.json", payload)
+
+    ball: Dict[str, Any] | None = None
+    if getattr(args, "ball_weights", None):
+        t0 = time.time()
+        field_spec = load_field_spec(args.field_spec)
+        calibration = solve_field_calibration(args.calibration_points, args.field_spec)
+        _projection_config, transforms = run_game.image_point_transforms_for(args)
+        config = load_ball_track_config(getattr(args, "ball_config", None) or default_product_ball_track_config_path())
+        model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
+        shared = (
+            make_ball_detector(model_name, args.ball_weights, compute_profile)
+            if compute_profile.parallel_cameras
+            else None
+        )
+        tracks = run_cameras(
+            [
+                partial(
+                    run_ball_tracking_single_camera,
+                    video_path=video,
+                    camera_id=camera,
+                    weights_path=args.ball_weights,
+                    model_name=model_name,
+                    homography_img_to_field=np.asarray(
+                        calibration[f"{camera}_camera"]["homography_img_to_field"], dtype=np.float64
+                    ),
+                    field_spec=field_spec,
+                    config=config,
+                    image_point_transform=transforms.get(f"{camera}_camera"),
+                    compute_profile=compute_profile,
+                    detector=shared,
+                    start_frame=chunk.ball_from,
+                    end_frame=chunk.end,
+                )
+                for video, camera in videos
+            ],
+            compute_profile.parallel_cameras,
+        )
+        timings["ball_tracking"] = time.time() - t0
+        for (_video, camera), payload in zip(videos, tracks):
+            _write_json(args.output_dir / f"ball_{camera}.json", payload)
+        ball = {
+            "retroactive_drop": bool(config.static_spot_memory_enabled and config.static_spot_retroactive_drop),
+            "static_spot_radius_px": float(config.static_spot_radius_px),
+        }
+
+    meta = {
+        "chunk": asdict(chunk),
+        "chunks": len(plan),
+        "requested_chunks": int(chunks),
+        "frame_count": frame_count,
+        "player_from": chunk.player_from,
+        "ball_from": chunk.ball_from if ball is not None else None,
+        "ball": ball,
+        "compute_profile": compute_profile.to_dict(),
+        "timings_s": timings,
+        "inputs": {"left_video": str(args.left_video), "right_video": str(args.right_video)},
+    }
+    _write_json(args.output_dir / "chunk.json", meta)
+    return meta
+
+
+def _box_key(row: Dict[str, Any]) -> Tuple[Any, ...]:
+    return (row.get("class_name"), tuple(float(v) for v in row["bbox_xyxy"]))
+
+
+def stitch_player_tracks(
+    payloads: Sequence[Dict[str, Any]], chunks: Sequence[Chunk]
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """One camera's chunk payloads -> one payload over the whole video, tracks linked across chunks.
+
+    A track of chunk k continues the previous chunk's track whose detections it shares (same frame,
+    same box) in at least MIN_LINK_FRAMES of chunk k's warm-up frames, pairs taken by most shared
+    frames, one to one. Other tracks get new ids, numbered in order of first appearance as one
+    whole-video run numbers them. Detections the tracker has not given an id (-1) keep it.
+    """
+    frames_out: List[Dict[str, Any]] = []
+    boundaries: List[Dict[str, Any]] = []
+    previous: Dict[int, List[Dict[str, Any]]] = {}
+    next_id = 0
+    for payload, chunk in zip(payloads, chunks):
+        by_frame = {int(frame["frame_index"]): frame for frame in payload["frames"]}
+        votes: Counter = Counter()
+        for frame_index in range(chunk.player_from, chunk.start):
+            earlier = {
+                _box_key(row): row["local_track_id"]
+                for row in previous.get(frame_index, [])
+                if row["local_track_id"] != -1
+            }
+            for row in by_frame.get(frame_index, {"tracks": []})["tracks"]:
+                if row["local_track_id"] != -1 and _box_key(row) in earlier:
+                    votes[(row["local_track_id"], earlier[_box_key(row)])] += 1
+        stitched: Dict[int, int] = {}
+        continued = set()
+        for (raw, earlier_id), shared in sorted(votes.items(), key=lambda item: (-item[1], item[0])):
+            if shared >= MIN_LINK_FRAMES and raw not in stitched and earlier_id not in continued:
+                stitched[raw] = earlier_id
+                continued.add(earlier_id)
+        linked = len(stitched)
+
+        kept: List[Dict[str, Any]] = []
+        for frame_index in range(chunk.start, chunk.end):
+            frame = by_frame.get(frame_index)
+            if frame is None:
+                continue
+            rows = []
+            for row in frame["tracks"]:
+                row = dict(row)
+                raw = row["local_track_id"]
+                if raw != -1:
+                    if raw not in stitched:
+                        stitched[raw] = next_id
+                        next_id += 1
+                    row["local_track_id"] = stitched[raw]
+                rows.append(row)
+            kept.append({**frame, "tracks": rows})
+        frames_out.extend(kept)
+        previous = {int(frame["frame_index"]): frame["tracks"] for frame in kept}
+        if chunk.index > 0:
+            boundaries.append({"frame": chunk.start, "linked_tracks": linked, "new_tracks": len(stitched) - linked})
+
+    stitched_payload = {**payloads[0], "frames": frames_out}
+    return stitched_payload, boundaries
+
+
+def _renumber_after(payload: Dict[str, Any], first_id: int) -> int:
+    """Shift a camera's stitched ids (0..n-1) to start at `first_id`; returns the next free id."""
+    ids = {row["local_track_id"] for frame in payload["frames"] for row in frame["tracks"]} - {-1}
+    for frame in payload["frames"]:
+        for row in frame["tracks"]:
+            if row["local_track_id"] != -1:
+                row["local_track_id"] += first_id
+    return first_id + (max(ids) + 1 if ids else 0)
+
+
+def join_ball_tracks(
+    payloads: Sequence[Dict[str, Any]], chunks: Sequence[Chunk], ball: Dict[str, Any] | None
+) -> Tuple[Dict[str, Any], int]:
+    """One camera's chunk ball tracks -> one track over the whole video; returns it and the frames
+    dropped for sitting on a spot some chunk learned to be static."""
+    frames: List[Dict[str, Any]] = []
+    for payload, chunk in zip(payloads, chunks):
+        for frame in payload["frames"]:
+            if chunk.start <= int(frame["frame_index"]) < chunk.end:
+                if chunk.index and int(frame.get("track_id", -1)) >= 0:
+                    frame = {**frame, "track_id": int(frame["track_id"]) + chunk.index * BALL_TRACK_ID_STRIDE}
+                frames.append(frame)
+    spots = [
+        {**spot, "chunk": chunk.index}
+        for payload, chunk in zip(payloads, chunks)
+        for spot in payload.get("static_spots", [])
+    ]
+    dropped: List[int] = []
+    if ball and ball.get("retroactive_drop") and spots:
+        first = int(frames[0]["frame_index"]) if frames else 0
+        centres = {int(f["frame_index"]): tuple(f["center_px"]) for f in frames if f.get("ball_detected")}
+        lifetimes = [
+            {"x": s["x_px"], "y": s["y_px"], "first": s["first_frame"], "last": s["last_frame"]} for s in spots
+        ]
+        dropped = frames_on_static_spots(centres, lifetimes, float(ball["static_spot_radius_px"]))
+        for index in dropped:
+            frame = frames[index - first]
+            frames[index - first] = {
+                "frame_index": index,
+                "camera_id": frame["camera_id"],
+                "ball_detected": False,
+                "dropped_on_static_spot_px": frame["center_px"],
+            }
+    stats: Dict[str, float] = {}
+    for payload in payloads:
+        for key, value in (payload.get("stats") or {}).items():
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                stats[key] = stats.get(key, 0) + value
+    joined = {
+        "camera_id": payloads[0]["camera_id"],
+        "fps": payloads[0]["fps"],
+        "total_frames": len(frames),
+        "frames": frames,
+        "stats": {**stats, "counted_over": "every chunk's frames, warm-ups included"},
+        "field_of_play": payloads[0].get("field_of_play"),
+        "static_spots": spots,
+    }
+    return joined, len(dropped)
+
+
+def merge_chunks(chunks_dir: Path, output_dir: Path) -> Dict[str, Any]:
+    """Stitch `chunks_dir/chunk_*` into a bundle for `run_game --reuse-detections-from`."""
+    chunk_dirs = sorted(chunks_dir.glob("chunk_*"), key=lambda path: int(path.name.split("_")[-1]))
+    metas = [json.loads((path / "chunk.json").read_text(encoding="utf-8")) for path in chunk_dirs]
+    if not metas:
+        raise FileNotFoundError(f"No chunk_* results in {chunks_dir}")
+    plan = plan_chunks(int(metas[0]["frame_count"]), int(metas[0]["requested_chunks"]))
+    chunks = [Chunk(**meta["chunk"]) for meta in metas]
+    if chunks != plan:
+        raise ValueError(f"{chunks_dir} holds chunks {[c.index for c in chunks]}, but the plan has {len(plan)}")
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    report: Dict[str, Any] = {
+        "frame_count": metas[0]["frame_count"],
+        "chunks": [asdict(chunk) for chunk in chunks],
+        "warmup_frames": {"player": PLAYER_WARMUP_FRAMES, "ball": BALL_WARMUP_FRAMES},
+        "chunk_timings_s": [meta["timings_s"] for meta in metas],
+        "players": {},
+        "ball": {},
+    }
+    next_id = 0
+    for camera in CAMERAS:
+        payloads = [json.loads((path / f"detections_{camera}.json").read_text(encoding="utf-8")) for path in chunk_dirs]
+        stitched, boundaries = stitch_player_tracks(payloads, chunks)
+        next_id = _renumber_after(stitched, next_id)
+        _write_json(output_dir / f"detections_{camera}_tracks.json", stitched)
+        report["players"][camera] = {"boundaries": boundaries}
+
+    ball = metas[0].get("ball")
+    if ball is not None:
+        for camera in CAMERAS:
+            payloads = [json.loads((path / f"ball_{camera}.json").read_text(encoding="utf-8")) for path in chunk_dirs]
+            joined, dropped = join_ball_tracks(payloads, chunks, ball)
+            _write_json(output_dir / f"ball_tracks_{camera}_raw.json", joined)
+            report["ball"][camera] = {
+                "detected_frames": sum(1 for f in joined["frames"] if f.get("ball_detected")),
+                "dropped_on_static_spots_across_chunks": dropped,
+            }
+    _write_json(output_dir / "match_chunks.json", report)
+    return report
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    from . import run_game
+
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or argv[0] not in ("chunk", "merge"):
+        print(__doc__)
+        return 2
+    command, rest = argv[0], argv[1:]
+    if command == "chunk":
+        own = argparse.ArgumentParser(prog="match_chunks chunk", description="Track one chunk of a match.")
+        own.add_argument("--chunk-index", type=int, required=True)
+        own.add_argument("--chunks", type=int, required=True, help="How many chunks the match is split into.")
+        chunk_args, game_argv = own.parse_known_args(rest)
+        meta = run_chunk(run_game.build_parser().parse_args(game_argv), chunk_args.chunk_index, chunk_args.chunks)
+        print(json.dumps({key: meta[key] for key in ("chunk", "chunks", "timings_s")}))
+        return 0
+    merge = argparse.ArgumentParser(prog="match_chunks merge", description="Stitch chunk results into a bundle.")
+    merge.add_argument("--chunks-dir", type=Path, required=True)
+    merge.add_argument("--output-dir", type=Path, required=True)
+    merge_args = merge.parse_args(rest)
+    report = merge_chunks(merge_args.chunks_dir, merge_args.output_dir)
+    print(json.dumps({key: report[key] for key in ("players", "ball")}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

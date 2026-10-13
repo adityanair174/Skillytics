@@ -23,6 +23,7 @@ from .metric_projection import (
     project_point_to_field,
     transform_point,
 )
+from .video_frames import frame_reader
 
 PROMOTED_BALL_TRACK_CONFIG_NAME = (
     "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json"
@@ -69,6 +70,8 @@ def run_ball_tracking_single_camera(
     image_point_transform: ImagePointTransform | None = None,
     compute_profile: ComputeProfile | None = None,
     detector: RFDETRRoiBallDetector | None = None,
+    start_frame: int = 0,
+    end_frame: int | None = None,
 ) -> Dict[str, Any]:
     """Run ball tracker on a single camera and return per-frame ball positions in metric coords.
 
@@ -79,6 +82,10 @@ def run_ball_tracking_single_camera(
 
     ``detector`` is a detector shared with the other camera when both are tracked at the same time
     (it serves one call at a time); by default the camera loads its own.
+
+    ``start_frame``/``end_frame`` limit the run to those frames (a match chunk). Frames keep their
+    index in the whole video, so the tracker's frame-count rhythms (surveys, sweeps) stay in step
+    with a whole-video run; the tracker starts fresh at ``start_frame``.
     """
     if config is None:
         config = load_ball_track_config()
@@ -115,10 +122,11 @@ def run_ball_tracking_single_camera(
     )
 
     frames: List[Dict[str, Any]] = []
-    frame_index = 0
+    frame_index = int(start_frame)
+    read = frame_reader(cap, video_path, start_frame, end_frame)
 
     while True:
-        ok, frame_bgr = cap.read()
+        ok, frame_bgr = read()
         if not ok:
             break
 
@@ -141,17 +149,17 @@ def run_ball_tracking_single_camera(
         centres = {int(e["frame_index"]): tuple(e["center_px"]) for e in frames if e.get("ball_detected")}
         dropped = frames_on_static_spots(centres, manager.static_spot_history, float(config.static_spot_radius_px))
         for index in dropped:
-            frames[index] = {
+            frames[index - int(start_frame)] = {
                 "frame_index": index,
                 "camera_id": camera_id,
                 "ball_detected": False,
-                "dropped_on_static_spot_px": frames[index]["center_px"],
+                "dropped_on_static_spot_px": frames[index - int(start_frame)]["center_px"],
             }
         stats["static_spot_retro_dropped_frames"] = len(dropped)
     return {
         "camera_id": camera_id,
         "fps": fps,
-        "total_frames": frame_index,
+        "total_frames": frame_index - int(start_frame),
         "frames": frames,
         "stats": stats,
         "field_of_play": (

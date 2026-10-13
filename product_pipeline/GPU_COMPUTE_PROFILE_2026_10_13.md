@@ -145,7 +145,8 @@ Done: the two cameras at the same time (above, 9-16%). Not done yet; each needs 
 the answers do not change:
 
 1. split a match into chunks across several GPUs: the only step that scales with the number of
-   GPUs, since one GPU is held back by per-frame tracking logic, not by its own speed;
+   GPUs, since one GPU is held back by per-frame tracking logic, not by its own speed (started
+   the same day: `MATCH_CHUNKS_2026_10_13.md`);
 2. skip the debug renders in production runs (renders are 18-21% of a GPU run);
 3. detect players at a lower frame rate, or compile the player detector with TensorRT (detection
    is limited by the GPU);

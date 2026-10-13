@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-13] match-chunks | Split a match into time chunks that track on separate GPUs, then stitch them
+
+- change_type: `pipeline`
+- summary: New `match_chunks.py`: `chunk --chunk-index K --chunks N <run_game inputs>` tracks players (detection + ByteTrack) and the ball on both cameras over one stretch of the match plus a warm-up (players 120 frames, longer than a lost track is kept; ball 960 frames, longer than the 30-s static-spot rule), keeping whole-video frame indices; `merge` stitches the chunks into a bundle for `run_game --reuse-detections-from` (identity, statistics, renders over the whole match). Boundaries fall every 120 frames, so the player detector batches the same frames as a whole run and the detections two chunks share in a warm-up are identical: player tracks are linked through them (at least 3 shared frames, one to one) and numbered as a whole run numbers them; ball frames are joined, static-spot positions are dropped across chunks, and each chunk's ball track numbers move to their own range. `VideoDetectorTracker.process_video` and `run_ball_tracking_single_camera` take a frame range (`video_frames.frame_reader`, frame-exact seeks checked on both Pro Kick practice videos); `run_game` reuses bundles with only raw ball tracks and refuses `--ball-weights` with a stitched bundle (it would track the whole match again). 4.9-min Pro Kick practice, T4s with 4 CPUs capped: whole on one 47.5 min, 4 chunks + finish 29.8 min (GPU time 57 min); 9 confirmed players of 23 in both, 7 of 9 distances identical and two within 3%, ball shown in 6,467 against 6,497 of 8,806 frames. Chunk 0, tracked exactly like the whole run, shows the difference two GPU machines make on their own (per-camera ball sighting disagreements 0.9% / 9.4%); the stitched chunks differ no more (0.8% / 4.0%). Projected 60-min match on 12 T4s: ~3.6 h instead of ~9.7 h, the finish (identity 81 min + renders 94 min) now the bottleneck. The standard and gpu paths are unchanged when no frame range is given.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/MATCH_CHUNKS_2026_10_13.md), [match chunks](../../product_pipeline/src/product_pipeline/match_chunks.py), [frame reader](../../product_pipeline/src/product_pipeline/video_frames.py), [chunk tests](../../product_pipeline/tests/test_match_chunks.py), [Modal chunked run](../../product_pipeline/scripts/modal_gpu/chunked_match.py)
+
 ## [2026-10-13] gpu-parallel-cameras | The gpu profile tracks both cameras at once
 
 - change_type: `pipeline`

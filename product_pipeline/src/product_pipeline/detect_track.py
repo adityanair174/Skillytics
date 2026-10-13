@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from .parallel_cameras import run_cameras
+from .video_frames import frame_reader
 
 
 def renumber_tracks_in_camera_order(payloads: Sequence[Dict[str, Any]]) -> None:
@@ -322,7 +323,13 @@ class VideoDetectorTracker:
             rows.append(row)
         return rows
 
-    def process_video(self, video_path: Path, camera_id: str) -> Dict[str, Any]:
+    def process_video(
+        self, video_path: Path, camera_id: str, start_frame: int = 0, end_frame: int | None = None
+    ) -> Dict[str, Any]:
+        """Detect and track every frame, or frames `start_frame` to `end_frame` (a match chunk).
+
+        Frames keep their index in the whole video; the tracker starts fresh at `start_frame`.
+        """
         cap = cv2.VideoCapture(str(video_path))
         if not cap.isOpened():
             raise RuntimeError(f"Failed to open video: {video_path}")
@@ -331,11 +338,12 @@ class VideoDetectorTracker:
         width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        read = frame_reader(cap, video_path, start_frame, end_frame)
 
         tracker = self._new_tracker() if self.detection_mode == "model" else None
 
         frames: List[Dict[str, Any]] = []
-        frame_index = 0
+        frame_index = int(start_frame)
 
         if self.detection_mode == "model" and self.batch_frames > 1:
             # Detect a batch of frames in one model call, then track them in order: the tracker
@@ -344,7 +352,7 @@ class VideoDetectorTracker:
             while not done:
                 batch: List[np.ndarray] = []
                 while len(batch) < self.batch_frames:
-                    ok, frame = cap.read()
+                    ok, frame = read()
                     if not ok:
                         done = True
                         break
@@ -362,7 +370,7 @@ class VideoDetectorTracker:
                     frame_index += 1
 
         while self.detection_mode != "model" or self.batch_frames == 1:
-            ok, frame = cap.read()
+            ok, frame = read()
             if not ok:
                 break
 
@@ -397,13 +405,22 @@ class VideoDetectorTracker:
             "frames": frames,
         }
 
-    def process_videos(self, videos: Sequence[Tuple[Path, str]], parallel: bool = False) -> List[Dict[str, Any]]:
-        """`process_video` for each (video, camera id), in order.
+    def process_videos(
+        self,
+        videos: Sequence[Tuple[Path, str]],
+        parallel: bool = False,
+        start_frame: int = 0,
+        end_frame: int | None = None,
+    ) -> List[Dict[str, Any]]:
+        """`process_video` for each (video, camera id), in order, over the same frame range.
 
         With `parallel` the cameras run at the same time and share the model (GPU compute profile);
         the payloads are then exactly those of one camera after the other.
         """
-        payloads = run_cameras([partial(self.process_video, path, camera_id) for path, camera_id in videos], parallel)
+        payloads = run_cameras(
+            [partial(self.process_video, path, camera_id, start_frame, end_frame) for path, camera_id in videos],
+            parallel,
+        )
         if parallel and self.detection_mode == "model":
             renumber_tracks_in_camera_order(payloads)
         return payloads
