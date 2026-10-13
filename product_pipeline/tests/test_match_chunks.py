@@ -8,13 +8,13 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import product_pipeline.match_chunks as match_chunks_module
+import product_pipeline.gpu.match_chunks as match_chunks_module
 import product_pipeline.run_game as run_game_module
 import pytest
 import supervision as sv
 from product_pipeline.ball_track_manager_v2 import BallTrackConfig
 from product_pipeline.detect_track import VideoDetectorTracker
-from product_pipeline.match_chunks import (
+from product_pipeline.gpu.match_chunks import (
     BALL_WARMUP_FRAMES,
     CHUNK_ALIGN_FRAMES,
     PLAYER_WARMUP_FRAMES,

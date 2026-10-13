@@ -530,7 +530,7 @@ def test_reid_association_splits_both_cameras_at_once_with_the_same_results(tmp_
 
 
 def _store_for(payload: dict, video: Path, frames: range):
-    from product_pipeline.identity_features import compute_feature_store, person_boxes_by_frame
+    from product_pipeline.gpu.identity_features import compute_feature_store, person_boxes_by_frame
     from product_pipeline.split_player_impure_tracklets import _torso_featurizer
 
     boxes = person_boxes_by_frame(payload, frames.start, frames.stop)
@@ -538,7 +538,7 @@ def _store_for(payload: dict, video: Path, frames: range):
 
 
 def test_feature_store_gives_the_features_the_video_pass_samples(tmp_path: Path) -> None:
-    from product_pipeline.identity_features import FeatureStore
+    from product_pipeline.gpu.identity_features import FeatureStore
     from product_pipeline.split_player_impure_tracklets import _collect_features, _torso_featurizer, _track_boxes
 
     payload, video = _build_left(tmp_path)

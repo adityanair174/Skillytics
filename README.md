@@ -46,11 +46,15 @@ git checkout feature/pilot-release-candidate && git pull
 
 ## Mac or GPU machine
 
-The MacBook and an NVIDIA GPU machine run the same code; one setting picks how the models run. On
-the Mac use the default. In production (NVIDIA GPU) use `--compute-profile gpu`, which the GPU
-Docker image sets for you. What to run where, what is validated and what is still open:
-[docs/MAC_AND_GPU.md](docs/MAC_AND_GPU.md). The GPU work is on `feature/prokick-marking3-calibration`
-(PR #13) until it merges.
+Two folders say what to run where: [deploy/mac/](deploy/mac/README.md) for your MacBook (the
+validated reference path) and [deploy/gpu/](deploy/gpu/README.md) for the NVIDIA GPU machines in
+production. Both run the same pipeline, `product_pipeline/`; one setting, the compute profile,
+picks how its models run, and code only GPU production uses is in
+`product_pipeline/src/product_pipeline/gpu/`. Status and what is still open:
+[deploy/README.md](deploy/README.md).
+
+The GPU work is on branch `feature/gpu-pipeline`, stacked on PR #13
+(`feature/prokick-marking3-calibration`), until those merge.
 
 ## Setup
 
@@ -132,8 +136,12 @@ whitespace validation. It does not run model inference or overwrite outputs.
 
 - `product_pipeline/` — the canonical workspace. `run_game` is the system of
   record; `./scripts/run_skillytics.sh` is the human-facing launcher.
-- `product_pipeline/Dockerfile` — worker image. Note it does **not** copy
+- `product_pipeline/Dockerfile` — CPU worker image. Note it does **not** copy
   `models/`, so the built container cannot ball-track or run ReID as-is.
+- `deploy/` — what to run where: `deploy/mac/` (the MacBook) and `deploy/gpu/`
+  (NVIDIA GPU machines in production: the GPU image, splitting a match across
+  GPUs, and the cloud test scripts). Code only GPU production uses is in
+  `product_pipeline/src/product_pipeline/gpu/`.
 - `website/` — marketing site. Every homepage direction lives in its own folder
   under [website/versions/](website/versions/README.md).
 

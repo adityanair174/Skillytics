@@ -5,7 +5,7 @@ candidate = the same config on an L4, gpu profile (default) or standard profile 
 which separates NVIDIA-vs-Apple numerics from the gpu profile's batching). Both use the clip's
 field-of-play mask (the night clips have none and run with the filter off).
 
-  modal run product_pipeline/scripts/modal_gpu/ball_parity.py [--profile standard]
+  modal run deploy/gpu/cloud_tests/ball_parity.py [--profile standard]
 """
 
 import json

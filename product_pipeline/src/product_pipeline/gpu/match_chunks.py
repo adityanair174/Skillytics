@@ -4,8 +4,8 @@ One GPU is held back by per-frame tracking logic, not by its own speed (a 60-min
 9 h on a T4; GPU_COMPUTE_PROFILE_2026_10_13.md), so a match finishes sooner on more GPUs, each
 tracking a stretch of it:
 
-  python -m product_pipeline.match_chunks chunk --chunk-index K --chunks N <run_game inputs> --output-dir chunks/chunk_K
-  python -m product_pipeline.match_chunks merge --chunks-dir chunks --output-dir bundle
+  python -m product_pipeline.gpu.match_chunks chunk --chunk-index K --chunks N <run_game inputs> --output-dir chunks/chunk_K
+  python -m product_pipeline.gpu.match_chunks merge --chunks-dir chunks --output-dir bundle
   python -m product_pipeline.run_game <run_game inputs> --reuse-detections-from bundle --output-dir game
 
 A chunk runs player detection + tracking and ball tracking for both cameras over its stretch of
@@ -38,18 +38,18 @@ from typing import Any, Dict, List, Sequence, Tuple
 import cv2
 import numpy as np
 
-from .ball_track_manager_v2 import frames_on_static_spots
-from .ball_tracking import (
+from ..ball_track_manager_v2 import frames_on_static_spots
+from ..ball_tracking import (
     default_product_ball_track_config_path,
     load_ball_track_config,
     make_ball_detector,
     run_ball_tracking_single_camera,
 )
-from .calibrate_field import load_field_spec, solve_field_calibration
-from .compute_profile import resolve_compute_profile
+from ..calibrate_field import load_field_spec, solve_field_calibration
+from ..compute_profile import resolve_compute_profile
+from ..parallel_cameras import run_cameras
+from ..split_player_impure_tracklets import _make_featurizer
 from .identity_features import FeatureStore, compute_feature_store, person_boxes_by_frame
-from .parallel_cameras import run_cameras
-from .split_player_impure_tracklets import _make_featurizer
 
 # Chunk boundaries fall on whole player batches (8 frames) and ball surveys (every 30 frames).
 CHUNK_ALIGN_FRAMES = 120
@@ -111,7 +111,7 @@ def _write_json(path: Path, payload: Any) -> None:
 
 def run_chunk(args: argparse.Namespace, chunk_index: int, chunks: int) -> Dict[str, Any]:
     """Track one chunk of the match (both cameras) and write it to `args.output_dir`."""
-    from . import run_game
+    from .. import run_game
 
     settings = run_game._resolve_settings(args, run_game._load_yaml(args.config))
     run_game._validate_inputs(args, identity_config=settings["identity"])
@@ -403,7 +403,7 @@ def merge_chunks(chunks_dir: Path, output_dir: Path) -> Dict[str, Any]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    from . import run_game
+    from .. import run_game
 
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] not in ("chunk", "merge"):

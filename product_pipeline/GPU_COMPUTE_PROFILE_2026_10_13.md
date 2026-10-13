@@ -31,9 +31,9 @@ a T4 ran out of its 16 GB, and the ball benchmark was no better (395 / 63 / 104 
 
 - `python -m product_pipeline.run_game ... --compute-profile gpu`
 - launcher: `compute_profile: gpu` in the launch YAML; worker job: `"settings": {"compute_profile": "gpu"}`
-- image: `docker build -f Dockerfile.gpu -t skillytics-gpu .` (PyTorch 2.8 + CUDA 12.8, defaults
+- image: `docker build -f deploy/gpu/Dockerfile -t skillytics-gpu product_pipeline` (PyTorch 2.8 + CUDA 12.8, defaults
   to the gpu profile, cv2 pinned to the Mac's 4.10; mount the weights at `/models`)
-- the cloud runs below: `scripts/modal_gpu/` (Modal, a separate tool, not a pipeline dependency)
+- the cloud runs below: `deploy/gpu/cloud_tests/` (Modal, a separate tool, not a pipeline dependency)
 
 ## Speed: 30-s Pro Kick practice slice, both cameras
 
@@ -155,12 +155,12 @@ the answers do not change:
 
 ## Reproduce
 
-`scripts/modal_gpu/README.md` lists the volume inputs. Then:
+`deploy/gpu/cloud_tests/README.md` lists the volume inputs. Then:
 
 ```bash
-modal run --detach product_pipeline/scripts/modal_gpu/slice_runtime.py --variants "gpu,gpu --sequential-cameras" --cpus 4,8
-modal run --detach product_pipeline/scripts/modal_gpu/ball_parity.py
-modal run --detach product_pipeline/scripts/modal_gpu/ball_parity.py --profile standard
+modal run --detach deploy/gpu/cloud_tests/slice_runtime.py --variants "gpu,gpu --sequential-cameras" --cpus 4,8
+modal run --detach deploy/gpu/cloud_tests/ball_parity.py
+modal run --detach deploy/gpu/cloud_tests/ball_parity.py --profile standard
 ```
 
 The morning speed table predates the camera change and the CPU caps: `--variants "gpu

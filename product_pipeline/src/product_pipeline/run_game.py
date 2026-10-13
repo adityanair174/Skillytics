@@ -50,7 +50,7 @@ from .field_map_export import (
 )
 from .game_analytics import compute_game_analytics
 from .goalkeeper_schedule import compute_goalkeeper_schedule, is_keeper_at
-from .identity_features import FeatureStore
+from .gpu.identity_features import FeatureStore
 from .io_models import now_utc_iso
 from .merge_player_tracklets_reid import resolve_osnet_checkpoint
 from .metric_projection import (

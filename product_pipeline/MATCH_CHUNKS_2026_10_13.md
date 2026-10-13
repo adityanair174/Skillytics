@@ -1,6 +1,6 @@
 # Splitting a match across GPUs (2026-10-13)
 
-`match_chunks.py` splits a match into time chunks that track on separate GPUs, stitches them
+`gpu/match_chunks.py` splits a match into time chunks that track on separate GPUs, stitches them
 back together, and hands the result to `run_game --reuse-detections-from` for the whole-match
 stages. Commands: README, "Splitting a match across GPUs".
 
@@ -34,7 +34,7 @@ On synthetic video a 3-chunk run stitches back to exactly the whole-video run, t
 ## Check: the 4.9-min Pro Kick practice, whole on one T4 against 4 chunks on 4 T4s
 
 Every machine a T4 with 4 CPUs capped (an AWS g4dn.xlarge), gpu profile, production ball config,
-ReID identity, practice session (`scripts/modal_gpu/chunked_match.py`).
+ReID identity, practice session (`deploy/gpu/cloud_tests/chunked_match.py`).
 
 | | Whole, one T4 | 4 chunks + finish |
 |---|---|---|
@@ -69,7 +69,7 @@ sets the pace.
 ## Identity in the chunks (added the same day)
 
 With ReID identity a chunk also stores an appearance feature for every tracked person box it
-reports (`identity_features.py`, keyed by frame and box: a chunk cannot know where in a stitched
+reports (`gpu/identity_features.py`, keyed by frame and box: a chunk cannot know where in a stitched
 track its boxes fall), and `merge` joins the stores into the bundle. The identity stage then takes
 exactly the boxes it would have sampled (every 3rd box of each track) from the store instead of
 reading the video, and does not even load the appearance model. On synthetic video the stored
@@ -144,7 +144,7 @@ it is not (see above: about 3 h on its own, all in pairwise comparisons). Next:
 ## Reproduce
 
 ```bash
-modal run --detach product_pipeline/scripts/modal_gpu/chunked_match.py --chunks 4
+modal run --detach deploy/gpu/cloud_tests/chunked_match.py --chunks 4
 ```
 
 Outputs on the `skillytics-bench` volume under `/chunked/4chunks/{whole,chunks,bundle,game}`; the

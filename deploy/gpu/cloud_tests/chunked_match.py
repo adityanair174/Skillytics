@@ -6,7 +6,7 @@ and runs the whole-match stages on the stitched bundle (`run_game --reuse-detect
 Outputs land in /chunked/<chunks>/{whole,chunks,bundle,game} on the `skillytics-bench` volume.
 Code: /code_gpu.tar.gz; inputs under /payload.
 
-  modal run --detach product_pipeline/scripts/modal_gpu/chunked_match.py --chunks 4 [--no-whole --tag NAME]
+  modal run --detach deploy/gpu/cloud_tests/chunked_match.py --chunks 4 [--no-whole --tag NAME]
 """
 
 import json
@@ -97,7 +97,7 @@ def chunk_run(index: int, chunks: int, tag: str) -> dict:
     _setup()
     out = f"output/chunks/chunk_{index}"
     result = _python(
-        ["product_pipeline.match_chunks", "chunk", "--chunk-index", str(index), "--chunks", str(chunks), *GAME,
+        ["product_pipeline.gpu.match_chunks", "chunk", "--chunk-index", str(index), "--chunks", str(chunks), *GAME,
          "--output-dir", out]
     )
     _keep(out, f"chunked/{tag}/chunks/chunk_{index}")
@@ -109,7 +109,7 @@ def merge_and_finish(tag: str) -> dict:
     _setup()
     volume.reload()
     shutil.copytree(f"/bench/chunked/{tag}/chunks", f"{WORK}/output/chunks", dirs_exist_ok=True)
-    merge = _python(["product_pipeline.match_chunks", "merge", "--chunks-dir", "output/chunks", "--output-dir", "output/bundle"])
+    merge = _python(["product_pipeline.gpu.match_chunks", "merge", "--chunks-dir", "output/chunks", "--output-dir", "output/bundle"])
     game = _python(
         ["product_pipeline.run_game", *FINISH, "--reuse-detections-from", "output/bundle", "--output-dir", "output/game"]
     )
