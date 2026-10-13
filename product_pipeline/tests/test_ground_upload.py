@@ -338,6 +338,9 @@ def test_job_settings_run_a_discovery_pass_for_matches_only() -> None:
     assert ground_ingest.job_settings(profile, match)["skip_team_detection"] is True
     assert "skip_team_detection" not in ground_ingest.job_settings(profile, practice)
     assert ground_ingest.job_settings(profile, practice)["session_type"] == "practice"
+    assert ground_ingest.job_settings(profile, match)["videos"] == "none"
+    review = {"settings": dict(profile["settings"], videos="all")}
+    assert ground_ingest.job_settings(review, match)["videos"] == "all"
 
 
 def test_publish_ground_copies_the_registered_calibration_tuple() -> None:

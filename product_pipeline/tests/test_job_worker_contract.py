@@ -75,6 +75,7 @@ def test_ground_job_passes_intrinsics_and_calibration_settings() -> None:
                 "session_type": "match",
                 "skip_team_detection": True,
                 "compute_profile": "gpu",
+                "videos": "none",
             },
         }
     )
@@ -95,6 +96,7 @@ def test_ground_job_passes_intrinsics_and_calibration_settings() -> None:
     assert argv[argv.index("--session-type") + 1] == "match"
     assert argv[argv.index("--right-offset-frames") + 1] == "-2"
     assert "--skip-team-detection" in argv
+    assert argv[argv.index("--videos") + 1] == "none"
 
     # A job without intrinsics or the new settings builds the same argv as before.
     plain = parse_job_message(raw.replace('"camera_intrinsics_s3_uri"', '"unused"'))

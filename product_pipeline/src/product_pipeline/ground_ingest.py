@@ -436,6 +436,9 @@ def publish_ground(
 def job_settings(profile: Dict[str, Any], match: GroundMatch) -> Dict[str, Any]:
     settings = dict(profile.get("settings") or {})
     settings["session_type"] = match.session_type
+    # The player app draws its own overlays on the original footage, so production draws no review
+    # videos (about 80% of the finishing time on a full match) unless the ground's profile asks.
+    settings.setdefault("videos", "none")
     if match.session_type == "match":
         # A team-coloured run needs a person to pick seeds from this discovery pass
         # (root README, "Running a match"); practice sessions need none.

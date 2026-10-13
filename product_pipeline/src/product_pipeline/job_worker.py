@@ -136,6 +136,7 @@ def _settings_to_cli_args(settings: Dict[str, Any]) -> List[str]:
         "identity_mode": "--identity-mode",
         "ball_weights": "--ball-weights",
         "ball_config": "--ball-config",
+        "videos": "--videos",
     }
 
     args: List[str] = []

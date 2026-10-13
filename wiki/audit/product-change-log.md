@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-13
+updated: 2026-10-14
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-14] review-videos-optional | run_game can skip the review videos; matches from the ground do
+
+- change_type: `pipeline`
+- summary: New `run_game --videos {all,none}` (default `all`: local runs unchanged). `none` skips the four review videos (camera overlay, field map, field-map debug, review combo), which took 41 of the 50 finishing minutes on the 24-min QF-1 match on a T4 machine; every timeline, statistic, readiness gate and report is written exactly as before (end-to-end test: identical bytes), `required_outputs` then omits `global_overlay.mp4` and the manifest records `skipped`. The player app never used these videos: it plays the original footage and draws its own overlays from the timelines. Worker jobs take `"videos"`; matches from the ground default to `none` unless the ground's profile settings say `"all"`.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [run_game](../../product_pipeline/src/product_pipeline/run_game.py), [output bundle](../../product_pipeline/src/product_pipeline/report_export.py), [e2e test](../../product_pipeline/tests/test_e2e_smoke.py), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [ground ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py)
 
 ## [2026-10-13] ground-ingest | Matches uploaded from the ground become pipeline jobs, and worker jobs carry the calibration tuple
 
