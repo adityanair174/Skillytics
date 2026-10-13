@@ -903,11 +903,17 @@ MacBook's 8.7. On a GPU, pass `--compute-profile gpu`:
 - both detectors as half-precision TorchScript traces of that fixed batch size (short batches
   padded), image conversion on the GPU (full precision was 30% slower, no more accurate, and did not
   fit a T4's 16 GB);
-- the ReID appearance model (OSNet) on the GPU.
+- the ReID appearance model (OSNet) on the GPU;
+- both cameras' player detection, identity split and ball tracking at the same time, sharing each
+  model one call at a time, so GPU memory stays that of one camera. Player track ids are renumbered to what one
+  camera after the other gives, so the outputs are the same byte for byte (`--sequential-cameras`
+  runs the cameras one after the other, for comparisons).
 
 It changes how the models run, never what the pipeline decides (same frames, tiles, thresholds and
 tracking steps; `tests/test_compute_profile.py`). CUDA and Apple GPUs round differently, so a `gpu`
-run is close to, not identical with, a Mac run. Without CUDA the profile refuses to start. The launcher takes `compute_profile: gpu`; a worker job takes
+run is close to, not identical with, a Mac run. Without CUDA the profile refuses to start. The run
+manifest records the effective profile and the GPU's peak memory (`runtime.compute_profile`,
+`runtime.cuda_peak_memory_gb`). The launcher takes `compute_profile: gpu`; a worker job takes
 `"settings": {"compute_profile": "gpu"}`. The default stays `standard` everywhere, so the Mac path
 is unchanged.
 

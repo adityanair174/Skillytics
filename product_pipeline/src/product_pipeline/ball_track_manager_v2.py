@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -263,6 +264,8 @@ class RFDETRRoiBallDetector:
         self._on_gpu = bool(gpu_inference)
         self._batch_size = max(1, int(batch_size))
         self._batch_model = None
+        # One model call at a time, so cameras tracked at the same time can share the detector.
+        self._predict_lock = threading.Lock()
         if gpu_inference:
             import torch
 
@@ -273,6 +276,14 @@ class RFDETRRoiBallDetector:
             if self._batch_size > 1:
                 self._batch_model = cls(num_classes=1, **kwargs)
                 self._batch_model.optimize_for_inference(compile=True, batch_size=self._batch_size, dtype=dtype)
+            # TorchScript profiles a trace's first calls before optimising it, and the optimised
+            # trace may round differently: warm both up so that every search uses the optimised
+            # ones, whichever camera reaches the detector first.
+            blank = self._model_input(np.zeros((64, 64, 3), np.uint8))
+            for _ in range(3):
+                self._model.predict(blank, threshold=0.5)
+                if self._batch_model is not None:
+                    self._batch_model.predict([blank] * self._batch_size, threshold=0.5)
         elif hasattr(self._model, "optimize_for_inference"):
             try:
                 self._model.optimize_for_inference()
@@ -317,7 +328,9 @@ class RFDETRRoiBallDetector:
             return []
 
         crop_up = cv2.resize(crop, None, fx=float(upscale), fy=float(upscale), interpolation=cv2.INTER_CUBIC)
-        detections = self._model.predict(self._model_input(crop_up[:, :, ::-1].copy()), threshold=float(raw_threshold))
+        image = self._model_input(crop_up[:, :, ::-1].copy())
+        with self._predict_lock:
+            detections = self._model.predict(image, threshold=float(raw_threshold))
         return self._roi_detections(detections, x1, y1, upscale)
 
     def detect_batch(
@@ -346,7 +359,8 @@ class RFDETRRoiBallDetector:
             chunk = crops[start : start + size]
             real = len(chunk)
             chunk = chunk + [chunk[-1]] * (size - real)  # the trace takes exactly `size` images
-            batch = model.predict(chunk if size > 1 else chunk[0], threshold=float(raw_threshold))
+            with self._predict_lock:
+                batch = model.predict(chunk if size > 1 else chunk[0], threshold=float(raw_threshold))
             if not isinstance(batch, list):
                 batch = [batch]
             for detections, (x1, y1), slot in zip(batch[:real], origins[start:], slots[start:]):

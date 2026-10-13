@@ -505,6 +505,30 @@ def test_reid_association_merges_fragments_and_cross_camera(tmp_path: Path) -> N
     assert summary["feature_extraction_passes"] == 2
 
 
+def test_reid_association_splits_both_cameras_at_once_with_the_same_results(tmp_path: Path) -> None:
+    import copy
+
+    left_detections, left_video = _build_left(tmp_path)
+    right_detections, right_video = _build_right(tmp_path)
+    alignment = AlignmentPlan(left_start_frame=0, right_start_frame=0, aligned_frames=30, right_offset_frames=0)
+    config = {"split_feature": "torso", "merge_feature": "torso", "stride": 1, "min_track_frames": 5}
+    runs = {}
+    for parallel in (False, True):
+        left, right = copy.deepcopy(left_detections), copy.deepcopy(right_detections)
+        result = associate_global_tracks_reid(
+            left,
+            right,
+            alignment,
+            left_video=left_video,
+            right_video=right_video,
+            config=config,
+            parallel_cameras=parallel,
+        )
+        runs[parallel] = (result, left, right)
+    assert runs[True] == runs[False]
+    assert runs[True][0]["identity_summary"]["feature_extraction_passes"] == 2
+
+
 def test_reid_association_applies_nondefault_sustained_tail_gate(
     tmp_path: Path,
 ) -> None:

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -108,10 +109,12 @@ class _CnnFeaturizer:
         self._min_box_hw = min_box_hw
         self._mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
         self._std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+        # One model call at a time, so cameras split at the same time can share the featurizer.
+        self._lock = threading.Lock()
 
     def _embed(self, batch: "Any") -> np.ndarray:
         torch = self._torch
-        with torch.no_grad():
+        with self._lock, torch.no_grad():
             if self._backbone == "resnet18":
                 out = self._model(batch)
             else:

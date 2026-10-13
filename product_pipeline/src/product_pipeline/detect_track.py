@@ -1,10 +1,41 @@
 from __future__ import annotations
 
+import threading
+from functools import partial
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Sequence, Tuple
 
 import cv2
 import numpy as np
+
+from .parallel_cameras import run_cameras
+
+
+def renumber_tracks_in_camera_order(payloads: Sequence[Dict[str, Any]]) -> None:
+    """Give cameras tracked at the same time the track ids one camera after the other gives them.
+
+    The tracker library numbers tracks from one process-wide counter, giving a track its id in the
+    frame it matures and reporting it in that frame. One camera after the other, the first camera's
+    tracks therefore take consecutive ids from the counter's starting value and the next camera's
+    continue from there. At the same time, the cameras draw from the counter in turn, but each still
+    draws its own ids in order, so sorting them restores the sequential numbering exactly.
+    Detections without an id (-1) keep it.
+    """
+    per_camera = [
+        sorted({row["local_track_id"] for frame in payload["frames"] for row in frame["tracks"]} - {-1})
+        for payload in payloads
+    ]
+    drawn = [track_id for ids in per_camera for track_id in ids]
+    if not drawn:
+        return
+    next_id = min(drawn)
+    for payload, ids in zip(payloads, per_camera):
+        new_id = {old: next_id + rank for rank, old in enumerate(ids)}
+        next_id += len(ids)
+        for frame in payload["frames"]:
+            for row in frame["tracks"]:
+                if row["local_track_id"] != -1:
+                    row["local_track_id"] = new_id[row["local_track_id"]]
 
 
 class VideoDetectorTracker:
@@ -35,6 +66,8 @@ class VideoDetectorTracker:
         self.batch_frames = max(1, int(batch_frames))
         self.gpu_inference = bool(gpu_inference)
         self.half_precision = bool(half_precision)
+        # One model call at a time, so cameras tracked at the same time can share the model.
+        self._predict_lock = threading.Lock()
 
         self._sv = None
         self._coco_classes = None
@@ -89,6 +122,12 @@ class VideoDetectorTracker:
             # a cloud machine's few CPU cores, not the GPU, set the speed. Short batches are padded.
             dtype = torch.float16 if self.half_precision else torch.float32
             model.optimize_for_inference(compile=True, batch_size=self.batch_frames, dtype=dtype)
+            # TorchScript profiles a trace's first calls before optimising it, and the optimised
+            # trace may round differently: warm it up so that every frame of every camera uses the
+            # optimised one, whichever camera reaches the model first.
+            blank = [torch.zeros(3, 64, 64, device="cuda")] * self.batch_frames
+            for _ in range(3):
+                model.predict(blank, threshold=self.detection_threshold)
 
         self._model = model
         self._sv = sv
@@ -129,7 +168,8 @@ class VideoDetectorTracker:
 
     def _predict_detections_model(self, frame_bgr: np.ndarray):
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        detections = self._model.predict(frame_rgb, threshold=self.detection_threshold)
+        with self._predict_lock:
+            detections = self._model.predict(frame_rgb, threshold=self.detection_threshold)
         return self._keep_wanted_classes(detections)
 
     def _predict_detections_model_batch(self, frames_bgr: List[np.ndarray]) -> list:
@@ -147,7 +187,8 @@ class VideoDetectorTracker:
         if self.gpu_inference:
             # The traced model takes exactly batch_frames images; pad, then drop the padding.
             images += [images[-1]] * (self.batch_frames - real)
-        batch = self._model.predict(images, threshold=self.detection_threshold)
+        with self._predict_lock:
+            batch = self._model.predict(images, threshold=self.detection_threshold)
         if not isinstance(batch, list):
             batch = [batch]
         return [self._keep_wanted_classes(detections) for detections in batch[:real]]
@@ -355,6 +396,17 @@ class VideoDetectorTracker:
             },
             "frames": frames,
         }
+
+    def process_videos(self, videos: Sequence[Tuple[Path, str]], parallel: bool = False) -> List[Dict[str, Any]]:
+        """`process_video` for each (video, camera id), in order.
+
+        With `parallel` the cameras run at the same time and share the model (GPU compute profile);
+        the payloads are then exactly those of one camera after the other.
+        """
+        payloads = run_cameras([partial(self.process_video, path, camera_id) for path, camera_id in videos], parallel)
+        if parallel and self.detection_mode == "model":
+            renumber_tracks_in_camera_order(payloads)
+        return payloads
 
     def process_video_candidates(self, video_path: Path, camera_id: str) -> Dict[str, Any]:
         cap = cv2.VideoCapture(str(video_path))

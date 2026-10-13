@@ -23,6 +23,7 @@ tools assumed pre-aligned clips; product videos are aligned via
 from __future__ import annotations
 
 from collections import defaultdict
+from functools import partial
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -43,6 +44,7 @@ from .merge_player_tracklets_reid import (
     _merge_featurizer,
     _normalize,
 )
+from .parallel_cameras import run_cameras
 from .split_player_impure_tracklets import (
     _collect_features,
     _make_featurizer,
@@ -887,10 +889,13 @@ def associate_global_tracks_reid(
     config: Dict[str, Any] | None = None,
     field_length_m: float | None = None,
     featurizer_device: str = "cpu",
+    parallel_cameras: bool = False,
 ) -> Dict[str, Any]:
     """Drop-in alternative to `associate_global_tracks` (adds `identity_summary`).
 
     `featurizer_device` places the OSNet appearance model ("cuda" under the GPU compute profile).
+    `parallel_cameras` runs the two cameras' de-cross split at the same time (GPU compute profile);
+    each camera's split depends only on its own tracks and video, so the results are the same.
 
     Mutates the detections payloads: local track ids are rewritten by the
     de-cross split (originals preserved per-track as `source_local_track_id`)
@@ -932,10 +937,8 @@ def associate_global_tracks_reid(
             num_threads=int(cfg["num_threads"]),
             device=featurizer_device,
         )
-        for camera, payload, video in (
-            ("left", left_detections, left_video),
-            ("right", right_detections, right_video),
-        ):
+
+        def split_camera(payload: Dict[str, Any], video: Path) -> Tuple[Any, Any, Dict[str, Any]]:
             split_features = _collect_features(
                 _track_boxes(payload),
                 Path(video),
@@ -943,7 +946,6 @@ def associate_global_tracks_reid(
                 min_valid_fraction=float(cfg["min_valid_fraction"]),
                 featurizer=split_featurizer,
             )
-            feature_extraction_passes += 1
             new_payload, report = split_tracklets(
                 payload,
                 Path(video),
@@ -960,8 +962,9 @@ def associate_global_tracks_reid(
             # Run on post-split local ids, before reusable features are mapped
             # onto those ids. Removed tail detections therefore cannot leak
             # their old-player appearance samples into the merge embedding.
+            trim = None
             if bool(cfg["handoff_overlap_trim_enabled"]):
-                handoff_overlap_trim[camera] = _trim_overlap_handoffs(
+                trim = _trim_overlap_handoffs(
                     payload,
                     max_old_tail_frames=int(cfg["handoff_overlap_trim_max_old_tail_frames"]),
                     min_old_history_frames=int(cfg["handoff_overlap_trim_min_old_history_frames"]),
@@ -970,12 +973,26 @@ def associate_global_tracks_reid(
                     bbox_ioa_min=float(cfg["handoff_overlap_trim_bbox_ioa_min"]),
                     field_distance_max_m=float(cfg["handoff_overlap_trim_field_distance_max_m"]),
                 )
+            reusable = None
             if str(cfg["split_feature"]) == str(cfg["merge_feature"]):
-                reusable_features[camera] = _remap_features_after_split(payload, split_features)
-            split_reports[camera] = {
+                reusable = _remap_features_after_split(payload, split_features)
+            counts = {
                 key: report[key]
                 for key in ("input_local_track_count", "output_local_track_count", "tracks_split_count")
             }
+            return trim, reusable, counts
+
+        cameras = (("left", left_detections, left_video), ("right", right_detections, right_video))
+        results = run_cameras(
+            [partial(split_camera, payload, video) for _camera, payload, video in cameras], parallel_cameras
+        )
+        for (camera, _payload, _video), (trim, reusable, counts) in zip(cameras, results):
+            feature_extraction_passes += 1
+            if trim is not None:
+                handoff_overlap_trim[camera] = trim
+            if reusable is not None:
+                reusable_features[camera] = reusable
+            split_reports[camera] = counts
 
     merge_featurizer = _merge_featurizer(
         str(cfg["merge_feature"]),

@@ -38,8 +38,9 @@ a T4 ran out of its 16 GB, and the ball benchmark was no better (395 / 63 / 104 
 ## Speed: 30-s Pro Kick practice slice, both cameras
 
 `prokick_practice_cam{0,1}_1790_30s.mp4`, practice session, ReID identity, production ball config.
-GPU machines had 4 CPUs (like an AWS g4dn.xlarge / g6.xlarge). Seconds per stage, from each run's
-manifest:
+The GPU containers reserved 4 CPUs but, as measured afterwards, could use up to 20: Modal's plain
+`cpu=4.0` is a reservation, not a cap. "Both cameras at once" below re-measures with hard caps that
+match AWS machines. Seconds per stage, from each run's manifest:
 
 | Stage | MacBook, standard | T4, gpu | L4, gpu |
 |---|---|---|---|
@@ -51,7 +52,7 @@ manifest:
 
 About 3x the MacBook, which is still about 10-11x real time on one GPU: a 60-min two-camera match
 would take 10-11 h on one T4 (about $6 at the on-demand g4dn.xlarge price, $0.579/h in Mumbai).
-The renders run on the CPU and were slower on the 4-core GPU machines than on the MacBook.
+The renders run on the CPU and were slower on the GPU machines than on the MacBook.
 
 ## Parity: does the gpu profile give the same answers?
 
@@ -95,27 +96,74 @@ machine becomes the production runner, the ball benchmark of record (ADR-0004) n
 there, old and new configs alike.
 
 On the L4 the gpu profile also took 1,804 s for the ten clips against the standard profile's
-2,949 s (wall time per clip, including model loading and scoring).
+2,949 s (wall time per clip, including model loading and scoring; uncapped CPUs, as above).
+
+## Both cameras at once (added the same day)
+
+Under the gpu profile the two cameras' player detection, identity split and ball tracking now run
+at the same time, on two threads (`parallel_cameras.py`). They share each model, which serves one
+call at a time, so GPU memory stays that of one camera, while one camera's video decoding and
+tracking overlap the other's model calls. The tracking library numbers tracks from one
+process-wide counter, so the player track ids are renumbered to what one camera after the other
+gives, and each traced model is warmed up before the first frame, so that no camera's frames run on
+the trace's unoptimised first calls. `--sequential-cameras` runs the cameras one after the other.
+
+Same 30-s slice, one container per row running both modes on the same hardware, CPUs capped like
+the AWS machine named. Seconds per stage, from each run's manifest (at once / one after the other):
+
+| Machine | Player detection | Identity | Ball tracking | Renders | **Total** | Saved |
+|---|---|---|---|---|---|---|
+| T4, 4 vCPU (g4dn.xlarge) | 45 / 48 | 28 / 37 | 146 / 179 | 49 / 49 | **268 / 313** | 14% |
+| T4, 8 vCPU (g4dn.2xlarge) | 48 / 48 | 30 / 31 | 147 / 175 | 48 / 45 | **273 / 299** | 9% |
+| L4, 4 vCPU (g6.xlarge) | 42 / 42 | 40 / 43 | 120 / 163 | 55 / 59 | **256 / 307** | 16% |
+| L4, 8 vCPU (g6.2xlarge) | 41 / 41 | 36 / 37 | 116 / 152 | 54 / 54 | **247 / 284** | 13% |
+
+- **Same results.** In every container the two modes wrote the same output files byte for byte,
+  apart from `post_game_report.json`, which differs only in run metadata (run id, timestamps,
+  output folder). An earlier set of runs added a repeat of the one-after-the-other mode, which
+  matched too. Once, on one L4 machine, 4 of 1,800 ball frames carried a slightly different
+  confidence (0.375 against 0.379, say) with every position and every other output identical: the
+  GPU's own rounding, not seen in the 16 comparisons of the final build.
+- **Same GPU memory:** 10.1 GB peak in both modes (`runtime.cuda_peak_memory_gb`), within a T4's 16 GB.
+- **Where the time goes.** Player detection does not speed up: the GPU is the limit there (a T4
+  needs about 200 ms per 8-frame batch of the large player model). Ball tracking gains most, yet
+  over a whole run the GPU is busy only about half the time on a T4 and a quarter on an L4. The
+  likely reason is that each camera's per-frame tracking logic is Python, which runs one thread at
+  a time, so the two cameras take turns at it. More CPUs do not help (8 vCPUs were within 4% of 4),
+  and the GPU type matters little: an L4 is 4-10% faster than a T4 here.
+- **Machines vary.** L4 containers took 190 s to 256 s at once on different hosts, so only
+  same-container comparisons count.
+- **Ball benchmark after the warm-up:** 396 found / 64 IoU>=0.25 / 106 false sightings, against
+  397 / 64 / 106 before it.
+
+For a 60-min two-camera match on one T4 with 4 vCPUs that is about 8.9 h instead of 10.4 h
+(about $5.20 instead of $6 at $0.579/h).
 
 ## Next: making it fast enough to scale
 
-Not done yet; each needs its own check that the answers do not change:
+Done: the two cameras at the same time (above, 9-16%). Not done yet; each needs its own check that
+the answers do not change:
 
-1. run the two cameras at the same time (they run one after the other today);
-2. split a match into chunks across several GPUs;
-3. skip the debug renders in production runs;
-4. detect players at a lower frame rate;
-5. compile the detectors with TensorRT.
+1. split a match into chunks across several GPUs: the only step that scales with the number of
+   GPUs, since one GPU is held back by per-frame tracking logic, not by its own speed;
+2. skip the debug renders in production runs (renders are 18-21% of a GPU run);
+3. detect players at a lower frame rate, or compile the player detector with TensorRT (detection
+   is limited by the GPU);
+4. move the ball tracker's per-frame logic out of Python's single lane (separate processes per
+   camera would load the models twice: about 20 GB, more than a T4 has).
 
 ## Reproduce
 
 `scripts/modal_gpu/README.md` lists the volume inputs. Then:
 
 ```bash
-modal run --detach product_pipeline/scripts/modal_gpu/slice_runtime.py
+modal run --detach product_pipeline/scripts/modal_gpu/slice_runtime.py --variants "gpu,gpu --sequential-cameras" --cpus 4,8
 modal run --detach product_pipeline/scripts/modal_gpu/ball_parity.py
 modal run --detach product_pipeline/scripts/modal_gpu/ball_parity.py --profile standard
 ```
+
+The morning speed table predates the camera change and the CPU caps: `--variants "gpu
+--sequential-cameras"` reproduces its runs (the hard-capped T4 took 313 s against 321 s then).
 
 The MacBook numbers are `output/gpu_bench_mac_30s/run_manifest.json` (same slice, standard
 profile) and the validated Mac paired-benchmark run of the production config.

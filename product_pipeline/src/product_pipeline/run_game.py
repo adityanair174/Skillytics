@@ -6,6 +6,8 @@ import platform
 import subprocess
 import sys
 import time
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any, Dict
 
@@ -21,6 +23,7 @@ from .ball_tracking import (
     default_product_ball_track_config_path,
     fuse_ball_timelines,
     load_ball_track_config,
+    make_ball_detector,
     prepare_ball_timeline_for_display,
     run_ball_tracking_single_camera,
 )
@@ -31,7 +34,7 @@ from .calibrate_field import (
     solve_field_calibration,
 )
 from .calibration_guidance import validate_candidate_calibration_points
-from .compute_profile import COMPUTE_PROFILES, STANDARD, resolve_compute_profile
+from .compute_profile import COMPUTE_PROFILES, STANDARD, ComputeProfile, resolve_compute_profile
 from .detect_track import VideoDetectorTracker
 from .distance_metrics import compute_player_metrics_with_quality
 from .field_map_export import (
@@ -60,6 +63,7 @@ from .metric_projection import (
     summarize_projection_support,
 )
 from .overlay_export import export_global_overlay, export_review_combo_overlay
+from .parallel_cameras import run_cameras
 from .pipeline_constants import (
     FIELD_MAP_DEBUG_TRUST_STATES,
     FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED,
@@ -351,6 +355,14 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--sequential-cameras",
+        action="store_true",
+        help=(
+            "Track the cameras one after the other under the gpu profile too (by default it tracks both "
+            "at once, with the same results). For comparisons and debugging."
+        ),
+    )
+    parser.add_argument(
         "--identity-split-feature",
         choices=["torso", "cnn", "osnet"],
         default=None,
@@ -616,6 +628,15 @@ def _serialize_arg_value(value: Any) -> Any:
     return str(value)
 
 
+def _cuda_peak_memory_gb(compute_profile: ComputeProfile) -> float | None:
+    """Most GPU memory the run's tensors held at once (gpu profile only): what decides the GPU size."""
+    if not compute_profile.gpu_inference:
+        return None
+    import torch
+
+    return round(torch.cuda.max_memory_allocated() / 1e9, 2)
+
+
 def _args_snapshot(args: argparse.Namespace) -> Dict[str, Any]:
     return {key: _serialize_arg_value(value) for key, value in sorted(vars(args).items())}
 
@@ -823,6 +844,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     settings = _resolve_settings(args, cfg)
     _validate_inputs(args, identity_config=settings["identity"])
     compute_profile = resolve_compute_profile(settings["compute_profile"])
+    if getattr(args, "sequential_cameras", False):
+        compute_profile = replace(compute_profile, parallel_cameras=False)
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
     timings: Dict[str, float] = {}
@@ -871,8 +894,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             gpu_inference=compute_profile.gpu_inference,
             half_precision=compute_profile.half_precision,
         )
-        left_detections = detector.process_video(args.left_video, "left")
-        right_detections = detector.process_video(args.right_video, "right")
+        left_detections, right_detections = detector.process_videos(
+            [(args.left_video, "left"), (args.right_video, "right")],
+            parallel=compute_profile.parallel_cameras,
+        )
     timings["detect_track"] = time.time() - t0
 
     t0 = time.time()
@@ -956,6 +981,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             config=settings["identity"],
             field_length_m=float(field_spec.length_m),
             featurizer_device=compute_profile.featurizer_device,
+            parallel_cameras=compute_profile.parallel_cameras,
         )
     else:
         association = associate_global_tracks(
@@ -1012,27 +1038,33 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         ball_config_path = getattr(args, "ball_config", None) or default_product_ball_track_config_path()
         ball_model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
         ball_config = load_ball_track_config(ball_config_path)
-        left_ball = run_ball_tracking_single_camera(
-            video_path=args.left_video,
-            camera_id="left",
-            weights_path=args.ball_weights,
-            model_name=ball_model_name,
-            homography_img_to_field=left_h,
-            field_spec=field_spec,
-            config=ball_config,
-            image_point_transform=image_point_transforms.get("left_camera"),
-            compute_profile=compute_profile,
+        # Both cameras at once share one detector; one after the other, each loads its own.
+        shared_ball_detector = (
+            make_ball_detector(ball_model_name, args.ball_weights, compute_profile)
+            if compute_profile.parallel_cameras
+            else None
         )
-        right_ball = run_ball_tracking_single_camera(
-            video_path=args.right_video,
-            camera_id="right",
-            weights_path=args.ball_weights,
-            model_name=ball_model_name,
-            homography_img_to_field=right_h,
-            field_spec=field_spec,
-            config=ball_config,
-            image_point_transform=image_point_transforms.get("right_camera"),
-            compute_profile=compute_profile,
+        left_ball, right_ball = run_cameras(
+            [
+                partial(
+                    run_ball_tracking_single_camera,
+                    video_path=video,
+                    camera_id=camera_id,
+                    weights_path=args.ball_weights,
+                    model_name=ball_model_name,
+                    homography_img_to_field=homography,
+                    field_spec=field_spec,
+                    config=ball_config,
+                    image_point_transform=image_point_transforms.get(f"{camera_id}_camera"),
+                    compute_profile=compute_profile,
+                    detector=shared_ball_detector,
+                )
+                for video, camera_id, homography in (
+                    (args.left_video, "left", left_h),
+                    (args.right_video, "right", right_h),
+                )
+            ],
+            compute_profile.parallel_cameras,
         )
         # Keep the unclamped projection as audit evidence. This also makes the
         # fresh and reused paths obey the same projection-quality contract.
@@ -1451,6 +1483,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             "cwd": str(Path.cwd()),
             "args": _args_snapshot(args),
             "source_revision": _source_revision(),
+            "compute_profile": compute_profile.to_dict(),
+            "cuda_peak_memory_gb": _cuda_peak_memory_gb(compute_profile),
         },
         "field": calibration["field"],
         "alignment": alignment.to_dict(),

@@ -48,6 +48,16 @@ def load_ball_track_config(config_json: Optional[Path] = None) -> BallTrackConfi
     return BallTrackConfig(**kwargs)
 
 
+def make_ball_detector(model_name: str, weights_path: Path, compute_profile: ComputeProfile) -> RFDETRRoiBallDetector:
+    return RFDETRRoiBallDetector(
+        model_name=model_name,
+        pretrain_weights=str(weights_path),
+        gpu_inference=compute_profile.gpu_inference,
+        half_precision=compute_profile.half_precision,
+        batch_size=compute_profile.ball_tile_batch,
+    )
+
+
 def run_ball_tracking_single_camera(
     video_path: Path,
     camera_id: str,
@@ -58,6 +68,7 @@ def run_ball_tracking_single_camera(
     config: Optional[BallTrackConfig] = None,
     image_point_transform: ImagePointTransform | None = None,
     compute_profile: ComputeProfile | None = None,
+    detector: RFDETRRoiBallDetector | None = None,
 ) -> Dict[str, Any]:
     """Run ball tracker on a single camera and return per-frame ball positions in metric coords.
 
@@ -65,6 +76,9 @@ def run_ball_tracking_single_camera(
     projection path (pinhole for A, fisheye for B). The detected ball pixel is
     moved into the calibration anchor space via this transform before the
     homography is applied — so the ball respects whichever calibration is active.
+
+    ``detector`` is a detector shared with the other camera when both are tracked at the same time
+    (it serves one call at a time); by default the camera loads its own.
     """
     if config is None:
         config = load_ball_track_config()
@@ -89,13 +103,8 @@ def run_ball_tracking_single_camera(
             margin_m=float(config.field_of_play_margin_m),
         )
 
-    detector = RFDETRRoiBallDetector(
-        model_name=model_name,
-        pretrain_weights=str(weights_path),
-        gpu_inference=compute_profile.gpu_inference,
-        half_precision=compute_profile.half_precision,
-        batch_size=compute_profile.ball_tile_batch,
-    )
+    if detector is None:
+        detector = make_ball_detector(model_name, weights_path, compute_profile)
     manager = BallTrackManagerV2(
         detector=detector,
         frame_width=width,

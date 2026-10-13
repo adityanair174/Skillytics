@@ -6,7 +6,10 @@ the player detector takes 8 frames per call, a ball sweep sends its search tiles
 RF-DETR detectors run as half-precision TorchScript traces of a fixed batch size (short batches are
 padded), and the identity model runs on the GPU. Tracing matters more than the GPU itself: an
 untraced model is driven layer by layer from Python, and on a cloud machine's few slow CPU cores
-that launch overhead, not the GPU, sets the speed (2026-10-13: 0% GPU use on a T4).
+that launch overhead, not the GPU, sets the speed (2026-10-13: 0% GPU use on a T4). `gpu` also runs
+the two cameras' player detection, identity split and ball tracking at the same time
+(`parallel_cameras.py`): the cameras share each model, one call at a time, so GPU memory stays that
+of one camera.
 
 A profile changes how the models run, never what the pipeline decides: the same tiles, frames,
 thresholds and tracking steps. Half precision is not what separates a GPU run from a Mac run: on the
@@ -33,6 +36,7 @@ class ComputeProfile:
     gpu_inference: bool = False
     half_precision: bool = False
     featurizer_device: str = "cpu"
+    parallel_cameras: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -58,5 +62,6 @@ def resolve_compute_profile(name: str | None) -> ComputeProfile:
             gpu_inference=True,
             half_precision=True,
             featurizer_device="cuda",
+            parallel_cameras=True,
         )
     raise ValueError(f"--compute-profile must be one of {', '.join(COMPUTE_PROFILES)}; got {name!r}")

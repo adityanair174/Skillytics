@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-13] gpu-parallel-cameras | The gpu profile tracks both cameras at once
+
+- change_type: `pipeline`
+- summary: Under `--compute-profile gpu` the two cameras' player detection, identity (ReID) split and ball tracking now run at the same time on two threads (`parallel_cameras.py`); `--sequential-cameras` runs them one after the other. The cameras share each model, which serves one call at a time (each detector and featurizer holds a lock), so GPU memory stays that of one camera (10.1 GB peak both ways). The tracking library numbers tracks from one process-wide counter, so player track ids are renumbered to what one camera after the other gives, and the traced detectors are warmed up before the first frame so that no camera's frames run on a trace's unoptimised first calls. On the 30-s two-camera Pro Kick slice, one container per machine running both modes with hard CPU caps: T4 4 vCPU 313 -> 268 s (14%), T4 8 vCPU 299 -> 273 s, L4 4 vCPU 307 -> 256 s (16%), L4 8 vCPU 284 -> 247 s. Output files were identical byte for byte, apart from the post-game report's run metadata, in 17 of 18 comparisons; in the other, one L4 machine gave 4 of 1,800 ball frames a slightly different confidence with every position identical. Player detection does not speed up (the GPU is its limit), ball tracking gains most, and more CPUs do not help. Ball benchmark after the warm-up: 396 / 64 / 106 (before: 397 / 64 / 106). Correction to the gpu-compute-profile entry below: its "4 CPUs per GPU" were a 4-CPU reservation, and Modal containers could use up to 20; the slice script now caps them like the AWS machines (a hard-capped T4 took 313 s one camera after the other, against 321 s then). The standard (Mac) path is unchanged.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [parallel cameras](../../product_pipeline/src/product_pipeline/parallel_cameras.py), [player detector](../../product_pipeline/src/product_pipeline/detect_track.py), [ball tracking](../../product_pipeline/src/product_pipeline/ball_tracking.py), [identity](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [profile tests](../../product_pipeline/tests/test_compute_profile.py), [Modal slice script](../../product_pipeline/scripts/modal_gpu/slice_runtime.py)
+
 ## [2026-10-13] gpu-compute-profile | A GPU compute profile for NVIDIA machines; the Mac path unchanged
 
 - change_type: `pipeline`

@@ -31,9 +31,14 @@ modal volume put skillytics-bench output/pose_check_practice_1710_end_v2 /payloa
 
 ## Runs
 
-- `slice_runtime.py`: full `run_game` on a 30-s two-camera slice, T4 and L4, standard and gpu
-  profiles (`--profiles gpu` for one), 4 CPUs each (like a g4dn.xlarge / g6.xlarge). Per-stage
-  times come from the run manifest; outputs land in `/slice_results/` on the volume.
+- `slice_runtime.py`: full `run_game` on a 30-s two-camera slice, one container per GPU (T4, L4;
+  `--gpus l4` for one) and CPU cap (`--cpus 4,8`; a hard cap, like an AWS machine's vCPUs: a plain
+  Modal `cpu=4.0` only reserves 4 and may use up to 20). Each container runs the
+  `--variants` one after the other on the same hardware; a variant is a compute profile plus
+  run_game flags (default `"gpu,gpu --sequential-cameras"`: both cameras at once, then one after
+  the other). Per-stage times and peak GPU memory come from the run manifest; every output JSON is
+  fingerprinted and the script lists the files where variants differ. Outputs land in
+  `/slice_results/` on the volume.
 - `ball_parity.py`: the paired ball benchmark, one clip per L4, scored against the validated Mac
   run of the same production config. Default is the gpu profile; `--profile standard` runs the
   unchanged default path on the GPU, which separates NVIDIA-vs-Apple numerics from the gpu

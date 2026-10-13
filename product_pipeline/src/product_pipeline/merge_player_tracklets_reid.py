@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -165,6 +166,8 @@ class _OsnetFeaturizer:
         self._min_box_hw = min_box_hw
         self._mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1).to(self._device)
         self._std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1).to(self._device)
+        # One model call at a time, so cameras split at the same time can share the featurizer.
+        self._lock = threading.Lock()
 
     def __call__(self, crops: Sequence[np.ndarray]) -> FeatureBatch:
         torch = self._torch
@@ -182,7 +185,7 @@ class _OsnetFeaturizer:
         results: FeatureBatch = [(np.zeros(1, dtype=np.float32), 0.0) for _ in crops]
         if tensors:
             batch = (torch.stack(tensors, dim=0).to(self._device) - self._mean) / self._std
-            with torch.no_grad():
+            with self._lock, torch.no_grad():
                 embeddings = self._model(batch).cpu().numpy().astype(np.float32)
             for row, index in enumerate(valid_index):
                 vector = embeddings[row]
