@@ -152,13 +152,15 @@ records at most 5 minutes apart. Measured against the unbounded rule:
 | Whole on one GPU | ~9.7 h | ~9.7 h |
 | 12 chunks of 5 min + finish | ~3.6 h (chunks ~37 min, finish ~3 h) | ~10.4 h |
 
-The finish is now the bottleneck. These projections took the identity stage as linear (81 min);
-it is not (see above: about 3 h on its own, all in pairwise comparisons). Next:
+This table predates the identity work above. It took the identity stage as linear (81 min); it
+grows with the square of the match length instead (about 3 h on its own), until the speedups
+above brought it to minutes. The finish's long step is now the renders: 461 s on the 4.9-min
+practice, so about 1.5 h for a 60-min match on one machine. Next:
 
 1. done: identity appearance features inside the chunks (the finish no longer reads video for
    identity);
-2. make identity's pairwise comparisons scale (identical results), so it takes minutes on a full
-   match;
+2. done: identity's pairwise comparisons scale (synthetic 60-min match: 11.7 min with identical
+   results, 6.3 min with goal-zone links limited to 5 minutes);
 3. split the renders across machines (each renders its stretch, then join the videos) and/or
    render only the videos the app uses;
 4. run chunk jobs on several AWS GPU workers from the job queue, then the finish job.
