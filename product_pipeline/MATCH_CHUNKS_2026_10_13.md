@@ -123,10 +123,12 @@ pairs: 230 s to generate, about 60 s to de-duplicate and sort, and most of the m
 other step together takes about 3 min. Bounding that rule (for example to records within a time
 window of each other) would change identity results, so it needs the identity GT before it ships.
 
-### Goal-zone links within 5 minutes (added the same day)
+### Goal-zone links within 5 minutes (added the same day; default off since 2026-10-14)
 
-New identity setting `goal_zone_link_max_gap_s`, default **300 s**: goal-zone links only between
-records at most 5 minutes apart. Measured against the unbounded rule:
+New identity setting `goal_zone_link_max_gap_s`: goal-zone links only between records at most that
+many seconds apart. It shipped with a 300-s default; after the QF-1 measurement below (a third of
+the boxes regrouped for 7 s saved) the default went back to no limit (`null`) on 2026-10-14
+(adityanair174), and the window stays available as a setting. Measured against the unbounded rule:
 
 | Check | 30 s | 60 s | 120 s | 300 s |
 |---|---|---|---|---|

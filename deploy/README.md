@@ -46,7 +46,7 @@ Done and measured (T4 GPUs with 4 CPUs, like an AWS g4dn.xlarge):
 | Both cameras at once | 9-16% faster, byte-identical outputs, same GPU memory (10.1 GB) | same record |
 | A match split across GPUs | 4.9-min practice: 47.5 min on one GPU, 24.6 min on four, the same players and stats | `product_pipeline/MATCH_CHUNKS_2026_10_13.md` |
 | Identity features computed in the slices | the finish no longer reads video for identity; identical identity results | same record |
-| Identity at full-match size | a 60-min match's identity stage in minutes instead of about 3 h, with identical results; the 5-minute goal-zone window (default) regroups a third of the boxes on a real match, decision pending | same record |
+| Identity at full-match size | a 60-min match's identity stage in minutes instead of about 3 h, with identical results (goal-zone links without a time limit: a 5-min window regrouped a third of the boxes on QF-1, so it is off) | same record |
 | A real match: QF-1, 24.4 min, 10 GPUs | 90.8 min after the upload: chunks 37.5 min (ball tracking 80% of each), videos 41.3 min, identity 4.0 min; $5.92 on Modal | same record |
 
 Not done yet, in order:

@@ -221,23 +221,26 @@ def test_merge_identity_config_defaults_and_overrides() -> None:
 
 
 def test_null_goal_zone_window_in_a_config_file_means_any_gap(tmp_path) -> None:
-    """A YAML null must reach the identity stage as None (unbounded), not fall back to the 300 s default."""
-    assert merge_identity_config({})["goal_zone_link_max_gap_s"] == 300.0
-    unbounded = merge_identity_config({"goal_zone_link_max_gap_s": None})
+    """A YAML null must reach the identity stage as None (unbounded), not fall back to the default."""
+    assert merge_identity_config({})["goal_zone_link_max_gap_s"] is None  # no window by default
+    assert merge_identity_config({"goal_zone_link_max_gap_s": 300.0})["goal_zone_link_max_gap_s"] == 300.0
+    windowed = merge_identity_config({"goal_zone_link_max_gap_s": 300.0})
+    unbounded = merge_identity_config(dict(windowed, goal_zone_link_max_gap_s=None))
     assert unbounded["goal_zone_link_max_gap_s"] is None
     # associate_global_tracks_reid merges the already-merged settings again; the null must survive that too.
     assert merge_identity_config(unbounded)["goal_zone_link_max_gap_s"] is None
 
     import product_pipeline.run_game as run_game
 
-    config = tmp_path / "pipeline.yaml"
-    config.write_text("identity:\n  goal_zone_link_max_gap_s: null\n")
-    args = run_game.build_parser().parse_args(
-        ["--left-video", "l.mp4", "--right-video", "r.mp4", "--calibration-points", "c.yaml", "--field-spec", "f.yaml"]
-        + ["--output-dir", str(tmp_path / "out"), "--config", str(config)]
-    )
-    settings = run_game._resolve_settings(args, run_game._load_yaml(config))
-    assert settings["identity"]["goal_zone_link_max_gap_s"] is None
+    for text, expected in (("300", 300.0), ("null", None)):
+        config = tmp_path / f"pipeline_{text}.yaml"
+        config.write_text(f"identity:\n  goal_zone_link_max_gap_s: {text}\n")
+        args = run_game.build_parser().parse_args(
+            ["--left-video", "l.mp4", "--right-video", "r.mp4", "--calibration-points", "c.yaml"]
+            + ["--field-spec", "f.yaml", "--output-dir", str(tmp_path / "out"), "--config", str(config)]
+        )
+        settings = run_game._resolve_settings(args, run_game._load_yaml(config))
+        assert settings["identity"]["goal_zone_link_max_gap_s"] == expected
 
 
 def test_duplicate_fragment_suppression_removes_contained_short_track() -> None:

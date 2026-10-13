@@ -118,12 +118,12 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     "goal_zone_depth_m": 6.0,
     "goal_zone_link_min_dwell_ratio": 0.5,
     "goal_zone_link_field_distance_max_m": 9.0,
-    # Goal-zone links only between records at most this many seconds apart (None: any gap). 5 min
-    # changes no identity on any validated clip (Game 4 ground truth, the Pro Kick practice: all
-    # up to 5 min long) and drops the links that grow with the square of a full match's length
-    # (identity on a synthetic 60-min match 11.7 -> 6.3 min), where appearance alone could join
-    # two people who took turns in goal.
-    "goal_zone_link_max_gap_s": 300.0,
+    # Goal-zone links only between records at most this many seconds apart; None (default): any
+    # gap. A 300-s window regrouped a third of the player boxes on the 24-min QF-1 match for 7 s
+    # saved, unvalidated, so it is off (decision 2026-10-14). Its links grow with the square of the
+    # match length: worth setting for long sessions where people stand in the goal areas
+    # (synthetic 60-min practice: identity 11.7 -> 6.3 min, peak memory 10.5 -> 9.7 GB).
+    "goal_zone_link_max_gap_s": None,
     # Greedy pair unions are transitive. Recheck every co-observed cross-camera
     # member pair before accepting a cluster union so a valid A-B edge cannot
     # pull a simultaneous, physically distant C track into the same identity.

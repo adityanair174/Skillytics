@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-14] goal-zone-window-off | Goal-zone identity links have no time limit again by default
+
+- change_type: `pipeline`
+- summary: `goal_zone_link_max_gap_s` now defaults to null (any gap), the identity behaviour before 2026-10-13; the 5-minute window stays available as a setting. Decided by adityanair174 on 2026-10-14 after the first real full-match measurement (QF-1, 24.4 min): the 300-s window regrouped a third of the player boxes against the unbounded rule (696 against 681 identities) and saved 7 of 140 s, with no ground truth to say which grouping is right. The window was added for speed on a synthetic 60-min match built from the practice, where people stand in the goal areas far more than in a match. Outputs on clips up to 5 minutes are unchanged either way. The QF-1 cases where the two settings disagree are being reviewed visually.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/MATCH_CHUNKS_2026_10_13.md), [identity config](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [test](../../product_pipeline/tests/test_associate_global_reid.py)
+
 ## [2026-10-14] qf1-full-match-on-gpus | First real full match on cloud GPUs: QF-1 in 91 minutes on 10 T4s; a null goal-zone window now means any gap
 
 - change_type: `benchmark`
