@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-13] ground-ingest | Matches uploaded from the ground become pipeline jobs, and worker jobs carry the calibration tuple
+
+- change_type: `pipeline`
+- summary: New `product_pipeline.ground_ingest` (`product-ground-ingest`), the cloud end of the ground uplink. For each match manifest a rig uploads, S3 announces it on an SQS queue. The worker checks every segment's SHA-256 and size, joins each camera's segments and tags them as an MP4 at the frame rate measured from the sensor timestamps. That is the same `ffmpeg -fflags +genpts -r <fps> -c copy` remux the Pi recorder ran, and on the 2026-01-19 Pro Kick match (2 x 27 min, 48,987 frames, 28 segments per camera) the result is byte-identical to the recorder's own MP4. It derives `right_offset_frames` from the Pi's shared sensor clock, with the sign `associate_global.build_alignment_plan` reads. It then queues a standard run_game job for `job_worker`: practice sessions in one step, matches as the identity-discovery pass, because team seeds still need a person. A segment that fails its checksum fails the match with a reason; it never produces a video with a hole. Other subcommands: `publish-ground` copies a ground registry entry's calibration tuple to S3 with SHA-256s and the source commit, `dispatch` ingests one manifest by hand, and `assemble` builds the MP4s offline from a match folder copied off the Pi. `job_worker` jobs take an optional `camera_intrinsics_s3_uri` input (passed as `--camera-intrinsics`) and the settings `undistort_mode`, `fisheye_balance`, `session_type`, `identity_mode`, `ball_weights`, `ball_config` and `skip_team_detection`. Before this a worker could not run a fisheye calibration such as Pro Kick's Marking-3. Jobs without the new fields build the same run_game arguments as before.
+- affected_areas: [[wiki/core/api-and-worker-flow]], [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0002-thin-s3-api-sqs-worker-backend]]
+- evidence: [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [tests](../../product_pipeline/tests/test_ground_upload.py), [worker tests](../../product_pipeline/tests/test_job_worker_contract.py), [ground rig](../../deploy/ground/README.md)
+
 ## [2026-10-13] goal-zone-link-window | Goal-zone identity links only between records at most 5 minutes apart
 
 - change_type: `model`

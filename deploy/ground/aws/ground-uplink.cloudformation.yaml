@@ -1,0 +1,185 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Skillytics ground uplink: the S3 bucket ground rigs upload matches to, the queue S3 announces
+  each uploaded match on, the pipeline job queue job_worker reads, an upload-only IAM user for one
+  ground's rig, and the policy the cloud workers need. See deploy/ground/README.md.
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: Globally unique bucket name, e.g. skillytics-data-<account id>-aps1
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  GroundId:
+    Type: String
+    Description: First ground's id; its rig may upload only under ingest/<GroundId>/
+    AllowedPattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    Default: prokick
+
+Resources:
+  GroundIngestDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: skillytics-ground-ingest-dlq
+      MessageRetentionPeriod: 1209600
+
+  GroundIngestQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: skillytics-ground-ingest
+      VisibilityTimeout: 3600
+      MessageRetentionPeriod: 1209600
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt GroundIngestDeadLetterQueue.Arn
+        maxReceiveCount: 3
+
+  # S3 may post manifest events to the ingest queue, and only from this account's bucket.
+  GroundIngestQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref GroundIngestQueue
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ManifestEventsFromTheBucket
+            Effect: Allow
+            Principal:
+              Service: s3.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt GroundIngestQueue.Arn
+            Condition:
+              ArnLike:
+                aws:SourceArn: !Sub "arn:aws:s3:::${BucketName}"
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  PipelineJobsDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: skillytics-pipeline-jobs-dlq
+      MessageRetentionPeriod: 1209600
+
+  # A whole match runs for hours on one GPU: start job_worker with --visibility-timeout-seconds 43200.
+  PipelineJobsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: skillytics-pipeline-jobs
+      VisibilityTimeout: 43200
+      MessageRetentionPeriod: 1209600
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt PipelineJobsDeadLetterQueue.Arn
+        maxReceiveCount: 3
+
+  # Private, encrypted, versioned (an overwrite keeps the old copy). Nothing expires: the only
+  # lifecycle rule clears the leftover parts of uploads that were cut off and never finished.
+  # The bucket is kept if the stack is deleted.
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DependsOn: GroundIngestQueuePolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref BucketName
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: abort-unfinished-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      NotificationConfiguration:
+        QueueConfigurations:
+          - Event: s3:ObjectCreated:*
+            Queue: !GetAtt GroundIngestQueue.Arn
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: ingest/
+                  - Name: suffix
+                    Value: manifest.json
+
+  # The rig sits on a pole at the ground: its key can only add files under its own ground's
+  # prefix. It cannot read, list or delete anything, so a stolen Pi exposes no footage.
+  RigUploadPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub skillytics-rig-upload-${GroundId}
+      Description: Upload-only access for one ground's rig
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: UploadOwnGround
+            Effect: Allow
+            Action:
+              - s3:PutObject
+              - s3:AbortMultipartUpload
+            Resource: !Sub "arn:aws:s3:::${BucketName}/ingest/${GroundId}/*"
+
+  RigUser:
+    Type: AWS::IAM::User
+    Properties:
+      UserName: !Sub skillytics-rig-${GroundId}
+      ManagedPolicyArns:
+        - !Ref RigUploadPolicy
+
+  # For product-ground-ingest and job_worker: attach to the role of the machine they run on.
+  # ListBucket lets them tell a missing status file (404) from a refused one (403).
+  WorkerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: skillytics-cloud-worker
+      Description: Ingest worker and job_worker access to the data bucket and queues
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: ReadWriteData
+            Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+              - s3:AbortMultipartUpload
+            Resource: !Sub "arn:aws:s3:::${BucketName}/*"
+          - Sid: ListData
+            Effect: Allow
+            Action: s3:ListBucket
+            Resource: !Sub "arn:aws:s3:::${BucketName}"
+          - Sid: ConsumeQueues
+            Effect: Allow
+            Action:
+              - sqs:ReceiveMessage
+              - sqs:DeleteMessage
+              - sqs:ChangeMessageVisibility
+              - sqs:GetQueueAttributes
+            Resource:
+              - !GetAtt GroundIngestQueue.Arn
+              - !GetAtt PipelineJobsQueue.Arn
+          - Sid: QueueJobs
+            Effect: Allow
+            Action: sqs:SendMessage
+            Resource: !GetAtt PipelineJobsQueue.Arn
+
+Outputs:
+  BucketName:
+    Value: !Ref DataBucket
+  GroundIngestQueueUrl:
+    Value: !Ref GroundIngestQueue
+  PipelineJobsQueueUrl:
+    Value: !Ref PipelineJobsQueue
+  RigUserName:
+    Value: !Ref RigUser
+  WorkerPolicyArn:
+    Value: !Ref WorkerPolicy

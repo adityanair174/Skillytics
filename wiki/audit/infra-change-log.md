@@ -19,6 +19,14 @@ artifact_paths:
 
 This page answers what major infrastructure and operational truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-13] ground-uplink | The ground rig uploads each match to S3 while it is recorded
+
+- change_type: `infra`
+- summary: New `deploy/ground/`, the Raspberry Pi side of getting video to the cloud. `skillytics_ground.segments.SegmentedOutput` is a drop-in for picamera2's `FileOutput`. It writes each camera as 60-s segments split at keyframes, which join back to the exact single-file bytes, and each closed segment gets a sidecar with its SHA-256 and every frame's sensor timestamp. The uplink (`python -m skillytics_ground.uplink`, systemd unit `skillytics-uplink`, lowest CPU and disk priority) uploads each closed segment as soon as it exists, retries through lost connections, never deletes from the card, and uploads a match manifest last. Its arrival is the "match complete" signal. `record_match.py` is the June dual-camera recorder with only its output changed. `deploy/ground/aws/ground-uplink.cloudformation.yaml` defines the S3 bucket (private, encrypted, versioned, nothing expires), the S3 event to the `skillytics-ground-ingest` queue, the `skillytics-pipeline-jobs` queue with dead-letter queues, an upload-only IAM user per ground's rig (no read, list or delete) and the cloud worker policy. It is not deployed yet. The README covers connectivity: Ethernet with PoE+ where the ground offers it, otherwise a 5G router saved as a known network, because the Pi's own hotspot has no internet. It also covers upload sizing: the upload must beat both cameras' bitrate together, about 14 Mbit/s at 1080p30. Not yet run on the Pi or against AWS.
+- affected_areas: [[wiki/core/api-and-worker-flow]], [[wiki/audit/product-change-log]]
+- decision_refs: [[wiki/audit/decisions/ADR-0002-thin-s3-api-sqs-worker-backend]]
+- evidence: [ground rig](../../deploy/ground/README.md), [uplink](../../deploy/ground/skillytics_ground/uplink.py), [segments](../../deploy/ground/skillytics_ground/segments.py), [AWS template](../../deploy/ground/aws/ground-uplink.cloudformation.yaml), [tests](../../product_pipeline/tests/test_ground_upload.py)
+
 ## [2026-10-13] gpu-image-moves-to-deploy | The GPU worker image moves to deploy/gpu/Dockerfile
 
 - change_type: `infra`

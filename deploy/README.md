@@ -1,4 +1,4 @@
-# Running Skillytics: your MacBook or GPU machines
+# Running Skillytics: your MacBook, GPU machines and the ground rig
 
 Last updated 2026-10-13.
 
@@ -6,6 +6,7 @@ Last updated 2026-10-13.
 |---|---|---|
 | [mac/](mac/README.md) | your MacBook: development and checking results. This is the validated reference path, the one you have called the CPU version. | `./scripts/run_skillytics.sh` |
 | [gpu/](gpu/README.md) | NVIDIA GPU machines in the cloud: production | the Docker image in `gpu/`, one match on one GPU or split across several |
+| [ground/](ground/README.md) | the Raspberry Pi camera rig at the ground | `record_match.py` and the uplink service: each camera's 60-s segments go to S3 during the match; the cloud ingest turns a finished match into a pipeline job |
 
 ## What is shared and what is not
 
@@ -48,12 +49,20 @@ Done and measured (T4 GPUs with 4 CPUs, like an AWS g4dn.xlarge):
 | Identity features computed in the slices | the finish no longer reads video for identity; identical identity results | same record |
 | Identity at full-match size | a 60-min match's identity stage in about 6 min instead of about 3 h; identical identities on every clip we can check | same record |
 
+Getting the video to the cloud is built and tested on the Mac, not yet on the Pi or AWS
+([ground/](ground/README.md)): the Pi uploads 60-s segments while recording, and
+`product-ground-ingest` checks them, rebuilds each camera's MP4 (byte-identical to the recorder's
+own, checked on a real 27-min match) and queues a job. With an upload faster than both cameras
+together (about 14 Mbit/s at 1080p), the video is in S3 within a minute of the final whistle.
+
 Not done yet, in order:
 
 1. **Videos**: split the rendering across machines and/or render only the videos the app uses.
 2. **Production orchestration**: today the slices run from a Modal test script
-   (`deploy/gpu/cloud_tests/chunked_match.py`). Production needs the AWS job queue to send slice
-   jobs to several GPU workers, then the finish job.
+   (`deploy/gpu/cloud_tests/chunked_match.py`), and the ground ingest queues one whole-match job
+   for one worker. Production needs the AWS job queue to send slice jobs to several GPU workers,
+   then the finish job; since the segments reach S3 during the match, slices could start before
+   the final whistle.
 3. **Ball benchmark on the production GPU**: every ball number so far was measured on the Mac (71
    position-checked hits there against 63-64 on NVIDIA). Re-run the benchmark of record on the
    production GPU, old and new ball settings alike, before switching.
