@@ -50,13 +50,17 @@ Done and measured (T4 GPUs with 4 CPUs, like an AWS g4dn.xlarge):
 | A real match: QF-1, 24.4 min, 10 GPUs | 90.8 min after the upload: chunks 37.5 min (ball tracking 80% of each), videos 41.3 min, identity 4.0 min; $5.92 on Modal | same record |
 | Ball model fed without per-image waits | ball tracking 19% faster for one camera, 10% for both cameras at once; byte-identical ball output | `product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md` |
 | Ball searches in batches that fit (traces of 8-32 tiles) | ball tracking a further 7% faster for one camera, 18% for both; rounding-level differences, the same ball benchmark score on every clip | same record |
+| TensorRT ball engines (opt-in `gpu-tensorrt`, on trial) | ball tracking a further 18% faster for one camera, 18% for both; ball benchmark level in total (396 / 66 / 106 against 396 / 64 / 105), noisier per clip; not in the GPU image yet | same record |
 
 Not done yet, in order:
 
 1. **Videos**: split the rendering across machines and/or render only the videos the app uses
    (41 of the 50 finishing minutes on QF-1).
-2. **Ball tracking speed**: 80% of every chunk on a real match; 2.5-min chunks still take about
-   37 min, so the chunks alone miss the target.
+2. **Ball tracking speed**: 80% of every chunk on a real match. The 2026-10-15 changes make it
+   about a quarter faster on a T4 (both cameras 205 -> 152 ms a frame pair, same benchmark score),
+   so 2.5-min chunks take about 30 min instead of 37; TensorRT (`gpu-tensorrt`, on trial) would
+   bring that to about 26 min. Chunks plus the finish still miss the target unless the match is
+   processed while it is played (PR #21) or split finer.
 3. **Production orchestration**: today the slices run from a Modal test script
    (`deploy/gpu/cloud_tests/chunked_match.py`). Production needs the AWS job queue to send slice
    jobs to several GPU workers, then the finish job.
@@ -67,9 +71,11 @@ Not done yet, in order:
 5. **AWS GPU quota**: still 0 in ap-south-1 (support case open), so no AWS GPU machine can start yet.
 
 Target: results within 30-40 min of the final whistle. Measured on a real match (QF-1), a 60-min
-match needs about 15 GPU-hours: about $8.60 on on-demand T4 machines (AWS Mumbai), about $3.40 on
-spot. Uploading its videos takes about 17 min at the ~50 Mbps measured from the MacBook, unless
-the cameras upload during the match.
+match needed about 15 GPU-hours: about $8.60 on on-demand T4 machines (g4dn.xlarge, AWS Mumbai,
+$0.579/h). With the 2026-10-15 ball speed-ups that is about 12.4 GPU-hours, about $7.10, and about
+11 GPU-hours, about $6.30, with TensorRT (estimates: slices are 85% of the GPU time, ball tracking
+80% of a slice). Uploading its videos takes about 17 min at the ~50 Mbps measured from the
+MacBook, unless the cameras upload during the match.
 
 Every change is logged in `wiki/audit/product-change-log.md` (and infrastructure changes in
 `wiki/audit/infra-change-log.md`).

@@ -50,6 +50,13 @@ def test_gpu_profile_needs_cuda(monkeypatch) -> None:
     assert profile.half_precision is True
     assert profile.featurizer_device == "cuda"
     assert profile.parallel_cameras is True
+    assert profile.ball_engine == "torchscript"
+    tensorrt = resolve_compute_profile("gpu-tensorrt")
+    assert tensorrt.ball_engine == "tensorrt" and tensorrt.name == "gpu-tensorrt"
+    assert {**tensorrt.to_dict(), "name": "gpu", "ball_engine": "torchscript"} == profile.to_dict()
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    with pytest.raises(ValueError, match="gpu-tensorrt needs an NVIDIA GPU"):
+        resolve_compute_profile("gpu-tensorrt")
     with pytest.raises(ValueError, match="must be one of"):
         resolve_compute_profile("tpu")
 
@@ -269,6 +276,7 @@ def test_gpu_path_finds_what_rfdetr_predict_finds_without_its_waits_per_image() 
     model = _rfdetr_on_tiny_net(batch_size=4)
     detector = RFDETRRoiBallDetector.__new__(RFDETRRoiBallDetector)
     detector._model, detector._on_gpu, detector._predict_lock = model, True, threading.Lock()
+    detector._engines = {}
     detector._use_device("cpu")
     images = [detector._model_input(crop) for crop in crops]
     before = [torch.from_numpy(crop[:, :, ::-1].copy()).permute(2, 0, 1).float().div_(255.0) for crop in crops]
@@ -283,6 +291,32 @@ def test_gpu_path_finds_what_rfdetr_predict_finds_without_its_waits_per_image() 
         np.testing.assert_array_equal(scores, detections.confidence)
     kept = [len(scores) for _, scores in ours]
     assert 0 < sum(kept) < 4 * 10  # the threshold kept some of the top 10 and dropped some
+
+
+def test_gpu_predict_runs_a_tensorrt_engine_in_place_of_the_trace_for_its_batch_size() -> None:
+    rng = np.random.default_rng(1)
+    crops = [rng.integers(0, 256, (56, 72, 3), dtype=np.uint8) for _ in range(4)]
+    model = _rfdetr_on_tiny_net(batch_size=4)
+    detector = RFDETRRoiBallDetector.__new__(RFDETRRoiBallDetector)
+    detector._model, detector._on_gpu, detector._predict_lock = model, True, threading.Lock()
+    detector._use_device("cpu")
+    images = [detector._model_input(crop) for crop in crops]
+    detector._engines = {}
+    with_trace = detector._gpu_predict(model, images, threshold=0.55)
+    seen = []
+
+    def engine(batch):  # stands in for TensorRT: the same network, full-precision input
+        seen.append((tuple(batch.shape), batch.dtype, batch.is_contiguous()))
+        return model.model.inference_model(batch)
+
+    detector._engines = {4: engine}
+    with_engine = detector._gpu_predict(model, images, threshold=0.55)
+    assert seen == [((4, 3, 64, 64), torch.float32, True)]
+    for (a_xyxy, a_scores), (b_xyxy, b_scores) in zip(with_trace, with_engine):
+        np.testing.assert_array_equal(a_xyxy, b_xyxy)
+        np.testing.assert_array_equal(a_scores, b_scores)
+    detector._gpu_predict(model, images[:1], threshold=0.55)  # no engine for batch 1: the trace
+    assert len(seen) == 1
 
 
 def test_detect_and_detect_batch_on_the_gpu_path_use_the_smallest_trace_and_map_results_back() -> None:

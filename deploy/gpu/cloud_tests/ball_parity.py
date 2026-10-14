@@ -2,9 +2,10 @@
 
 Baseline = the validated Mac run (standard profile) of the production ball config, scored as is;
 candidate = the same config on the GPU (L4 by default, `--gpu T4` for the production GPU), gpu
-profile (default) or standard profile (`--profile standard`, which separates NVIDIA-vs-Apple
-numerics from the gpu profile's batching). Both use the clip's field-of-play mask (the night clips
-have none and run with the filter off).
+profile (default), standard profile (`--profile standard`, which separates NVIDIA-vs-Apple numerics
+from the gpu profile's batching) or gpu-tensorrt (`--profile gpu-tensorrt`; its engines are built
+once on the same GPU type and kept on the volume, /tensorrt_cache). Both use the clip's
+field-of-play mask (the night clips have none and run with the filter off).
 
   modal run deploy/gpu/cloud_tests/ball_parity.py [--profile standard] [--gpu T4] [--code code_gpu.tar.gz] [--tag NAME]
 
@@ -41,8 +42,11 @@ image = (
         "boto3==1.35.78",
         "fastapi==0.115.6",
         "uvicorn==0.32.1",
+        "onnx==1.17.0",
+        "tensorrt-cu12==10.13.3.9",
     )
 )
+ENGINE_CACHE = "/bench/tensorrt_cache"
 WORK = "/root/skillytics"
 PROD = "product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json"
 CLIPS = [
@@ -75,7 +79,7 @@ def ab_clip(clip: str, profile: str = "gpu", code: str = "code_gpu.tar.gz", tag:
         ]
         + (["--candidate-compute-profile", profile] if profile != "standard" else []),
         cwd=WORK,
-        env=dict(os.environ, PYTHONPATH="product_pipeline/src"),
+        env=dict(os.environ, PYTHONPATH="product_pipeline/src", SKILLYTICS_TENSORRT_CACHE=ENGINE_CACHE),
         capture_output=True,
         text=True,
     )
@@ -90,7 +94,36 @@ def ab_clip(clip: str, profile: str = "gpu", code: str = "code_gpu.tar.gz", tag:
     return result
 
 
+@app.function(image=image, gpu="L4", cpu=4.0, memory=16384, timeout=3600, volumes={"/bench": volume})
+def build_engines(code: str) -> dict:
+    """Build the gpu-tensorrt ball engines once for this GPU type, into the volume's engine cache."""
+    os.makedirs(WORK, exist_ok=True)
+    with tarfile.open(f"/bench/{code}") as archive:
+        archive.extractall(WORK)
+    shutil.copytree("/bench/payload/models", f"{WORK}/models", dirs_exist_ok=True)
+    started = time.time()
+    script = (
+        "from product_pipeline.ball_tracking import make_ball_detector; "
+        "from product_pipeline.compute_profile import resolve_compute_profile; "
+        "make_ball_detector('rfdetr-base', 'models/ball-rfdetr-base-phase2i.pth', resolve_compute_profile('gpu-tensorrt'))"
+    )
+    proc = subprocess.run(
+        ["python", "-c", script],
+        cwd=WORK,
+        env=dict(os.environ, PYTHONPATH="product_pipeline/src", SKILLYTICS_TENSORRT_CACHE=ENGINE_CACHE),
+        capture_output=True,
+        text=True,
+    )
+    volume.commit()
+    return {"exit": proc.returncode, "wall_s": round(time.time() - started, 1), "engines": sorted(os.listdir(ENGINE_CACHE)) if os.path.isdir(ENGINE_CACHE) else [], "log_tail": (proc.stdout + proc.stderr)[-2000:]}
+
+
 @app.local_entrypoint()
 def main(profile: str = "gpu", gpu: str = "L4", code: str = "code_gpu.tar.gz", tag: str = ""):
+    if profile == "gpu-tensorrt":
+        built = build_engines.with_options(gpu=gpu).remote(code)
+        print(json.dumps(built, indent=1), flush=True)
+        if built["exit"] != 0:
+            raise SystemExit("the TensorRT engines did not build; no clips run")
     rows = list(ab_clip.with_options(gpu=gpu).map(CLIPS, kwargs={"profile": profile, "code": code, "tag": tag}))
     print(json.dumps(rows, indent=1))

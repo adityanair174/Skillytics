@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-15] ball-tensorrt-trial | TensorRT ball engines on trial as the opt-in compute profile gpu-tensorrt
+
+- change_type: `pipeline`
+- summary: New compute profile `gpu-tensorrt`: the gpu profile with the ball model as TensorRT 10.13 half-precision engines of the traces' batch sizes (1, 8, 16, 24, 32 images; rfdetr's ONNX export, opset 17; one working memory shared by the five), built on first use per GPU type and TensorRT version and kept in a cache folder (SKILLYTICS_TENSORRT_CACHE; 12.5 min for the five on a T4, 12 s to load). `gpu` stays the default and the GPU image does not include TensorRT yet. Model call on a T4: 186 against 227-236 ms for 32 tiles, 5.9 against 9.5-10.0 ms for one crop. QF-1, 60 s, one T4 with 4 CPUs, against the traces on the same machine: one camera 93 -> 76 ms a frame, both cameras 165 -> 135 ms a frame pair. Its scores move about twice as far from a full-precision run as the traces' (11 against 2 of ~200 raw detections cross the 0.06 threshold). Ball benchmark of record on T4s: 396 found / 66 IoU>=0.25 / 106 false sightings against the traces' 396 / 64 / 105: level in total, noisier per clip (found -3 to +2 against about +-1 between faithful runs). Adopting it needs TensorRT in the GPU image, engines built once per GPU type and shipped with the workers, and a decision.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [engines](../../product_pipeline/src/product_pipeline/gpu/ball_tensorrt.py), [profile](../../product_pipeline/src/product_pipeline/compute_profile.py), [tests](../../product_pipeline/tests/test_compute_profile.py), [benchmark script](../../deploy/gpu/cloud_tests/ball_parity.py), [speed script](../../deploy/gpu/cloud_tests/ball_speed_ab.py)
+
 ## [2026-10-15] ball-search-batches | Ball searches run in batches that fit their tiles: less padding, the same benchmark score
 
 - change_type: `pipeline`

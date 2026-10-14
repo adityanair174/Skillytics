@@ -10,7 +10,8 @@ output (every frame of both cameras, the tracker's counters) equals the first bu
 
 A build is NAME=TARBALL[:ENV=VALUE...], a code tarball on the `skillytics-bench` volume (made as in
 README.md) with optional environment settings: BALL_COMPUTE_PROFILE (default gpu) picks the compute
-profile. Outputs: /ball_speed_ab/<tag>/ on the volume
+profile, e.g. "trt=code_gpu.tar.gz:BALL_COMPUTE_PROFILE=gpu-tensorrt:SKILLYTICS_TENSORRT_CACHE=/bench/tensorrt_cache"
+(engines built on first use are kept on the volume). Outputs: /ball_speed_ab/<tag>/ on the volume
 (summary.json and each run's ball output). Needs /payload (models, the QF-era calibration) and
 /qf1_videos, as ball_profile.py.
 """
@@ -42,6 +43,8 @@ image = (
         "peft==0.18.1",
         "scipy==1.17.1",
         "nvidia-ml-py==12.570.86",
+        "onnx==1.17.0",
+        "tensorrt-cu12==10.13.3.9",
     )
 )
 GPU = dict(image=image, gpu="T4", cpu=(4.0, 4.0), memory=16384, timeout=4 * 3600, volumes={"/bench": volume})

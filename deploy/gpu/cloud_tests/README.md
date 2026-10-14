@@ -45,14 +45,17 @@ modal volume put skillytics-bench output/pose_check_practice_1710_end_v2 /payloa
 - `ball_parity.py`: the paired ball benchmark, one clip per GPU (L4 by default, `--gpu T4` for the
   production GPU), scored against the validated Mac run of the same production config. Default is
   the gpu profile; `--profile standard` runs the unchanged default path on the GPU, which separates
-  NVIDIA-vs-Apple numerics from the gpu profile's batching. `--code` picks the code tarball on the
-  volume. Outputs land in `/pb_results_<tag>/` (`--tag`, default the profile name).
+  NVIDIA-vs-Apple numerics from the gpu profile's batching; `--profile gpu-tensorrt` first builds the
+  TensorRT engines once on that GPU type into `/tensorrt_cache` on the volume. `--code` picks the
+  code tarball on the volume. Outputs land in `/pb_results_<tag>/` (`--tag`, default the profile
+  name).
 - `ball_profile.py`: where the ball tracker's time goes over 60 s of QF-1 on a T4 with 4 CPUs
   (stage timers, a sampling profile, GPU utilisation); outputs under `/ball_profile/<tag>/`.
 - `ball_speed_ab.py`: builds of the code side by side on one T4 with 4 CPUs, over the same 60 s of
   QF-1, one camera and both cameras: time per frame, GPU use, and whether each build's ball output
   equals the first build's byte for byte. Upload each build's code tarball under its own name
-  (e.g. `/code_ab_before.tar.gz`); outputs under `/ball_speed_ab/<tag>/`.
+  (e.g. `/code_ab_before.tar.gz`); a build can set `BALL_COMPUTE_PROFILE` (e.g. `gpu-tensorrt`);
+  outputs under `/ball_speed_ab/<tag>/`.
 - `ball_tensorrt.py`: the ball model's call on a T4, on the tracker's real inputs from QF-1: the
   half-precision traces at 1, 8, 16, 24 and 32 images, TensorRT half-precision engines, how many
   real tiles each search had, and how far scores and boxes move from a full-precision run;

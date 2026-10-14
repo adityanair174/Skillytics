@@ -242,6 +242,7 @@ class RFDETRRoiBallDetector:
         gpu_inference: bool = False,
         half_precision: bool = False,
         batch_size: int = 1,
+        engine: str = "torchscript",
     ):
         import supervision as sv
         from rfdetr import RFDETRBase, RFDETRLarge, RFDETRNano
@@ -269,6 +270,7 @@ class RFDETRRoiBallDetector:
         self._batch_size = max(1, int(batch_size))
         self._batch_model = None
         self._tile_models: Dict[int, Any] = {}  # broad-search traces by batch size (GPU)
+        self._engines: Dict[int, Any] = {}  # TensorRT engines by batch size (gpu-tensorrt)
         # One model call at a time, so cameras tracked at the same time can share the detector.
         self._predict_lock = threading.Lock()
         if gpu_inference:
@@ -279,12 +281,24 @@ class RFDETRRoiBallDetector:
             # the pitch (on QF-1 a call had 15, 23 or 28 real tiles of 32), and a trace's time grows
             # with its batch size, so there is a trace for every TILE_BATCH_STEP tiles up to
             # batch_size and a search uses the smallest that holds its tiles (padded up to it).
-            dtype = torch.float16 if half_precision else torch.float32
-            self._model.optimize_for_inference(compile=True, batch_size=1, dtype=dtype)
-            if self._batch_size > 1:
-                for size in sorted({*range(TILE_BATCH_STEP, self._batch_size, TILE_BATCH_STEP), self._batch_size}):
+            sizes = sorted({*range(TILE_BATCH_STEP, self._batch_size, TILE_BATCH_STEP), self._batch_size} - {1})
+            if engine == "tensorrt":
+                # gpu-tensorrt profile: TensorRT half-precision engines of the same batch sizes in
+                # place of the traces (gpu/ball_tensorrt.py); the rfdetr model stays for its input
+                # size and postprocess.
+                from .gpu.ball_tensorrt import load_ball_engines
+
+                if pretrain_weights is None:
+                    raise ValueError("TensorRT ball engines are built from a weights file")
+                self._engines = load_ball_engines(self._model, Path(pretrain_weights), [1, *sizes])
+                self._tile_models = {size: self._model for size in sizes}
+            else:
+                dtype = torch.float16 if half_precision else torch.float32
+                self._model.optimize_for_inference(compile=True, batch_size=1, dtype=dtype)
+                for size in sizes:
                     self._tile_models[size] = cls(num_classes=1, **kwargs)
                     self._tile_models[size].optimize_for_inference(compile=True, batch_size=size, dtype=dtype)
+            if sizes:
                 self._batch_model = self._tile_models[self._batch_size]
             self._use_device("cuda")
             # TorchScript profiles a trace's first calls before optimising it, and the optimised
@@ -349,7 +363,11 @@ class RFDETRRoiBallDetector:
         target_sizes = torch.tensor([tuple(image.shape[1:]) for image in images]).to(inner.device, non_blocking=True)
         copied = None
         with self._predict_lock, torch.no_grad():
-            outputs = inner.inference_model(batch.to(dtype=model._optimized_dtype))
+            engine = self._engines.get(len(images))
+            if engine is not None:  # gpu-tensorrt: full-precision input, the engine casts inside
+                outputs = engine(batch)
+            else:
+                outputs = inner.inference_model(batch.to(dtype=model._optimized_dtype))
             results = inner.postprocess(
                 {"pred_logits": outputs[1], "pred_boxes": outputs[0]}, target_sizes=target_sizes
             )

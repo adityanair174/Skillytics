@@ -241,27 +241,70 @@ tracker's real inputs). The gpu profile now keeps traces of 8, 16, 24 and 32 til
 precision. On the ten benchmark clips four are identical; five differ only in rounding (scores by
 up to 0.0005, boxes by up to 0.25 px, the ball shown on the same frames); on jan19_g2_cam0 the
 tracker took another path for a few frames and 3 of its 1,350 frames change whether the ball is
-shown. (QF-1's left camera above is byte-identical: its sweeps fill 32 tiles.)
+shown. (QF-1's left camera above came out byte-identical: its sweeps, 28 tiles, still use the
+32-tile trace.)
 
 **Same benchmark score.** The ball benchmark of record on T4s (`ball_parity.py --gpu T4`, its first
 run on the production GPU) scores exactly the same before and after, on every clip, and level with
 the L4 run of 2026-10-13 (397 / 64 / 106). Columns: the validated MacBook run, then T4 gpu profile
-before, then after:
+before, then after, then the TensorRT engines (`gpu-tensorrt`, next section):
 
 | Clip | Found (loose) | IoU >= 0.25 | False sightings |
 |---|---|---|---|
-| anchor_jan19_cam0 | 72 / 71 / 71 of 80 | 16 / 14 / 14 of 25 | 21 / 20 / 20 of 47 |
-| anchor_jan19_cam1 | 56 / 53 / 53 of 58 | 12 / 12 / 12 of 17 | 17 / 16 / 16 of 54 |
-| jan19_g2_cam0 | 30 / 31 / 31 of 34 | 4 / 4 / 4 of 7 | 6 / 9 / 9 of 56 |
-| jan19_g2_cam1 | 54 / 55 / 55 of 63 | 12 / 11 / 11 of 18 | 2 / 2 / 2 of 18 |
-| night_cam0 | 36 / 34 / 34 of 48 | 13 / 10 / 10 of 24 | 7 / 5 / 5 of 30 |
-| night_cam1 | 13 / 14 / 14 of 26 | 9 / 9 / 9 of 21 | 32 / 29 / 29 of 132 |
-| prokick_game1_cam0 | 35 / 35 / 35 of 41 | 2 / 2 / 2 of 7 | 0 / 2 / 2 of 29 |
-| prokick_game1_cam1 | 17 / 17 / 17 of 18 | 0 / 0 / 0 of 3 | 17 / 18 / 18 of 80 |
-| qf1_cam0 | 51 / 48 / 48 of 61 | 0 / 0 / 0 of 2 | 1 / 1 / 1 of 13 |
-| qf1_cam1 | 39 / 38 / 38 of 45 | 3 / 2 / 2 of 9 | 4 / 3 / 3 of 53 |
-| **Total** | **403 / 396 / 396 of 474** | **71 / 64 / 64 of 133** | **107 / 105 / 105 of 512** |
+| anchor_jan19_cam0 | 72 / 71 / 71 / 72 of 80 | 16 / 14 / 14 / 15 of 25 | 21 / 20 / 20 / 20 of 47 |
+| anchor_jan19_cam1 | 56 / 53 / 53 / 53 of 58 | 12 / 12 / 12 / 11 of 17 | 17 / 16 / 16 / 18 of 54 |
+| jan19_g2_cam0 | 30 / 31 / 31 / 31 of 34 | 4 / 4 / 4 / 4 of 7 | 6 / 9 / 9 / 9 of 56 |
+| jan19_g2_cam1 | 54 / 55 / 55 / 57 of 63 | 12 / 11 / 11 / 12 of 18 | 2 / 2 / 2 / 2 of 18 |
+| night_cam0 | 36 / 34 / 34 / 31 of 48 | 13 / 10 / 10 / 10 of 24 | 7 / 5 / 5 / 6 of 30 |
+| night_cam1 | 13 / 14 / 14 / 14 of 26 | 9 / 9 / 9 / 10 of 21 | 32 / 29 / 29 / 28 of 132 |
+| prokick_game1_cam0 | 35 / 35 / 35 / 35 of 41 | 2 / 2 / 2 / 2 of 7 | 0 / 2 / 2 / 1 of 29 |
+| prokick_game1_cam1 | 17 / 17 / 17 / 17 of 18 | 0 / 0 / 0 / 0 of 3 | 17 / 18 / 18 / 17 of 80 |
+| qf1_cam0 | 51 / 48 / 48 / 49 of 61 | 0 / 0 / 0 / 0 of 2 | 1 / 1 / 1 / 2 of 13 |
+| qf1_cam1 | 39 / 38 / 38 / 37 of 45 | 3 / 2 / 2 / 2 of 9 | 4 / 3 / 3 / 3 of 53 |
+| **Total** | **403 / 396 / 396 / 396 of 474** | **71 / 64 / 64 / 66 of 133** | **107 / 105 / 105 / 106 of 512** |
 
+## TensorRT on trial: compute profile `gpu-tensorrt` (2026-10-15)
+
+`deploy/gpu/cloud_tests/ball_tensorrt.py` on a T4 with 4 CPUs, on the tracker's real model inputs
+from QF-1 (frames 9000-9300, both cameras; the model sees 560 x 560 pixels):
+
+| Model call | Half-precision trace | TensorRT 10.13 engine, half precision |
+|---|---|---|
+| 32 tiles | 227-236 ms (7.4 ms a tile) | 186 ms (5.8 ms a tile) |
+| 1 crop (local search) | 9.5-10.0 ms | 5.9 ms |
+
+- **About a fifth of a broad search, two fifths of a local search.** Roboflow's 6.0 ms is one
+  image at a time; at 32 tiles the trace already keeps the T4's half-precision units full.
+- **Its numbers move more.** Against a full-precision run of the same weights (256 real images),
+  the trace's scores move by at most 0.021 (mean 0.0008), TensorRT's by at most 0.026 (mean
+  0.0017). At the raw threshold (0.06) 11 of about 200 detections land on the other side with
+  TensorRT, 2 with the trace; at the local (0.18) and global (0.27) thresholds 1 and 0 with
+  TensorRT, 0 and 0 with the trace; boxes move under 0.35 px.
+- **Engines in the traces' sizes.** One engine for any number of images does not export (rfdetr's
+  projector LayerNorm needs a fixed shape for ONNX), so there is one per batch size: 1, 8, 16, 24
+  and 32 images, sharing one working memory since the detector runs one call at a time. They are
+  built on first use for the GPU model and TensorRT version at hand and kept in a cache folder
+  (`SKILLYTICS_TENSORRT_CACHE`, `gpu/ball_tensorrt.py`): 12.5 min for the five on a T4, then
+  12 s to load.
+
+`--compute-profile gpu-tensorrt` is `gpu` with these engines in place of the traces; `gpu` stays the
+default. QF-1, 60 s, one T4 with 4 CPUs, the two taking turns on the same machine:
+
+| | gpu (traces) | gpu-tensorrt |
+|---|---|---|
+| One camera | 93 ms a frame | **76 ms** (18% less) |
+| Both cameras at once | 165 ms a frame pair | **135 ms** (18% less), GPU 94% busy |
+
+On the ball benchmark of record on T4s (table above) it scores 396 found / 66 IoU >= 0.25 / 106
+false sightings against the traces' 396 / 64 / 105: level in total, but it moves more per clip
+than faithful runs do (found -3 to +2, against about +-1 between the traces on a T4 and an L4, or
+between the gpu and standard profiles), in both directions.
+
+Before it can be the default: TensorRT 10.13 in the GPU image (`tensorrt-cu12==10.13.3.9`, not
+added yet), engines built once per GPU type and release and shipped with the workers (12.5 min is
+too long to build at every worker start), and a decision to accept numbers that differ slightly
+from the traces'. TensorRT 11 drops the half-precision switch used here (its networks are strongly
+typed), so moving to it means exporting a half-precision ONNX model.
 
 ## Reproduce
 
@@ -278,6 +321,15 @@ uploaded as `/code_ab_before.tar.gz` and `/code_ab_after.tar.gz`, then
 modal run --detach deploy/gpu/cloud_tests/slice_runtime.py --variants "gpu,gpu --sequential-cameras" --cpus 4,8
 modal run --detach deploy/gpu/cloud_tests/ball_parity.py
 modal run --detach deploy/gpu/cloud_tests/ball_parity.py --profile standard
+```
+
+The 2026-10-15 runs (each code version tarred and uploaded under its own name):
+
+```bash
+modal run --detach deploy/gpu/cloud_tests/ball_tensorrt.py --code <tarball>
+modal run --detach deploy/gpu/cloud_tests/ball_parity.py --gpu T4 --code <tarball> --tag <name>
+modal run --detach deploy/gpu/cloud_tests/ball_parity.py --gpu T4 --profile gpu-tensorrt --code <tarball> --tag <name>
+modal run --detach deploy/gpu/cloud_tests/ball_speed_ab.py --builds "sized=<tarball>,trt=<tarball>:BALL_COMPUTE_PROFILE=gpu-tensorrt:SKILLYTICS_TENSORRT_CACHE=/bench/tensorrt_cache"
 ```
 
 The morning speed table predates the camera change and the CPU caps: `--variants "gpu
