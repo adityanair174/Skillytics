@@ -2,17 +2,20 @@
 
 `standard` is the validated default and runs anywhere (Apple GPU, NVIDIA GPU or CPU): one image
 per model call, at full precision, with the identity model on the CPU. `gpu` is for an NVIDIA GPU:
-the player detector takes 8 frames per call, a ball sweep sends its search tiles 32 per call, both
-RF-DETR detectors run as half-precision TorchScript traces of a fixed batch size (short batches are
-padded), and the identity model runs on the GPU. Tracing matters more than the GPU itself: an
-untraced model is driven layer by layer from Python, and on a cloud machine's few slow CPU cores
-that launch overhead, not the GPU, sets the speed (2026-10-13: 0% GPU use on a T4). `gpu` also runs
+the player detector takes 8 frames per call, a ball sweep sends its search tiles in one call, both
+RF-DETR detectors run as half-precision TorchScript traces of fixed batch sizes (a ball sweep uses
+the trace of 8, 16, 24 or 32 tiles that holds it; short batches are padded), and the identity
+model runs on the GPU. Tracing matters more than the GPU itself: an untraced model is driven layer
+by layer from Python, and on a cloud machine's few slow CPU cores that launch overhead, not the
+GPU, sets the speed (2026-10-13: 0% GPU use on a T4). `gpu` also runs
 the two cameras' player detection, identity split and ball tracking at the same time
 (`parallel_cameras.py`): the cameras share each model, one call at a time, so GPU memory stays that
 of one camera.
 
 A profile changes how the models run, never what the pipeline decides: the same tiles, frames,
-thresholds and tracking steps. Half precision is not what separates a GPU run from a Mac run: on the
+thresholds and tracking steps. The numbers can still differ in the last digits, since each GPU
+kernel rounds in its own way (the ball traces' batch sizes, for one), so ball changes are checked
+on the ball benchmark of record. Half precision is not what separates a GPU run from a Mac run: on the
 paired ball benchmark (2026-10-13) full precision scored 63 position-checked hits and half 64,
 against the Mac's 71, while running 30% slower and not fitting a T4's 16 GB.
 """

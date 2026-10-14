@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-15] ball-search-batches | Ball searches run in batches that fit their tiles: less padding, the same benchmark score
+
+- change_type: `pipeline`
+- summary: Gpu compute profile only. A broad search skips the tiles wholly off the pitch (QF-1: 28 real tiles of 32 per sweep on the left camera, 23 on the right, 15 in full-frame searches) but every call computed 32, so 28% of the tile model's work was padding, and a trace's time grows with its batch (61, 118, 178, 236 ms for 8, 16, 24, 32 tiles on a T4). The ball detector now keeps half-precision traces of 8, 16, 24 and 32 tiles (`TILE_BATCH_STEP`) and a search uses the smallest that holds its tiles. QF-1, 60 s, one T4 with 4 CPUs, same machine: one camera 94 -> 87 ms a frame, both cameras 185 -> 152 ms a frame pair; detector start-up 18 -> 35 s. Not byte-identical, since each batch size runs its own GPU kernels: on the ten benchmark clips four are identical, five differ only by rounding (scores up to 0.0005, boxes up to 0.25 px, the ball shown on the same frames), and on jan19_g2_cam0 3 of 1,350 frames change whether the ball is shown. The ball benchmark of record, run on T4s for the first time, scores the same before and after on every clip: 396 found / 64 IoU>=0.25 / 105 false sightings (Mac 403 / 71 / 107; L4 on 2026-10-13 397 / 64 / 106).
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [detector](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [tests](../../product_pipeline/tests/test_compute_profile.py), [model-call measurements](../../deploy/gpu/cloud_tests/ball_tensorrt.py), [benchmark script](../../deploy/gpu/cloud_tests/ball_parity.py)
+
 ## [2026-10-15] ball-model-feeding | The GPU feeds the ball model without waiting on every image: 19% faster per camera, same answers
 
 - change_type: `pipeline`

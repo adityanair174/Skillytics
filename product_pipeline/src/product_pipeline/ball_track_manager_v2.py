@@ -228,6 +228,10 @@ class RoiBallDetector(Protocol):
     ) -> List[RoiDetection]: ...
 
 
+# GPU compute profile: broad-search traces at every TILE_BATCH_STEP tiles up to the profile's batch.
+TILE_BATCH_STEP = 8
+
+
 class RFDETRRoiBallDetector:
     """ROI detector adapter for RF-DETR checkpoints."""
 
@@ -264,27 +268,33 @@ class RFDETRRoiBallDetector:
         self._on_gpu = bool(gpu_inference)
         self._batch_size = max(1, int(batch_size))
         self._batch_model = None
+        self._tile_models: Dict[int, Any] = {}  # broad-search traces by batch size (GPU)
         # One model call at a time, so cameras tracked at the same time can share the detector.
         self._predict_lock = threading.Lock()
         if gpu_inference:
             import torch
 
             # GPU compute profile: TorchScript traces of a fixed batch size on CUDA, one for the
-            # single local ROI and one for broad-search tiles (short batches are padded).
+            # single local ROI and some for broad-search tiles. A broad search skips the tiles off
+            # the pitch (on QF-1 a call had 15, 23 or 28 real tiles of 32), and a trace's time grows
+            # with its batch size, so there is a trace for every TILE_BATCH_STEP tiles up to
+            # batch_size and a search uses the smallest that holds its tiles (padded up to it).
             dtype = torch.float16 if half_precision else torch.float32
             self._model.optimize_for_inference(compile=True, batch_size=1, dtype=dtype)
             if self._batch_size > 1:
-                self._batch_model = cls(num_classes=1, **kwargs)
-                self._batch_model.optimize_for_inference(compile=True, batch_size=self._batch_size, dtype=dtype)
+                for size in sorted({*range(TILE_BATCH_STEP, self._batch_size, TILE_BATCH_STEP), self._batch_size}):
+                    self._tile_models[size] = cls(num_classes=1, **kwargs)
+                    self._tile_models[size].optimize_for_inference(compile=True, batch_size=size, dtype=dtype)
+                self._batch_model = self._tile_models[self._batch_size]
             self._use_device("cuda")
             # TorchScript profiles a trace's first calls before optimising it, and the optimised
-            # trace may round differently: warm both up so that every search uses the optimised
-            # ones, whichever camera reaches the detector first.
+            # trace may round differently: warm every trace up so that every search uses the
+            # optimised ones, whichever camera reaches the detector first.
             blank = self._model_input(np.zeros((64, 64, 3), np.uint8))
             for _ in range(3):
                 self._gpu_predict(self._model, [blank], 0.5)
-                if self._batch_model is not None:
-                    self._gpu_predict(self._batch_model, [blank] * self._batch_size, 0.5)
+                for size, model in self._tile_models.items():
+                    self._gpu_predict(model, [blank] * size, 0.5)
         elif hasattr(self._model, "optimize_for_inference"):
             try:
                 self._model.optimize_for_inference()
@@ -400,6 +410,15 @@ class RFDETRRoiBallDetector:
             detections = self._model.predict(image, threshold=float(raw_threshold))
         return self._roi_detections(detections, x1, y1, upscale)
 
+    def _tile_model(self, count: int) -> Tuple[Any, int]:
+        """The model for `count` broad-search tiles and the batch size it takes."""
+        if self._tile_models:
+            size = min((s for s in self._tile_models if s >= count), default=max(self._tile_models))
+            return self._tile_models[size], size
+        if self._batch_model is not None:
+            return self._batch_model, self._batch_size
+        return self._model, 1
+
     def detect_batch(
         self,
         frame_bgr: np.ndarray,
@@ -420,12 +439,12 @@ class RFDETRRoiBallDetector:
             crops.append(self._model_input(crop_up))
             origins.append((x1, y1))
             slots.append(slot)
-        model = self._batch_model or self._model
-        size = self._batch_size if self._batch_model is not None else 1
-        for start in range(0, len(crops), size):
-            chunk = crops[start : start + size]
+        step = self._batch_size if self._batch_model is not None else 1
+        for start in range(0, len(crops), step):
+            chunk = crops[start : start + step]
             real = len(chunk)
-            chunk = chunk + [chunk[-1]] * (size - real)  # the trace takes exactly `size` images
+            model, size = self._tile_model(real)
+            chunk = chunk + [chunk[-1]] * (size - real)  # a trace takes exactly `size` images
             if self._on_gpu:
                 boxes_and_scores = self._gpu_predict(model, chunk, float(raw_threshold))[:real]
                 found = [

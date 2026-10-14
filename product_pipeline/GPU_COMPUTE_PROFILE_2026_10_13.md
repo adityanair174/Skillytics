@@ -17,7 +17,7 @@ players at 0.55 frames/s against the MacBook's 8.7.
 |---|---|---|
 | Player detector | 1 frame per call | 8 frames per call (tracking still frame by frame) |
 | Ball tracker broad search | 1 tile per call | 32 tiles per call (the local search stays 1 ROI per call) |
-| Detector form | as before | half-precision TorchScript traces of that fixed batch size; short batches padded; image conversion on the GPU, with one wait for the GPU per ball model call (2026-10-15) |
+| Detector form | as before | half-precision TorchScript traces of fixed batch sizes (ball searches: 8, 16, 24 or 32 tiles, the smallest that holds the search, padded up to it); image conversion on the GPU, with one wait for the GPU per ball model call (2026-10-15) |
 | ReID appearance model (OSNet) | CPU | GPU |
 
 Without CUDA the gpu profile refuses to start. `tests/test_compute_profile.py` checks that batched
@@ -221,6 +221,47 @@ Two changes to the gpu profile's ball detector, from the profile above. Neither 
 `tests/test_compute_profile.py` checks the new path against rfdetr's own `predict` (run on the CPU:
 the same boxes and scores, image by image) and that padded batches map back to their tiles. The
 standard (Mac) profile is untouched: it still calls `predict` on the same RGB copies.
+
+## Ball searches in batches that fit (2026-10-15)
+
+A broad search skips the tiles wholly off the pitch: on QF-1 the left camera's sweeps have 28 real
+tiles of 32, the right camera's 23, and full-frame searches 15. Every call still computed 32, so
+28% of the tile model's work was padding, and a trace's time grows with its batch: 61 ms at 8
+tiles, 118 at 16, 178 at 24, 236 at 32 on a T4 (`deploy/gpu/cloud_tests/ball_tensorrt.py`, on the
+tracker's real inputs). The gpu profile now keeps traces of 8, 16, 24 and 32 tiles
+(`TILE_BATCH_STEP`) and a search uses the smallest that holds its tiles, padded up to it.
+
+| QF-1, 60 s, one T4 with 4 CPUs | Before (same-answer changes above) | After |
+|---|---|---|
+| One camera | 94 ms a frame | **87 ms** |
+| Both cameras at once | 185 ms a frame pair | **152 ms** (18% less), GPU 95% busy |
+| Detector start-up | 18 s | 35 s (more traces to warm up) |
+
+**Not byte-identical.** Each batch size runs its own GPU kernels, which round differently in half
+precision. On the ten benchmark clips four are identical; five differ only in rounding (scores by
+up to 0.0005, boxes by up to 0.25 px, the ball shown on the same frames); on jan19_g2_cam0 the
+tracker took another path for a few frames and 3 of its 1,350 frames change whether the ball is
+shown. (QF-1's left camera above is byte-identical: its sweeps fill 32 tiles.)
+
+**Same benchmark score.** The ball benchmark of record on T4s (`ball_parity.py --gpu T4`, its first
+run on the production GPU) scores exactly the same before and after, on every clip, and level with
+the L4 run of 2026-10-13 (397 / 64 / 106). Columns: the validated MacBook run, then T4 gpu profile
+before, then after:
+
+| Clip | Found (loose) | IoU >= 0.25 | False sightings |
+|---|---|---|---|
+| anchor_jan19_cam0 | 72 / 71 / 71 of 80 | 16 / 14 / 14 of 25 | 21 / 20 / 20 of 47 |
+| anchor_jan19_cam1 | 56 / 53 / 53 of 58 | 12 / 12 / 12 of 17 | 17 / 16 / 16 of 54 |
+| jan19_g2_cam0 | 30 / 31 / 31 of 34 | 4 / 4 / 4 of 7 | 6 / 9 / 9 of 56 |
+| jan19_g2_cam1 | 54 / 55 / 55 of 63 | 12 / 11 / 11 of 18 | 2 / 2 / 2 of 18 |
+| night_cam0 | 36 / 34 / 34 of 48 | 13 / 10 / 10 of 24 | 7 / 5 / 5 of 30 |
+| night_cam1 | 13 / 14 / 14 of 26 | 9 / 9 / 9 of 21 | 32 / 29 / 29 of 132 |
+| prokick_game1_cam0 | 35 / 35 / 35 of 41 | 2 / 2 / 2 of 7 | 0 / 2 / 2 of 29 |
+| prokick_game1_cam1 | 17 / 17 / 17 of 18 | 0 / 0 / 0 of 3 | 17 / 18 / 18 of 80 |
+| qf1_cam0 | 51 / 48 / 48 of 61 | 0 / 0 / 0 of 2 | 1 / 1 / 1 of 13 |
+| qf1_cam1 | 39 / 38 / 38 of 45 | 3 / 2 / 2 of 9 | 4 / 3 / 3 of 53 |
+| **Total** | **403 / 396 / 396 of 474** | **71 / 64 / 64 of 133** | **107 / 105 / 105 of 512** |
+
 
 ## Reproduce
 

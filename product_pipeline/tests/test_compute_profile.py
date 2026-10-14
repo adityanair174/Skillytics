@@ -216,6 +216,7 @@ def test_detect_batch_pads_short_batches_and_maps_results_back() -> None:
     detector = RFDETRRoiBallDetector.__new__(RFDETRRoiBallDetector)
     detector._sv, detector._on_gpu, detector._predict_lock = sv, False, threading.Lock()
     detector._model, detector._batch_model, detector._batch_size = _RecordingRfdetr(), _RecordingRfdetr(), 4
+    detector._tile_models = {}
     frame = np.zeros((100, 600, 3), np.uint8)
     rois = []
     for i in range(6):  # six tiles, each with one bright pixel at a known place
@@ -284,10 +285,11 @@ def test_gpu_path_finds_what_rfdetr_predict_finds_without_its_waits_per_image() 
     assert 0 < sum(kept) < 4 * 10  # the threshold kept some of the top 10 and dropped some
 
 
-def test_detect_and_detect_batch_on_the_gpu_path_pad_and_map_results_back() -> None:
+def test_detect_and_detect_batch_on_the_gpu_path_use_the_smallest_trace_and_map_results_back() -> None:
     detector = RFDETRRoiBallDetector.__new__(RFDETRRoiBallDetector)
     detector._sv, detector._on_gpu, detector._predict_lock, detector._device = sv, True, threading.Lock(), "cpu"
-    detector._model, detector._batch_model, detector._batch_size = "roi trace", "tile trace", 4
+    detector._model, detector._batch_model, detector._batch_size = "roi trace", "trace 4", 4
+    detector._tile_models = {2: "trace 2", 4: "trace 4"}
     calls = []
 
     def bright_red_pixel(model, images, threshold):  # images are RGB CHW tensors in [0, 1]
@@ -306,8 +308,12 @@ def test_detect_and_detect_batch_on_the_gpu_path_pad_and_map_results_back() -> N
         frame[50, i * 100 + 20 + i, 2] = 255  # red in BGR
         rois.append(np.asarray([i * 100, 0, i * 100 + 100, 100], np.float32))
     results = detector.detect_batch(frame, rois, upscale=1.0, raw_threshold=0.1)
-    assert calls == [("tile trace", 4), ("tile trace", 4)]
+    assert calls == [("trace 4", 4), ("trace 2", 2)]  # 6 tiles: 4, then 2 in the smaller trace
     assert [round(float(r[0].bbox_xyxy[0])) for r in results] == [i * 100 + 20 + i for i in range(6)]
+    calls.clear()
+    results = detector.detect_batch(frame, rois[:3], upscale=1.0, raw_threshold=0.1)
+    assert calls == [("trace 4", 4)]  # 3 tiles, padded to the smallest trace that holds them
+    assert [round(float(r[0].bbox_xyxy[0])) for r in results] == [i * 100 + 20 + i for i in range(3)]
     single = detector.detect(frame, rois[3], upscale=2.0, raw_threshold=0.1)
     assert calls[-1] == ("roi trace", 1) and round(float(single[0].bbox_xyxy[0])) == 323
 
@@ -429,6 +435,7 @@ def _ball_detector_on_fake_model() -> RFDETRRoiBallDetector:
     detector = RFDETRRoiBallDetector.__new__(RFDETRRoiBallDetector)
     detector._sv, detector._on_gpu, detector._predict_lock = sv, False, threading.Lock()
     detector._model, detector._batch_model, detector._batch_size = _ExclusiveSpotModel(), None, 1
+    detector._tile_models = {}
     return detector
 
 

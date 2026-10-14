@@ -49,6 +49,7 @@ Done and measured (T4 GPUs with 4 CPUs, like an AWS g4dn.xlarge):
 | Identity at full-match size | a 60-min match's identity stage in minutes instead of about 3 h, with identical results (goal-zone links without a time limit: a 5-min window regrouped a third of the boxes on QF-1, so it is off) | same record |
 | A real match: QF-1, 24.4 min, 10 GPUs | 90.8 min after the upload: chunks 37.5 min (ball tracking 80% of each), videos 41.3 min, identity 4.0 min; $5.92 on Modal | same record |
 | Ball model fed without per-image waits | ball tracking 19% faster for one camera, 10% for both cameras at once; byte-identical ball output | `product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md` |
+| Ball searches in batches that fit (traces of 8-32 tiles) | ball tracking a further 7% faster for one camera, 18% for both; rounding-level differences, the same ball benchmark score on every clip | same record |
 
 Not done yet, in order:
 
@@ -59,9 +60,10 @@ Not done yet, in order:
 3. **Production orchestration**: today the slices run from a Modal test script
    (`deploy/gpu/cloud_tests/chunked_match.py`). Production needs the AWS job queue to send slice
    jobs to several GPU workers, then the finish job.
-4. **Ball benchmark on the production GPU**: every ball number so far was measured on the Mac (71
-   position-checked hits there against 63-64 on NVIDIA). Re-run the benchmark of record on the
-   production GPU, old and new ball settings alike, before switching.
+4. **Ball benchmark on the production GPU**: the current ball setting now has its benchmark of
+   record on T4s (2026-10-15: 396 found / 64 position-checked / 105 false sightings, against the
+   Mac's 403 / 71 / 107, as on the L4). Older and newer ball settings still need the same run
+   before any switch.
 5. **AWS GPU quota**: still 0 in ap-south-1 (support case open), so no AWS GPU machine can start yet.
 
 Target: results within 30-40 min of the final whistle. Measured on a real match (QF-1), a 60-min

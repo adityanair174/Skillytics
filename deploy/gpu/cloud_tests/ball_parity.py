@@ -1,11 +1,14 @@
-"""Does the GPU compute profile give the same ball answers? Paired benchmark on GPU, one clip per L4.
+"""Does the GPU compute profile give the same ball answers? Paired benchmark on GPU, one clip per GPU.
 
 Baseline = the validated Mac run (standard profile) of the production ball config, scored as is;
-candidate = the same config on an L4, gpu profile (default) or standard profile (`--profile standard`,
-which separates NVIDIA-vs-Apple numerics from the gpu profile's batching). Both use the clip's
-field-of-play mask (the night clips have none and run with the filter off).
+candidate = the same config on the GPU (L4 by default, `--gpu T4` for the production GPU), gpu
+profile (default) or standard profile (`--profile standard`, which separates NVIDIA-vs-Apple
+numerics from the gpu profile's batching). Both use the clip's field-of-play mask (the night clips
+have none and run with the filter off).
 
-  modal run deploy/gpu/cloud_tests/ball_parity.py [--profile standard]
+  modal run deploy/gpu/cloud_tests/ball_parity.py [--profile standard] [--gpu T4] [--code code_gpu.tar.gz] [--tag NAME]
+
+Results land in /pb_results_<tag>/ (tag defaults to the profile name).
 """
 
 import json
@@ -16,7 +19,6 @@ import tarfile
 import time
 
 import modal
-
 
 app = modal.App("skillytics-gpu-profile-parity")
 volume = modal.Volume.from_name("skillytics-bench", create_if_missing=True)
@@ -53,9 +55,9 @@ CLIPS = [
 @app.function(
     image=image, gpu="L4", cpu=4.0, memory=16384, timeout=3 * 3600, volumes={"/bench": volume}, max_containers=8
 )
-def ab_clip(clip: str, profile: str = "gpu") -> dict:
+def ab_clip(clip: str, profile: str = "gpu", code: str = "code_gpu.tar.gz", tag: str = "") -> dict:
     os.makedirs(WORK, exist_ok=True)
-    with tarfile.open("/bench/code_gpu.tar.gz") as archive:
+    with tarfile.open(f"/bench/{code}") as archive:
         archive.extractall(WORK)
     shutil.copytree("/bench/payload/models", f"{WORK}/models", dirs_exist_ok=True)
     out = f"/root/ab/{clip}"
@@ -71,14 +73,17 @@ def ab_clip(clip: str, profile: str = "gpu") -> dict:
             "--video-root", "/bench/pb/videos", "--gt-root", "/bench/pb/gt_labels",
             "--output-root", out, "--clip", clip,
         ]
-        + (["--candidate-compute-profile", "gpu"] if profile == "gpu" else []),
-        cwd=WORK, env=dict(os.environ, PYTHONPATH="product_pipeline/src"), capture_output=True, text=True,
+        + (["--candidate-compute-profile", profile] if profile != "standard" else []),
+        cwd=WORK,
+        env=dict(os.environ, PYTHONPATH="product_pipeline/src"),
+        capture_output=True,
+        text=True,
     )
     result = {"clip": clip, "profile": profile, "exit": proc.returncode, "wall_s": round(time.time() - started, 1)}
     summary = f"{out}/ab_summary.json"
     if os.path.exists(summary):
         result["row"] = json.load(open(summary))["per_clip"][0]
-        shutil.copytree(out, f"/bench/pb_results_{profile}/{clip}", dirs_exist_ok=True)
+        shutil.copytree(out, f"/bench/pb_results_{tag or profile}/{clip}", dirs_exist_ok=True)
         volume.commit()
     else:
         result["log_tail"] = (proc.stdout + proc.stderr)[-3000:]
@@ -86,6 +91,6 @@ def ab_clip(clip: str, profile: str = "gpu") -> dict:
 
 
 @app.local_entrypoint()
-def main(profile: str = "gpu"):
-    rows = list(ab_clip.map(CLIPS, kwargs={"profile": profile}))
+def main(profile: str = "gpu", gpu: str = "L4", code: str = "code_gpu.tar.gz", tag: str = ""):
+    rows = list(ab_clip.with_options(gpu=gpu).map(CLIPS, kwargs={"profile": profile, "code": code, "tag": tag}))
     print(json.dumps(rows, indent=1))
