@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-14
+updated: 2026-10-15
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-15] ball-model-feeding | The GPU feeds the ball model without waiting on every image: 19% faster per camera, same answers
+
+- change_type: `pipeline`
+- summary: Gpu compute profile only; the standard (Mac) profile is unchanged. The ball detector uploads each upscaled tile as it is and swaps its colour channels on the GPU (it was copied on the CPU first, about a fifth of the tracker's time in the 2026-10-14 profile), and replaces RF-DETR's `predict` with the same steps in the same order (normalise, resize, trace, postprocess, score threshold) without its waits for the GPU on every image: one copy back per model call, queued before the model is released and waited for on its own, so the other camera's call runs right behind it. QF-1, 60 s, one T4 with 4 CPUs, before and after on the same machine: one camera 116 -> 94 ms a frame (GPU 71% -> 87% busy), both cameras at once 205 -> 185 ms a frame pair (GPU 86% -> 95% busy); every frame of both cameras' ball output byte-identical.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [detector](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [tests](../../product_pipeline/tests/test_compute_profile.py), [comparison script](../../deploy/gpu/cloud_tests/ball_speed_ab.py)
 
 ## [2026-10-14] ball-tracker-profile | On a real match the ball tracker is held back by the GPU, not by Python
 

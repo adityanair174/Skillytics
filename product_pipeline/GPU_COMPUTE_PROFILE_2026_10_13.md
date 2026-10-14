@@ -17,7 +17,7 @@ players at 0.55 frames/s against the MacBook's 8.7.
 |---|---|---|
 | Player detector | 1 frame per call | 8 frames per call (tracking still frame by frame) |
 | Ball tracker broad search | 1 tile per call | 32 tiles per call (the local search stays 1 ROI per call) |
-| Detector form | as before | half-precision TorchScript traces of that fixed batch size; short batches padded; image conversion on the GPU |
+| Detector form | as before | half-precision TorchScript traces of that fixed batch size; short batches padded; image conversion on the GPU, with one wait for the GPU per ball model call (2026-10-15) |
 | ReID appearance model (OSNet) | CPU | GPU |
 
 Without CUDA the gpu profile refuses to start. `tests/test_compute_profile.py` checks that batched
@@ -193,13 +193,43 @@ One camera, by stage (sampling profile, 222 s):
   answers and save up to about a fifth of one camera's time, less with both cameras since the GPU
   is then nearly full. The big lever is the model call itself: a TensorRT half-precision engine
   (Roboflow lists RF-DETR-B at 6.0 ms per image on a T4 with TensorRT 10 FP16 at batch 1, rfdetr
-  1.0.7 on PyPI; about 8 ms per tile here at batch 32), fewer tiles per sweep, or a faster GPU, which now matters for the ball tracker. Each
-  changes the numbers slightly and needs the ball benchmark of record.
+  1.0.7 on PyPI; about 8 ms per tile here at batch 32), fewer tiles per sweep, or a faster GPU,
+  which now matters for the ball tracker. Each changes the numbers slightly and needs the ball
+  benchmark of record. (Done: the same-answer changes, next section.)
+
+## Same answers, less waiting: how the ball model is fed (2026-10-15)
+
+Two changes to the gpu profile's ball detector, from the profile above. Neither changes a number:
+
+- each upscaled tile goes to the GPU as it is and its colour channels are swapped there, instead
+  of being copied on the CPU first;
+- in place of RF-DETR's `predict`, the same steps in the same order on the same tensors
+  (normalise, resize, the trace, postprocess, the score threshold) without its waits for the GPU
+  on every image (its pixel check, the normalisation's constants and check, three copies back per
+  image): one copy back per model call, queued before the model is released and waited for on
+  its own, so the other camera's call runs right behind it on the GPU.
+
+`deploy/gpu/cloud_tests/ball_speed_ab.py`: the code before and after, taking turns on one T4 with
+4 CPUs (an AWS g4dn.xlarge), the same 60 s of QF-1 (frames 9000-10800), production setting:
+
+| | Before | After |
+|---|---|---|
+| One camera | 116 ms a frame, GPU 71% busy | **94 ms** (19% less), GPU 87% busy |
+| Both cameras at once | 205 ms a frame pair, GPU 86% busy | **185 ms** (10% less), GPU 95% busy |
+| Ball output, every frame of both cameras | | byte-identical to before |
+
+`tests/test_compute_profile.py` checks the new path against rfdetr's own `predict` (run on the CPU:
+the same boxes and scores, image by image) and that padded batches map back to their tiles. The
+standard (Mac) profile is untouched: it still calls `predict` on the same RGB copies.
 
 ## Reproduce
 
 The ball tracker's profile: `modal run deploy/gpu/cloud_tests/ball_profile.py` (outputs under
-`/ball_profile/<tag>/` on the volume).
+`/ball_profile/<tag>/` on the volume; the 2026-10-14 numbers were taken with the code before the
+2026-10-15 changes, which timed `predict` instead of `_gpu_predict`). The before/after comparison:
+the commit before and the commit with the change, each tarred as in `cloud_tests/README.md` and
+uploaded as `/code_ab_before.tar.gz` and `/code_ab_after.tar.gz`, then
+`modal run deploy/gpu/cloud_tests/ball_speed_ab.py --builds "before=code_ab_before.tar.gz,after=code_ab_after.tar.gz"`.
 
 `deploy/gpu/cloud_tests/README.md` lists the volume inputs. Then:
 

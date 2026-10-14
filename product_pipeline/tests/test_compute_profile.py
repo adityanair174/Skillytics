@@ -227,6 +227,91 @@ def test_detect_batch_pads_short_batches_and_maps_results_back() -> None:
     assert detector._model.batch_sizes == []
 
 
+class _TinyDetr(torch.nn.Module):
+    """A small fixed network with the forward of an exported RF-DETR: (boxes, logits) per query."""
+
+    def __init__(self, queries: int = 12, classes: int = 2) -> None:
+        super().__init__()
+        torch.manual_seed(0)
+        self.queries, self.classes = queries, classes
+        self.conv = torch.nn.Conv2d(3, 8, kernel_size=8, stride=8)
+        self.head = torch.nn.Linear(8 * 4 * 4, queries * (4 + classes))
+
+    def forward(self, x):
+        features = torch.nn.functional.adaptive_avg_pool2d(self.conv(x), 4).flatten(1)
+        out = self.head(features).view(x.shape[0], self.queries, 4 + self.classes)
+        return out[..., :4].sigmoid(), out[..., 4:]
+
+
+def _rfdetr_on_tiny_net(batch_size: int):
+    """rfdetr's own RFDETRBase, `predict` included, around the tiny network as its optimised trace."""
+    from types import SimpleNamespace
+
+    from rfdetr.detr import RFDETRBase
+    from rfdetr.models.lwdetr import PostProcess
+
+    model = RFDETRBase.__new__(RFDETRBase)
+    model.model = SimpleNamespace(
+        device=torch.device("cpu"), resolution=64, inference_model=_TinyDetr().eval(), postprocess=PostProcess(10)
+    )
+    model._is_optimized_for_inference = model._has_warned_about_not_being_optimized_for_inference = True
+    model._optimized_has_been_compiled, model._optimized_batch_size = True, batch_size
+    model._optimized_resolution, model._optimized_dtype = 64, torch.float32
+    return model
+
+
+def test_gpu_path_finds_what_rfdetr_predict_finds_without_its_waits_per_image() -> None:
+    """`_model_input` and `_gpu_predict` (here on the CPU) against the conversion they replace and
+    rfdetr's own `predict`: the same tensors, then the same boxes and scores, image by image."""
+    rng = np.random.default_rng(0)
+    crops = [rng.integers(0, 256, (h, w, 3), dtype=np.uint8) for h, w in [(48, 80), (64, 64), (70, 52)]]
+    model = _rfdetr_on_tiny_net(batch_size=4)
+    detector = RFDETRRoiBallDetector.__new__(RFDETRRoiBallDetector)
+    detector._model, detector._on_gpu, detector._predict_lock = model, True, threading.Lock()
+    detector._use_device("cpu")
+    images = [detector._model_input(crop) for crop in crops]
+    before = [torch.from_numpy(crop[:, :, ::-1].copy()).permute(2, 0, 1).float().div_(255.0) for crop in crops]
+    for image, old in zip(images, before):
+        assert torch.equal(image, old) and image.stride() == old.stride()
+
+    ours = detector._gpu_predict(model, images + [images[-1]], threshold=0.55)  # padded to the traced size
+    theirs = model.predict(before + [before[-1]], threshold=0.55)
+    assert len(ours) == len(theirs) == 4
+    for (xyxy, scores), detections in zip(ours, theirs):
+        np.testing.assert_array_equal(xyxy, detections.xyxy)
+        np.testing.assert_array_equal(scores, detections.confidence)
+    kept = [len(scores) for _, scores in ours]
+    assert 0 < sum(kept) < 4 * 10  # the threshold kept some of the top 10 and dropped some
+
+
+def test_detect_and_detect_batch_on_the_gpu_path_pad_and_map_results_back() -> None:
+    detector = RFDETRRoiBallDetector.__new__(RFDETRRoiBallDetector)
+    detector._sv, detector._on_gpu, detector._predict_lock, detector._device = sv, True, threading.Lock(), "cpu"
+    detector._model, detector._batch_model, detector._batch_size = "roi trace", "tile trace", 4
+    calls = []
+
+    def bright_red_pixel(model, images, threshold):  # images are RGB CHW tensors in [0, 1]
+        calls.append((model, len(images)))
+        found = []
+        for image in images:
+            ys, xs = np.nonzero(image[0].numpy() > 0.5)
+            box = np.asarray([[xs.min(), ys.min(), xs.max() + 1, ys.max() + 1]], np.float32)
+            found.append((box, np.asarray([0.8], np.float32)))
+        return found
+
+    detector._gpu_predict = bright_red_pixel
+    frame = np.zeros((100, 600, 3), np.uint8)
+    rois = []
+    for i in range(6):
+        frame[50, i * 100 + 20 + i, 2] = 255  # red in BGR
+        rois.append(np.asarray([i * 100, 0, i * 100 + 100, 100], np.float32))
+    results = detector.detect_batch(frame, rois, upscale=1.0, raw_threshold=0.1)
+    assert calls == [("tile trace", 4), ("tile trace", 4)]
+    assert [round(float(r[0].bbox_xyxy[0])) for r in results] == [i * 100 + 20 + i for i in range(6)]
+    single = detector.detect(frame, rois[3], upscale=2.0, raw_threshold=0.1)
+    assert calls[-1] == ("roi trace", 1) and round(float(single[0].bbox_xyxy[0])) == 323
+
+
 def test_run_cameras_runs_the_jobs_at_once_and_keeps_camera_order() -> None:
     both_running = threading.Barrier(2, timeout=10)
 

@@ -1,7 +1,7 @@
 """Where the ball tracker's time goes on a T4 with 4 CPUs (an AWS g4dn.xlarge).
 
-Ball tracking is about 80% of a slice's time on a real match, and the GPU sits idle about half of
-it. This tracks the ball over 60 s of QF-1 (frames 9000-10800, real play) with the production
+Ball tracking is about 80% of a slice's time on a real match. This tracks the ball over 60 s of
+QF-1 (frames 9000-10800, real play) with the production
 setting and the gpu compute profile, three times on the same machine:
 
 1. one camera alone, with stage timers: frame decoding, crop and upscale, the model calls, the
@@ -116,8 +116,16 @@ for name in (
 ):
     if hasattr(btm.BallTrackManagerV2, name):
         setattr(btm.BallTrackManagerV2, name, timed(f"manager.{name}", getattr(btm.BallTrackManagerV2, name)))
-for name in ("detect", "detect_batch", "_model_input", "_roi_detections"):
+for name in ("detect", "detect_batch", "_model_input"):
     setattr(btm.RFDETRRoiBallDetector, name, timed(f"detector.{name}", getattr(btm.RFDETRRoiBallDetector, name)))
+# The model calls (prepare the batch, the trace, copy the results back), split by batch size.
+model_calls = {
+    n: timed(f"model call [{label}]", btm.RFDETRRoiBallDetector._gpu_predict)
+    for n, label in ((1, "one ROI"), (32, "batch of 32 tiles"))
+}
+btm.RFDETRRoiBallDetector._gpu_predict = lambda self, model, images, threshold: model_calls[
+    1 if len(images) == 1 else 32
+](self, model, images, threshold)
 bt._observation_to_frame_entry = timed("projection (_observation_to_frame_entry)", bt._observation_to_frame_entry)
 
 class _Cv2(object):
@@ -129,10 +137,6 @@ proxy.resize = timed("cv2.resize (crop upscale)", cv2.resize)
 btm.cv2 = proxy
 
 detector = bt.make_ball_detector("rfdetr-base", weights, profile)
-for attr in ("_model", "_batch_model"):
-    model = getattr(detector, attr)
-    if model is not None:
-        model.predict = timed(f"model.predict [{'batch of 32 tiles' if attr == '_batch_model' else 'one ROI'}]", model.predict)
 
 pynvml.nvmlInit()
 gpu = pynvml.nvmlDeviceGetHandleByIndex(0)
