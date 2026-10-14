@@ -151,9 +151,55 @@ the answers do not change:
 3. detect players at a lower frame rate, or compile the player detector with TensorRT (detection
    is limited by the GPU);
 4. move the ball tracker's per-frame logic out of Python's single lane (separate processes per
-   camera would load the models twice: about 20 GB, more than a T4 has).
+   camera would load the models twice: about 20 GB, more than a T4 has). Superseded by the
+   profile below: on a real match the ball tracker is held back by the GPU, not by Python.
+
+## Where ball tracking's time goes on a real match (profile, 2026-10-14)
+
+Ball tracking is about 80% of a slice's time on the 24-min QF-1 match
+(`MATCH_CHUNKS_2026_10_13.md`). `deploy/gpu/cloud_tests/ball_profile.py` tracked the ball over 60 s
+of QF-1 (frames 9000-10800, real play), production setting, gpu profile, on a T4 with 4 CPUs (an AWS
+g4dn.xlarge), with stage timers, a sampling profile (pyinstrument), GPU utilisation (NVML every
+100 ms) and CPU time. The tracker ran unchanged (the same ball frames in every run).
+
+| | One camera | Both cameras at once (as slices run) |
+|---|---|---|
+| Time per frame | 120 ms | 217 ms per pair (one after the other would be about 240) |
+| GPU busy | 73% (median 70%) | 87% (median 92%) |
+| CPU cores busy (of 4) | 1.2 | 1.6 |
+
+One camera, by stage (sampling profile, 222 s):
+
+| Stage | Share |
+|---|---|
+| Model calls (RF-DETR forward, half-precision trace) | about 67% |
+| `crop_up[:, :, ::-1].copy()` before each model call (BGR to RGB) | about 18% |
+| RF-DETR `predict`'s per-image loop (a GPU sync per image, then normalise and resize each) | about 6% |
+| Crop upscale (`cv2.resize`) | about 2% |
+| Frame decoding | about 2% |
+| The tracker's own logic, projection, motion scores | about 1-2% |
+
+- **Where the model time goes:** the 32-tile broad search. It ran 467 times in 1,800 frames
+  (whenever the local search loses the ball, plus the periodic sweeps), with 56 static-spot surveys
+  and 53 full-frame searches: 576 batch calls of about 260 ms each, about 8 ms per tile. The local
+  search (1,492 frames) costs about 11 ms a frame.
+- **Corrections to this record:** on real match footage the ball tracker is held back by the GPU,
+  not by per-frame Python logic. The earlier "GPU busy about half the time" was measured over the
+  practice slice's whole run (player detection, identity and renders included), where the ball is
+  followed locally far more of the time. Both cameras at once are limited by the shared GPU, not
+  by Python's single lane (1.6 cores busy): separate processes per camera would not help.
+- **What follows:** removing the copy (flip the channels on the GPU instead) and RF-DETR's
+  per-image loop (batched preparation, one copy back per batch, the same filtering) give the same
+  answers and save up to about a fifth of one camera's time, less with both cameras since the GPU
+  is then nearly full. The big lever is the model call itself: a TensorRT half-precision engine
+  (Roboflow lists RF-DETR-B at 6.0 ms per image on a T4 with TensorRT 10 FP16 at batch 1, rfdetr
+  1.0.7 on PyPI; about 8 ms per tile here at batch 32), fewer tiles per sweep, or a faster GPU, which now matters for the ball tracker. Each
+  changes the numbers slightly and needs the ball benchmark of record.
 
 ## Reproduce
+
+The ball tracker's profile: `modal run deploy/gpu/cloud_tests/ball_profile.py` (outputs under
+`/ball_profile/<tag>/` on the volume).
 
 `deploy/gpu/cloud_tests/README.md` lists the volume inputs. Then:
 

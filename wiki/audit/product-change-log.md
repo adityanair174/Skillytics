@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-14] ball-tracker-profile | On a real match the ball tracker is held back by the GPU, not by Python
+
+- change_type: `benchmark`
+- summary: `deploy/gpu/cloud_tests/ball_profile.py` profiled the production ball tracker (gpu profile) over 60 s of QF-1 on a T4 with 4 CPUs: 120 ms a frame for one camera with the GPU 73% busy, 217 ms a frame pair for both cameras at once with the GPU 87% busy and 1.6 of 4 CPU cores busy. About 67% of one camera's time is model calls, nearly all in the 32-tile broad search (467 sweeps in 1,800 frames plus surveys and full-frame searches, about 8 ms a tile); about 18% is copying each upscaled tile to reorder its colour channels before the model call; about 6% is RF-DETR `predict`'s per-image loop; decoding, the tracker's own logic and projection are a few percent. This corrects `GPU_COMPUTE_PROFILE_2026_10_13.md`'s reading that one GPU is held back by per-frame Python logic (that was the practice slice's whole run), and with it the advice that a faster GPU would not help: for the ball tracker on a real match it would. No pipeline change.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [profiling script](../../deploy/gpu/cloud_tests/ball_profile.py)
+
 ## [2026-10-14] goal-zone-window-off | Goal-zone identity links have no time limit again by default
 
 - change_type: `pipeline`
