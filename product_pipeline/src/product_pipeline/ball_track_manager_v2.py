@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -591,6 +592,7 @@ class BallTrackManagerV2:
         config: Optional[BallTrackConfig] = None,
         field_of_play: Optional[FieldOfPlayMask] = None,
         batch_tiles: bool = False,
+        log_sweeps: bool = False,
     ):
         self.detector = detector
         self.frame_width = int(frame_width)
@@ -604,6 +606,13 @@ class BallTrackManagerV2:
         if batch_tiles and not hasattr(detector, "detect_batch"):
             raise ValueError("batch_tiles needs a detector with detect_batch")
         self.batch_tiles = bool(batch_tiles)
+        # Opt-in search log for cost studies (BALL_SWEEP_BUDGET_2026_10.md), off by default: one record
+        # per detector search, local or broad, with what set it off, the tiles it ran, what it found,
+        # whether the tracker took its candidate and the tracker's state at the start of the frame. It
+        # only records: with it off nothing is recorded or timed.
+        self.sweep_log: Optional[List[Dict[str, object]]] = [] if log_sweeps else None
+        self._frame_searches: List[Dict[str, object]] = []
+        self._tiles_searched = 0
         self.state: Optional[BallTrackState] = None
         self.pending_fallback: Optional[PendingFallbackCandidate] = None
         self.pending_commit_context: Optional[PendingCommitContext] = None
@@ -826,6 +835,8 @@ class BallTrackManagerV2:
                 self.stats["field_of_play_tiles_skipped"] += 1
                 continue
             searched.append((tile_id, tile_xyxy))
+        if self.sweep_log is not None:
+            self._tiles_searched = len(searched)
         if self.batch_tiles and searched:
             raw_by_tile = self.detector.detect_batch(
                 frame_bgr, [tile for _, tile in searched], float(upscale), float(self.config.raw_threshold)
@@ -851,9 +862,10 @@ class BallTrackManagerV2:
             all_candidates = on_pitch
         return self._nms(all_candidates)
 
-    def _global_candidates(self, frame_bgr: np.ndarray) -> List[BallCandidate]:
+    def _global_candidates(self, frame_bgr: np.ndarray, trigger: str = "global") -> List[BallCandidate]:
         self.stats["global_sweeps"] += 1
-        return self._static_spot_filter(
+        started = self._search_started()
+        candidates = self._static_spot_filter(
             self._tiled_candidates(
                 frame_bgr,
                 self._build_tiles(),
@@ -861,11 +873,14 @@ class BallTrackManagerV2:
                 self.config.global_score_min,
             )
         )
+        self._log_search(trigger, started, candidates, self._tiles_searched)
+        return candidates
 
-    def _full_frame_candidates(self, frame_bgr: np.ndarray) -> List[BallCandidate]:
+    def _full_frame_candidates(self, frame_bgr: np.ndarray, trigger: str = "full_frame") -> List[BallCandidate]:
         self.stats["full_frame_sweeps"] += 1
         self.stats["fallback_frames"] += 1
-        return self._static_spot_filter(
+        started = self._search_started()
+        candidates = self._static_spot_filter(
             self._tiled_candidates(
                 frame_bgr,
                 self._build_full_frame_tiles(),
@@ -873,6 +888,83 @@ class BallTrackManagerV2:
                 self.config.full_frame_score_min,
             )
         )
+        self._log_search(trigger, started, candidates, self._tiles_searched)
+        return candidates
+
+    # --- opt-in search log (log_sweeps) ---
+
+    def _search_started(self) -> Tuple[float, int]:
+        if self.sweep_log is None:
+            return 0.0, 0
+        return time.perf_counter(), int(self.stats["static_spots_created"])
+
+    def _log_search(
+        self, trigger: str, started: Tuple[float, int], candidates: List[BallCandidate], tiles: int
+    ) -> None:
+        if self.sweep_log is None:
+            return
+        self._frame_searches.append(
+            {
+                "trigger": trigger,
+                "tiles": int(tiles),
+                "candidates": len(candidates),
+                "ms": round((time.perf_counter() - started[0]) * 1000.0, 2),
+                "new_static_spots": int(self.stats["static_spots_created"]) - started[1],
+            }
+        )
+
+    def _log_state(self) -> Dict[str, object]:
+        state = self.state
+        return {
+            "track_id": int(state.track_id + self.config.ball_track_id_offset) if state is not None else None,
+            "mode": state.mode.value if state is not None else TrackMode.IDLE.value,
+            "hits": int(state.hits) if state is not None else 0,
+            "misses": int(state.misses) if state is not None else 0,
+            "conf": round(float(state.confidence), 4) if state is not None else None,
+            "track_xy": [round(float(v), 1) for v in state.center_xy] if state is not None else None,
+            "since_ball": int(self.frames_since_confirmed_ball),
+            "pending": self.pending_fallback is not None,
+        }
+
+    def _flush_search_log(
+        self,
+        frame_index: int,
+        state_at_start: Dict[str, object],
+        picked: Optional[BallCandidate],
+        taken: Optional[BallCandidate],
+        observation: Optional[BallTrackObservation],
+    ) -> None:
+        """File this frame's searches. The frame's pick (if any) came from its last search other than
+        the survey: each later search in a branch runs only while nothing is selected."""
+        assert self.sweep_log is not None
+        staged = self.pending_fallback is not None and int(self.pending_fallback.frame_index) == int(frame_index)
+        if taken is not None and observation is not None:
+            outcome = "ball"
+        elif taken is not None:
+            outcome = "static_reset"  # taken, then the track was dropped as a static lock
+        elif staged:
+            outcome = "probation"  # staged, or still on probation: confirmed (or not) next frame
+        elif picked is not None:
+            outcome = "picked_dropped"
+        else:
+            outcome = "none"
+        last = max((i for i, s in enumerate(self._frame_searches) if s["trigger"] != "survey"), default=None)
+        for i, search in enumerate(self._frame_searches):
+            record: Dict[str, object] = {"frame": int(frame_index), **search, "outcome": "none"}
+            if i == last:
+                record["outcome"] = outcome
+                chosen = taken if taken is not None else (self.pending_fallback.candidate if staged else picked)
+                if chosen is not None and outcome != "none":
+                    record["tile"] = chosen.tile_id
+                    record["score"] = round(float(chosen.score), 4)
+                    record["xy"] = [round(float(v), 1) for v in chosen.center_xy]
+                if outcome == "ball":
+                    # The track the candidate went to, and whether the frame reports a ball.
+                    record["ball_track_id"] = int(observation.track_id)
+                    record["confirmed"] = bool(observation.confirmed)
+            record.update(state_at_start)
+            self.sweep_log.append(record)
+        self._frame_searches = []
 
     # --- static-spot memory (config.static_spot_memory_enabled) ---
 
@@ -961,22 +1053,25 @@ class BallTrackManagerV2:
         if self.state is None or frame_index % interval != 0:
             return
         self.stats["static_spot_surveys"] += 1
-        self._observe_static_candidates(
-            self._tiled_candidates(
-                frame_bgr,
-                self._build_full_frame_tiles(),
-                self.config.full_frame_tile_upscale,
-                self.config.full_frame_score_min,
-            )
+        started = self._search_started()
+        candidates = self._tiled_candidates(
+            frame_bgr,
+            self._build_full_frame_tiles(),
+            self.config.full_frame_tile_upscale,
+            self.config.full_frame_score_min,
         )
+        self._observe_static_candidates(candidates)
+        self._log_search("survey", started, candidates, self._tiles_searched)
 
     def _local_candidates(
         self,
         frame_bgr: np.ndarray,
         predicted_center: np.ndarray,
         misses: int,
+        trigger: str = "local",
     ) -> Tuple[List[BallCandidate], np.ndarray, Tuple[float, float]]:
         self.stats["local_searches"] += 1
+        started = self._search_started()
         half_w, half_h = self._local_roi_half_sizes(misses)
         if half_w > self.config.local_roi_half_w_px or half_h > self.config.local_roi_half_h_px:
             self.stats["expanded_local_searches"] += 1
@@ -992,7 +1087,9 @@ class BallTrackManagerV2:
             "detection",
             "local",
         )
-        return self._static_spot_filter(self._nms(candidates)), roi_xyxy, (half_w, half_h)
+        candidates = self._static_spot_filter(self._nms(candidates))
+        self._log_search(trigger, started, candidates, 1)
+        return candidates, roi_xyxy, (half_w, half_h)
 
     def _append_trace(self) -> None:
         if self.state is None:
@@ -1556,7 +1653,9 @@ class BallTrackManagerV2:
             return None, None, None, None, None, None
 
         pending = self.pending_fallback
-        local_candidates, local_roi, local_half = self._local_candidates(frame_bgr, pending.candidate.center_xy, 0)
+        local_candidates, local_roi, local_half = self._local_candidates(
+            frame_bgr, pending.candidate.center_xy, 0, trigger="pending_local"
+        )
         matched = self._match_pending_candidate(local_candidates, frame_index, pending.from_reacquire)
         if matched is not None:
             self._update_pending_fallback(matched, frame_index)
@@ -1581,11 +1680,11 @@ class BallTrackManagerV2:
             return None, None, None, None, local_roi, local_half
 
         if pending.search_scope == "global_tiles_full_frame":
-            broad_candidates = self._full_frame_candidates(frame_bgr)
+            broad_candidates = self._full_frame_candidates(frame_bgr, trigger="pending_full_frame")
             broad_roi = self._full_frame_roi_xyxy()
             broad_scope = "global_tiles_full_frame"
         else:
-            broad_candidates = self._global_candidates(frame_bgr)
+            broad_candidates = self._global_candidates(frame_bgr, trigger="pending_global")
             broad_roi = self._base_roi_xyxy()
             broad_scope = "global_tiles_roi"
 
@@ -1833,6 +1932,7 @@ class BallTrackManagerV2:
     def step(self, frame_bgr: np.ndarray, frame_index: int) -> Tuple[Optional[BallTrackObservation], Dict[str, object]]:
         self.pending_commit_context = None
         self.current_frame_index = int(frame_index)
+        state_at_start = self._log_state() if self.sweep_log is not None else {}
         if self.config.static_spot_memory_enabled:
             self._expire_static_state(int(frame_index))
             self._static_spot_survey(frame_bgr, int(frame_index))
@@ -1910,7 +2010,9 @@ class BallTrackManagerV2:
             selected = self._rank_for_update(local_candidates, predicted_center, self.state.misses, reacquire=False)
 
             if selected is None and (self.state.misses > 0 or frame_index % self.config.global_sweep_interval == 0):
-                global_candidates = self._global_candidates(frame_bgr)
+                global_candidates = self._global_candidates(
+                    frame_bgr, trigger="held_lost_global" if self.state.misses > 0 else "held_periodic_global"
+                )
                 selected = self._rank_for_update(global_candidates, predicted_center, self.state.misses, reacquire=True)
                 if selected is not None and self._broad_search_blocked_after_track_loss(frame_index, selected):
                     selected = None
@@ -1930,7 +2032,7 @@ class BallTrackManagerV2:
                 if predicted_frame_exit or self._full_frame_reacquire_blocked_by_exit(frame_index):
                     self.stats["frame_exit_full_frame_blocks"] += 1
                 else:
-                    full_frame_candidates = self._full_frame_candidates(frame_bgr)
+                    full_frame_candidates = self._full_frame_candidates(frame_bgr, trigger="held_full_frame")
                     selected = self._rank_for_update(
                         full_frame_candidates, predicted_center, self.state.misses, reacquire=True
                     )
@@ -1945,7 +2047,10 @@ class BallTrackManagerV2:
                         selected_from_full_frame = True
         elif selected is None:
             if self._should_run_idle_global_sweep():
-                global_candidates = self._global_candidates(frame_bgr)
+                # Idle: no track. A weak track is one too new or too unsure for the local search.
+                global_candidates = self._global_candidates(
+                    frame_bgr, trigger="idle_global" if self.state is None else "weak_track_global"
+                )
                 debug["active_search_xyxy"] = self._base_roi_xyxy().tolist()
                 debug["active_search_half_size_px"] = None
                 debug["search_mode"] = "global_tiles"
@@ -1957,7 +2062,7 @@ class BallTrackManagerV2:
                     if self._full_frame_reacquire_blocked_by_exit(frame_index):
                         self.stats["frame_exit_full_frame_blocks"] += 1
                     else:
-                        full_frame_candidates = self._full_frame_candidates(frame_bgr)
+                        full_frame_candidates = self._full_frame_candidates(frame_bgr, trigger="cold_start_full_frame")
                         selected = self._rank_global(full_frame_candidates)
                         if selected is not None and self._broad_search_blocked_after_track_loss(frame_index, selected):
                             selected = None
@@ -1972,6 +2077,7 @@ class BallTrackManagerV2:
                 debug["search_mode"] = "idle_wait"
                 debug["search_scope"] = "idle_cadence_wait"
 
+        picked = selected
         selected_from_broad_probation = False
         if selected is not None and not selected_from_pending_commit:
             from_reacquire = selected_from_global_reacquire or (
@@ -2093,4 +2199,6 @@ class BallTrackManagerV2:
 
         debug["track_mode"] = self.state.mode.value if self.state is not None else TrackMode.IDLE.value
         debug["fallback_probation_active"] = self.pending_fallback is not None
+        if self.sweep_log is not None:
+            self._flush_search_log(frame_index, state_at_start, picked, selected, observation)
         return observation, debug
