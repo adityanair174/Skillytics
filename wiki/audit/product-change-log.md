@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-13
+updated: 2026-10-15
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,54 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-15] ball-tensorrt-trial | TensorRT ball engines on trial as the opt-in compute profile gpu-tensorrt
+
+- change_type: `pipeline`
+- summary: New compute profile `gpu-tensorrt`: the gpu profile with the ball model as TensorRT 10.13 half-precision engines of the traces' batch sizes (1, 8, 16, 24, 32 images; rfdetr's ONNX export, opset 17; one working memory shared by the five), built on first use per GPU type and TensorRT version and kept in a cache folder (SKILLYTICS_TENSORRT_CACHE; 12.5 min for the five on a T4, 12 s to load). `gpu` stays the default and the GPU image does not include TensorRT yet. Model call on a T4: 186 against 227-236 ms for 32 tiles, 5.9 against 9.5-10.0 ms for one crop. QF-1, 60 s, one T4 with 4 CPUs, against the traces on the same machine: one camera 93 -> 76 ms a frame, both cameras 165 -> 135 ms a frame pair. Its scores move about twice as far from a full-precision run as the traces' (11 against 2 of ~200 raw detections cross the 0.06 threshold). Ball benchmark of record on T4s: 396 found / 66 IoU>=0.25 / 106 false sightings against the traces' 396 / 64 / 105: level in total, noisier per clip (found -3 to +2 against about +-1 between faithful runs). Adopting it needs TensorRT in the GPU image, engines built once per GPU type and shipped with the workers, and a decision.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [engines](../../product_pipeline/src/product_pipeline/gpu/ball_tensorrt.py), [profile](../../product_pipeline/src/product_pipeline/compute_profile.py), [tests](../../product_pipeline/tests/test_compute_profile.py), [benchmark script](../../deploy/gpu/cloud_tests/ball_parity.py), [speed script](../../deploy/gpu/cloud_tests/ball_speed_ab.py)
+
+## [2026-10-15] ball-search-batches | Ball searches run in batches that fit their tiles: less padding, the same benchmark score
+
+- change_type: `pipeline`
+- summary: Gpu compute profile only. A broad search skips the tiles wholly off the pitch (QF-1: 28 real tiles of 32 per sweep on the left camera, 23 on the right, 15 in full-frame searches) but every call computed 32, so 28% of the tile model's work was padding, and a trace's time grows with its batch (61, 118, 178, 236 ms for 8, 16, 24, 32 tiles on a T4). The ball detector now keeps half-precision traces of 8, 16, 24 and 32 tiles (`TILE_BATCH_STEP`) and a search uses the smallest that holds its tiles. QF-1, 60 s, one T4 with 4 CPUs, same machine: one camera 94 -> 87 ms a frame, both cameras 185 -> 152 ms a frame pair; detector start-up 18 -> 35 s. Not byte-identical, since each batch size runs its own GPU kernels: on the ten benchmark clips four are identical, five differ only by rounding (scores up to 0.0005, boxes up to 0.25 px, the ball shown on the same frames), and on jan19_g2_cam0 3 of 1,350 frames change whether the ball is shown. The ball benchmark of record, run on T4s for the first time, scores the same before and after on every clip: 396 found / 64 IoU>=0.25 / 105 false sightings (Mac 403 / 71 / 107; L4 on 2026-10-13 397 / 64 / 106).
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [detector](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [tests](../../product_pipeline/tests/test_compute_profile.py), [model-call measurements](../../deploy/gpu/cloud_tests/ball_tensorrt.py), [benchmark script](../../deploy/gpu/cloud_tests/ball_parity.py)
+
+## [2026-10-15] ball-model-feeding | The GPU feeds the ball model without waiting on every image: 19% faster per camera, same answers
+
+- change_type: `pipeline`
+- summary: Gpu compute profile only; the standard (Mac) profile is unchanged. The ball detector uploads each upscaled tile as it is and swaps its colour channels on the GPU (it was copied on the CPU first, about a fifth of the tracker's time in the 2026-10-14 profile), and replaces RF-DETR's `predict` with the same steps in the same order (normalise, resize, trace, postprocess, score threshold) without its waits for the GPU on every image: one copy back per model call, queued before the model is released and waited for on its own, so the other camera's call runs right behind it. QF-1, 60 s, one T4 with 4 CPUs, before and after on the same machine: one camera 116 -> 94 ms a frame (GPU 71% -> 87% busy), both cameras at once 205 -> 185 ms a frame pair (GPU 86% -> 95% busy); every frame of both cameras' ball output byte-identical.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [detector](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [tests](../../product_pipeline/tests/test_compute_profile.py), [comparison script](../../deploy/gpu/cloud_tests/ball_speed_ab.py)
+
+## [2026-10-14] ball-tracker-profile | On a real match the ball tracker is held back by the GPU, not by Python
+
+- change_type: `benchmark`
+- summary: `deploy/gpu/cloud_tests/ball_profile.py` profiled the production ball tracker (gpu profile) over 60 s of QF-1 on a T4 with 4 CPUs: 120 ms a frame for one camera with the GPU 73% busy, 217 ms a frame pair for both cameras at once with the GPU 87% busy and 1.6 of 4 CPU cores busy. About 67% of one camera's time is model calls, nearly all in the 32-tile broad search (467 sweeps in 1,800 frames plus surveys and full-frame searches, about 8 ms a tile); about 18% is copying each upscaled tile to reorder its colour channels before the model call; about 6% is RF-DETR `predict`'s per-image loop; decoding, the tracker's own logic and projection are a few percent. This corrects `GPU_COMPUTE_PROFILE_2026_10_13.md`'s reading that one GPU is held back by per-frame Python logic (that was the practice slice's whole run), and with it the advice that a faster GPU would not help: for the ball tracker on a real match it would. No pipeline change.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [profiling script](../../deploy/gpu/cloud_tests/ball_profile.py)
+
+## [2026-10-14] goal-zone-window-off | Goal-zone identity links have no time limit again by default
+
+- change_type: `pipeline`
+- summary: `goal_zone_link_max_gap_s` now defaults to null (any gap), the identity behaviour before 2026-10-13; the 5-minute window stays available as a setting. Decided by adityanair174 on 2026-10-14 after the first real full-match measurement (QF-1, 24.4 min): the 300-s window regrouped a third of the player boxes against the unbounded rule (696 against 681 identities) and saved 7 of 140 s, with no ground truth to say which grouping is right. The window was added for speed on a synthetic 60-min match built from the practice, where people stand in the goal areas far more than in a match. Outputs on clips up to 5 minutes are unchanged either way. The QF-1 cases where the two settings disagree are being reviewed visually.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/MATCH_CHUNKS_2026_10_13.md), [identity config](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [test](../../product_pipeline/tests/test_associate_global_reid.py)
+
+## [2026-10-14] qf1-full-match-on-gpus | First real full match on cloud GPUs: QF-1 in 91 minutes on 10 T4s; a null goal-zone window now means any gap
+
+- change_type: `benchmark`
+- summary: Pro Kick QF-1 (24.4 min, two cameras, QF-era calibration) split into 10 chunks of 2.5 min on 10 T4s (4 CPUs each), joined and finished on one more: 90.8 min after the upload (chunks 37.5 min, join 0.7, finish 50.4 of which videos 41.3 and identity 4.0), 6.1 GPU-hours, $5.92 on Modal; uploading the two videos from the MacBook took 6.8 min. Ball tracking is 80% of every chunk (18-31 min per 2.5-min chunk) and runs about 1.5 times slower per frame than on the practice, so a 60-min match needs about 15 GPU-hours (about $8.60 on-demand, $3.40 spot on AWS Mumbai T4s; about 1.5 times the practice-based estimate) and its chunks alone take about 37 min. The 5-minute goal-zone window, measured on a real full match for the first time: against the unbounded rule it regroups a third of the player boxes (purity 0.666, coverage 0.667; 696 against 681 identities) and saves 7 of 140 s; which grouping is right is unknown without full-match ground truth. Fix found on the way: `merge_identity_config` dropped every null override, so `goal_zone_link_max_gap_s: null` in a config silently kept 300 s; nulls of that setting now reach the identity stage as "any gap" (`NULLABLE_IDENTITY_KEYS`). Earlier window comparisons were unaffected (all their clips were 5 minutes or shorter).
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/MATCH_CHUNKS_2026_10_13.md), [identity config](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [test](../../product_pipeline/tests/test_associate_global_reid.py), [cloud test script](../../deploy/gpu/cloud_tests/chunked_match.py)
 
 ## [2026-10-13] ground-ingest | Matches uploaded from the ground become pipeline jobs, and worker jobs carry the calibration tuple
 
