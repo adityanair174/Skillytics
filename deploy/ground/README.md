@@ -260,9 +260,9 @@ keyframe. `session_type` is `match` or `practice`; it decides how the cloud runs
    product-worker --queue-url <PipelineJobsQueueUrl> --region ap-south-1 --visibility-timeout-seconds 43200
    ```
 
-   For a live ground, run one ingest consumer (it keeps each match's slice plan) and as many GPU
-   workers as slices can be in flight (about 14 during a 60-min match, 20 at the whistle), with
-   `--visibility-timeout-seconds 900`.
+   For a live ground, run one ingest consumer (it keeps each match's slice plan) and 8-10 GPU
+   workers for a 60-min match (about 10 slices are in flight and more barely help;
+   [../gpu/README.md](../gpu/README.md), "Live"), with `--visibility-timeout-seconds 900`.
 
 What the cloud does with a match:
 

@@ -41,7 +41,10 @@ CAMERAS = ("left", "right")
 class LivePlan:
     """How a match is cut. Every length is a multiple of the chunk alignment (120 frames)."""
 
-    # 2.5 min at 30 fps, as in the QF-1 run on 10 T4s: about 25-37 min of work per slice.
+    # 2.5 min at 30 fps, as in the QF-1 run on 10 T4s: 24-37 min of work per slice there, about 20-30
+    # since the 2026-10-15 ball speed-ups. The slice ending in the match's last 2.5 min is queued
+    # around the final whistle, so it, not the tail slices, sets the time to results (about 41 min
+    # after the whistle with a GPU free for every slice; deploy/gpu/README.md, "Live").
     slice_frames: int = 4440
     # The frames left when the manifest lands are cut into 40-s slices, which finish in minutes.
     tail_frames: int = 1200

@@ -80,11 +80,19 @@ A ground published with `--processing live` ([../ground/README.md](../ground/REA
    (`run_game --reuse-detections-from`), draws no review videos (`--videos none`, the ground
    default) and joins the app's footage pieces (`replay/left.mp4`, `replay/right.mp4`).
 
-Expected time after the final whistle, from the QF-1 run's per-frame costs (not yet measured live):
-about 1 min for the last segment to upload, about 12 min for a tail slice, and about 8 min (24-min
-match) to 15 min (60-min match) for the finish: about 20-30 min in all. It needs enough GPU
-workers for the slices in flight: a slice takes about 25-37 min for 2.5 min of match, so about 14
-during the match and about 20 at the whistle (the AWS GPU quota has to allow that many T4s).
+Expected time after the final whistle for a 60-min match, from the QF-1 run (1080p at 30 fps) with
+the 2026-10-15 ball speed-ups, not yet measured live: about 43 min on 10 T4s (P95 48) and about 52
+min on 8 (P95 58), so 8-10 T4s meet a 60-min target (the AWS GPU quota has to allow that many).
+The last full slice sets it, not the 40-s tail slices: `plan_slices` queues a slice only once the
+uploaded frames pass its end, so the slice that ends in the match's last 2.5 min is queued when the
+segment after its end has uploaded (about 1 min), between about 1 min before and 1 min after the
+whistle. It takes 20-30 min (QF-1's slices took 24-37 min before the speed-ups), then the finish
+about 15 min (about 8 for a 24-min match): about 41 min after the whistle (P95 45) however many
+GPUs run. The tail slices take about 8-11 min. During the match a slice arrives every 2.5 min and
+takes about 25, so about 10 run at once; with fewer GPUs the slices wait for one, and the wait
+grows through the match. More than 10 T4s barely help. The medians and P95s come from
+[live_after_whistle.py](live_after_whistle.py) (the real `plan_slices` over match lengths of 57.5-62.5 min, segments
+landing 1 min after they close, GPU workers already running).
 
 Run the GPU workers with `--visibility-timeout-seconds 900`: `job_worker` keeps extending a running
 job's message, so a worker that dies hands its slice to another within 15 min.

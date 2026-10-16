@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-15
+updated: 2026-10-17
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-17] live-after-whistle-estimate | Live processing: about 43 min after the whistle on 10 T4s, not 20-30; the last full slice sets it
+
+- change_type: `pipeline`
+- summary: Corrects the 2026-10-14 live-split-processing estimate (20-30 min from the final whistle to results, about 20 T4s at the whistle). `plan_slices` queues a slice only once the uploaded frames pass its end, so the slice ending in a match's last 2.5 min is queued when the segment after its end has uploaded, between about 1 min before and 1 min after the whistle; its 20-30 min of work (QF-1's slices took 24-37 min before the 2026-10-15 ball speed-ups), not the 40-s tail slices, is the critical path, and the finish adds about 15 min. For a 60-min match that is about 41 min after the whistle (P95 45) however many GPUs run, about 43 min (P95 48) on 10 T4s and about 52 (P95 58) on 8, so 8-10 T4s meet a 60-min target and more than 10 barely help. New `deploy/gpu/live_after_whistle.py` reproduces these numbers from the real `plan_slices` over match lengths of 57.5-62.5 min (segments landing 1 min after they close, GPU workers already running); they are estimates, not yet measured live. The deploy, GPU and ground guides and the `LivePlan` comment now give these numbers, and the deploy guide the 60-min target (30-40 min until 2026-10-17). The live branch now also carries PR #17's ball speed-ups and TensorRT opt-in (merged through PR #20); no behaviour changes here, 659 tests pass.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [GPU guide](../../deploy/gpu/README.md), [estimate script](../../deploy/gpu/live_after_whistle.py), [live slices](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [QF-1 record](../../product_pipeline/MATCH_CHUNKS_2026_10_13.md), [deploy guide](../../deploy/README.md)
 
 ## [2026-10-15] ball-tensorrt-trial | TensorRT ball engines on trial as the opt-in compute profile gpu-tensorrt
 
