@@ -352,7 +352,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "standard (default): runs anywhere, one image per model call, the validated path. gpu: for an "
             "NVIDIA GPU; batches frames and ball search tiles into traced detectors, identity model on the "
-            "GPU. It changes how the models run, not what the pipeline decides."
+            "GPU. It changes how the models run, not what the pipeline decides. gpu-tensorrt: gpu with the ball "
+            "model as TensorRT engines (needs TensorRT 10; slightly different numbers, on trial)."
         ),
     )
     parser.add_argument(

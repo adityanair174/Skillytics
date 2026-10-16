@@ -47,8 +47,11 @@ Done and measured (T4 GPUs with 4 CPUs, like an AWS g4dn.xlarge):
 | Both cameras at once | 9-16% faster, byte-identical outputs, same GPU memory (10.1 GB) | same record |
 | A match split across GPUs | 4.9-min practice: 47.5 min on one GPU, 24.6 min on four, the same players and stats | `product_pipeline/MATCH_CHUNKS_2026_10_13.md` |
 | Identity features computed in the slices | the finish no longer reads video for identity; identical identity results | same record |
-| Identity at full-match size | a 60-min match's identity stage in about 6 min instead of about 3 h; identical identities on every clip we can check | same record |
-| A real match: QF-1, 24.4 min, 10 GPUs | 91 min after the upload: slices 37.5 min (ball tracking 80% of each), finish 50 min of which the review videos took 41 | same record |
+| Identity at full-match size | a 60-min match's identity stage in minutes instead of about 3 h, with identical results (goal-zone links without a time limit: a 5-min window regrouped a third of the boxes on QF-1, so it is off) | same record |
+| A real match: QF-1, 24.4 min, 10 GPUs | 90.8 min after the upload: slices 37.5 min (ball tracking 80% of each), finish 50 min of which the review videos took 41.3 and identity 4.0; $5.92 on Modal | same record |
+| Ball model fed without per-image waits | ball tracking 19% faster for one camera, 10% for both cameras at once; byte-identical ball output | `product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md` |
+| Ball searches in batches that fit (traces of 8-32 tiles) | ball tracking a further 7% faster for one camera, 18% for both; rounding-level differences, the same ball benchmark score on every clip | same record |
+| TensorRT ball engines (opt-in `gpu-tensorrt`, on trial) | ball tracking a further 18% faster for one camera, 18% for both; ball benchmark level in total (396 / 66 / 106 against 396 / 64 / 105), noisier per clip; not in the GPU image yet | same record |
 | No review videos in production | the app never used them (it draws its own overlays on the original footage); `run_game --videos none` skips them, every other output unchanged | `product_pipeline/README.md`, "Review videos" |
 | Live split processing | slices queued while the match uploads, tail slices at the whistle, the finish queued once; the app's footage encoded inside the slices. Tested end to end on the Mac with real H.264 segments; not yet run on AWS | [gpu/README.md](gpu/README.md), "Live" |
 
@@ -63,16 +66,25 @@ Not done yet, in order:
 1. **Run live processing on AWS**: deploy the template, publish Pro Kick with `--processing live`,
    start GPU workers, and time a real match from the final whistle (estimate: 20-30 min).
 2. **Ball tracking speed**: 80% of every slice; it sets how many GPUs run at once (about 20 at the
-   whistle for a 60-min match) and most of the cost.
-3. **Ball benchmark on the production GPU**: every ball number so far was measured on the Mac (71
-   position-checked hits there against 63-64 on NVIDIA). Re-run the benchmark of record on the
-   production GPU, old and new ball settings alike, before switching.
+   whistle for a 60-min match) and most of the cost. The 2026-10-15 changes make it about a
+   quarter faster on a T4 (both cameras 205 -> 152 ms a frame pair, same benchmark score), so
+   2.5-min slices take about 30 min instead of 37; TensorRT (`gpu-tensorrt`, on trial) would bring
+   that to about 26 min. Slices plus the finish after the whistle still miss the target unless the
+   match is processed while it is played (item 1) or split finer.
+3. **Ball benchmark on the production GPU**: the current ball setting now has its benchmark of
+   record on T4s (2026-10-15: 396 found / 64 position-checked / 105 false sightings, against the
+   Mac's 403 / 71 / 107, as on the L4). Older and newer ball settings still need the same run
+   before any switch.
 4. **AWS GPU quota**: still 0 in ap-south-1 (support case open), so no AWS GPU machine can start
    yet; live processing needs room for about 20 T4 machines at once.
 
-Target: results within 30-40 min of the final whistle. Cost, from the QF-1 run on on-demand T4
-machines (AWS Mumbai, $0.579/h): about $8.60 per 60-min match with the review videos, about $7.50
-without them.
+Target: results within 30-40 min of the final whistle. Measured on a real match (QF-1), a 60-min
+match needed about 15 GPU-hours: about $8.60 on on-demand T4 machines (g4dn.xlarge, AWS Mumbai,
+$0.579/h) with the review videos, about $7.50 without them. With the 2026-10-15 ball speed-ups the
+$8.60 becomes about 12.4 GPU-hours, about $7.10, and about 11 GPU-hours, about $6.30, with
+TensorRT (estimates: slices are 85% of the GPU time, ball tracking 80% of a slice). Uploading its
+videos takes about 17 min at the ~50 Mbps measured from the MacBook, unless the cameras upload
+during the match.
 
 Every change is logged in `wiki/audit/product-change-log.md` (and infrastructure changes in
 `wiki/audit/infra-change-log.md`).

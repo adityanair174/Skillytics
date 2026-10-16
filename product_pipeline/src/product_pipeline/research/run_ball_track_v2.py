@@ -78,7 +78,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--compute-profile",
         choices=list(COMPUTE_PROFILES),
         default=STANDARD,
-        help="standard (default) or gpu: traced detector and batched search tiles on an NVIDIA GPU.",
+        help=(
+            "standard (default), gpu (traced detector and batched search tiles on an NVIDIA GPU) or gpu-tensorrt "
+            "(gpu with TensorRT ball engines, on trial)."
+        ),
     )
     parser.add_argument(
         "--field-of-play-mask",
@@ -216,6 +219,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         gpu_inference=compute_profile.gpu_inference,
         half_precision=compute_profile.half_precision,
         batch_size=compute_profile.ball_tile_batch,
+        engine=compute_profile.ball_engine,
     )
     manager = BallTrackManagerV2(
         detector=detector,
