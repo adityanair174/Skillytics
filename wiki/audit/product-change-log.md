@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-15
+updated: 2026-10-17
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-17] ball-sweep-budget | Why the ball tracker runs its broad searches: off-pitch junk at every cold start, and a ball the other camera can see
+
+- change_type: `benchmark`
+- summary: No tracker decision or default changed. New opt-in search log (`BallTrackManagerV2(log_sweeps=True)`, `run_ball_tracking_single_camera(log_sweeps=True)`; off by default, byte-identical ball output with it off or on, unit-tested and checked on QF-1 frames 9000-9300 against the code before) records every detector search with its trigger, tiles, candidates, outcome and the tracker state; `research/ball_sweep_budget.py` runs it, joins both cameras' logs with their projected timelines and prices each search at T4 model-call time. QF-1 frames 9000-10800, both cameras, production config, MacBook: 89% of ball model time is broad searches; on the cold start (as every live slice's warm-up starts) 37% of both cameras' ball model time went on off-pitch junk (a spare ball and bags behind the far touchline, an object at the near-right corner; the left camera reported the spare ball in 627 frames before the 30-s static-spot rule learned it), and the first 960 frames cost 2.2x the later ones. Of 1,126 broad searches for the ball 76 gave a ball the camera kept (48 of 287 after the cold start). The cross-camera gate would skip 3% / 2% / 0% of ball model time at 5 / 10 / 15 m and 0% after the cold start (the cameras share one pole and 60% of the pitch); it is safe on the paired ground truth but rarely fires. In the steady state 53% of ball model time is spent searching for a ball the other camera shows inside this camera's view, and its projection lands a median 4-12 px from where the search found it. The 960-frame warm-up adds 47% of a 2.5-min slice's ball model time, 174% of a 40-s tail slice's, 54% over a 60-min match. Upper bounds: static spots known at slice start 32% of a match's ball model time; cue from the other camera 35% of the steady state; bounded lost-track search 26%; gate under 3%. The paired-benchmark scorer now also reports the centre distance in pixels and ball widths on the 133 boxed frames: production 91 found, 78 within 2 ball widths, 13 more than 5 away (another object), none in between; IoU>=0.25 71.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
+- evidence: [record](../../product_pipeline/BALL_SWEEP_BUDGET_2026_10.md), [search log](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [budget script](../../product_pipeline/src/product_pipeline/research/ball_sweep_budget.py), [log tests](../../product_pipeline/tests/test_ball_sweep_log.py), [centre distance](../../product_pipeline/src/product_pipeline/research/evaluate_ball_track_v2_gt.py), [evidence](../../evidence/benchmarks/ball-sweep-budget-2026-10/)
 
 ## [2026-10-15] ball-tensorrt-trial | TensorRT ball engines on trial as the opt-in compute profile gpu-tensorrt
 
