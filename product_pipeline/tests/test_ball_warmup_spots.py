@@ -1,0 +1,373 @@
+"""A slice's ball tracker can start knowing the static spots (BALL_WARMUP_SPOTS_2026_10.md): learned by a
+survey-only warm-up, or handed over. Either way the junk is never followed; both are off by default."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+from product_pipeline.ball_track_manager_v2 import BallTrackConfig, BallTrackManagerV2, RoiDetection
+from product_pipeline.ball_tracking import load_static_spots, run_ball_tracking_single_camera
+from product_pipeline.calibrate_field import load_field_spec
+from product_pipeline.gpu.match_chunks import (
+    BALL_SHORT_WARMUP_FRAMES,
+    BALL_SURVEY_WARMUP_FRAMES,
+    BALL_WARMUP_FRAMES,
+    Chunk,
+    ball_warm_up_frames,
+)
+from product_pipeline.research.ball_sweep_budget import compare_camera, split_warm_up
+
+# The production config's search settings (4x8 / exit gate / static spots), scaled to a 300 x 200 frame.
+CONFIG = BallTrackConfig(
+    global_reacquire_starts_new_track=False,
+    max_prediction_gap=4,
+    max_possession_gap=5,
+    full_frame_fallback_enabled=True,
+    full_frame_cold_start_interval=5,
+    full_frame_reacquire_after_misses=1,
+    full_frame_tile_rows=2,
+    full_frame_tile_cols=2,
+    full_frame_tile_upscale=1.0,
+    full_frame_score_min=0.32,
+    tile_rows=2,
+    tile_cols=3,
+    global_tile_upscale=1.0,
+    local_roi_upscale=1.0,
+    local_roi_half_w_px=40.0,
+    local_roi_half_h_px=30.0,
+    exit_gate_enabled=True,
+    static_spot_memory_enabled=True,
+    static_spot_survey_interval=5,
+    static_spot_min_frames=20,
+    static_spot_min_hits=3,
+    static_spot_require_competitor=False,
+    static_spot_retroactive_drop=True,
+)
+JUNK = (60.0, 40.0)
+
+
+def _scene(frame_index: int, ball_from: int = 40):
+    """A spare ball that never moves, and from frame `ball_from` the ball, rolling right."""
+    objects = [(*JUNK, 0.5)]
+    if ball_from <= frame_index < ball_from + 60:
+        objects.append((100.0 + 2.0 * (frame_index - ball_from), 100.0, 0.7))
+    return objects
+
+
+class _ScriptedDetector:
+    def __init__(self) -> None:
+        self.frame_index = 0
+        self.calls = 0
+
+    def detect(self, frame_bgr, roi_xyxy, upscale, raw_threshold):
+        self.calls += 1
+        x0, y0, x1, y1 = [float(v) for v in roi_xyxy]
+        return [
+            RoiDetection(bbox_xyxy=np.asarray([cx - 4, cy - 4, cx + 4, cy + 4], np.float32), score=score)
+            for cx, cy, score in _scene(self.frame_index)
+            if x0 <= cx <= x1 and y0 <= cy <= y1
+        ]
+
+
+FRAME = np.zeros((200, 300, 3), np.uint8)
+
+
+def _on_junk(xy) -> bool:
+    return xy is not None and float(np.hypot(xy[0] - JUNK[0], xy[1] - JUNK[1])) <= 10.0
+
+
+def _track(manager: BallTrackManagerV2, detector: _ScriptedDetector, first: int, last: int):
+    centres = {}
+    for frame_index in range(first, last):
+        detector.frame_index = frame_index
+        observation, _ = manager.step(FRAME, frame_index)
+        centres[frame_index] = None if observation is None else tuple(float(v) for v in observation.center_xy)
+    return centres
+
+
+def _survey(manager: BallTrackManagerV2, detector: _ScriptedDetector, first: int, last: int) -> None:
+    for frame_index in range(first, last):
+        detector.frame_index = frame_index
+        manager.survey_step(FRAME, frame_index)
+
+
+def test_a_cold_start_follows_the_junk_until_the_30s_rule_learns_it() -> None:
+    detector = _ScriptedDetector()
+    manager = BallTrackManagerV2(detector, 300, 200, CONFIG)
+    centres = _track(manager, detector, 30, 100)
+    assert sum(_on_junk(c) for c in centres.values()) >= 15  # what a short warm-up alone would leave
+    assert manager.static_spot_history and manager.static_spot_history[0]["first"] == 30
+
+
+def test_the_survey_only_warm_up_learns_the_spot_and_leaves_the_tracker_fresh() -> None:
+    detector = _ScriptedDetector()
+    manager = BallTrackManagerV2(detector, 300, 200, CONFIG, log_sweeps=True)
+    _survey(manager, detector, 0, 30)
+    # Every 5th frame, whether or not a track is held, and nothing else.
+    assert manager.stats["warmup_surveys"] == 6 and manager.stats["static_spot_surveys"] == 0
+    assert detector.calls == 6 * 4  # the full-frame tiles only
+    assert [(s["x"], s["y"], s["first"]) for s in manager.static_spots] == [(*JUNK, 0)]
+    assert manager.state is None and manager.prev_gray is None and manager.frames_since_confirmed_ball == 0
+    assert manager.stats["frames_with_detection"] == 0 and manager.stats["global_sweeps"] == 0
+    learned = [r for r in manager.sweep_log if r.get("new_static_spot_xy")]
+    assert [(r["frame"], r["trigger"], r["new_static_spot_xy"]) for r in learned] == [
+        (20, "warmup_survey", [[60.0, 40.0]])
+    ]
+    assert {r["trigger"] for r in manager.sweep_log} == {"warmup_survey"}
+
+    centres = _track(manager, detector, 30, 100)
+    assert not any(_on_junk(c) for c in centres.values())
+    assert sum(c is not None for c in centres.values()) >= 55  # the ball, from about frame 40
+    suppressed = [r for r in manager.sweep_log if r["frame"] >= 30 and r.get("suppressed_xy")]
+    assert suppressed[0]["frame"] == 30 and [60.0, 40.0] in suppressed[0]["suppressed_xy"]
+
+
+def test_spots_handed_over_are_known_from_the_given_frame_and_expire_unseen() -> None:
+    detector = _ScriptedDetector()
+    config = BallTrackConfig(**{**CONFIG.__dict__, "static_spot_ttl_frames": 40})
+    manager = BallTrackManagerV2(detector, 300, 200, config)
+    nowhere = {"x": 250.0, "y": 180.0}  # nothing is there any more
+    assert manager.seed_static_spots([{"x": JUNK[0], "y": JUNK[1]}, nowhere, {"x": 62.0, "y": 41.0}], 30) == 2
+    assert manager.stats["static_spots_seeded"] == 2
+    centres = _track(manager, detector, 30, 100)
+    assert not any(_on_junk(c) for c in centres.values())
+    assert sum(c is not None for c in centres.values()) >= 55
+    # The junk is seen again and stays known; the empty spot expires once unseen for the TTL.
+    assert [(s["x"], s["y"]) for s in manager.static_spots] == [JUNK]
+    assert manager.static_spots[0]["last"] > 70 and manager.stats["static_spots_expired"] == 1
+    gone = [s for s in manager.static_spot_history if s["x"] == 250.0]
+    assert gone == [{"x": 250.0, "y": 180.0, "first": 30, "last": 30, "seeded": True}]
+
+
+def test_the_warm_ups_need_the_static_spot_memory_and_a_fresh_tracker() -> None:
+    plain = BallTrackManagerV2(_ScriptedDetector(), 300, 200, BallTrackConfig())
+    with pytest.raises(ValueError):
+        plain.survey_step(FRAME, 0)
+    with pytest.raises(ValueError):
+        plain.seed_static_spots([{"x": 1.0, "y": 1.0}], 0)
+    detector = _ScriptedDetector()
+    manager = BallTrackManagerV2(detector, 300, 200, CONFIG)
+    _track(manager, detector, 0, 1)
+    with pytest.raises(ValueError):
+        manager.survey_step(FRAME, 1)
+
+
+def test_the_new_log_fields_change_no_decision() -> None:
+    runs = []
+    for log_sweeps in (False, True):
+        detector = _ScriptedDetector()
+        manager = BallTrackManagerV2(detector, 300, 200, CONFIG, log_sweeps=log_sweeps)
+        _survey(manager, detector, 0, 30)
+        runs.append((_track(manager, detector, 30, 100), manager.stats, manager.static_spot_history, detector.calls))
+    assert runs[0] == runs[1]
+
+
+# ---- the ball runner, on a video ------------------------------------------------------------------
+
+
+def _write_video(path: Path) -> None:
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 30.0, (300, 200))
+    for frame_index in range(120):
+        image = np.zeros((200, 300, 3), np.uint8)
+        for cx, cy, _score in _scene(frame_index, ball_from=60):  # a cold start at 40 is alone with the junk
+            cv2.rectangle(image, (int(cx) - 3, int(cy) - 3), (int(cx) + 3, int(cy) + 3), (255, 255, 255), -1)
+        writer.write(image)
+    writer.release()
+
+
+class _BrightSpotDetector:
+    """Finds the white squares inside the ROI: the frame, not a frame counter, decides."""
+
+    def detect(self, frame_bgr, roi_xyxy, upscale, raw_threshold):
+        x0, y0, x1, y1 = [int(v) for v in roi_xyxy]
+        gray = cv2.cvtColor(frame_bgr[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+        count, _labels, boxes, _centres = cv2.connectedComponentsWithStats((gray > 128).astype(np.uint8))
+        return [
+            RoiDetection(bbox_xyxy=np.asarray([x0 + x, y0 + y, x0 + x + w, y0 + y + h], np.float32), score=0.7)
+            for x, y, w, h, _area in boxes[1:count]
+        ]
+
+
+def _run(video: Path, **kwargs):
+    field_spec = load_field_spec(Path(__file__).resolve().parents[1] / "calibration" / "field_template.yaml")
+    return run_ball_tracking_single_camera(
+        video_path=video,
+        camera_id="left",
+        weights_path=Path("unused.pth"),
+        model_name="rfdetr-base",
+        homography_img_to_field=np.eye(3),
+        field_spec=field_spec,
+        config=CONFIG,
+        detector=_BrightSpotDetector(),
+        end_frame=110,
+        **kwargs,
+    )
+
+
+def _junk_frames(result) -> int:
+    return sum(
+        1 for f in result["frames"] if _on_junk(f.get("center_px")) or _on_junk(f.get("dropped_on_static_spot_px"))
+    )
+
+
+def test_the_runner_surveys_before_its_first_tracked_frame_or_takes_spots_handed_over(tmp_path: Path) -> None:
+    video = tmp_path / "cam.avi"
+    _write_video(video)
+    cold = _run(video, start_frame=40)
+    assert "warm_up" not in cold and _junk_frames(cold) > 0  # followed, then dropped after the run
+    # Off unless asked: a survey of no frames tracks exactly as before.
+    nothing = _run(video, start_frame=40, survey_from=40)
+    assert nothing.pop("warm_up")["surveys"] == 0
+    assert json.dumps(nothing, sort_keys=True) == json.dumps(cold, sort_keys=True)
+
+    surveyed = _run(video, start_frame=40, survey_from=0)
+    assert [f["frame_index"] for f in surveyed["frames"]] == list(range(40, 110))
+    assert surveyed["total_frames"] == 70
+    assert surveyed["warm_up"] == {
+        "survey_from": 0,
+        "tracked_from": 40,
+        "surveys": 8,
+        "static_spots_seeded": None,
+        "static_spots_known_at_tracked_from": 1,
+    }
+    assert _junk_frames(surveyed) == 0
+    assert any(f["ball_detected"] for f in surveyed["frames"])
+    assert surveyed["static_spots"][0]["first_frame"] == 0
+
+    handover = tmp_path / "spots.json"
+    handover.write_text(json.dumps({"left": surveyed}), encoding="utf-8")
+    seeded = _run(video, start_frame=40, seed_static_spots=load_static_spots(handover, "left"))
+    assert seeded["warm_up"]["static_spots_seeded"] == 1 and seeded["warm_up"]["survey_from"] is None
+    assert seeded["static_spots"][0]["seeded"] is True and seeded["static_spots"][0]["first_frame"] == 40
+    assert _junk_frames(seeded) == 0
+    assert [f["ball_detected"] for f in seeded["frames"]] == [f["ball_detected"] for f in surveyed["frames"]]
+    with pytest.raises(ValueError):
+        _run(video, start_frame=40, survey_from=50)
+
+
+def test_load_static_spots_reads_lists_results_and_per_camera_files(tmp_path: Path) -> None:
+    spot = {"x_px": 1011.0, "y_px": 217.5, "first_frame": 1, "last_frame": 9}
+    for payload in ([spot], {"static_spots": [spot]}, {"left": {"static_spots": [spot]}}, {"left": [spot]}):
+        path = tmp_path / "spots.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        assert load_static_spots(path, "left") == [{"x": 1011.0, "y": 217.5}]
+
+
+# ---- match chunks ------------------------------------------------------------------------------------
+
+
+def test_chunk_ball_warm_ups() -> None:
+    chunk = Chunk(2, 4560, 6840)
+    assert ball_warm_up_frames(chunk) == (None, 4560 - BALL_WARMUP_FRAMES)
+    assert ball_warm_up_frames(chunk, "survey") == (
+        4560 - BALL_SHORT_WARMUP_FRAMES - BALL_SURVEY_WARMUP_FRAMES,
+        4560 - BALL_SHORT_WARMUP_FRAMES,
+    )
+    assert ball_warm_up_frames(chunk, "seeded") == (None, 4440)
+    assert ball_warm_up_frames(Chunk(0, 0, 2280), "survey") == (0, 0)
+    assert ball_warm_up_frames(Chunk(1, 960, 2280), "survey") == (0, 840)
+    # Surveys and player batches stay in step: every warm-up starts on a survey frame.
+    assert all(f % 30 == 0 for f in ball_warm_up_frames(chunk, "survey"))
+    with pytest.raises(ValueError):
+        ball_warm_up_frames(chunk, "short")
+
+
+# ---- the research comparison -----------------------------------------------------------------------
+
+
+def test_split_warm_up_prices_the_warm_up_apart_and_compare_checks_the_junk() -> None:
+    log = [
+        {"frame": 0, "trigger": "warmup_survey", "tiles": 15, "outcome": "none", "new_static_spot_xy": []},
+        {"frame": 30, "trigger": "warmup_survey", "tiles": 15, "outcome": "none", "new_static_spot_xy": [[60.0, 40.0]]},
+        {"frame": 40, "trigger": "idle_global", "tiles": 28, "outcome": "none", "suppressed_xy": [[60.2, 40.1]]},
+        {"frame": 41, "trigger": "local", "tiles": 1, "outcome": "ball", "xy": [100.0, 100.0]},
+        {"frame": 50, "trigger": "idle_global", "tiles": 28, "outcome": "none", "suppressed_xy": [[60.0, 40.0]]},
+    ]
+    frames = [{"frame_index": i, "ball_detected": i in (41, 50)} for i in range(40, 52)]
+    frames[10]["center_px"] = [100.0, 100.0]
+    ball = {"frames": frames, "static_spots": [{"x_px": 60.0, "y_px": 40.0, "first_frame": 0, "last_frame": 50}]}
+    after, stretch, warm_up = split_warm_up(log, ball, 45)
+    assert [r["frame"] for r in after] == [50] and [f["frame_index"] for f in stretch["frames"]][0] == 45
+    assert warm_up["surveys"] == 2 and warm_up["survey_t4_ms"] == 236  # two 16-tile traces
+    assert warm_up["tracked_frames"] == 5 and warm_up["tracked_t4_ms"] == 236 + 10
+    assert warm_up["tracked_frames_shown"] == 1 and warm_up["static_spots_learned"] == [
+        {"frame": 30, "xy": [60.0, 40.0]}
+    ]
+
+    row = compare_camera(log, ball, {"start_frame": 45, "survey_from": 0, "tracked_from": 40}, [JUNK], 10.0)
+    junk = row["junk"][0]
+    assert junk["known_from_frame"] == 30 and junk["known_at_stretch_start"]
+    assert junk["first_suppressed_frame"] == 50 and junk["taken_as_ball"] == {"first_960": 0, "after": 0}
+    assert row["first_960"]["frames"] == 7 and row["first_960"]["frames_shown"] == 1
+
+
+def test_the_chunk_command_passes_the_warm_up_on(tmp_path: Path, monkeypatch) -> None:
+    import product_pipeline.gpu.match_chunks as match_chunks_module
+
+    calls = []
+
+    def fake_ball(video_path, camera_id, *args, start_frame=0, end_frame=None, **kwargs):
+        calls.append((camera_id, start_frame, end_frame, kwargs.get("survey_from"), kwargs.get("seed_static_spots")))
+        return {"camera_id": camera_id, "fps": 30.0, "total_frames": 0, "frames": [], "stats": {}, "static_spots": []}
+
+    monkeypatch.setattr(match_chunks_module, "run_ball_tracking_single_camera", fake_ball)
+    root = Path(__file__).resolve().parents[1]
+    weights = tmp_path / "ball.pth"
+    weights.write_text("stub", encoding="utf-8")
+    game = []
+    for camera in ("left", "right"):
+        video = tmp_path / f"{camera}.avi"
+        writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 30.0, (96, 64))
+        for _ in range(1500):
+            writer.write(np.full((64, 96, 3), 10, np.uint8))
+        writer.release()
+        game += [f"--{camera}-video", str(video)]
+        (tmp_path / f"spots_{camera}.json").write_text(
+            json.dumps({"static_spots": [{"x_px": 1.0 if camera == "left" else 2.0, "y_px": 3.0}]}), encoding="utf-8"
+        )
+    game += [
+        "--calibration-points",
+        str(root / "samples" / "tiny_calibration_points.yaml"),
+        "--field-spec",
+        str(root / "calibration" / "field_template.yaml"),
+        "--right-offset-frames",
+        "0",
+        "--detection-mode",
+        "mock",
+        "--skip-team-detection",
+        "--ball-weights",
+        str(weights),
+    ]
+
+    def chunk(*own):  # chunk 1 of 1500 frames in 2: frames 840-1500
+        out = tmp_path / f"chunk_{len(list(tmp_path.glob('chunk_*')))}"
+        assert (
+            match_chunks_module.main(
+                ["chunk", "--chunk-index", "1", "--chunks", "2", *own, *game, "--output-dir", str(out)]
+            )
+            == 0
+        )
+        meta = json.loads((out / "chunk.json").read_text(encoding="utf-8"))
+        assert meta["chunk"] == {"index": 1, "start": 840, "end": 1500}
+        found = sorted(calls)
+        calls.clear()
+        return found, meta
+
+    found, meta = chunk()
+    assert found == [("left", 0, 1500, None, None), ("right", 0, 1500, None, None)]  # 840 - 960, from frame 0
+    assert meta["ball_from"] == 0 and "warm_up" not in meta["ball"]
+    found, meta = chunk("--ball-warm-up", "survey")
+    assert found == [("left", 720, 1500, 0, None), ("right", 720, 1500, 0, None)]
+    assert meta["ball_from"] == 0 and meta["ball"]["warm_up"]["mode"] == "survey"
+    found, meta = chunk("--ball-warm-up", "seeded", "--ball-static-spots", str(tmp_path / "spots_{camera}.json"))
+    assert found == [
+        ("left", 720, 1500, None, [{"x": 1.0, "y": 3.0}]),
+        ("right", 720, 1500, None, [{"x": 2.0, "y": 3.0}]),
+    ]
+    assert meta["ball_from"] == 720 and meta["ball"]["warm_up"]["tracked_from"] == 720
+    with pytest.raises(ValueError, match="needs static spots"):
+        chunk("--ball-warm-up", "seeded")

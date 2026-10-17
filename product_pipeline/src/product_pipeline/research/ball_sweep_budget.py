@@ -1201,11 +1201,8 @@ def junk_check(
         first = min(int(s["first_frame"]) for s in known)
         learned = [int(r["frame"]) for r in log if r.get("new_static_spots") and int(r["frame"]) >= first][:1]
     seeded = any(s.get("seeded") for s in known)
-    known_from = (
-        int(manifest.get("survey_from") or manifest.get("tracked_from") or start)
-        if seeded
-        else (min(learned) if learned else None)
-    )
+    first_read = next((manifest[k] for k in ("survey_from", "tracked_from") if manifest.get(k) is not None), start)
+    known_from = int(first_read) if seeded else (min(learned) if learned else None)
     logged_suppression = any("suppressed_xy" in r for r in log)
     suppressed = [
         int(r["frame"])
