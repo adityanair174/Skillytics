@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -60,6 +60,18 @@ def make_ball_detector(model_name: str, weights_path: Path, compute_profile: Com
     )
 
 
+def load_static_spots(path: Path, camera_id: Optional[str] = None) -> List[Dict[str, float]]:
+    """Static spots to hand over to a tracker (``seed_static_spots``) from a JSON file: a list of spots,
+    an object holding one under "static_spots" (a ball run's result, or a survey's), or an object with one
+    of those per camera id. Spots are in the camera's pixels, ``{"x_px", "y_px", ...}`` as runs write them."""
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    if isinstance(payload, dict) and camera_id is not None and camera_id in payload:
+        payload = payload[camera_id]
+    if isinstance(payload, dict):
+        payload = payload["static_spots"]
+    return [{"x": float(spot["x_px"]), "y": float(spot["y_px"])} for spot in payload]
+
+
 def run_ball_tracking_single_camera(
     video_path: Path,
     camera_id: str,
@@ -74,6 +86,8 @@ def run_ball_tracking_single_camera(
     start_frame: int = 0,
     end_frame: int | None = None,
     log_sweeps: bool = False,
+    survey_from: int | None = None,
+    seed_static_spots: Sequence[Dict[str, float]] | None = None,
 ) -> Dict[str, Any]:
     """Run ball tracker on a single camera and return per-frame ball positions in metric coords.
 
@@ -91,6 +105,13 @@ def run_ball_tracking_single_camera(
 
     ``log_sweeps`` adds the tracker's search log (``sweep_log``: one record per detector search, see
     ``BallTrackManagerV2``) for cost studies. It is off by default, and the result is then unchanged.
+
+    Two opt-in ways to start knowing the static spots, so that a chunk's tracked warm-up can be short
+    (BALL_WARMUP_SPOTS_2026_10.md); both are off by default. ``survey_from`` runs the survey-only warm-up
+    over frames ``survey_from`` to ``start_frame`` first: the static-spot survey on every 30th frame
+    and nothing else (``BallTrackManagerV2.survey_step``). ``seed_static_spots`` hands over spots learned
+    elsewhere (``load_static_spots``), known from the first frame read. The result still holds the
+    tracked frames only, from ``start_frame``, and says how the warm-up went under ``warm_up``.
     """
     if config is None:
         config = load_ball_track_config()
@@ -127,14 +148,26 @@ def run_ball_tracking_single_camera(
         log_sweeps=log_sweeps,
     )
 
+    first_frame = int(start_frame) if survey_from is None else int(survey_from)
+    if not 0 <= first_frame <= int(start_frame):
+        raise ValueError(f"The survey warm-up must start between frame 0 and {start_frame}, not at {survey_from}")
+    seeded = None if seed_static_spots is None else manager.seed_static_spots(seed_static_spots, first_frame)
+    known_at_start = None
+
     frames: List[Dict[str, Any]] = []
-    frame_index = int(start_frame)
-    read = frame_reader(cap, video_path, start_frame, end_frame)
+    frame_index = first_frame
+    read = frame_reader(cap, video_path, first_frame, end_frame)
 
     while True:
         ok, frame_bgr = read()
         if not ok:
             break
+        if frame_index < int(start_frame):
+            manager.survey_step(frame_bgr, frame_index)
+            frame_index += 1
+            continue
+        if known_at_start is None:
+            known_at_start = len(manager.static_spots)
 
         observation, _debug = manager.step(frame_bgr, frame_index)
         entry = _observation_to_frame_entry(
@@ -149,6 +182,8 @@ def run_ball_tracking_single_camera(
         frame_index += 1
 
     cap.release()
+    if known_at_start is None:
+        known_at_start = len(manager.static_spots)
 
     stats = manager.stats
     if config.static_spot_memory_enabled and config.static_spot_retroactive_drop:
@@ -165,7 +200,7 @@ def run_ball_tracking_single_camera(
     result: Dict[str, Any] = {
         "camera_id": camera_id,
         "fps": fps,
-        "total_frames": frame_index - int(start_frame),
+        "total_frames": len(frames),
         "frames": frames,
         "stats": stats,
         "field_of_play": (
@@ -174,10 +209,24 @@ def run_ball_tracking_single_camera(
             else None
         ),
         "static_spots": [
-            {"x_px": float(s["x"]), "y_px": float(s["y"]), "first_frame": int(s["first"]), "last_frame": int(s["last"])}
+            {
+                "x_px": float(s["x"]),
+                "y_px": float(s["y"]),
+                "first_frame": int(s["first"]),
+                "last_frame": int(s["last"]),
+                **({"seeded": True} if s.get("seeded") else {}),
+            }
             for s in manager.static_spot_history
         ],
     }
+    if survey_from is not None or seed_static_spots is not None:
+        result["warm_up"] = {
+            "survey_from": None if survey_from is None else int(survey_from),
+            "tracked_from": int(start_frame),
+            "surveys": int(stats.get("warmup_surveys", 0)),
+            "static_spots_seeded": seeded,
+            "static_spots_known_at_tracked_from": known_at_start,
+        }
     if manager.sweep_log is not None:
         result["sweep_log"] = [{"camera": camera_id, **record} for record in manager.sweep_log]
     return result

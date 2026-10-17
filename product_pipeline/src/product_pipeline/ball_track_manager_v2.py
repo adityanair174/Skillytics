@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Protocol, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Protocol, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -613,6 +613,7 @@ class BallTrackManagerV2:
         self.sweep_log: Optional[List[Dict[str, object]]] = [] if log_sweeps else None
         self._frame_searches: List[Dict[str, object]] = []
         self._tiles_searched = 0
+        self._suppressed_xy: List[List[float]] = []
         self.state: Optional[BallTrackState] = None
         self.pending_fallback: Optional[PendingFallbackCandidate] = None
         self.pending_commit_context: Optional[PendingCommitContext] = None
@@ -896,6 +897,7 @@ class BallTrackManagerV2:
     def _search_started(self) -> Tuple[float, int]:
         if self.sweep_log is None:
             return 0.0, 0
+        self._suppressed_xy = []
         return time.perf_counter(), int(self.stats["static_spots_created"])
 
     def _log_search(
@@ -903,15 +905,22 @@ class BallTrackManagerV2:
     ) -> None:
         if self.sweep_log is None:
             return
-        self._frame_searches.append(
-            {
-                "trigger": trigger,
-                "tiles": int(tiles),
-                "candidates": len(candidates),
-                "ms": round((time.perf_counter() - started[0]) * 1000.0, 2),
-                "new_static_spots": int(self.stats["static_spots_created"]) - started[1],
-            }
-        )
+        new_spots = int(self.stats["static_spots_created"]) - started[1]
+        record: Dict[str, object] = {
+            "trigger": trigger,
+            "tiles": int(tiles),
+            "candidates": len(candidates),
+            "ms": round((time.perf_counter() - started[0]) * 1000.0, 2),
+            "new_static_spots": new_spots,
+        }
+        # Where: the spots this search created, and the candidates it dropped for lying on a known spot.
+        if new_spots:
+            record["new_static_spot_xy"] = [
+                [round(float(s["x"]), 1), round(float(s["y"]), 1)] for s in self.static_spot_history[-new_spots:]
+            ]
+        if self._suppressed_xy:
+            record["suppressed_xy"] = self._suppressed_xy
+        self._frame_searches.append(record)
 
     def _log_state(self) -> Dict[str, object]:
         state = self.state
@@ -1045,6 +1054,13 @@ class BallTrackManagerV2:
             return candidates
         kept = [c for c in candidates if self._static_spot_at(float(c.center_xy[0]), float(c.center_xy[1])) is None]
         self.stats["static_spot_suppressed_candidates"] += len(candidates) - len(kept)
+        if self.sweep_log is not None and len(kept) < len(candidates):
+            kept_ids = {id(c) for c in kept}
+            self._suppressed_xy.extend(
+                [round(float(c.center_xy[0]), 1), round(float(c.center_xy[1]), 1)]
+                for c in candidates
+                if id(c) not in kept_ids
+            )
         return kept
 
     def _static_spot_survey(self, frame_bgr: np.ndarray, frame_index: int) -> None:
@@ -1052,7 +1068,10 @@ class BallTrackManagerV2:
         interval = max(1, int(self.config.static_spot_survey_interval))
         if self.state is None or frame_index % interval != 0:
             return
-        self.stats["static_spot_surveys"] += 1
+        self._survey(frame_bgr, "survey", "static_spot_surveys")
+
+    def _survey(self, frame_bgr: np.ndarray, trigger: str, stat: str) -> None:
+        self.stats[stat] = self.stats.get(stat, 0) + 1
         started = self._search_started()
         candidates = self._tiled_candidates(
             frame_bgr,
@@ -1061,7 +1080,53 @@ class BallTrackManagerV2:
             self.config.full_frame_score_min,
         )
         self._observe_static_candidates(candidates)
-        self._log_search("survey", started, candidates, self._tiles_searched)
+        self._log_search(trigger, started, candidates, self._tiles_searched)
+
+    # --- known static spots at the start of a slice (opt-in, BALL_WARMUP_SPOTS_2026_10.md) ---
+    # A match slice's tracker starts fresh, so without these it re-learns every static object with the
+    # 30-s rule, following it as the ball meanwhile; that is what its long tracked warm-up is for.
+
+    def survey_frame(self, frame_index: int) -> bool:
+        """Whether the survey-only warm-up looks at this frame; the frames in between need no image."""
+        return int(frame_index) % max(1, int(self.config.static_spot_survey_interval)) == 0
+
+    def survey_step(self, frame_bgr: Optional[np.ndarray], frame_index: int) -> None:
+        """Survey-only warm-up: on a frame survey_frame() picks, run the static-spot survey whether or not
+        a track is held (step() surveys only while one is), and nothing else: no ball search, no track,
+        no output. Spots it learns, and the places it is still watching, carry into step(); the track
+        state stays a fresh tracker's. Call it for the frames before the first tracked one, in order;
+        frames it does not survey can be skipped (frame_bgr is then not looked at)."""
+        if not self.config.static_spot_memory_enabled:
+            raise ValueError("The survey-only warm-up needs static_spot_memory_enabled")
+        if self.state is not None or self.prev_gray is not None:
+            raise ValueError("The survey-only warm-up runs before the first tracked frame")
+        self.current_frame_index = int(frame_index)
+        if not self.survey_frame(frame_index):
+            return
+        state_at_start = self._log_state() if self.sweep_log is not None else {}
+        self._expire_static_state(int(frame_index))
+        self._survey(frame_bgr, "warmup_survey", "warmup_surveys")
+        if self.sweep_log is not None:
+            self._flush_search_log(int(frame_index), state_at_start, None, None, None)
+
+    def seed_static_spots(self, spots: Sequence[Dict[str, float]], frame_index: int) -> int:
+        """Hand-over: start knowing static spots learned elsewhere (`x`, `y` in this camera's pixels),
+        as if each had just been seen at `frame_index`: from there on its candidates are dropped like a
+        learned spot's, and it expires like one once unseen for static_spot_ttl_frames. A spot already
+        known is not added twice. Returns how many were added."""
+        if not self.config.static_spot_memory_enabled:
+            raise ValueError("Static spots can only be handed over with static_spot_memory_enabled")
+        added = 0
+        for given in spots:
+            x, y = float(given["x"]), float(given["y"])
+            if self._static_spot_at(x, y) is not None:
+                continue
+            spot = {"x": x, "y": y, "first": int(frame_index), "last": int(frame_index), "seeded": True}
+            self.static_spots.append(spot)
+            self.static_spot_history.append(spot)
+            added += 1
+        self.stats["static_spots_seeded"] = self.stats.get("static_spots_seeded", 0) + added
+        return added
 
     def _local_candidates(
         self,

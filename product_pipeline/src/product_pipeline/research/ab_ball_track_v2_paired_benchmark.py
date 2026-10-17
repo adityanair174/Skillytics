@@ -93,6 +93,14 @@ def score(report: Dict[str, Any]) -> Dict[str, int]:
     }
 
 
+def _totals(rows: Sequence[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    totals: Dict[str, Dict[str, Any]] = {v: {k: sum(r[v][k] for r in rows) for k in rows[0][v]} for v in VARIANTS}
+    for t in totals.values():
+        t["visible_recall"] = round(t["visible_hits"] / max(t["visible_labeled"], 1), 4)
+        t["iou_0_25_recall"] = round(t["iou_0_25_hits"] / max(t["boxed_frames"], 1), 4)
+    return totals
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--baseline-config", type=Path, required=True)
@@ -129,6 +137,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="Run the candidate with this compute profile (e.g. gpu); the baseline keeps the standard one.",
     )
+    parser.add_argument(
+        "--candidate-static-spots",
+        type=Path,
+        default=None,
+        help=(
+            "Folder of <clip>.json static spots (ball_sweep_budget survey) handed to the candidate's tracker at "
+            "the clip's first frame (BALL_WARMUP_SPOTS_2026_10.md); clips without one start without."
+        ),
+    )
     args = parser.parse_args(argv)
 
     classifications = json.loads(args.classifications.read_text())["classifications"]
@@ -153,6 +170,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 row[f"{variant}_field_of_play"] = mask.exists()
             if variant == "candidate" and args.candidate_compute_profile:
                 extra += ["--compute-profile", str(args.candidate_compute_profile)]
+            if variant == "candidate" and args.candidate_static_spots is not None:
+                spots = args.candidate_static_spots / f"{clip}.json"
+                if spots.exists():
+                    extra += ["--seed-static-spots", str(spots)]
+                row["candidate_static_spots"] = spots.exists()
             run_variant(args.video_root / f"{clip}.mp4", args.weights, configs[variant], out_dir, variant, extra)
             coco = json.loads((out_dir / f"detections_coco_{variant}.json").read_text())
             post = out_dir / f"detections_coco_{variant}.post.json"
@@ -164,11 +186,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         rows.append(row)
         print(json.dumps(row), flush=True)
 
-    totals = {v: {k: sum(r[v][k] for r in rows) for k in rows[0][v]} for v in VARIANTS}
-    for v in VARIANTS:
-        t = totals[v]
-        t["visible_recall"] = round(t["visible_hits"] / max(t["visible_labeled"], 1), 4)
-        t["iou_0_25_recall"] = round(t["iou_0_25_hits"] / max(t["boxed_frames"], 1), 4)
+    totals = _totals(rows)
+    # Per camera as well as pooled: a change can cost one camera what it gives the other (ADR-0004).
+    cameras = sorted({r["clip"].rsplit("_", 1)[-1] for r in rows if r["clip"].rsplit("_", 1)[-1].startswith("cam")})
+    per_camera = {camera: _totals([r for r in rows if r["clip"].endswith(f"_{camera}")]) for camera in cameras}
     summary = {
         "baseline_config": str(args.baseline_config),
         "candidate_config": str(args.candidate_config),
@@ -176,6 +197,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         "post_stack": ["static_object_filter", "confirmed_static_locations", "track_excursions"],
         "per_clip": rows,
         "totals": totals,
+        "per_camera": {
+            camera: {
+                **t,
+                "delta_candidate_minus_baseline": {
+                    k: round(t["candidate"][k] - t["baseline"][k], 4) for k in t["baseline"]
+                },
+            }
+            for camera, t in per_camera.items()
+        },
         "centre_error_ball_widths_pooled": {variant: _stats(centre_errors[variant]) for variant in VARIANTS},
         "delta_candidate_minus_baseline": {
             k: round(totals["candidate"][k] - totals["baseline"][k], 4) for k in totals["baseline"]
@@ -183,7 +213,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     args.output_root.mkdir(parents=True, exist_ok=True)
     (args.output_root / "ab_summary.json").write_text(json.dumps(summary, indent=1) + "\n")
-    print(json.dumps({"totals": totals, "delta": summary["delta_candidate_minus_baseline"]}, indent=1))
+    print(
+        json.dumps(
+            {"totals": totals, "delta": summary["delta_candidate_minus_baseline"], "per_camera": summary["per_camera"]},
+            indent=1,
+        )
+    )
     return 0
 
 

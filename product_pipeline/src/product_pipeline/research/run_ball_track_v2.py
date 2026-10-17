@@ -17,6 +17,7 @@ from ..ball_track_manager_v2 import (
     frames_on_static_spots,
     xyxy_to_xywh,
 )
+from ..ball_tracking import load_static_spots
 from ..compute_profile import COMPUTE_PROFILES, STANDARD, resolve_compute_profile
 from ..field_of_play import load_field_of_play_mask
 
@@ -88,6 +89,15 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Mask from research.build_field_of_play_mask; required when the config enables the field-of-play filter.",
+    )
+    parser.add_argument(
+        "--seed-static-spots",
+        type=Path,
+        default=None,
+        help=(
+            "JSON of static spots learned elsewhere (ball_tracking.load_static_spots), known to the tracker from "
+            "the first frame: the hand-over trial of BALL_WARMUP_SPOTS_2026_10.md. Needs the static-spot memory."
+        ),
     )
     return parser
 
@@ -229,6 +239,8 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         field_of_play=field_of_play,
         batch_tiles=compute_profile.batch_ball_tiles,
     )
+    seed_path = getattr(args, "seed_static_spots", None)
+    seeded = None if seed_path is None else manager.seed_static_spots(load_static_spots(seed_path), start_frame)
 
     coco_data = {
         "info": {
@@ -358,12 +370,20 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "coverage_ratio": (frames_with_ball / len(coco_data["images"])) if coco_data["images"] else 0.0,
         "manager_stats": manager.stats,
         "static_spots": [
-            {"x_px": float(s["x"]), "y_px": float(s["y"]), "first_frame": int(s["first"]), "last_frame": int(s["last"])}
+            {
+                "x_px": float(s["x"]),
+                "y_px": float(s["y"]),
+                "first_frame": int(s["first"]),
+                "last_frame": int(s["last"]),
+                **({"seeded": True} if s.get("seeded") else {}),
+            }
             for s in manager.static_spot_history
         ],
         "config": config.__dict__,
         "compute_profile": compute_profile.to_dict(),
     }
+    if seed_path is not None:
+        meta["static_spot_seed"] = {"path": str(seed_path), "seeded": seeded}
     with local_meta_json_path.open("w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
 
