@@ -1262,8 +1262,14 @@ def compare_camera(
     for r in after:
         per_frame[int(r["frame"]) - start] += t4_call_ms(int(r["tiles"]))
     shown = np.zeros(end - start, dtype=bool)
+    positions = []  # where the ball was reported over the first frames: (x, y, dropped after the run)
     for f in stretch["frames"]:
         shown[int(f["frame_index"]) - start] = bool(f.get("ball_detected"))
+        if int(f["frame_index"]) < start + FIRST_FRAMES:
+            if f.get("ball_detected"):
+                positions.append((*f["center_px"], False))
+            elif f.get("dropped_on_static_spot_px") is not None:
+                positions.append((*f["dropped_on_static_spot_px"], True))
 
     def part(lo: int, hi: int) -> Dict[str, Any]:
         hi = min(hi, len(per_frame))
@@ -1295,6 +1301,7 @@ def compare_camera(
         "junk": [junk_check(log, ball, manifest, spot, start, radius) for spot in junk],
         "_per_frame_ms": per_frame,
         "_shown": shown,
+        "_positions": positions,
     }
 
 
@@ -1329,6 +1336,14 @@ def warm_up_compare(args: argparse.Namespace) -> int:
                 }
     if args.figure is not None:
         _plot_compare(args.figure, results)
+    videos = dict(item.split("=", 1) for item in args.video)
+    if args.positions_figure is not None:
+        for camera, video in videos.items():
+            rows = [(name, cameras[camera]) for name, cameras in results.items() if camera in cameras]
+            frame = int(args.positions_frame if args.positions_frame is not None else rows[0][1]["stretch_start"])
+            _draw_positions(
+                Path(f"{args.positions_figure}_{camera}.jpg"), Path(video), frame, camera, rows, float(args.radius_px)
+            )
     summary = {
         "runs": runs,
         "junk": dict(junk),
@@ -1354,6 +1369,38 @@ def warm_up_compare(args: argparse.Namespace) -> int:
                 flush=True,
             )
     return 0
+
+
+def _draw_positions(
+    path: Path, video: Path, frame_index: int, camera: str, rows: List[Tuple[str, Dict[str, Any]]], radius: float
+) -> None:
+    """One panel per run on a frame of `camera`: where the run reported the ball over its stretch's first 960
+    frames (green: kept; red: reported live, then dropped after the run as a static object), the known junk
+    circled in yellow."""
+    cap = cv2.VideoCapture(str(video))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
+    ok, image = cap.read()
+    cap.release()
+    if not ok:
+        return
+    panels = []
+    for name, row in rows:
+        panel = image.copy()
+        for x, y, dropped in row["_positions"]:
+            cv2.circle(panel, (int(x), int(y)), 6, (40, 40, 230) if dropped else (60, 200, 60), -1)
+        for junk in row["junk"]:
+            x, y = junk["spot_px"]
+            cv2.circle(panel, (int(x), int(y)), int(max(radius, 14)), (0, 220, 255), 3)
+        kept = sum(1 for *_xy, dropped in row["_positions"] if not dropped)
+        dropped = len(row["_positions"]) - kept
+        label = f"{name}: first {FIRST_FRAMES} frames, ball shown {kept}, reported on junk then dropped {dropped}"
+        cv2.rectangle(panel, (0, 0), (panel.shape[1], 64), (0, 0, 0), -1)
+        cv2.putText(panel, label, (20, 44), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (255, 255, 255), 3, cv2.LINE_AA)
+        panels.append(cv2.resize(panel, None, fx=0.5, fy=0.5))
+    while len(panels) % 2:
+        panels.append(np.zeros_like(panels[0]))
+    grid = np.vstack([np.hstack(panels[i : i + 2]) for i in range(0, len(panels), 2)])
+    cv2.imwrite(str(path), grid, [cv2.IMWRITE_JPEG_QUALITY, 85])
 
 
 def _plot_compare(path: Path, results: Dict[str, Dict[str, Any]]) -> None:
@@ -1604,6 +1651,11 @@ def build_parser() -> argparse.ArgumentParser:
     side.add_argument("--junk", action="append", default=[], metavar="CAMERA=X,Y", help="a known junk pixel")
     side.add_argument("--radius-px", type=float, default=10.0, help="the static-spot radius (default 10)")
     side.add_argument("--figure", type=Path, default=None)
+    side.add_argument("--video", action="append", default=[], metavar="CAMERA=VIDEO", help="for --positions-figure")
+    side.add_argument(
+        "--positions-figure", default=None, help="path prefix: <prefix>_<camera>.jpg, the reported ball per run"
+    )
+    side.add_argument("--positions-frame", type=int, default=None, help="the frame drawn (default: stretch start)")
     side.add_argument("--out", type=Path, required=True)
     side.set_defaults(func=warm_up_compare)
 
