@@ -1070,14 +1070,16 @@ class BallTrackManagerV2:
             return
         self._survey(frame_bgr, "survey", "static_spot_surveys")
 
-    def _survey(self, frame_bgr: np.ndarray, trigger: str, stat: str) -> None:
+    def _survey(self, frame_bgr: np.ndarray, trigger: str, stat: str, global_tiles: bool = False) -> None:
+        """Look for static objects without taking any: the full-frame tiles, or the global sweep's."""
         self.stats[stat] = self.stats.get(stat, 0) + 1
         started = self._search_started()
+        cfg = self.config
         candidates = self._tiled_candidates(
             frame_bgr,
-            self._build_full_frame_tiles(),
-            self.config.full_frame_tile_upscale,
-            self.config.full_frame_score_min,
+            self._build_tiles() if global_tiles else self._build_full_frame_tiles(),
+            cfg.global_tile_upscale if global_tiles else cfg.full_frame_tile_upscale,
+            cfg.global_score_min if global_tiles else cfg.full_frame_score_min,
         )
         self._observe_static_candidates(candidates)
         self._log_search(trigger, started, candidates, self._tiles_searched)
@@ -1090,12 +1092,16 @@ class BallTrackManagerV2:
         """Whether the survey-only warm-up looks at this frame; the frames in between need no image."""
         return int(frame_index) % max(1, int(self.config.static_spot_survey_interval)) == 0
 
-    def survey_step(self, frame_bgr: Optional[np.ndarray], frame_index: int) -> None:
+    def survey_step(self, frame_bgr: Optional[np.ndarray], frame_index: int, global_tiles: bool = False) -> None:
         """Survey-only warm-up: on a frame survey_frame() picks, run the static-spot survey whether or not
         a track is held (step() surveys only while one is), and nothing else: no ball search, no track,
         no output. Spots it learns, and the places it is still watching, carry into step(); the track
         state stays a fresh tracker's. Call it for the frames before the first tracked one, in order;
-        frames it does not survey can be skipped (frame_bgr is then not looked at)."""
+        frames it does not survey can be skipped (frame_bgr is then not looked at).
+
+        `global_tiles` also looks with the global sweep's tiles (finer, a lower score floor): a tracked
+        warm-up's sweeps see small objects there that the full-frame tiles miss (QF-1's left camera: an
+        object by the corner flag scores up to 0.38 in the global tiles, under 0.1 in the full-frame ones)."""
         if not self.config.static_spot_memory_enabled:
             raise ValueError("The survey-only warm-up needs static_spot_memory_enabled")
         if self.state is not None or self.prev_gray is not None:
@@ -1106,6 +1112,8 @@ class BallTrackManagerV2:
         state_at_start = self._log_state() if self.sweep_log is not None else {}
         self._expire_static_state(int(frame_index))
         self._survey(frame_bgr, "warmup_survey", "warmup_surveys")
+        if global_tiles:
+            self._survey(frame_bgr, "warmup_global_survey", "warmup_global_surveys", global_tiles=True)
         if self.sweep_log is not None:
             self._flush_search_log(int(frame_index), state_at_start, None, None, None)
 

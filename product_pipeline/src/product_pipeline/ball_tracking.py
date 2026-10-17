@@ -88,6 +88,7 @@ def run_ball_tracking_single_camera(
     log_sweeps: bool = False,
     survey_from: int | None = None,
     seed_static_spots: Sequence[Dict[str, float]] | None = None,
+    survey_global_tiles: bool = False,
 ) -> Dict[str, Any]:
     """Run ball tracker on a single camera and return per-frame ball positions in metric coords.
 
@@ -109,7 +110,8 @@ def run_ball_tracking_single_camera(
     Two opt-in ways to start knowing the static spots, so that a chunk's tracked warm-up can be short
     (BALL_WARMUP_SPOTS_2026_10.md); both are off by default. ``survey_from`` runs the survey-only warm-up
     over frames ``survey_from`` to ``start_frame`` first: the static-spot survey on every 30th frame
-    and nothing else (``BallTrackManagerV2.survey_step``). ``seed_static_spots`` hands over spots learned
+    and nothing else (``BallTrackManagerV2.survey_step``; ``survey_global_tiles`` adds the global sweep's
+    tiles). ``seed_static_spots`` hands over spots learned
     elsewhere (``load_static_spots``), known from the first frame read. The result still holds the
     tracked frames only, from ``start_frame``, and says how the warm-up went under ``warm_up``.
     """
@@ -163,7 +165,7 @@ def run_ball_tracking_single_camera(
         if not ok:
             break
         if frame_index < int(start_frame):
-            manager.survey_step(frame_bgr, frame_index)
+            manager.survey_step(frame_bgr, frame_index, global_tiles=survey_global_tiles)
             frame_index += 1
             continue
         if known_at_start is None:
@@ -224,6 +226,7 @@ def run_ball_tracking_single_camera(
             "survey_from": None if survey_from is None else int(survey_from),
             "tracked_from": int(start_frame),
             "surveys": int(stats.get("warmup_surveys", 0)),
+            **({"global_surveys": int(stats.get("warmup_global_surveys", 0))} if survey_global_tiles else {}),
             "static_spots_seeded": seeded,
             "static_spots_known_at_tracked_from": known_at_start,
         }

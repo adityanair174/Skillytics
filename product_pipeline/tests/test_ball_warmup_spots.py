@@ -126,6 +126,28 @@ def test_the_survey_only_warm_up_learns_the_spot_and_leaves_the_tracker_fresh() 
     assert suppressed[0]["frame"] == 30 and [60.0, 40.0] in suppressed[0]["suppressed_xy"]
 
 
+class _ScaleSensitiveDetector(_ScriptedDetector):
+    """A small object only the global sweep's finer tiles score above their floor."""
+
+    def detect(self, frame_bgr, roi_xyxy, upscale, raw_threshold):
+        self.calls += 1
+        score = 0.3 if upscale >= 2.0 else 0.1
+        return [RoiDetection(bbox_xyxy=np.asarray([56, 36, 64, 44], np.float32), score=score)]
+
+
+def test_the_survey_can_also_look_with_the_global_tiles() -> None:
+    config = BallTrackConfig(**{**CONFIG.__dict__, "global_tile_upscale": 2.0})
+    for global_tiles, spots in ((False, []), (True, [(60.0, 40.0, 0)])):
+        detector = _ScaleSensitiveDetector()
+        manager = BallTrackManagerV2(detector, 300, 200, config, log_sweeps=True)
+        for frame_index in range(30):
+            manager.survey_step(FRAME, frame_index, global_tiles=global_tiles)
+        assert [(s["x"], s["y"], s["first"]) for s in manager.static_spots] == spots
+        assert detector.calls == 6 * (4 + (6 if global_tiles else 0))
+        assert manager.stats.get("warmup_global_surveys", 0) == (6 if global_tiles else 0)
+        assert manager.state is None and manager.prev_gray is None
+
+
 def test_spots_handed_over_are_known_from_the_given_frame_and_expire_unseen() -> None:
     detector = _ScriptedDetector()
     config = BallTrackConfig(**{**CONFIG.__dict__, "static_spot_ttl_frames": 40})
@@ -308,10 +330,11 @@ def test_split_warm_up_prices_the_warm_up_apart_and_compare_checks_the_junk() ->
 def test_the_chunk_command_passes_the_warm_up_on(tmp_path: Path, monkeypatch) -> None:
     import product_pipeline.gpu.match_chunks as match_chunks_module
 
-    calls = []
+    calls, global_tiles = [], []
 
     def fake_ball(video_path, camera_id, *args, start_frame=0, end_frame=None, **kwargs):
         calls.append((camera_id, start_frame, end_frame, kwargs.get("survey_from"), kwargs.get("seed_static_spots")))
+        global_tiles.append(kwargs.get("survey_global_tiles"))
         return {"camera_id": camera_id, "fps": 30.0, "total_frames": 0, "frames": [], "stats": {}, "static_spots": []}
 
     monkeypatch.setattr(match_chunks_module, "run_ball_tracking_single_camera", fake_ball)
@@ -344,6 +367,7 @@ def test_the_chunk_command_passes_the_warm_up_on(tmp_path: Path, monkeypatch) ->
     ]
 
     def chunk(*own):  # chunk 1 of 1500 frames in 2: frames 840-1500
+        global_tiles.clear()
         out = tmp_path / f"chunk_{len(list(tmp_path.glob('chunk_*')))}"
         assert (
             match_chunks_module.main(
@@ -363,6 +387,8 @@ def test_the_chunk_command_passes_the_warm_up_on(tmp_path: Path, monkeypatch) ->
     found, meta = chunk("--ball-warm-up", "survey")
     assert found == [("left", 720, 1500, 0, None), ("right", 720, 1500, 0, None)]
     assert meta["ball_from"] == 0 and meta["ball"]["warm_up"]["mode"] == "survey"
+    found, meta = chunk("--ball-warm-up", "survey-global")
+    assert found == [("left", 720, 1500, 0, None), ("right", 720, 1500, 0, None)] and global_tiles == [True, True]
     found, meta = chunk("--ball-warm-up", "seeded", "--ball-static-spots", str(tmp_path / "spots_{camera}.json"))
     assert found == [
         ("left", 720, 1500, None, [{"x": 1.0, "y": 3.0}]),

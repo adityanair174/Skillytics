@@ -63,9 +63,10 @@ BALL_WARMUP_FRAMES = 960
 # Opt-in short ball warm-ups (BALL_WARMUP_SPOTS_2026_10.md). A tracker that starts knowing the static
 # spots needs only BALL_SHORT_WARMUP_FRAMES tracked frames before the chunk's own. "survey" learns the
 # spots first with the static-spot survey alone, every 30th frame of the BALL_SURVEY_WARMUP_FRAMES
-# before those (the 30-s rule plus two surveys); "seeded" is handed them (--ball-static-spots).
+# before those (the 30-s rule plus two surveys); "survey-global" also surveys with the global sweep's tiles,
+# which see small objects the full-frame tiles miss; "seeded" is handed them (--ball-static-spots).
 # "track", the default, tracks all BALL_WARMUP_FRAMES.
-BALL_WARMUPS = ("track", "survey", "seeded")
+BALL_WARMUPS = ("track", "survey", "survey-global", "seeded")
 BALL_SHORT_WARMUP_FRAMES = 120
 BALL_SURVEY_WARMUP_FRAMES = 960
 # Warm-up frames in which two chunks' tracks must share a detection to be stitched into one.
@@ -100,7 +101,7 @@ def ball_warm_up_frames(chunk: Chunk, warm_up: str = "track") -> Tuple[Optional[
     if warm_up == "track":
         return None, chunk.ball_from
     track_from = max(0, chunk.start - BALL_SHORT_WARMUP_FRAMES)
-    if warm_up == "survey":
+    if warm_up in ("survey", "survey-global"):
         return max(0, track_from - BALL_SURVEY_WARMUP_FRAMES), track_from
     return None, track_from
 
@@ -242,6 +243,7 @@ def run_chunk(
                     end_frame=chunk.end,
                     survey_from=survey_from,
                     seed_static_spots=seeds.get(camera),
+                    survey_global_tiles=ball_warm_up == "survey-global",
                 )
                 for video, camera in videos
             ],
@@ -468,7 +470,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             default="track",
             help=(
                 f"track (default): track the {BALL_WARMUP_FRAMES} frames before the chunk. survey: survey "
-                f"{BALL_SURVEY_WARMUP_FRAMES} frames for static spots, then track {BALL_SHORT_WARMUP_FRAMES}. "
+                f"{BALL_SURVEY_WARMUP_FRAMES} frames for static spots, then track {BALL_SHORT_WARMUP_FRAMES} "
+                "(survey-global: survey with the global sweep's tiles as well). "
                 f"seeded: track {BALL_SHORT_WARMUP_FRAMES}, knowing the spots in --ball-static-spots. Opt-in trial."
             ),
         )

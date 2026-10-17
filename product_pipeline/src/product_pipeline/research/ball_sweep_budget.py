@@ -146,6 +146,7 @@ def track(args: argparse.Namespace) -> int:
             log_sweeps=True,
             survey_from=survey_from,
             seed_static_spots=None if seed_path is None else load_static_spots(seed_path, camera),
+            survey_global_tiles=bool(args.survey_global_tiles),
         )
         wall_s = time.time() - started
         log = result.pop("sweep_log")
@@ -162,6 +163,7 @@ def track(args: argparse.Namespace) -> int:
             "survey_frames": int(args.survey_frames),
             "tracked_from": tracked_from,
             "survey_from": survey_from,
+            "survey_global_tiles": bool(args.survey_global_tiles),
             "seed_static_spots": None if seed_path is None else str(seed_path),
             "ball_config": str(config_path),
             "weights": str(args.weights),
@@ -234,7 +236,7 @@ def survey(args: argparse.Namespace) -> int:
         ok, frame = read()
         if not ok:
             break
-        manager.survey_step(frame, frame_index)
+        manager.survey_step(frame, frame_index, global_tiles=bool(args.global_tiles))
         frame_index += 1
     cap.release()
     if frame_index < int(args.end):
@@ -246,6 +248,7 @@ def survey(args: argparse.Namespace) -> int:
         "survey_from": int(args.start),
         "survey_to": int(args.end),
         "surveys": int(manager.stats.get("warmup_surveys", 0)),
+        "global_surveys": int(manager.stats.get("warmup_global_surveys", 0)),
         "t4_model_ms": round(sum(t4_call_ms(int(r["tiles"])) for r in log)),
         "wall_s": round(time.time() - started, 1),
         # The hand-over: the spots known when tracking would start at --end.
@@ -485,13 +488,14 @@ def split_warm_up(
     """A run's searches and frames from `start` on, and what its warm-up before `start` ran and cost:
     the survey-only warm-up's surveys, then the tracked warm-up frames."""
     before = [r for r in log if int(r["frame"]) < start]
-    surveys = [r for r in before if r["trigger"] == "warmup_survey"]
-    tracked = [r for r in before if r["trigger"] != "warmup_survey"]
+    surveys = [r for r in before if r["trigger"].startswith("warmup")]
+    tracked = [r for r in before if not r["trigger"].startswith("warmup")]
     tracked_frames = [f for f in ball["frames"] if int(f["frame_index"]) < start]
     survey_ms = sum(t4_call_ms(int(r["tiles"])) for r in surveys)
     tracked_ms = sum(t4_call_ms(int(r["tiles"])) for r in tracked)
     warm_up = {
-        "surveys": len(surveys),
+        "surveys": sum(1 for r in surveys if r["trigger"] == "warmup_survey"),
+        "global_surveys": sum(1 for r in surveys if r["trigger"] == "warmup_global_survey"),
         "survey_t4_ms": round(survey_ms),
         "tracked_frames": len(tracked_frames),
         "tracked_t4_ms": round(tracked_ms),
@@ -1574,6 +1578,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help='static spots to hand the tracker (a survey or ball file); "{camera}" stands for left or right',
     )
+    run.add_argument(
+        "--survey-global-tiles", action="store_true", help="the survey-only warm-up also uses the global tiles"
+    )
     run.set_defaults(func=track)
 
     look = sub.add_parser("survey", help="the survey-only warm-up alone: write the static spots it learns")
@@ -1584,6 +1591,7 @@ def build_parser() -> argparse.ArgumentParser:
     look.add_argument("--end", type=int, required=True, help="the first frame tracking would start at")
     look.add_argument("--field-of-play-mask", type=Path, default=None, help="research.build_field_of_play_mask")
     look.add_argument("--no-field-of-play", action="store_true", help="survey with the field-of-play filter off")
+    look.add_argument("--global-tiles", action="store_true", help="also survey with the global sweep's tiles")
     look.add_argument("--weights", type=Path, default=Path("models/ball-rfdetr-base-phase2i.pth"))
     look.add_argument("--model-name", default="rfdetr-base")
     look.add_argument("--ball-config", type=Path, default=None, help="default: the production config")
