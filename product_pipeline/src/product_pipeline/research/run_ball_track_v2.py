@@ -108,6 +108,15 @@ def build_parser() -> argparse.ArgumentParser:
             "inside it are not taken, so a ball resting on the pitch is not hidden (BALL_WARMUP_SPOTS_2026_10.md)."
         ),
     )
+    parser.add_argument(
+        "--warm-up-confirm-frames",
+        type=int,
+        default=None,
+        help=(
+            "Spots handed over are only watched over this many tracked frames: released if their sightings "
+            "wander past the static-spot rule's 6 px, confirmed if not (BALL_WARMUP_SPOTS_2026_10.md)."
+        ),
+    )
     return parser
 
 
@@ -255,6 +264,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         field_of_play=field_of_play,
         batch_tiles=compute_profile.batch_ball_tiles,
         warm_up_pitch_guard=pitch_guard,
+        warm_up_confirm_frames=getattr(args, "warm_up_confirm_frames", None),
     )
     seed_path = getattr(args, "seed_static_spots", None)
     seeded = None if seed_path is None else manager.seed_static_spots(load_static_spots(seed_path), start_frame)
@@ -393,6 +403,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
                 "first_frame": int(s["first"]),
                 "last_frame": int(s["last"]),
                 **({"seeded": True} if s.get("seeded") else {}),
+                **({"confirmed_frame": int(s["confirmed"])} if "confirmed" in s else {}),
             }
             for s in manager.static_spot_history
         ],
@@ -406,6 +417,12 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
                 "mask": str(guard_path),
                 "off_pitch_m": pitch_guard.margin_m,
                 "not_seeded": int(manager.stats.get("static_spots_seed_pitch_guarded", 0)),
+            }
+        if manager.warm_up_confirm_frames:
+            meta["static_spot_seed"]["confirm_guard"] = {
+                "confirm_frames": int(manager.warm_up_confirm_frames),
+                "spots": manager.warm_up_spot_checks,
+                "still_provisional": len(manager.provisional_spots),
             }
     with local_meta_json_path.open("w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)

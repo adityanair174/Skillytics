@@ -149,6 +149,7 @@ def track(args: argparse.Namespace) -> int:
             seed_static_spots=None if seed_path is None else load_static_spots(seed_path, camera),
             survey_global_tiles=bool(args.survey_global_tiles),
             warm_up_pitch_guard_m=args.warm_up_pitch_guard_m,
+            warm_up_confirm_frames=args.warm_up_confirm_frames,
         )
         wall_s = time.time() - started
         log = result.pop("sweep_log")
@@ -168,6 +169,7 @@ def track(args: argparse.Namespace) -> int:
             "survey_global_tiles": bool(args.survey_global_tiles),
             "seed_static_spots": None if seed_path is None else str(seed_path),
             "warm_up_pitch_guard_m": args.warm_up_pitch_guard_m,
+            "warm_up_confirm_frames": args.warm_up_confirm_frames,
             "ball_config": str(config_path),
             "weights": str(args.weights),
             "compute_profile": profile.to_dict(),
@@ -510,6 +512,9 @@ def split_warm_up(
         ],
         "static_spots_seeded": int((ball.get("warm_up") or {}).get("static_spots_seeded") or 0),
     }
+    provisional = [{"frame": int(r["frame"]), "xy": xy} for r in before for xy in r.get("new_provisional_spot_xy", [])]
+    if provisional:
+        warm_up["static_spots_provisional"] = provisional
     after = [r for r in log if int(r["frame"]) >= start]
     return after, {**ball, "frames": [f for f in ball["frames"] if int(f["frame_index"]) >= start]}, warm_up
 
@@ -1208,8 +1213,12 @@ def junk_check(
         first = min(int(s["first_frame"]) for s in known)
         learned = [int(r["frame"]) for r in log if r.get("new_static_spots") and int(r["frame"]) >= first][:1]
     seeded = any(s.get("seeded") for s in known)
+    confirmed = [int(s["confirmed_frame"]) for s in known if "confirmed_frame" in s]
     first_read = next((manifest[k] for k in ("survey_from", "tracked_from") if manifest.get(k) is not None), start)
-    known_from = int(first_read) if seeded else (min(learned) if learned else None)
+    if confirmed:  # learned or handed over, then provisional until the tracked frames confirmed it
+        known_from = min(confirmed)
+    else:
+        known_from = int(first_read) if seeded else (min(learned) if learned else None)
     logged_suppression = any("suppressed_xy" in r for r in log)
     suppressed = [
         int(r["frame"])
@@ -1636,6 +1645,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         help="the survey and the spots handed over keep only static spots more than this many metres off the pitch",
+    )
+    run.add_argument(
+        "--warm-up-confirm-frames",
+        type=int,
+        default=None,
+        help="the spots the survey learned or was handed are only watched over this many tracked frames, "
+        "released if they wander and confirmed if not",
     )
     run.set_defaults(func=track)
 

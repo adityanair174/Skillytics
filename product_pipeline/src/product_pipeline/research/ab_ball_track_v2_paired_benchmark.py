@@ -75,13 +75,21 @@ def run_variant(
     subprocess.run(cmd, check=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def candidate_seed_args(clip: str, spots_dir: Path, guard_dir: Path | None) -> Tuple[List[str], Any]:
+def candidate_seed_args(
+    clip: str, spots_dir: Path, guard_dir: Path | None, confirm_frames: int | None = None
+) -> Tuple[List[str], Any]:
     """run_ball_track_v2 arguments handing the candidate its clip's static spots, and what it was handed.
     With pitch guard masks, a clip without one (no calibration: the night clips) is handed nothing, since
-    nothing can show its spots lie off the pitch."""
+    nothing can show its spots lie off the pitch. With `confirm_frames` the spots are only watched over the
+    clip's first frames until confirmed (no calibration needed)."""
     spots = spots_dir / f"{clip}.json"
     if not spots.exists():
         return [], False
+    if confirm_frames:
+        confirm = ["--warm-up-confirm-frames", str(int(confirm_frames))]
+        if guard_dir is not None:
+            raise ValueError("Hand the candidate its spots through one guard at a time")
+        return ["--seed-static-spots", str(spots), *confirm], f"provisional for {int(confirm_frames)} frames"
     if guard_dir is None:
         return ["--seed-static-spots", str(spots)], True
     guard = guard_dir / f"{clip}.npz"
@@ -170,6 +178,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             "is handed only the static spots outside its clip's mask, and nothing on a clip without one."
         ),
     )
+    parser.add_argument(
+        "--candidate-confirm-frames",
+        type=int,
+        default=None,
+        help=(
+            "The static spots handed to the candidate stay provisional over its clip's first frames: watched, "
+            "released if they wander past 6 px, confirmed after this many frames if not."
+        ),
+    )
     args = parser.parse_args(argv)
 
     classifications = json.loads(args.classifications.read_text())["classifications"]
@@ -196,7 +213,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 extra += ["--compute-profile", str(args.candidate_compute_profile)]
             if variant == "candidate" and args.candidate_static_spots is not None:
                 seed_args, row["candidate_static_spots"] = candidate_seed_args(
-                    clip, args.candidate_static_spots, args.candidate_pitch_guard_masks
+                    clip, args.candidate_static_spots, args.candidate_pitch_guard_masks, args.candidate_confirm_frames
                 )
                 extra += seed_args
             run_variant(args.video_root / f"{clip}.mp4", args.weights, configs[variant], out_dir, variant, extra)

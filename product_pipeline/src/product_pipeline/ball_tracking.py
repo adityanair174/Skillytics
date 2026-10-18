@@ -95,6 +95,7 @@ def run_ball_tracking_single_camera(
     seed_static_spots: Sequence[Dict[str, float]] | None = None,
     survey_global_tiles: bool = False,
     warm_up_pitch_guard_m: float | None = None,
+    warm_up_confirm_frames: int | None = None,
 ) -> Dict[str, Any]:
     """Run ball tracker on a single camera and return per-frame ball positions in metric coords.
 
@@ -124,6 +125,9 @@ def run_ball_tracking_single_camera(
     ``warm_up_pitch_guard_m`` (opt-in, off by default) keeps both from hiding a ball resting on the pitch:
     the survey-only warm-up then watches only what lies more than that many metres off the pitch, and
     spots handed over closer than that are not taken (``BallTrackManagerV2.warm_up_pitch_guard``).
+    ``warm_up_confirm_frames`` (opt-in, off by default) is the other guard: what the survey learned or was
+    handed is only watched over that many tracked frames, released if it wanders and confirmed if not
+    (``BallTrackManagerV2.warm_up_confirm_frames``); the result's ``warm_up`` says what became of each spot.
     """
     if config is None:
         config = load_ball_track_config()
@@ -170,6 +174,7 @@ def run_ball_tracking_single_camera(
         field_of_play=field_of_play,
         log_sweeps=log_sweeps,
         warm_up_pitch_guard=pitch_guard,
+        warm_up_confirm_frames=warm_up_confirm_frames,
     )
 
     first_frame = int(start_frame) if survey_from is None else int(survey_from)
@@ -192,6 +197,7 @@ def run_ball_tracking_single_camera(
             continue
         if known_at_start is None:
             known_at_start = len(manager.static_spots)
+            provisional_at_start = len(manager.provisional_spots)
 
         observation, _debug = manager.step(frame_bgr, frame_index)
         entry = _observation_to_frame_entry(
@@ -208,6 +214,7 @@ def run_ball_tracking_single_camera(
     cap.release()
     if known_at_start is None:
         known_at_start = len(manager.static_spots)
+        provisional_at_start = len(manager.provisional_spots)
 
     stats = manager.stats
     if config.static_spot_memory_enabled and config.static_spot_retroactive_drop:
@@ -239,6 +246,7 @@ def run_ball_tracking_single_camera(
                 "first_frame": int(s["first"]),
                 "last_frame": int(s["last"]),
                 **({"seeded": True} if s.get("seeded") else {}),
+                **({"confirmed_frame": int(s["confirmed"])} if "confirmed" in s else {}),
             }
             for s in manager.static_spot_history
         ],
@@ -257,6 +265,16 @@ def run_ball_tracking_single_camera(
                 "off_pitch_m": float(warm_up_pitch_guard_m),
                 "survey_candidates_ignored": int(stats.get("warmup_pitch_guard_ignored", 0)),
                 "static_spots_not_seeded": int(stats.get("static_spots_seed_pitch_guarded", 0)),
+            }
+        if manager.warm_up_confirm_frames:
+            result["warm_up"]["confirm_guard"] = {
+                "confirm_frames": int(manager.warm_up_confirm_frames),
+                "provisional_at_tracked_from": provisional_at_start,
+                "spots": manager.warm_up_spot_checks,
+                "still_provisional": [
+                    {"x": round(float(s["x"]), 1), "y": round(float(s["y"]), 1), "first": int(s["first"])}
+                    for s in manager.provisional_spots
+                ],
             }
     if manager.sweep_log is not None:
         result["sweep_log"] = [{"camera": camera_id, **record} for record in manager.sweep_log]
