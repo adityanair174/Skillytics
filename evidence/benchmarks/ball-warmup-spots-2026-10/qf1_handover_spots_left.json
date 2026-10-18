@@ -1,0 +1,71 @@
+{
+ "camera_id": "left",
+ "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+ "survey_from": 3600,
+ "survey_to": 4560,
+ "surveys": 32,
+ "t4_model_ms": 3776,
+ "wall_s": 237.5,
+ "static_spots": [
+  {
+   "x_px": 1010.3889770507812,
+   "y_px": 216.74806213378906,
+   "first_frame": 3600,
+   "last_frame": 4500
+  }
+ ],
+ "learned": [
+  {
+   "frame": 4500,
+   "xy": [
+    1010.4,
+    216.7
+   ]
+  }
+ ],
+ "places_still_watched": 18,
+ "ball_config": "/Users/adityanair/Dev/skillytics/.claude/worktrees/mystifying-goldstine-90bff3/product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json",
+ "field_of_play": "calibration /Users/adityanair/Dev/skillytics/output/ball_warmup_spots_2026_10/calibration_qf_era_camera_model.yaml",
+ "weights": "/Users/adityanair/Dev/skillytics/models/ball-rfdetr-base-phase2i.pth",
+ "compute_profile": {
+  "name": "standard",
+  "player_batch_frames": 1,
+  "batch_ball_tiles": false,
+  "ball_tile_batch": 1,
+  "gpu_inference": false,
+  "half_precision": false,
+  "featurizer_device": "cpu",
+  "parallel_cameras": false,
+  "ball_engine": "torchscript"
+ },
+ "git_commit": "06affcba5494865148695ba479c9742c1d33c409",
+ "git_dirty": false,
+ "argv": [
+  "/Users/adityanair/Dev/skillytics/.claude/worktrees/mystifying-goldstine-90bff3/product_pipeline/src/product_pipeline/research/ball_sweep_budget.py",
+  "survey",
+  "--camera",
+  "left",
+  "--left-video",
+  "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+  "--right-video",
+  "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam1_2025-07-05_16-52-17.mp4",
+  "--calibration-points",
+  "/Users/adityanair/Dev/skillytics/output/ball_warmup_spots_2026_10/calibration_qf_era_camera_model.yaml",
+  "--camera-intrinsics",
+  "/Users/adityanair/Dev/skillytics/output/ball_warmup_spots_2026_10/camera_intrinsics_qf_era.json",
+  "--field-spec",
+  "product_pipeline/calibration/field_37_25x27_75.yaml",
+  "--undistort-mode",
+  "fisheye",
+  "--fisheye-balance",
+  "0.0",
+  "--weights",
+  "/Users/adityanair/Dev/skillytics/models/ball-rfdetr-base-phase2i.pth",
+  "--start",
+  "3600",
+  "--end",
+  "4560",
+  "--out",
+  "/Users/adityanair/Dev/skillytics/output/ball_warmup_spots_2026_10/qf1_seed_spots/static_spots_left.json"
+ ]
+}

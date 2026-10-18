@@ -1,0 +1,29 @@
+{
+ "what": "today's 960-frame tracked warm-up before the anchor_jan19 clip (source frames 2190-3149), then the clip's first 150 frames (3150-3299), left camera, production config",
+ "manifest": {
+  "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-1/Game-1/cam0_2026-01-19_18-59-13.mp4",
+  "start_frame": 3150,
+  "frames": 150,
+  "warm_up_frames": 960,
+  "tracked_from": 2190,
+  "calibration_points": "product_pipeline/calibration/calibration_game4_pose_recovered.yaml",
+  "camera_intrinsics": "product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json",
+  "git_commit": "c789f5117fff4f9e7d982c2f2389eea5285705ae",
+  "git_dirty": false
+ },
+ "static_spots_learned": [],
+ "frames_reporting_the_resting_ball": {
+  "count": 1027,
+  "first": 2191,
+  "last": 3217,
+  "x_range": [
+   1217.4,
+   1225.9
+  ],
+  "y_range": [
+   559.3,
+   565.4
+  ]
+ },
+ "clip_frames_0_to_66_reported": 67
+}

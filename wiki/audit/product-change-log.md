@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-17
+updated: 2026-10-18
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-18] ball-warmup-spots | A ball warm-up that surveys for the static spots gives today's slice for a quarter of the warm-up; opt-in trial, not a default
+
+- change_type: `pipeline`
+- summary: No default changed. New, opt-in: a survey-only ball warm-up (`BallTrackManagerV2.survey_step`, optionally with the global sweep's tiles; `run_ball_tracking_single_camera(survey_from=..., survey_global_tiles=...)`), a hand-over of static spots learned elsewhere (`seed_static_spots`, `load_static_spots`), and `match_chunks chunk --ball-warm-up survey|survey-global|seeded` (120 tracked frames after 960 surveyed, or after spots handed over; `track`, 960 tracked frames, stays the default). QF-1 frames 9000-10800, both cameras, priced at T4 model-call time: every short warm-up knows the spare ball before the slice and never follows it (a cold start reported it in 627 / 120 of its first 960 frames). The warm-up drops from 164 s (today's 960 tracked frames, both cameras) to 40 s with the global-tile survey, 27 s with the plain survey, 19 s with the hand-over, the slice's own frames costing the same (343-345 s). With the global tiles the slice comes out exactly as after today's warm-up on every frame of both cameras; the plain survey and the hand-over miss a small object by the corner flag (scored 0.07-0.08 in the survey's full-frame tiles, up to 0.38 in the global ones) and show it as the ball in 169 frames that today's warm-up drops. Savings with the global-tile survey: 12% of a 2.5-min slice's ball model time, 31% of a 40-s tail slice's, 14% of a 60-min match's (0.96 T4 GPU-hours, $0.56). Corrects the sweep budget: the slice's first 960 frames cost the same after any warm-up (190-192 ms a frame on the left camera), they are expensive because of the play, and today's warm-up costs about what a slice's frames cost, not 2.2 times, so the lever is about half the budget's 32%. Benchmark of record per camera, each clip handed the spots surveyed over the 32 s before it (5 of 10 clips got any): found unchanged (cam0 224, cam1 179), cam1 IoU>=0.25 36 -> 38, false sightings cam0 35 -> 40 (the ball in a player's hands, labelled occluded) and cam1 72 -> 76; pooled 403 / 71 -> 73 / 107 -> 116. Before the hand-over or the survey can be a default: sparse surveys learned the match ball resting 30 s for a kick-off as static (a tracked warm-up did not) and hid it until kicked (anchor_jan19: -3 / -1 found frames); live slices need wiring and a whole-match check.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
+- evidence: [record](../../product_pipeline/BALL_WARMUP_SPOTS_2026_10.md), [tracker](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [runner](../../product_pipeline/src/product_pipeline/ball_tracking.py), [chunks](../../product_pipeline/src/product_pipeline/gpu/match_chunks.py), [research script](../../product_pipeline/src/product_pipeline/research/ball_sweep_budget.py), [tests](../../product_pipeline/tests/test_ball_warmup_spots.py), [evidence](../../evidence/benchmarks/ball-warmup-spots-2026-10/)
 
 ## [2026-10-17] ball-sweep-budget | Why the ball tracker runs its broad searches: off-pitch junk at every cold start, and a ball the other camera can see
 

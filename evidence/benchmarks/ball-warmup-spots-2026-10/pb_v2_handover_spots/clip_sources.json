@@ -1,0 +1,212 @@
+{
+ "anchor_jan19_cam0": {
+  "source": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-1/Game-1/cam0_2026-01-19_18-59-13.mp4",
+  "fps": 30.0,
+  "source_frames": 48987,
+  "size": [
+   1920,
+   1080
+  ],
+  "clip_size": [
+   1920,
+   1080
+  ],
+  "clip_fps": 30.0,
+  "start_frame": 3150,
+  "offset_vs_seconds": 0,
+  "mad_best": [
+   1.17,
+   1.85
+  ],
+  "mad_next": 1.6
+ },
+ "anchor_jan19_cam1": {
+  "source": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-1/Game-1/cam1_2026-01-19_18-59-13.mp4",
+  "fps": 30.0,
+  "source_frames": 48987,
+  "size": [
+   1920,
+   1080
+  ],
+  "clip_size": [
+   1920,
+   1080
+  ],
+  "clip_fps": 30.0,
+  "start_frame": 3150,
+  "offset_vs_seconds": 0,
+  "mad_best": [
+   1.0,
+   1.55
+  ],
+  "mad_next": 1.37
+ },
+ "jan19_g2_cam0": {
+  "source": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-2/Game-2/cam0_2026-01-19_19-38-21.mp4",
+  "fps": 30.0,
+  "source_frames": 47435,
+  "size": [
+   1920,
+   1080
+  ],
+  "clip_size": [
+   1920,
+   1080
+  ],
+  "clip_fps": 30.0,
+  "start_frame": 1050,
+  "offset_vs_seconds": 0,
+  "mad_best": [
+   1.19,
+   1.92
+  ],
+  "mad_next": 1.79
+ },
+ "jan19_g2_cam1": {
+  "source": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-2/Game-2/cam1_2026-01-19_19-38-21.mp4",
+  "fps": 30.0,
+  "source_frames": 47435,
+  "size": [
+   1920,
+   1080
+  ],
+  "clip_size": [
+   1920,
+   1080
+  ],
+  "clip_fps": 30.0,
+  "start_frame": 1050,
+  "offset_vs_seconds": 0,
+  "mad_best": [
+   1.02,
+   1.71
+  ],
+  "mad_next": 1.59
+ },
+ "qf1_cam0": {
+  "source": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+  "fps": 30.000299992765342,
+  "source_frames": 43969,
+  "size": [
+   1920,
+   1080
+  ],
+  "clip_size": [
+   1920,
+   1080
+  ],
+  "clip_fps": 30.0,
+  "start_frame": 2251,
+  "offset_vs_seconds": 1,
+  "mad_best": [
+   1.32,
+   1.98
+  ],
+  "mad_next": 2.71
+ },
+ "qf1_cam1": {
+  "source": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam1_2025-07-05_16-52-17.mp4",
+  "fps": 30.00029999958839,
+  "source_frames": 43968,
+  "size": [
+   1920,
+   1080
+  ],
+  "clip_size": [
+   1920,
+   1080
+  ],
+  "clip_fps": 30.0,
+  "start_frame": 2251,
+  "offset_vs_seconds": 1,
+  "mad_best": [
+   1.23,
+   1.82
+  ],
+  "mad_next": 2.39
+ },
+ "prokick_game1_cam0": {
+  "source": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/Game1/cam0_game1.mp4",
+  "fps": 30.000299985482453,
+  "source_frames": 34252,
+  "size": [
+   1920,
+   1080
+  ],
+  "clip_size": [
+   1920,
+   1080
+  ],
+  "clip_fps": 30.0,
+  "start_frame": 2251,
+  "offset_vs_seconds": 1,
+  "mad_best": [
+   1.29,
+   1.91
+  ],
+  "mad_next": 2.13
+ },
+ "prokick_game1_cam1": {
+  "source": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/Game1/cam1_game1.mp4",
+  "fps": 30.000299994240986,
+  "source_frames": 34251,
+  "size": [
+   1920,
+   1080
+  ],
+  "clip_size": [
+   1920,
+   1080
+  ],
+  "clip_fps": 30.0,
+  "start_frame": 2251,
+  "offset_vs_seconds": 1,
+  "mad_best": [
+   1.21,
+   1.65
+  ],
+  "mad_next": 1.87
+ },
+ "night_cam0": {
+  "source": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Night Game/cam0_2026-01-02_20-15-25-001.mp4",
+  "fps": 30.0,
+  "source_frames": 88377,
+  "size": [
+   1920,
+   1080
+  ],
+  "clip_size": [
+   1920,
+   1080
+  ],
+  "clip_fps": 30.0,
+  "start_frame": 16200,
+  "offset_vs_seconds": 0,
+  "mad_best": [
+   1.05,
+   1.28
+  ],
+  "mad_next": 2.61
+ },
+ "night_cam1": {
+  "source": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Night Game/cam1_2026-01-02_20-15-25-002.mp4",
+  "fps": 30.0,
+  "source_frames": 88376,
+  "size": [
+   1920,
+   1080
+  ],
+  "clip_size": [
+   1920,
+   1080
+  ],
+  "clip_fps": 30.0,
+  "start_frame": 16200,
+  "offset_vs_seconds": 0,
+  "mad_best": [
+   0.92,
+   1.12
+  ],
+  "mad_next": 2.27
+ }
+}

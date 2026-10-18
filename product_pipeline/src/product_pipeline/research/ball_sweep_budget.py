@@ -1425,11 +1425,11 @@ def _plot_compare(path: Path, results: Dict[str, Dict[str, Any]]) -> None:
                 if isinstance(j["known_from_frame"], int):
                     ax.axvline(j["known_from_frame"], color=colour, lw=0.8, ls="--")
         ax.axvspan(start, start + FIRST_FRAMES, color="#fce8e6", alpha=0.5, lw=0)
-        ax.set_ylim(-12.0 - 9.0 * len(rows), 260)
+        ax.set_ylim(-12.0 - 9.0 * len(rows), 330)
         ax.set_ylabel("T4 model ms per frame")
         ax.set_title(
             f"{camera} camera: model time per frame (lines) and frames showing the ball (bars below 0); dashed: "
-            "the frame the spare ball became a known static spot; shaded: the first 960 frames",
+            "the frames the junk became known static spots; shaded: the stretch's first 960 frames",
             fontsize=9,
         )
         ax.legend(loc="upper right", fontsize=8)

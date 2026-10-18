@@ -1,0 +1,323 @@
+# Short ball warm-ups that start knowing the static spots (2026-10-18)
+
+Every match slice's ball tracker starts fresh. It re-learns each static object around the pitch (a
+spare ball, bags) with the 30-s static-spot rule and follows it as the ball meanwhile; the 960-frame
+tracked warm-up before each slice exists for that. `BALL_SWEEP_BUDGET_2026_10.md` named "start the
+slice knowing the static spots, warm up for 120 frames" as the top cost lever. This record builds it
+as an opt-in trial in two forms, a survey-only warm-up and a hand-over, and checks it on QF-1 and on
+the ball benchmark of record per camera. No tracker default changed.
+
+## In short
+
+- **The junk is handled from the slice's first frame.** On QF-1 both forms know the spare ball
+  before the slice starts (the survey learned it at frame 8850 left / 8820 right; the hand-over
+  carried it from a survey 4,300 frames earlier) and drop its candidates from frame 9000 on: neither
+  camera follows it for a single frame, where a cold start reported it in 627 (left) and 120 (right)
+  of its first 960 frames.
+- **The warm-up gets 3-10 times cheaper.** Today's 960 tracked frames took 65.6 s (left) and 98.4 s
+  (right) of T4 model time before this slice; the survey warm-up with the global tiles 21.3 s and
+  18.9 s, the plain survey 13.7 s and 13.2 s, the hand-over 9.9 s and 9.5 s. The slice's own 1,800
+  frames cost the same after each (343-345 s for both cameras), so the whole slice costs 24-29% less.
+  Scaled, for survey-global: 12% of a 2.5-min slice's ball model time, 31% of a 40-s tail slice's
+  (about 2 min of T4 time off the last slice after the whistle), 14% of a 60-min match's (0.96 T4
+  GPU-hours, $0.56 at $0.579/h).
+- **The budget record's premise was wrong, so the third check fails as written.** The slice's first
+  960 frames do not drop toward the steady 44 ms: they cost 190 ms per frame on the left camera
+  after any warm-up, today's included (192), because the left camera sweeps the whole frame every
+  frame for a ball it does not see in that stretch of play. A cold start looked cheaper there (102)
+  only because following the spare ball replaced those sweeps with local searches. The warm-up's
+  frames cost about what the slice's do (68-102 ms), not 2.2 times, so the lever is worth about half
+  the budget's 32% upper bound.
+- **Ball shown in the first 960 frames, left camera:** 417 after the survey or the hand-over against
+  209 cold, but 169 of them are a second piece of junk, a small object by the corner flag 1.3 m off
+  the pitch. Today's warm-up learns it during the slice (frame 9448) and drops those frames after the
+  run; the survey cannot see it (the full-frame tiles score it 0.07-0.08, under their 0.32 floor;
+  the global sweep's tiles up to 0.38). **Surveying with the global tiles as well (`survey-global`)
+  fixes it:** the slice then comes out exactly as after today's warm-up, every frame of both cameras
+  (253 frames showing the ball in the first 960 on the left, 670 on the right), for 40.2 s of warm-up
+  instead of 164.0 s: 12% of a 2.5-min slice, 31% of a tail slice, 14% of a match ($0.56).
+- **Sparse surveys call a resting ball static sooner than tracking does.** On the benchmark the
+  survey before `anchor_jan19` learned the match ball waiting on the halfway line for kick-off
+  (more than 30 s still, [`anchor_jan19_cam0_kickoff_ball.jpg`](../evidence/benchmarks/ball-warmup-spots-2026-10/anchor_jan19_cam0_kickoff_ball.jpg));
+  handed over, it hid the ball until the kick, 66 frames: 3 and 1 fewer labelled frames found on
+  the two cameras. A tracked warm-up over the same frames did not learn it: its denser positions
+  wandered 8.5 px, past the rule's 6.
+- **Benchmark per camera** (ADR-0004; each clip starts knowing what the global-tile survey learned
+  over the 32 s of video before it): found unchanged on both cameras (cam0 224 of 264, cam1 179 of
+  210); on cam1 two more IoU hits (36 -> 38); false sightings up on both, 35 -> 40 on cam0 (all five
+  the ball held in a player's hands, labelled occluded) and 72 -> 76 on cam1 (low-score reports on
+  out-of-frame frames). Pooled: 403 found, IoU 71 -> 73, false sightings 107 -> 116. Only 5 of the 10
+  clips had anything to hand over.
+- **Verdict:** survey-global is the form to carry on with, opt-in, and not a default yet. On QF-1 it
+  gives today's slice for a quarter of the warm-up; before a default it needs a guard for the resting
+  ball, live-slice wiring, and a whole-match check of the stitched output against today's warm-up.
+  The plain survey misses small junk, and the hand-over saves 9-11 s more per camera than
+  survey-global but needs slices to pass spots to each other.
+
+## What was built (opt-in, off by default)
+
+- **Survey-only warm-up.** `BallTrackManagerV2.survey_step(frame, index)` runs the static-spot
+  survey on every 30th frame whether or not a track is held, and nothing else: no ball search, no
+  track, no output. The spots it learns, and the places it is still watching, carry into `step()`;
+  the track state stays a fresh tracker's. With `global_tiles=True` it also surveys with the global
+  sweep's tiles. `run_ball_tracking_single_camera(survey_from=F, survey_global_tiles=...)` surveys
+  frames F to `start_frame` first and returns only the tracked frames, with a `warm_up` summary.
+- **Hand-over.** `BallTrackManagerV2.seed_static_spots(spots, frame)` starts knowing spots learned
+  elsewhere, as if each had just been seen at that frame: their candidates are dropped from there
+  on, and a spot nobody sees again expires after `static_spot_ttl_frames` (600) like a learned one.
+  `ball_tracking.load_static_spots` reads them from a survey file or any ball result, per camera.
+  Seeded spots are marked `seeded` in the result; the retroactive drop and the chunk merge treat them
+  as spots known from the seeding frame.
+- **Chunks.** `match_chunks chunk --ball-warm-up survey` (or `survey-global`) surveys the 960 frames
+  before the last 120 and tracks those 120; `--ball-warm-up seeded --ball-static-spots
+  spots_{camera}.json` tracks 120 knowing the spots handed over. `track` (960 tracked frames) stays
+  the default. Live slices (`feature/live-processing`) do not use these yet: their job fetches
+  segments from `Chunk.ball_from`, which a survey warm-up would move 120 frames earlier.
+- **Search log** (opt-in, records only): a search that creates a spot logs where
+  (`new_static_spot_xy`); one that drops candidates on a known spot logs them (`suppressed_xy`).
+- **Research tools.** `ball_sweep_budget track --warm-up-frames / --survey-frames /
+  --survey-global-tiles / --seed-static-spots`; `survey` (the survey-only warm-up alone, written as
+  a hand-over file); `analyze` prices a run's warm-up apart from its stretch; `warm-up-compare` sets
+  runs side by side (cost, ball shown, when each piece of junk was known, followed or dropped, and a
+  figure of where each run reported the ball); `run_ball_track_v2 --seed-static-spots`;
+  `ab_ball_track_v2_paired_benchmark --candidate-static-spots`, with cam0 and cam1 totals.
+
+The survey runs over 960 frames, not 840. A place becomes a static spot once it has been seen across
+900 frames (`static_spot_min_frames`) and at least 8 times; surveys every 30 frames over 840 frames
+span 810, so 840 survey-only frames (the brief's "960 minus the last 120") could never learn a spot
+on their own. 960 frames hold 32 surveys spanning 930, two to spare. The survey warm-up reads 1,080
+frames, 120 more than today's, and runs the model on 152 of them.
+
+Off by default, checked: `tests/test_ball_warmup_spots.py` runs the cold, surveyed and handed-over
+cases on scripted scenes and on video; a runner call with a survey of no frames gives the default
+result byte for byte; the chunk command passes each mode on and keeps `track` as the default; the new
+search-log fields change no decision. Full suite: 644 passed.
+
+## QF-1, frames 9000-10800: a slice starting at 9000
+
+Production config, QF-era calibration (as the budget record), MacBook, one process per camera,
+search log on, every search priced at its T4 model-call time. Five starts for the same slice:
+
+- **cold**: the budget record's run, tracker started at 9000 with no warm-up (what a 120-frame
+  warm-up without known spots comes to);
+- **today**: 960 tracked warm-up frames, 8040-8999 (`chunk` default);
+- **survey**: 960 survey-only frames, 7920-8879, then 120 tracked, 8880-8999;
+- **survey-global**: the same, surveying with the global sweep's tiles as well;
+- **hand-over**: 120 tracked frames, 8880-8999, knowing the spots a survey of frames 3600-4559
+  learned (2.4 min earlier: what the slice before would have learned at its own start): the spare
+  ball, left (1010.4, 216.7), right (1711.8, 297.0).
+
+Left camera:
+
+| | cold | today | survey | survey-global | hand-over |
+|---|---|---|---|---|---|
+| Warm-up, T4 model time | none | 65.6 s | 13.7 s (3.8 s in 32 surveys) | 21.3 s (11.3 s in surveys) | 9.9 s |
+| Spare ball (1011, 217) known as a static spot from | 9900 | 8940 | 8850 | 8820 | 8880 |
+| ... frames reported on it, 9000-9959 | 627, dropped after the run | 0 | 0 | 0 | 0 |
+| ... candidates dropped on it, 9000-9959 | not logged | 616 | 606 | 613 | 606 |
+| Corner object (1770, 670), 1.3 m off the pitch: known from | never | 9448 | never | 9450 | never |
+| ... frames reported on it, 9000-9959 | 73 shown | 114, dropped after the run | 169 shown | 117, dropped after the run | 169 shown |
+| First 960 frames: T4 model ms per frame | 102.1 | 192.2 | 190.2 | 192.2 | 190.2 |
+| ... frames showing a ball | 209 | 253 | 417 | 253 | 417 |
+| ... of them not on the corner object | 136 | 253 | 248 | 253 | 248 |
+| Last 840 frames: ms per frame, frames showing a ball | 45.5, 809 | 45.5, 809 | 45.5, 809 | 45.5, 809 | 45.5, 809 |
+
+Right camera:
+
+| | cold | today | survey | survey-global | hand-over |
+|---|---|---|---|---|---|
+| Warm-up, T4 model time | none | 98.4 s | 13.2 s | 18.9 s | 9.5 s |
+| Spare ball (1713, 297) known from | 9900 | 9000 | 8820 | 8820 | 8880 |
+| ... frames reported on it, 9000-9959 | 120, dropped after the run | 0 | 0 | 0 | 0 |
+| First 960 frames: ms per frame, frames showing a ball | 90.0, 606 | 90.2, 670 | 90.2, 670 | 90.2, 670 | 90.2, 670 |
+| Last 840 frames | 42.8, 804 | 42.8, 804 | 42.8, 804 | 42.8, 804 | 42.8, 804 |
+
+![Model time per frame and frames showing a ball](../evidence/benchmarks/ball-warmup-spots-2026-10/qf1_warmup_compare.png)
+
+- **Survey-global gives today's slice:** on both cameras every frame that shows a ball after one
+  shows it after the other, in the same place (within 2 px), and the corner object is learned at
+  9450 against 9448 and dropped after the run the same way; for 40.2 s of warm-up against 164.0 s.
+- **Survey and hand-over give the same slice**, byte for byte, on all 1,800 frames of both cameras:
+  spots handed over from 2.4 min earlier were as good as spots surveyed just before.
+- **Survey and hand-over against today's warm-up:** on the right camera every frame shows the ball
+  in the same place (within 2 px), and so does the left camera's last 840 frames. In the left
+  camera's first 960 frames 238 frames agree, 8 show the ball in different places, 7 show it only
+  after today's warm-up and 171 only after a short one, 169 of those on the corner object.
+- **Why the first 960 frames cost what they cost** (left camera, T4 ms per frame): sweeps with no
+  track or a weak one 172.6 after a short warm-up, 179.2 after today's, 62.2 cold; local searches
+  3.1, 2.9, 7.4. The cold tracker held a track on the spare ball and searched locally; once the
+  spare ball is known there is no track to hold, and the camera sweeps every frame for a ball the
+  right camera shows in 670 of these 960 frames. That is the cue lever of the budget record, not this
+  one.
+- **The corner object** sits in the global sweep's region. Probed on frames 8550-9300, the
+  full-frame tiles (1.7x, floor 0.32) score it 0.07-0.08 or miss it; the global tiles (2.0x, floor
+  0.27) score it 0.07-0.38. Today's warm-up saw it from 8545 in its own sweeps and learned it at
+  9448, in the slice, so its frames there were dropped after the run; after a short warm-up the
+  tracker took it first at 8977 and last at 9729, 752 frames later, short of the 900 the rule needs.
+  Surveying with the global tiles as well, the warm-up starts watching it at 8550 and learns it at
+  9450.
+
+[`qf1_positions_left.jpg`](../evidence/benchmarks/ball-warmup-spots-2026-10/qf1_positions_left.jpg) shows
+where each start reported the ball over the first 960 frames (green kept, red dropped after the
+run as a static object).
+
+## What a slice costs
+
+T4 model time for both cameras, measured on this slice:
+
+| | today | survey | survey-global | hand-over |
+|---|---|---|---|---|
+| Warm-up | 164.0 s | 26.9 s | 40.2 s | 19.4 s |
+| The slice's 1,800 frames | 345.3 s | 343.4 s | 345.4 s | 343.4 s |
+| Total | 509.3 s | 370.4 s (-27%) | 385.6 s (-24%) | 362.8 s (-29%) |
+
+At this stretch's cost per frame pair (191.9 ms) and these warm-ups:
+
+| | today: warm-up adds | survey: saving | survey-global: saving | hand-over: saving |
+|---|---|---|---|---|
+| 2.5-min slice (4,440 frames) | 19% | 13.5% | 12.2% | 14.2% |
+| 40-s tail slice (1,200 frames) | 71% | 34.8% | 31.4% | 36.7% |
+| 60-min match, 29 live slices (28 warm-ups) | 22% | 15.2% (3,840 s) | 13.7% (3,470 s) | 16.0% (4,050 s) |
+
+- The budget record put today's warm-up at +47% / +174% / +54%, pricing it at the cold minute's
+  96 ms per frame; measured here it costs 68 (left) and 102 (right) ms per frame, about what the
+  slice's own frames cost (124 and 68).
+- 3,470 s (survey-global) is 0.96 T4 GPU-hours per match, $0.56 at the on-demand g4dn.xlarge
+  $0.579/h, about a tenth of the budget record's $6.20 (the survey and the hand-over: 1.07 and 1.12
+  h, $0.62 and $0.65). The last 40-s tail slice's ball work drops from about 394 to 270 s of T4 time
+  for both cameras (survey-global), which run on one T4: about 2 min sooner after the whistle.
+- One minute of one match: per-frame cost follows the play, and the warm-up's share follows the
+  ratio of its frames' cost to the slice's.
+
+## Paired benchmark, per camera
+
+paired_benchmark_v2 with the production post stack (`ab_ball_track_v2_paired_benchmark`). Baseline:
+the run of record of the production config (copied, as in the budget record; re-scored here it gives
+403 found / 71 IoU >= 0.25 / 107 false sightings again). Candidate: the same config, starting each
+clip knowing the spots the survey-only warm-up, with the global tiles as well, learned over the 960
+frames of the clip's source video just before the clip (the clips are 45-s cuts, same pixels: start
+frames matched on two frames each, `pb_v2_handover_spots/clip_sources.json`). The candidate gets no
+tracked warm-up; the baseline starts cold.
+
+| | cam0 baseline | cam0 candidate | cam1 baseline | cam1 candidate |
+|---|---|---|---|---|
+| Visible frames found (loose; of 264 / 210) | 224 | 224 | 179 | 179 |
+| Boxed frames found (of 65 / 68) | 43 | 43 | 48 | 49 |
+| ... IoU >= 0.25 | 35 | 35 | 36 | 38 |
+| ... centre within 2 ball widths | 37 | 37 | 41 | 43 |
+| ... more than 5 ball widths away | 6 | 6 | 7 | 6 |
+| False-sighting frames (of 175 / 337 labelled not visible) | 35 | 40 | 72 | 76 |
+
+What was handed over, and what changed:
+
+| Clip | Handed over | Changes against the baseline |
+|---|---|---|
+| anchor_jan19_cam0 | the match ball resting for kick-off (1221, 563) | found 72 -> 69 (frames 0, 30, 60: the ball hidden until kicked at frame 66) |
+| anchor_jan19_cam1 | the same ball (718, 561) | found 56 -> 55 (frame 60) |
+| qf1_cam0 | the spare ball (1011, 217) | found 51 -> 54; false sightings 1 -> 6, all the ball in a player's hands (frames 575-595, labelled occluded; [`qf1_cam0_ball_in_hands.jpg`](../evidence/benchmarks/ball-warmup-spots-2026-10/qf1_cam0_ball_in_hands.jpg)) |
+| qf1_cam1 | the spare ball (1712, 298) | found 39 -> 40; false sightings 4 -> 5 (low-score reports on out-of-frame frames, 2 new, 1 gone) |
+| night_cam1 | one of the four spots the clip learns, (987, 377) | IoU 9 -> 11 and within 2 ball widths 9 -> 11 (the labelled ball at frames 649 and 654); false sightings 32 -> 35 (3 new on out-of-frame frames, scores 0.24-0.25, 1 gone; the ball by the edge on 2 occluded frames, 1 gone) |
+| the other five | nothing (no spot before the clip) | none: the candidate is the baseline (an empty hand-over re-run of jan19_g2_cam1 gave byte-identical annotations) |
+
+- The benchmark sets the hand-over against a cold start, not against today's warm-up. On qf1 the
+  gains are frames the cold start spent on the spare ball; a slice after today's warm-up knows the
+  spare ball as well. On the anchor clips the losses are against both: today's warm-up keeps the
+  resting ball (`anchor_jan19_cam0_tracked_warmup_check.json`: no spot learned in 960 tracked frames,
+  the ball shown at rest in frames 0-66 of the clip).
+- The plain survey (full-frame tiles only) handed over less: the same spot on the anchor clips and
+  qf1_cam1, nothing on qf1_cam0 or night_cam1, so it shares the anchor losses without the qf1_cam0
+  gains (`pb_v2_handover_spots/full_frame_survey/`; its anchor runs are the ones copied into the
+  candidate here).
+
+## Limits and what is left
+
+- **One minute of one match** for cost and for the comparison with today's warm-up. Costs are
+  model-call time priced at the T4 traces (`BALL_SWEEP_BUDGET_2026_10.md`), from Mac runs of the
+  standard profile; reading 120 more frames per slice (the survey warm-up reads 1,080) is not
+  priced. Wall times in the manifests are meaningless here: the MacBook was on battery in Low Power
+  Mode, shared its GPU with other sessions' runs, and slept overnight.
+- **The benchmark compares a hand-over with a cold start,** not a short warm-up with today's: the
+  clips start cold at frame 0 and cannot be given 960 tracked frames before it. The candidate gets
+  the spots but no tracked warm-up, which is harsher than a real slice.
+- **The resting ball.** Learning spots from sparse surveys calls a ball resting for 30 s (before a
+  kick-off, in a stoppage) static where tracking does not, and the hand-over then hides it until it
+  moves. Candidate guards, untested: keep only spots off the pitch (the QF-1 junk lay 0.6-1.3 m
+  outside it; the kick-off ball sits on the halfway line), or check a surveyed spot with the tracked
+  rule over its first tracked frames.
+- **Live slices** (`feature/live-processing`) do not take these warm-ups yet: the slice job fetches
+  segments from `Chunk.ball_from`, which `survey` / `survey-global` move 120 frames earlier. A
+  hand-over between live slices also needs a slice to publish the spots it knows, and the next one
+  to wait for them.
+- **QF-1's hand-over came from a survey,** 4,300 frames earlier, so it carried what a survey can see.
+  Spots handed over from a slice that tracked (the corner object, learned at 9448) would carry more.
+
+## Reproduce
+
+From the repo root (worktree of `feature/ball-warmup-spots`), `.vision` venv, QF-1 videos in
+`~/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1`. Runs are local in
+`output/ball_warmup_spots_2026_10/` (not in git); the comparison, budgets, hand-over files,
+benchmark summary and figures are in `evidence/benchmarks/ball-warmup-spots-2026-10/`. The cold
+run is the budget record's (`output/ball_sweep_budget_2026_10/qf1_9000_10800`).
+
+```bash
+R=output/ball_warmup_spots_2026_10; mkdir -p $R
+Q="$HOME/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1"
+git show feature/qf-era-calibration:product_pipeline/calibration/calibration_qf_era_camera_model.yaml > $R/calibration_qf_era_camera_model.yaml
+git show feature/qf-era-calibration:product_pipeline/calibration/camera_intrinsics_qf_era.json > $R/camera_intrinsics_qf_era.json
+CAL=(--left-video "$Q/cam0_2025-07-05_16-52-17.mp4" --right-video "$Q/cam1_2025-07-05_16-52-17.mp4"
+     --calibration-points $R/calibration_qf_era_camera_model.yaml --camera-intrinsics $R/camera_intrinsics_qf_era.json
+     --field-spec product_pipeline/calibration/field_37_25x27_75.yaml --undistort-mode fisheye --fisheye-balance 0.0)
+export DYLD_LIBRARY_PATH=/opt/homebrew/opt/expat/lib PYTORCH_ENABLE_MPS_FALLBACK=1 PYTHONPATH=product_pipeline/src
+T=(caffeinate -i .vision/bin/python -m product_pipeline.research.ball_sweep_budget)
+S=(--weights models/ball-rfdetr-base-phase2i.pth --start 9000 --frames 1800)
+
+# 1. QF-1: the slice 9000-10800 after each warm-up, both cameras (a camera per process)
+for camera in left right; do
+  $T track --camera $camera "${CAL[@]}" "${S[@]}" --warm-up-frames 960 --output-dir $R/qf1_tracked_warmup_960
+  $T track --camera $camera "${CAL[@]}" "${S[@]}" --warm-up-frames 120 --survey-frames 960 --output-dir $R/qf1_survey_warmup
+  $T track --camera $camera "${CAL[@]}" "${S[@]}" --warm-up-frames 120 --survey-frames 960 --survey-global-tiles \
+    --output-dir $R/qf1_survey_global_warmup
+  $T survey --camera $camera "${CAL[@]}" --weights models/ball-rfdetr-base-phase2i.pth --start 3600 --end 4560 \
+    --out $R/qf1_seed_spots/static_spots_$camera.json
+  $T track --camera $camera "${CAL[@]}" "${S[@]}" --warm-up-frames 120 \
+    --seed-static-spots "$R/qf1_seed_spots/static_spots_{camera}.json" --output-dir $R/qf1_seeded_warmup
+done
+
+# 2. price each run (budget.json) and set them side by side
+for run in qf1_tracked_warmup_960 qf1_survey_warmup qf1_survey_global_warmup qf1_seeded_warmup; do
+  $T analyze "${CAL[@]}" --run-dir $R/$run --no-figures
+done
+$T warm-up-compare --run cold=output/ball_sweep_budget_2026_10/qf1_9000_10800 --run tracked960=$R/qf1_tracked_warmup_960 \
+  --run survey=$R/qf1_survey_warmup --run survey_global=$R/qf1_survey_global_warmup --run handover=$R/qf1_seeded_warmup \
+  --junk left=1011,217 --junk left=1770,670 --junk right=1713,297 --out $R/qf1_warmup_compare.json \
+  --figure $R/qf1_warmup_compare.png --video "left=$Q/cam0_2025-07-05_16-52-17.mp4" \
+  --video "right=$Q/cam1_2025-07-05_16-52-17.mp4" --positions-figure $R/qf1_positions --positions-frame 9400
+
+# 3. the corner object in the survey's tiles and the global sweep's
+.vision/bin/python evidence/benchmarks/ball-warmup-spots-2026-10/corner_object_probe.py 8550 8640 8730 8850 8970 9030 9300
+
+# 4. benchmark: hand-over files from the 960 source frames before each clip (sources and start frames S in
+#    pb_v2_handover_spots/clip_sources.json; cam0 = left, cam1 = right; night clips: --no-field-of-play)
+M=data_output/ball_track_v2_runs/field_of_play_masks_2026_10_12
+$T survey --camera left --video "<source of the clip>" --start $((S - 960)) --end $S --field-of-play-mask $M/<clip>.npz \
+  --global-tiles --weights models/ball-rfdetr-base-phase2i.pth --out $R/pb_v2_seeds_global/<clip>.json
+# the baseline is the run of record, copied as in BALL_SWEEP_BUDGET_2026_10.md step 4, into $R/pb_v2_ab_global/baseline
+CONFIG=product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json
+caffeinate -i .vision/bin/python -m product_pipeline.research.ab_ball_track_v2_paired_benchmark \
+  --baseline-config $CONFIG --candidate-config $CONFIG --field-of-play-masks $M \
+  --candidate-static-spots $R/pb_v2_seeds_global --output-root $R/pb_v2_ab_global
+
+# 5. today's warm-up before the anchor clip: does it learn the kick-off ball?
+G="$HOME/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-1/Game-1"
+$T track --camera left --left-video "$G/cam0_2026-01-19_18-59-13.mp4" --right-video "$G/cam1_2026-01-19_18-59-13.mp4" \
+  --calibration-points product_pipeline/calibration/calibration_game4_pose_recovered.yaml \
+  --camera-intrinsics product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json \
+  --field-spec product_pipeline/calibration/field_37_25x27_75.yaml --undistort-mode fisheye --fisheye-balance 0.0 \
+  --weights models/ball-rfdetr-base-phase2i.pth --start 3150 --frames 150 --warm-up-frames 960 \
+  --output-dir $R/anchor_jan19_tracked_warmup_960
+```
+
+Step 4 ran clip by clip; clips whose hand-over file holds no spot were not tracked again (their
+candidate is the baseline: an empty hand-over re-run of `jan19_g2_cam1` gave annotations byte-identical
+to the run of record), and both anchor clips' candidates come from the full-frame survey's hand-over,
+whose spots lie within 0.4 px of the global survey's (`pb_v2_ab_global/candidate/PROVENANCE.md`).
