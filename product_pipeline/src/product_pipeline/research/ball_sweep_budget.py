@@ -18,7 +18,8 @@ ground-truth labels, from an existing benchmark run (`--pair`, `--runs-root`, `-
 
 Short warm-ups with the static spots known (BALL_WARMUP_SPOTS_2026_10.md): `track --warm-up-frames N`
 tracks N frames before `--start` first, `--survey-frames M` runs the survey-only warm-up over the M frames
-before those, and `--seed-static-spots` hands the tracker spots learned elsewhere; `analyze` then reports
+before those, and `--seed-static-spots` hands the tracker spots learned elsewhere (`--warm-up-pitch-guard-m`
+keeps both to static spots that far off the pitch); `analyze` then reports
 the frames from `--start` on and prices the warm-up apart. `survey` runs the survey-only warm-up alone and
 writes the spots it learned as a hand-over file. `warm-up-compare` sets runs side by side: the cost and
 the ball shown in each stretch, and when each known piece of junk stopped being followed.
@@ -147,6 +148,7 @@ def track(args: argparse.Namespace) -> int:
             survey_from=survey_from,
             seed_static_spots=None if seed_path is None else load_static_spots(seed_path, camera),
             survey_global_tiles=bool(args.survey_global_tiles),
+            warm_up_pitch_guard_m=args.warm_up_pitch_guard_m,
         )
         wall_s = time.time() - started
         log = result.pop("sweep_log")
@@ -165,6 +167,7 @@ def track(args: argparse.Namespace) -> int:
             "survey_from": survey_from,
             "survey_global_tiles": bool(args.survey_global_tiles),
             "seed_static_spots": None if seed_path is None else str(seed_path),
+            "warm_up_pitch_guard_m": args.warm_up_pitch_guard_m,
             "ball_config": str(config_path),
             "weights": str(args.weights),
             "compute_profile": profile.to_dict(),
@@ -1627,6 +1630,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run.add_argument(
         "--survey-global-tiles", action="store_true", help="the survey-only warm-up also uses the global tiles"
+    )
+    run.add_argument(
+        "--warm-up-pitch-guard-m",
+        type=float,
+        default=None,
+        help="the survey and the spots handed over keep only static spots more than this many metres off the pitch",
     )
     run.set_defaults(func=track)
 

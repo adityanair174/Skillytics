@@ -99,6 +99,15 @@ def build_parser() -> argparse.ArgumentParser:
             "the first frame: the hand-over trial of BALL_WARMUP_SPOTS_2026_10.md. Needs the static-spot memory."
         ),
     )
+    parser.add_argument(
+        "--warm-up-pitch-guard-mask",
+        type=Path,
+        default=None,
+        help=(
+            "Mask of the pitch and a margin (research.build_field_of_play_mask --margin-m 0.5): spots handed over "
+            "inside it are not taken, so a ball resting on the pitch is not hidden (BALL_WARMUP_SPOTS_2026_10.md)."
+        ),
+    )
     return parser
 
 
@@ -231,6 +240,13 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         batch_size=compute_profile.ball_tile_batch,
         engine=compute_profile.ball_engine,
     )
+    guard_path = getattr(args, "warm_up_pitch_guard_mask", None)
+    pitch_guard = load_field_of_play_mask(guard_path) if guard_path is not None else None
+    if pitch_guard is not None and pitch_guard.inside.shape != (
+        int(np.ceil(frame_height / pitch_guard.cell_px)),
+        int(np.ceil(frame_width / pitch_guard.cell_px)),
+    ):
+        raise ValueError(f"Pitch guard mask {guard_path} was built for a different frame size")
     manager = BallTrackManagerV2(
         detector=detector,
         frame_width=frame_width,
@@ -238,6 +254,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         config=config,
         field_of_play=field_of_play,
         batch_tiles=compute_profile.batch_ball_tiles,
+        warm_up_pitch_guard=pitch_guard,
     )
     seed_path = getattr(args, "seed_static_spots", None)
     seeded = None if seed_path is None else manager.seed_static_spots(load_static_spots(seed_path), start_frame)
@@ -384,6 +401,12 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
     }
     if seed_path is not None:
         meta["static_spot_seed"] = {"path": str(seed_path), "seeded": seeded}
+        if pitch_guard is not None:
+            meta["static_spot_seed"]["pitch_guard"] = {
+                "mask": str(guard_path),
+                "off_pitch_m": pitch_guard.margin_m,
+                "not_seeded": int(manager.stats.get("static_spots_seed_pitch_guarded", 0)),
+            }
     with local_meta_json_path.open("w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
 

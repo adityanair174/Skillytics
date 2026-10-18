@@ -60,6 +60,11 @@ def make_ball_detector(model_name: str, weights_path: Path, compute_profile: Com
     )
 
 
+# The warm-up pitch guard's grid: finer than the field-of-play filter's 8 px, since QF-1's spare ball lies
+# only 0.6-0.7 m off the pitch and an 8-px cell spans 0.1-0.2 m at the far touchline.
+WARM_UP_PITCH_GUARD_CELL_PX = 2
+
+
 def load_static_spots(path: Path, camera_id: Optional[str] = None) -> List[Dict[str, float]]:
     """Static spots to hand over to a tracker (``seed_static_spots``) from a JSON file: a list of spots,
     an object holding one under "static_spots" (a ball run's result, or a survey's), or an object with one
@@ -89,6 +94,7 @@ def run_ball_tracking_single_camera(
     survey_from: int | None = None,
     seed_static_spots: Sequence[Dict[str, float]] | None = None,
     survey_global_tiles: bool = False,
+    warm_up_pitch_guard_m: float | None = None,
 ) -> Dict[str, Any]:
     """Run ball tracker on a single camera and return per-frame ball positions in metric coords.
 
@@ -114,6 +120,10 @@ def run_ball_tracking_single_camera(
     tiles). ``seed_static_spots`` hands over spots learned
     elsewhere (``load_static_spots``), known from the first frame read. The result still holds the
     tracked frames only, from ``start_frame``, and says how the warm-up went under ``warm_up``.
+
+    ``warm_up_pitch_guard_m`` (opt-in, off by default) keeps both from hiding a ball resting on the pitch:
+    the survey-only warm-up then watches only what lies more than that many metres off the pitch, and
+    spots handed over closer than that are not taken (``BallTrackManagerV2.warm_up_pitch_guard``).
     """
     if config is None:
         config = load_ball_track_config()
@@ -137,6 +147,17 @@ def run_ball_tracking_single_camera(
             image_point_transform,
             margin_m=float(config.field_of_play_margin_m),
         )
+    pitch_guard = None
+    if warm_up_pitch_guard_m is not None:
+        pitch_guard = build_field_of_play_mask(
+            width,
+            height,
+            homography_img_to_field,
+            field_spec,
+            image_point_transform,
+            margin_m=float(warm_up_pitch_guard_m),
+            cell_px=WARM_UP_PITCH_GUARD_CELL_PX,
+        )
 
     if detector is None:
         detector = make_ball_detector(model_name, weights_path, compute_profile)
@@ -148,6 +169,7 @@ def run_ball_tracking_single_camera(
         batch_tiles=compute_profile.batch_ball_tiles,
         field_of_play=field_of_play,
         log_sweeps=log_sweeps,
+        warm_up_pitch_guard=pitch_guard,
     )
 
     first_frame = int(start_frame) if survey_from is None else int(survey_from)
@@ -230,6 +252,12 @@ def run_ball_tracking_single_camera(
             "static_spots_seeded": seeded,
             "static_spots_known_at_tracked_from": known_at_start,
         }
+        if pitch_guard is not None:
+            result["warm_up"]["pitch_guard"] = {
+                "off_pitch_m": float(warm_up_pitch_guard_m),
+                "survey_candidates_ignored": int(stats.get("warmup_pitch_guard_ignored", 0)),
+                "static_spots_not_seeded": int(stats.get("static_spots_seed_pitch_guarded", 0)),
+            }
     if manager.sweep_log is not None:
         result["sweep_log"] = [{"camera": camera_id, **record} for record in manager.sweep_log]
     return result

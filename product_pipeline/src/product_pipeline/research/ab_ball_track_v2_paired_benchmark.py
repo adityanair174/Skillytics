@@ -25,7 +25,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Sequence, Tuple
 
 from product_pipeline.ball_static_object_filter import (
     filter_coco_detections,
@@ -73,6 +73,21 @@ def run_variant(
     ]
     env = dict(os.environ, PYTORCH_ENABLE_MPS_FALLBACK="1")
     subprocess.run(cmd, check=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def candidate_seed_args(clip: str, spots_dir: Path, guard_dir: Path | None) -> Tuple[List[str], Any]:
+    """run_ball_track_v2 arguments handing the candidate its clip's static spots, and what it was handed.
+    With pitch guard masks, a clip without one (no calibration: the night clips) is handed nothing, since
+    nothing can show its spots lie off the pitch."""
+    spots = spots_dir / f"{clip}.json"
+    if not spots.exists():
+        return [], False
+    if guard_dir is None:
+        return ["--seed-static-spots", str(spots)], True
+    guard = guard_dir / f"{clip}.npz"
+    if not guard.exists():
+        return [], "no pitch guard mask: nothing handed over"
+    return ["--seed-static-spots", str(spots), "--warm-up-pitch-guard-mask", str(guard)], "pitch guarded"
 
 
 def score(report: Dict[str, Any]) -> Dict[str, int]:
@@ -146,6 +161,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             "the clip's first frame (BALL_WARMUP_SPOTS_2026_10.md); clips without one start without."
         ),
     )
+    parser.add_argument(
+        "--candidate-pitch-guard-masks",
+        type=Path,
+        default=None,
+        help=(
+            "Folder of <clip>.npz pitch-plus-margin masks (build_field_of_play_mask --margin-m 0.5): the candidate "
+            "is handed only the static spots outside its clip's mask, and nothing on a clip without one."
+        ),
+    )
     args = parser.parse_args(argv)
 
     classifications = json.loads(args.classifications.read_text())["classifications"]
@@ -171,10 +195,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             if variant == "candidate" and args.candidate_compute_profile:
                 extra += ["--compute-profile", str(args.candidate_compute_profile)]
             if variant == "candidate" and args.candidate_static_spots is not None:
-                spots = args.candidate_static_spots / f"{clip}.json"
-                if spots.exists():
-                    extra += ["--seed-static-spots", str(spots)]
-                row["candidate_static_spots"] = spots.exists()
+                seed_args, row["candidate_static_spots"] = candidate_seed_args(
+                    clip, args.candidate_static_spots, args.candidate_pitch_guard_masks
+                )
+                extra += seed_args
             run_variant(args.video_root / f"{clip}.mp4", args.weights, configs[variant], out_dir, variant, extra)
             coco = json.loads((out_dir / f"detections_coco_{variant}.json").read_text())
             post = out_dir / f"detections_coco_{variant}.post.json"

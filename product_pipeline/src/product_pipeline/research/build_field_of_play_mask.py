@@ -46,6 +46,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--frame", type=int, default=0, help="Frame to draw the preview on.")
     parser.add_argument("--margin-m", type=float, default=3.0)
+    parser.add_argument("--cell-px", type=int, default=8, help="grid cell (the warm-up pitch guard uses 2)")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--preview", type=Path, default=None)
     args = parser.parse_args(argv)
@@ -75,6 +76,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         load_field_spec(args.field_spec),
         transform,
         margin_m=args.margin_m,
+        cell_px=args.cell_px,
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     mask.save(args.out)
@@ -85,6 +87,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "camera_intrinsics": str(projection.get("intrinsics_path")),
         "video": str(args.video),
         "margin_m": args.margin_m,
+        "cell_px": args.cell_px,
         "frame_coverage": round(mask.coverage, 4),
     }
     if args.preview is not None:

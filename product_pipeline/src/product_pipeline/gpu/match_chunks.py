@@ -137,12 +137,14 @@ def run_chunk(
     chunks: int,
     ball_warm_up: str = "track",
     ball_static_spots: Path | None = None,
+    ball_pitch_guard_m: float | None = None,
 ) -> Dict[str, Any]:
     """Track one chunk of the match (both cameras) and write it to `args.output_dir`.
 
     `ball_warm_up` picks the ball tracker's warm-up (BALL_WARMUPS); `ball_static_spots` is a JSON of
     static spots to hand it (ball_tracking.load_static_spots), "{camera}" in the path standing for
-    left or right."""
+    left or right. `ball_pitch_guard_m` keeps the survey and the spots handed over to what lies more than
+    that many metres off the pitch (run_ball_tracking_single_camera's warm_up_pitch_guard_m)."""
     from .. import run_game
 
     settings = run_game._resolve_settings(args, run_game._load_yaml(args.config))
@@ -244,6 +246,7 @@ def run_chunk(
                     survey_from=survey_from,
                     seed_static_spots=seeds.get(camera),
                     survey_global_tiles=ball_warm_up == "survey-global",
+                    warm_up_pitch_guard_m=ball_pitch_guard_m,
                 )
                 for video, camera in videos
             ],
@@ -256,12 +259,13 @@ def run_chunk(
             "retroactive_drop": bool(config.static_spot_memory_enabled and config.static_spot_retroactive_drop),
             "static_spot_radius_px": float(config.static_spot_radius_px),
         }
-        if ball_warm_up != "track" or ball_static_spots is not None:
+        if ball_warm_up != "track" or ball_static_spots is not None or ball_pitch_guard_m is not None:
             ball["warm_up"] = {
                 "mode": ball_warm_up,
                 "survey_from": survey_from,
                 "tracked_from": ball_track_from,
                 "static_spots": None if ball_static_spots is None else str(ball_static_spots),
+                **({"pitch_guard_m": float(ball_pitch_guard_m)} if ball_pitch_guard_m is not None else {}),
             }
 
     meta = {
@@ -481,6 +485,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             default=None,
             help='JSON of static spots to hand the ball tracker; "{camera}" in the path stands for left or right.',
         )
+        own.add_argument(
+            "--ball-warm-up-pitch-guard-m",
+            type=float,
+            default=None,
+            help=(
+                "With survey, survey-global or seeded: learn or take only static spots more than this many "
+                "metres off the pitch (e.g. 0.5), so a ball resting on it for a kick-off is not hidden. Opt-in trial."
+            ),
+        )
         chunk_args, game_argv = own.parse_known_args(rest)
         meta = run_chunk(
             run_game.build_parser().parse_args(game_argv),
@@ -488,6 +501,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             chunk_args.chunks,
             ball_warm_up=chunk_args.ball_warm_up,
             ball_static_spots=chunk_args.ball_static_spots,
+            ball_pitch_guard_m=chunk_args.ball_warm_up_pitch_guard_m,
         )
         print(json.dumps({key: meta[key] for key in ("chunk", "chunks", "timings_s")}))
         return 0
