@@ -268,6 +268,129 @@ def test_without_a_pitch_guard_nothing_changes() -> None:
     assert "warmup_pitch_guard_ignored" not in runs[0][1]
 
 
+# ---- the confirm guard: what the warm-up learned is provisional until the tracked frames confirm it --------
+
+
+def _tracked_until(manager: BallTrackManagerV2, detector: _ScriptedDetector, first: int, last: int):
+    """_track, with each frame's search log split off: which frames dropped a candidate on the junk."""
+    centres = _track(manager, detector, first, last)
+    dropped = sorted({r["frame"] for r in manager.sweep_log or [] if r["frame"] >= first and r.get("suppressed_xy")})
+    return centres, dropped
+
+
+def test_the_confirm_guard_watches_a_surveyed_spot_and_confirms_it_after_its_first_tracked_frames() -> None:
+    detector = _ScriptedDetector()
+    manager = BallTrackManagerV2(detector, 300, 200, CONFIG, log_sweeps=True, warm_up_confirm_frames=10)
+    _survey(manager, detector, 0, 30)
+    assert manager.static_spots == [] and [(s["x"], s["y"], s["first"]) for s in manager.provisional_spots] == [
+        (*JUNK, 0)
+    ]
+    learned = [(r["frame"], r["new_provisional_spot_xy"]) for r in manager.sweep_log if "new_provisional_spot_xy" in r]
+    assert learned == [(20, [[60.0, 40.0]])] and not any("new_static_spot_xy" in r for r in manager.sweep_log)
+
+    centres, dropped = _tracked_until(manager, detector, 30, 100)
+    # Watched over frames 30-39: nothing dropped, so the tracker follows the junk as a cold start would ...
+    assert all(_on_junk(centres[f]) for f in range(30, 40)) and dropped[0] == 40
+    # ... then confirmed: dropped from frame 40, and known from its first survey sighting for the retroactive drop.
+    assert not any(_on_junk(centres[f]) for f in range(45, 100))
+    assert sum(c is not None for c in centres.values()) >= 55
+    assert manager.warm_up_spot_checks == [
+        {
+            "x": 60.0,
+            "y": 40.0,
+            "first": 0,
+            "outcome": "confirmed",
+            "frame": 40,
+            "tracked_sightings": 11,
+            "tracked_wander_px": 0.0,
+        }
+    ]
+    assert [(s["first"], s["confirmed"]) for s in manager.static_spot_history] == [(0, 40)]
+    assert manager.stats["warmup_spots_provisional"] == 1 and manager.stats["warmup_spots_confirmed"] == 1
+    assert manager.stats["static_spots_created"] == 0 and manager.provisional_spots == []
+
+
+class _JitteryRestDetector(_KickOffDetector):
+    """The ball resting for kick-off as the sparse survey sees it (every 5th frame, always the same place),
+    but between surveys the denser searches see it shift 7 px now and then (someone touching it)."""
+
+    def detect(self, frame_bgr, roi_xyxy, upscale, raw_threshold):
+        found = super().detect(frame_bgr, roi_xyxy, upscale, raw_threshold)
+        if self.frame_index < self.kick and self.frame_index % 5 and self.frame_index % 4 == 1:
+            for detection in found:
+                box = detection.bbox_xyxy
+                if abs(float(box[0] + box[2]) / 2.0 - RESTING[0]) < 1.0:
+                    detection.bbox_xyxy = box + np.asarray([7.0, 0.0, 7.0, 0.0], np.float32)
+        return found
+
+
+def test_the_confirm_guard_releases_a_resting_ball_whose_tracked_positions_wander() -> None:
+    found = {}
+    for confirm in (None, 10):
+        detector = _JitteryRestDetector()
+        manager = BallTrackManagerV2(detector, 300, 200, CONFIG, warm_up_confirm_frames=confirm)
+        _survey(manager, detector, 0, 30)
+        known = sorted((s["x"], s["y"]) for s in manager.static_spots + manager.provisional_spots)
+        found[confirm] = (known, _track(manager, detector, 30, 100), manager)
+    known, centres, _ = found[None]
+    assert known == sorted([JUNK, RESTING])  # the sparse survey calls the waiting ball static ...
+    assert not any(_at_rest(centres[f]) for f in range(30, 45))  # ... and hides it until it is kicked
+    known, centres, manager = found[10]
+    assert known == sorted([JUNK, RESTING])  # learned the same, but only provisionally
+    assert sum(_at_rest(centres[f]) for f in range(30, 45)) >= 12
+    checks = {(c["x"], c["y"]): c for c in manager.warm_up_spot_checks}
+    assert checks[RESTING]["outcome"] == "released" and checks[RESTING]["frame"] == 33
+    assert checks[RESTING]["tracked_wander_px"] == 7.0
+    assert checks[JUNK]["outcome"] == "confirmed" and checks[JUNK]["frame"] == 40
+    assert not any(_on_junk(centres[f]) for f in range(45, 100))
+    # A released spot is forgotten: not reported, and no retroactive drop of the frames it was followed in.
+    assert [(s["x"], s["y"]) for s in manager.static_spot_history] == [JUNK]
+
+
+def test_the_confirm_guard_cannot_tell_a_ball_resting_still_from_junk() -> None:
+    """Its limit: a resting ball whose tracked positions stay within the 6 px is confirmed like junk, and from
+    then on hidden until it moves (anchor_jan19 rests within 0.4-1.1 px over the 120 frames before its clip)."""
+    detector = _KickOffDetector(kick=70)
+    manager = BallTrackManagerV2(detector, 300, 200, CONFIG, warm_up_confirm_frames=10)
+    _survey(manager, detector, 0, 30)
+    centres = _track(manager, detector, 30, 100)
+    assert all(_at_rest(centres[f]) for f in range(30, 40))  # watched: followed
+    assert not any(_at_rest(centres[f]) for f in range(50, 70))  # confirmed at 40: hidden until kicked
+    assert {c["outcome"] for c in manager.warm_up_spot_checks} == {"confirmed"}
+
+
+def test_spots_handed_over_are_provisional_under_the_confirm_guard_and_expire_unseen() -> None:
+    detector = _ScriptedDetector()
+    config = BallTrackConfig(**{**CONFIG.__dict__, "static_spot_ttl_frames": 40})
+    manager = BallTrackManagerV2(detector, 300, 200, config, warm_up_confirm_frames=10)
+    nowhere = {"x": 250.0, "y": 180.0}  # nothing is there any more
+    assert manager.seed_static_spots([{"x": JUNK[0], "y": JUNK[1]}, nowhere], 30) == 2
+    assert manager.static_spots == [] and len(manager.provisional_spots) == 2
+    centres = _track(manager, detector, 30, 100)
+    assert not any(_on_junk(centres[f]) for f in range(45, 100))
+    outcomes = [(c["x"], c["outcome"], c["frame"], c.get("seeded")) for c in manager.warm_up_spot_checks]
+    assert outcomes == [(60.0, "confirmed", 40, True), (250.0, "expired", 71, True)]
+    assert [(s["x"], s["first"], s["confirmed"], s["seeded"]) for s in manager.static_spot_history] == [
+        (60.0, 30, 40, True)
+    ]
+
+
+def test_without_the_confirm_guard_nothing_changes() -> None:
+    runs = []
+    for kwargs in ({}, {"warm_up_confirm_frames": None}, {"warm_up_confirm_frames": 0}):
+        detector = _JitteryRestDetector()
+        manager = BallTrackManagerV2(detector, 300, 200, CONFIG, log_sweeps=True, **kwargs)
+        _survey(manager, detector, 0, 30)
+        manager.seed_static_spots([{"x": 250.0, "y": 180.0}], 30)
+        centres = _track(manager, detector, 30, 100)
+        log = [{k: v for k, v in record.items() if k != "ms"} for record in manager.sweep_log]
+        runs.append((centres, manager.stats, log, manager.static_spot_history, detector.calls))
+    assert runs[0] == runs[1] == runs[2]
+    assert not any(key.startswith("warmup_spots") for key in runs[0][1])
+    with pytest.raises(ValueError):
+        BallTrackManagerV2(_ScriptedDetector(), 300, 200, CONFIG, warm_up_confirm_frames=-1)
+
+
 # ---- the ball runner, on a video ------------------------------------------------------------------
 
 
@@ -381,6 +504,30 @@ def test_the_runner_builds_the_pitch_guard_from_the_calibration(tmp_path: Path) 
     assert seeded["warm_up"]["pitch_guard"]["static_spots_not_seeded"] == 1
 
 
+def test_the_runner_reports_what_the_confirm_guard_did(tmp_path: Path) -> None:
+    video = tmp_path / "cam.avi"
+    _write_video(video)
+    surveyed = _run(video, start_frame=40, survey_from=0)
+    assert json.dumps(_run(video, start_frame=40, survey_from=0, warm_up_confirm_frames=None), sort_keys=True) == (
+        json.dumps(surveyed, sort_keys=True)
+    )
+    guarded = _run(video, start_frame=40, survey_from=0, warm_up_confirm_frames=10)
+    assert guarded["warm_up"]["static_spots_known_at_tracked_from"] == 0
+    guard = guarded["warm_up"]["confirm_guard"]
+    assert guard["confirm_frames"] == 10 and guard["provisional_at_tracked_from"] == 1
+    assert [(s["outcome"], s["frame"]) for s in guard["spots"]] == [("confirmed", 50)]
+    assert guard["still_provisional"] == []
+    spot = guarded["static_spots"][0]
+    assert (spot["first_frame"], spot["confirmed_frame"]) == (0, 50)
+    # Followed while watched (the ball comes at 60), then dropped after the run like a learned spot's frames.
+    assert any(_on_junk(f.get("dropped_on_static_spot_px")) for f in guarded["frames"])
+    assert not any(f["ball_detected"] and _on_junk(f.get("center_px")) for f in guarded["frames"])
+    # The ball from 61 on as after the unguarded survey (the tracker coming off the junk took it one frame sooner).
+    assert [f for f in guarded["frames"] if f["frame_index"] > 60] == [
+        f for f in surveyed["frames"] if f["frame_index"] > 60
+    ]
+
+
 def test_load_static_spots_reads_lists_results_and_per_camera_files(tmp_path: Path) -> None:
     spot = {"x_px": 1011.0, "y_px": 217.5, "first_frame": 1, "last_frame": 9}
     for payload in ([spot], {"static_spots": [spot]}, {"left": {"static_spots": [spot]}}, {"left": [spot]}):
@@ -436,16 +583,24 @@ def test_split_warm_up_prices_the_warm_up_apart_and_compare_checks_the_junk() ->
     assert junk["first_suppressed_frame"] == 50 and junk["taken_as_ball"] == {"first_960": 0, "after": 0}
     assert row["first_960"]["frames"] == 7 and row["first_960"]["frames_shown"] == 1
 
+    # Under the confirm guard the survey's spot is provisional: known from the frame it was confirmed.
+    log[1] = {**log[1], "new_provisional_spot_xy": log[1].pop("new_static_spot_xy")}
+    ball["static_spots"][0]["confirmed_frame"] = 44
+    assert split_warm_up(log, ball, 45)[2]["static_spots_provisional"] == [{"frame": 30, "xy": [60.0, 40.0]}]
+    junk = compare_camera(log, ball, {"start_frame": 45, "survey_from": 0, "tracked_from": 40}, [JUNK], 10.0)["junk"]
+    assert junk[0]["known_from_frame"] == 44 and junk[0]["known_at_stretch_start"]
+
 
 def test_the_chunk_command_passes_the_warm_up_on(tmp_path: Path, monkeypatch) -> None:
     import product_pipeline.gpu.match_chunks as match_chunks_module
 
-    calls, global_tiles, guards = [], [], []
+    calls, global_tiles, guards, confirms = [], [], [], []
 
     def fake_ball(video_path, camera_id, *args, start_frame=0, end_frame=None, **kwargs):
         calls.append((camera_id, start_frame, end_frame, kwargs.get("survey_from"), kwargs.get("seed_static_spots")))
         global_tiles.append(kwargs.get("survey_global_tiles"))
         guards.append(kwargs.get("warm_up_pitch_guard_m"))
+        confirms.append(kwargs.get("warm_up_confirm_frames"))
         return {"camera_id": camera_id, "fps": 30.0, "total_frames": 0, "frames": [], "stats": {}, "static_spots": []}
 
     monkeypatch.setattr(match_chunks_module, "run_ball_tracking_single_camera", fake_ball)
@@ -480,6 +635,7 @@ def test_the_chunk_command_passes_the_warm_up_on(tmp_path: Path, monkeypatch) ->
     def chunk(*own):  # chunk 1 of 1500 frames in 2: frames 840-1500
         global_tiles.clear()
         guards.clear()
+        confirms.clear()
         out = tmp_path / f"chunk_{len(list(tmp_path.glob('chunk_*')))}"
         assert (
             match_chunks_module.main(
@@ -502,6 +658,10 @@ def test_the_chunk_command_passes_the_warm_up_on(tmp_path: Path, monkeypatch) ->
     found, meta = chunk("--ball-warm-up", "survey-global")
     assert found == [("left", 720, 1500, 0, None), ("right", 720, 1500, 0, None)] and global_tiles == [True, True]
     assert guards == [None, None] and "pitch_guard_m" not in meta["ball"]["warm_up"]
+    assert confirms == [None, None] and "confirm_frames" not in meta["ball"]["warm_up"]
+    found, meta = chunk("--ball-warm-up", "survey-global", "--ball-warm-up-confirm-frames", "120")
+    assert found == [("left", 720, 1500, 0, None), ("right", 720, 1500, 0, None)] and confirms == [120, 120]
+    assert guards == [None, None] and meta["ball"]["warm_up"]["confirm_frames"] == 120
     found, meta = chunk("--ball-warm-up", "survey-global", "--ball-warm-up-pitch-guard-m", "0.5")
     assert found == [("left", 720, 1500, 0, None), ("right", 720, 1500, 0, None)] and guards == [0.5, 0.5]
     assert meta["ball"]["warm_up"]["pitch_guard_m"] == 0.5
@@ -534,3 +694,10 @@ def test_the_benchmark_hands_over_through_the_pitch_guard_or_not_at_all(tmp_path
     )
     assert candidate_seed_args("night_cam1", spots, guards) == ([], "no pitch guard mask: nothing handed over")
     assert candidate_seed_args("jan19_g2_cam1", spots, guards) == ([], False)
+    # The confirm guard needs no calibration: the night clip is handed its spots, provisionally.
+    assert candidate_seed_args("night_cam1", spots, None, 120) == (
+        ["--seed-static-spots", str(spots / "night_cam1.json"), "--warm-up-confirm-frames", "120"],
+        "provisional for 120 frames",
+    )
+    with pytest.raises(ValueError, match="one guard"):
+        candidate_seed_args("qf1_cam0", spots, guards, 120)
