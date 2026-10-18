@@ -4,7 +4,9 @@ The live estimate (`deploy/gpu/README.md`, "Live": about 43 min after the whistl
 QF-1 terms, 1080p at 30 fps. The Pi now records 4608 x 2592 at 15 fps (`deploy/ground/record_match.py`;
 the June high-res test delivered 9.96). This re-estimates it for that format, from the code, the
 measured T4 costs and measurements on the MacBook. **No T4 has run 12-MP footage: every 12-MP number
-here is an estimate. No behaviour changed.**
+here is an estimate. No behaviour changed.** *Since 2026-10-18 one 12-MP slice has run on a T4 with
+4 vCPUs: "Measured on a T4" at the end replaces the slice estimate (27.8-41.9 min) and the
+after-whistle times (50 / 56 as LivePlan is, 38 / 41 with 2.4-min slices on 10 T4s).*
 
 ## In short
 
@@ -277,4 +279,128 @@ done
 .vision/bin/python deploy/gpu/live_after_whistle.py --fps 15 --slice-min 26.8,37.9 --warmup-cost 2.2 --gpus 12,10,8
 .vision/bin/python deploy/gpu/live_after_whistle.py --fps 15 --slice-min 35.7,50.3 --warmup-cost 2.2 --gpus 12,10,8
 .vision/bin/python deploy/gpu/live_after_whistle.py --fps 30 --slice-min 21.2,30.9 --warmup-cost 2.2 --gpus 12,10,8
+```
+
+## Measured on a T4 (2026-10-18)
+
+One live slice, 4,440 frames plus its warm-ups (ball 960, players 120), both cameras at once, on a
+Modal T4 hard-capped to 4 CPUs like a g4dn.xlarge (`cpu=(4, 4)`; the sandbox shows 4 CPUs, their
+model hidden): `match_chunks.run_live_slice` on the gpu profile with the production ball config, as
+a slice job runs it, then the app's footage (`app_replay.encode_piece`, one camera after the other).
+The pitch filter is off with a placeholder calibration (none exists for the June footage; off in
+every run here, so they compare), so global sweeps search 32 tiles, not QF-1's 28. Two sets, each in
+one container:
+
+- **QF-1, chunk 2 of 10** (frames 7,920-13,319, slice 8,880-13,320, 30 fps): the 1080p original and
+  an upscale to 4608 x 2592 encoded like the Pi's stream (constrained baseline, level 6.0, 1 Mbit a
+  frame, a keyframe every 30). Same frames, same machine: what the resolution costs on a real match
+  (14 player boxes a frame per camera).
+- **June 12 MP** (the Pi's own encode at 9.96 fps; frames 1,200-6,599, slice 2,160-6,600), fetched
+  as nine 600-frame segments and joined and remuxed as a slice job does. A one-player drill (1.3
+  boxes a frame), so its identity work is light.
+
+Per slice, minutes (ms per frame pair):
+
+| | QF-1 1080p | QF-1 at 12 MP | Measured | Estimated |
+|---|---|---|---|---|
+| Ball tracking (5,400 frames) | 22.7 (252) | 26.8 (298) | x1.18 | x1.15-1.52 |
+| Player detection and tracking (4,560) | 2.6 (34) | 5.2 (68) | x2.03 | x1.6-2.0 |
+| Identity features (4,440) | 3.4 (47) | 3.8 (51) | x1.10 | x1.3-1.8 |
+| App footage, both cameras (4,440) | 1.5 (20) | 2.8 (37) | x1.89 | 1.7 and 2.5-3.6 min |
+| **Slice, without the fetch** | **30.2** | **38.7** | **x1.28** | x1.23-1.26 (low), x1.63-1.68 (high) |
+| CPU cores busy of 4: whole slice / ball / players | 1.5 / 1.5 / 2.2 | 2.2 / 2.0 / 3.0 | | |
+| GPU busy (NVML): whole slice / ball | 87% / 94% | 77% / 86% | | |
+| GPU memory, peak allocated | 10.79 GB | 10.79 GB | +0 | +1 to +3.6 GB over 10.1 |
+
+The June 12-MP slice took 42.0 min: ball 31.6 (351 ms), players 5.0 (65), identity 2.7 (36), footage
+2.6. Read down to 1080p in every reader (INTER_AREA to half size, then linear), the same slice took
+37.6 min without footage against 39.3: ball 29.5 (328 ms), players 4.3 (56), identity 3.7 (50).
+
+- **The low case holds: the GPU still sets the pace, and 4 vCPUs keep up.** In ball tracking the GPU
+  is busy 86% of the time at 12 MP (94% at 1080p) with 2 of the 4 cores busy; the high case's CPU
+  contention did not happen. Player detection is the busiest stage on the CPU (3 cores).
+- **Decoding is x10.7, not x6.** Both cameras' 12-MP frames read flat out: 23.5 ms a frame per
+  camera with 3.8 cores busy (1080p: 2.2 ms). A slice decodes four times (players, identity, ball,
+  footage), about 8 min of the whole machine per slice, mostly hidden behind GPU work.
+- **Ball: the pixel work costs x1.29 per search.** Priced at the T4's trace times (above), the 12-MP
+  run's searches came to 1,162 s of model time against 1,269 s at 1080p (8% fewer: the upscaled
+  frames are smoother), yet it took 18% longer: 1.39 s of wall per second of priced model time
+  against 1.07. June's real 12-MP frames give the same 1.39. At equal searches ball tracking is x1.29.
+- **Players double** (x2.03, GPU busy unchanged at 73-74%): the whole-frame conversion and upload.
+  **Identity hardly grows** (x1.10): its decode overlaps the feature work.
+- **Reading the frames at 1080p saves little (4%), not the 23.3-32.9 min per slice estimated above.**
+  On these 4 CPUs the resize costs 11.7 ms a frame per camera (reading both cameras: 35.0 ms a frame
+  against 23.3), about what it saves, and the stages turn CPU-bound (identity: 3.2 cores busy, the GPU
+  19%). Per priced search ball tracking is slower than at 12 MP (1.60 s of wall per model second
+  against 1.39); it took less only because the tracker searched 19% less on the 1080p frames.
+- **GPU memory does not grow.** The peak, 10.79 GB allocated, is in ball tracking at both
+  resolutions (detection 3.38 GB at both). The caching allocator reserves 14.5-15.4 GB in both runs
+  and nvidia-smi saw 13,977 MiB (14.7 GB) in use at 12 MP, of a T4's 15,360 MiB (16.1 GB).
+- **QF-1's 1080p reference holds on today's code:** this chunk's ball tracking took 28.5 min before
+  the 2026-10-15 speed-ups (with the pitch filter); x0.74 predicts 21.1, and 22.7 was measured without
+  the filter. Players 2.6 (2.5), identity 3.4 (3.5), footage 1.5 (1.7 estimated).
+- **The tracker decides differently at 12 MP:** the upscaled QF-1 shows a ball on 84% of the slice's
+  frames against 67% at 1080p. Unlabelled, so better or worse is not known.
+
+### A 12-MP slice, from the measurements
+
+The measured factors on QF-1's 1080p reference ("A 12-MP slice on a T4": ball 13.3-23.0 min,
+players 2.5, identity 3.5), the measured 12-MP footage and the estimated fetch:
+
+| Per slice of 4,440 frames | Minutes |
+|---|---|
+| Ball tracking, x1.18 (as measured) to x1.29 (equal searches) | 15.7-29.7 |
+| Player detection and tracking, x2.03 | 5.1 |
+| Identity features, x1.10 | 3.8 |
+| App footage | 2.8 |
+| Segment fetch (S3 not measured; joining and remuxing took 4-16 s here) | 0.4-0.5 |
+| **Slice** | **27.8-41.9** |
+
+The estimate was 26.8-37.9 (low) to 35.7-50.3 (high). The June 12-MP slice, 42.0 min with a fetch
+of seconds, sits at the top of the range; its ball tracker searched more on the drill.
+
+### After the whistle, from the measurements
+
+`live_after_whistle.py --fps 15 --slice-min 27.8,41.9 --warmup-cost 2.2` (`--plan-in-seconds` for the
+short slices; the script cuts them at 2,160 frames, 2.4 min, which the table above calls 2,280);
+60-min matches, median / P95 minutes after the final whistle:
+
+| 12 MP 15 fps | 12 T4s | 10 T4s | 8 T4s | T4-hours |
+|---|---|---|---|---|
+| Slices of 4,440 frames (as now), measured | 49.8 / 56.1 | 49.8 / 56.1 | 49.8 / 56.2 | 7.4 |
+| estimated | 46.9 / 52.4 to 58.0 / 64.5 | 46.9 / 52.4 to 58.0 / 64.5 | 46.9 / 52.4 to 61.6 / 69.4 | 6.9-9.1 |
+| Slices of 2.4 min (2,160 frames), measured | 37.7 / 41.2 | 37.8 / 41.3 | 43.6 / 48.1 | 9.4 |
+| estimated | 35.8 / 38.8 to 42.9 / 46.5 | 35.8 / 38.8 to 48.4 / 53.5 | 38.5 / 42.2 to 59.9 / 64.7 | 8.7-11.5 |
+
+**At the Pi's 12 MP and 15 fps the 60-min target holds on 8-12 T4s: 50 / 56 with LivePlan as it
+is, 38 / 41 on 10 T4s with 2.4-min slices (44 / 48 on 8).** Shorter slices save 12 min for 2.0 more
+T4-hours a match ($4.3 against $5.4 at the on-demand g4dn.xlarge $0.579/h).
+
+Not covered: 12-MP play at 15 fps (QF-1 is 30 fps, June 9.96; per frame the rate changed the ball
+work by 2%, above); the upscaled QF-1 is smoother than the Pi's frames and June is a drill, which is
+why the ball factor is a range; a g4dn.xlarge's own CPUs (Modal's are hidden); ball tracking quality
+at 12 MP. Spend: about 2.7 T4-hours on Modal (one container was preempted after its 12-MP slice and
+restarted; the rerun was stopped and only the missing step run), plus 3 min of CPUs to make the
+QF-1 inputs.
+
+Reproduce (Modal CLI and the `skillytics-bench` volume as in `deploy/gpu/cloud_tests/README.md`;
+results under `/live_12mp/run1/` on the volume):
+
+```bash
+X=scripts/experiments/2026-10-live-12mp-costing; H="$HOME/Desktop/Footy-videos-Adi/Hi-Res"
+git ls-files -co --exclude-standard product_pipeline scripts requirements.txt ruff.toml \
+  | grep -v __pycache__ | tar -czf code_live12mp.tar.gz -T -
+modal volume put skillytics-bench code_live12mp.tar.gz /code_live12mp.tar.gz
+# June frames 1200-6599 (frame 1200 is a keyframe at 120.469832 s on cam0, 120.494026 s on cam1)
+ffmpeg -ss 120.469832 -i "$H/cam0_2026-06-27_15-19-33.mp4" -frames:v 5400 -c copy -bsf:v h264_mp4toannexb -f h264 cam0_f1200.h264
+ffmpeg -ss 120.494026 -i "$H/cam1_2026-06-27_15-19-33.mp4" -frames:v 5400 -c copy -bsf:v h264_mp4toannexb -f h264 cam1_f1200.h264
+mkdir -p june; for c in cam0 cam1; do
+  ffmpeg -r 10 -i ${c}_f1200.h264 -c copy -f segment -segment_format h264 \
+    -segment_frames 600,1200,1800,2400,3000,3600,4200,4800 june/${c}_f1200_s%02d.h264
+done
+modal volume put skillytics-bench june /live_12mp_inputs/june
+modal run --detach $X/t4_slice.py --sets qf1    # makes the QF-1 inputs on CPUs first
+modal run --detach $X/t4_slice.py --sets june
+.vision/bin/python deploy/gpu/live_after_whistle.py --fps 15 --slice-min 27.8,41.9 --warmup-cost 2.2 --gpus 12,10,8
+.vision/bin/python deploy/gpu/live_after_whistle.py --fps 15 --slice-min 27.8,41.9 --warmup-cost 2.2 --gpus 12,10,8 --plan-in-seconds
 ```
