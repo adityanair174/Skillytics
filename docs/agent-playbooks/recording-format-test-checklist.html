@@ -1,0 +1,580 @@
+<title>Camera Format Field Test</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=IBM+Plex+Mono:wght@400;500&family=Source+Sans+3:wght@400;600;700&display=swap">
+<style>
+/* Layout: one phone-width column of time-ordered blocks, sticky progress header, bottom timer bar, full-screen camera card. */
+:root {
+  --bg: #F1F5F0;
+  --surface: #FFFFFF;
+  --ink: #15201A;
+  --muted: #55635A;
+  --line: #D3DCD4;
+  --accent: #1C6A3B;
+  --accent-ink: #FFFFFF;
+  --fa: #2D5BA6;
+  --fb: #0C7776;
+  --fc: #B0500D;
+  --ok: #1B7A3D;
+  --warn: #9A5800;
+  --bad: #B3261E;
+  --card-bg: #FFFFFF;
+  --card-ink: #000000;
+  --display: "Big Shoulders Display", "Arial Narrow", "Roboto Condensed", Impact, sans-serif;
+  --body: "Source Sans 3", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0D1310; --surface: #151D18; --ink: #E4EBE5; --muted: #9BA99F; --line: #29352D;
+    --accent: #5BC283; --accent-ink: #0D1310; --fa: #84A9EA; --fb: #4EC4C1; --fc: #F09F4A;
+    --ok: #63C98A; --warn: #E8B14F; --bad: #F2796F; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0D1310; --surface: #151D18; --ink: #E4EBE5; --muted: #9BA99F; --line: #29352D;
+  --accent: #5BC283; --accent-ink: #0D1310; --fa: #84A9EA; --fb: #4EC4C1; --fc: #F09F4A;
+  --ok: #63C98A; --warn: #E8B14F; --bad: #F2796F; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 400 1rem/1.5 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 7rem;
+}
+.wrap { max-width: 40rem; margin: 0 auto; display: grid; gap: 1.75rem; }
+h1, h2, h3 { font-family: var(--display); font-weight: 800; line-height: 1.05; margin: 0; text-wrap: balance; letter-spacing: 0.01em; }
+h1 { font-size: 2.6rem; text-transform: uppercase; }
+h2 { font-size: 1.7rem; text-transform: uppercase; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 62ch; }
+.eyebrow { font: 600 0.75rem/1 var(--body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+code, .mono { font-family: var(--mono); font-size: 0.86em; }
+
+/* Sticky header */
+.top {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  background: var(--bg); padding-block: 0.75rem 0.6rem; border-bottom: 1px solid var(--line);
+  display: grid; gap: 0.45rem;
+}
+.top-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.count { font: 600 0.95rem/1 var(--body); font-variant-numeric: tabular-nums; }
+.next { font-size: 0.95rem; min-width: 0; }
+.next a { color: var(--accent); font-weight: 700; text-decoration: none; }
+.bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.25s; }
+header.intro { display: grid; gap: 0.6rem; padding-top: 1.25rem; }
+
+/* Sections and cards */
+section.part { display: grid; gap: 0.9rem; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; display: grid; gap: 0.75rem; min-width: 0; }
+.rows { display: grid; gap: 0.15rem; }
+label.row { display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.55rem 0.1rem; border-bottom: 1px solid var(--line); cursor: pointer; min-width: 0; }
+label.row:last-child { border-bottom: 0; }
+label.row > span { min-width: 0; flex: 1; }
+label.row small { display: block; color: var(--muted); font-size: 0.88rem; }
+input[type="checkbox"] { width: 1.35rem; height: 1.35rem; margin: 0.08rem 0 0; accent-color: var(--accent); flex: none; }
+input:checked + span { color: var(--muted); }
+input:checked + span b { text-decoration: line-through; text-decoration-thickness: 1px; }
+.row-tools { display: flex; gap: 0.4rem; flex: none; align-items: center; }
+
+/* Format table */
+.formats { display: grid; gap: 0.6rem; }
+.fmt { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.85rem; align-items: start; padding: 0.8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.fmt .code { font: 800 2.6rem/0.9 var(--display); grid-row: span 3; }
+.fmt .name { font-weight: 700; }
+.fmt .why { color: var(--muted); font-size: 0.92rem; }
+.fmt pre { margin: 0.35rem 0 0; font: 400 0.82rem/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.c-A { color: var(--fa); } .c-B { color: var(--fb); } .c-C { color: var(--fc); }
+
+/* Inputs */
+.field-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+.field { display: grid; gap: 0.2rem; min-width: 0; }
+.field label { font-size: 0.8rem; color: var(--muted); }
+input[type="text"], input[type="number"], textarea {
+  width: 100%; min-width: 0; font: 400 1rem/1.3 var(--body); color: var(--ink);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.55rem 0.6rem;
+}
+input[type="number"] { font-variant-numeric: tabular-nums; }
+textarea { min-height: 4.2rem; resize: vertical; }
+.dry { display: grid; gap: 0.5rem; padding-block: 0.6rem; border-bottom: 1px solid var(--line); }
+.dry:last-child { border-bottom: 0; }
+.dry-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; width: fit-content; max-width: 100%; }
+.seg label { padding: 0.5rem 0.9rem; cursor: pointer; font-weight: 600; font-size: 0.95rem; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg input:checked + label { background: var(--accent); color: var(--accent-ink); }
+.seg input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: -4px; }
+
+/* Chips and buttons */
+.chip { display: inline-flex; align-items: center; gap: 0.35rem; font: 600 0.78rem/1 var(--body); letter-spacing: 0.04em; text-transform: uppercase; padding: 0.35rem 0.55rem; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.bad { color: var(--bad); } .chip.idle { color: var(--muted); }
+.btn { font: 600 0.88rem/1 var(--body); color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 0.5rem 0.75rem; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.danger { color: var(--bad); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btns { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+/* Blocks */
+.block { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; display: grid; gap: 0.85rem; min-width: 0; scroll-margin-top: 6.5rem; }
+.block.done { opacity: 0.7; }
+.block-head { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
+.block-code { font: 800 3.2rem/0.85 var(--display); }
+.block-meta { display: grid; gap: 0.15rem; min-width: 0; flex: 1; }
+.block-meta .name { font-weight: 700; }
+.block-meta .sub { color: var(--muted); font-size: 0.9rem; }
+.settings { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.6rem; background: var(--bg); border: 1px dashed var(--line); border-radius: 8px; padding: 0.6rem 0.7rem; }
+.settings pre { margin: 0; font: 400 0.82rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.sub-title { font: 600 0.75rem/1 var(--body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); padding-top: 0.4rem; }
+.stamp { font: 500 0.85rem/1 var(--mono); color: var(--accent); font-variant-numeric: tabular-nums; }
+.rule { display: grid; gap: 0.5rem; padding-left: 1.1rem; margin: 0; }
+.rule li { padding-left: 0.2rem; }
+
+/* Timer bar */
+.timer {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 8;
+  background: var(--ink); color: var(--bg);
+  padding-top: 0.75rem; padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+}
+.timer .t-label { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.timer .t-left { font: 800 2.2rem/1 var(--display); font-variant-numeric: tabular-nums; }
+.timer .btn { color: var(--bg); border-color: var(--bg); }
+.timer.finished { background: var(--accent); color: var(--accent-ink); }
+.timer.finished .btn { color: var(--accent-ink); border-color: var(--accent-ink); }
+
+/* Camera card */
+.cam-card {
+  position: fixed; inset: 0; z-index: 20; background: var(--card-bg); color: var(--card-ink);
+  display: grid; place-items: center; align-content: center; gap: 1rem; text-align: center; cursor: pointer;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+}
+.cam-card .big { font: 800 min(62vw, 58vh)/0.8 var(--display); letter-spacing: -0.01em; }
+.cam-card .hint { font: 600 1rem/1.3 var(--body); }
+
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); z-index: 9; background: var(--ink); color: var(--bg); padding: 0.6rem 0.9rem; border-radius: 999px; font-weight: 600; font-size: 0.92rem; max-width: calc(100vw - 32px); }
+#fallback { font: 400 0.8rem/1.4 var(--mono); min-height: 10rem; }
+footer { color: var(--muted); font-size: 0.88rem; display: grid; gap: 0.75rem; }
+
+@media (max-width: 420px) {
+  h1 { font-size: 2.2rem; }
+  .field-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .block-code { font-size: 2.8rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <div class="top" id="top">
+    <div class="top-row">
+      <span class="count" id="count">0 of 0 done</span>
+      <span class="next" id="next">Next: <a href="#before">home check</a></span>
+    </div>
+    <div class="bar" aria-hidden="true"><span id="barfill"></span></div>
+  </div>
+
+  <header class="intro">
+    <span class="eyebrow">Skillytics · ball tracking</span>
+    <h1>Camera Format Field Test</h1>
+    <p class="lede">Three recording formats on both cameras in one session, all at about 10 Mbit/s per camera, so we can see which one shows the ball best for the upload the ground really has. Ticks, times and notes are saved on this phone only.</p>
+  </header>
+
+  <section class="part" id="formats-part">
+    <h2>The three formats</h2>
+    <div class="formats" id="formats"></div>
+    <div class="panel">
+      <span class="eyebrow">Light, same all session</span>
+      <div class="seg" role="radiogroup" aria-label="Lighting">
+        <input type="radio" name="light" id="light-day" value="day"><label for="light-day">Daylight · 4000</label>
+        <input type="radio" name="light" id="light-flood" value="flood"><label for="light-flood">Floodlights · 10000</label>
+      </div>
+      <p class="lede">Sets <code>MAX_SHUTTER_US</code>. Under floodlights, 10000 avoids flicker banding on 50 Hz mains.</p>
+    </div>
+  </section>
+
+  <section class="part" id="before">
+    <h2>At home first</h2>
+    <p class="lede">Record 1 minute in each format, then type in the recorder's delivered-fps report. A and B should hold about 30 fps, C about 10, each with under 1% of frames dropped.</p>
+    <div class="panel" id="dryrun"></div>
+    <p class="lede" id="dry-advice"></p>
+  </section>
+
+  <section class="part" id="ground">
+    <h2>At the ground</h2>
+    <div class="panel">
+      <div class="rows" id="setup"></div>
+      <div class="field">
+        <label for="upload">Upload test result, Mbit/s (5 minutes on the ground's internet)</label>
+        <div class="dry-head"><input type="number" id="upload" inputmode="decimal" step="0.1" min="0" placeholder="e.g. 24" style="max-width: 9rem"><span id="upload-chip" class="chip idle">Not tested</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="part" id="round1">
+    <h2>Round 1 · A, B, C</h2>
+    <p class="lede">About 10 minutes each: ball placements, drills, then 5 minutes of play.</p>
+    <div class="formats" id="r1"></div>
+  </section>
+
+  <section class="part" id="round2">
+    <h2>Round 2 · C, B, A</h2>
+    <p class="lede">Reverse order so changes in the light even out. Drills, then 5 minutes of play.</p>
+    <div class="formats" id="r2"></div>
+  </section>
+
+  <section class="part" id="bring">
+    <h2>Bring back</h2>
+    <div class="panel"><div class="rows" id="bringback"></div>
+      <div class="btns"><button class="btn primary" type="button" data-action="copylog">Copy the day's log</button></div>
+      <textarea id="fallback" hidden aria-label="Log text to copy"></textarea>
+    </div>
+  </section>
+
+  <section class="part" id="decide">
+    <h2>How we'll decide</h2>
+    <div class="panel">
+      <ol class="rule">
+        <li>The winner finds the ball most often with the fewest false sightings, per camera, during play. B and C are also tried shrunk to 1080p.</li>
+        <li>If that's close, how often the ball is seen at the far placement spots breaks the tie.</li>
+        <li>It must hold its frame rate with under 1% of frames dropped, and fit the ground's upload.</li>
+        <li>Still a tie: a 30-fps format wins, because passes, shots and possession need the frames.</li>
+      </ol>
+      <p class="lede">All of the analysis runs on the Mac, so it costs nothing. You'll confirm about 50 automatically labelled frames per camera per format, about an hour.</p>
+    </div>
+  </section>
+
+  <footer>
+    <p>Everything here is stored in this phone's browser. A private window or cleared site data starts it fresh.</p>
+    <div class="btns"><button class="btn danger" type="button" data-action="reset" id="reset">Reset everything</button></div>
+  </footer>
+</div>
+
+<div class="timer" id="timer" hidden>
+  <span class="t-label" id="t-label"></span>
+  <span class="t-left" id="t-left">0:10</span>
+  <button class="btn" type="button" data-action="stoptimer">Stop</button>
+</div>
+<div class="cam-card" id="camcard" hidden role="dialog" aria-label="Card to show the cameras">
+  <div class="big" id="camcard-text">A1</div>
+  <div class="hint">Hold in front of each camera for 3 seconds · tap to close</div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(function () {
+  "use strict";
+  var KEY = "skillytics-format-test-v1";
+  var FORMATS = {
+    A: { label: "1080p · 30 fps", res: "(1920, 1080)", fps: 30, bitrate: "10_000_000", why: "Control: every model and benchmark we have is 1080p at 30 fps.", min: 29 },
+    B: { label: "2304 × 1296 · 30 fps", res: "(2304, 1296)", fps: 30, bitrate: "10_000_000", why: "The sensor's own 30-fps mode: less noise at night, slightly bigger ball.", min: 29 },
+    C: { label: "Full sensor 4608 × 2592 · 10 fps", res: "(4608, 2592)", fps: 10, bitrate: "30_000_000", why: "The encoder budgets as if it were 30 fps, so asking for 30 gives about 10 Mbit/s.", min: 9.5 }
+  };
+  var SPOTS = [
+    "Far-left corner", "Middle of the far touchline", "Far-right corner", "Left penalty spot",
+    "Centre spot", "Right penalty spot", "Middle of the near touchline",
+    "Cluttered spot on the far edge (turf meets dirt, or by the boards)"
+  ];
+  var DRILLS = [
+    ["2 ground passes along the far touchline", "there and back"],
+    ["2 lofted passes across the pitch", ""],
+    ["3 hard shots at each goal", ""],
+    ["1 dribble through 3–4 players near the far touchline", "close to the clutter"]
+  ];
+  var BLOCKS = [
+    { id: "A1", f: "A", round: 1, place: true }, { id: "B1", f: "B", round: 1, place: true }, { id: "C1", f: "C", round: 1, place: true },
+    { id: "C2", f: "C", round: 2, place: false }, { id: "B2", f: "B", round: 2, place: false }, { id: "A2", f: "A", round: 2, place: false }
+  ];
+  var SETUP = [
+    ["Mounts untouched", "Don't adjust either camera all session."],
+    ["Same ball all session", ""],
+    ["Touchline left as it normally is", "Bags and spare balls stay, but nothing moves between blocks."],
+    ["Light setting chosen above", "Same shutter for every block."],
+    ["6 or more players, plus one person to place the ball", ""],
+    ["USB SSD with at least 10 GB free", "About 7 GB of video in total."]
+  ];
+  var BRING = [
+    ["All the video files, both cameras", "Copied to the USB SSD."],
+    ["The recorder's fps logs", "The delivered-frame report from every block."],
+    ["This page's log", "Tap Copy below and paste it to Claude."]
+  ];
+
+  var S = load();
+  function load() {
+    var s = {};
+    try { var raw = localStorage.getItem(KEY); if (raw) s = JSON.parse(raw) || {}; } catch (e) { s = {}; }
+    s.checks = s.checks || {}; s.starts = s.starts || {}; s.notes = s.notes || {};
+    s.dry = s.dry || {}; s.light = s.light || "day"; s.upload = s.upload || "";
+    return s;
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function shutter() { return S.light === "flood" ? "10000" : "4000"; }
+  function settingsText(f) {
+    var F = FORMATS[f];
+    return "RESOLUTION = " + F.res + "\nTARGET_FPS = " + F.fps + "\nBITRATE = " + F.bitrate + "\nMAX_SHUTTER_US = " + shutter();
+  }
+  function check(id, title, sub, tools) {
+    return '<label class="row" for="' + id + '"><input type="checkbox" id="' + id + '" data-check="' + id + '"' + (S.checks[id] ? " checked" : "") + '>' +
+      "<span><b>" + esc(title) + "</b>" + (sub ? "<small>" + esc(sub) + "</small>" : "") + "</span>" +
+      (tools ? '<span class="row-tools">' + tools + "</span>" : "") + "</label>";
+  }
+
+  function renderFormats() {
+    var html = "";
+    Object.keys(FORMATS).forEach(function (f) {
+      var F = FORMATS[f];
+      html += '<div class="fmt"><span class="code c-' + f + '">' + f + '</span><span class="name">' + esc(F.label) + '</span>' +
+        '<span class="why">' + esc(F.why) + '</span><pre class="settings-text" data-f="' + f + '">' + esc(settingsText(f)) + "</pre></div>";
+    });
+    document.getElementById("formats").innerHTML = html;
+  }
+
+  function renderDry() {
+    var html = "";
+    Object.keys(FORMATS).forEach(function (f) {
+      var d = S.dry[f] || {};
+      html += '<div class="dry"><div class="dry-head"><span><b class="c-' + f + '">' + f + "</b> · " + esc(FORMATS[f].label) + '</span><span class="chip idle" id="dry-chip-' + f + '">Not checked</span></div>' +
+        '<div class="field-grid">' +
+        field("dry-" + f + "-c0", "cam0 fps", d.c0) + field("dry-" + f + "-c1", "cam1 fps", d.c1) + field("dry-" + f + "-drop", "dropped %", d.drop) +
+        "</div></div>";
+    });
+    document.getElementById("dryrun").innerHTML = html;
+    function field(id, label, val) {
+      return '<div class="field"><label for="' + id + '">' + label + '</label><input type="number" inputmode="decimal" step="0.01" min="0" id="' + id + '" data-dry="' + id + '" value="' + esc(val || "") + '"></div>';
+    }
+  }
+
+  function renderList(elId, items, prefix) {
+    document.getElementById(elId).innerHTML = items.map(function (it, i) { return check(prefix + i, it[0], it[1]); }).join("");
+  }
+
+  function renderBlocks() {
+    var r1 = "", r2 = "";
+    BLOCKS.forEach(function (b, idx) {
+      var F = FORMATS[b.f], id = b.id, h = "";
+      h += '<article class="block" id="blk-' + id + '" data-block="' + id + '">';
+      h += '<div class="block-head"><span class="block-code c-' + b.f + '">' + id + '</span><div class="block-meta"><span class="name">' + esc(F.label) + '</span>' +
+        '<span class="sub">Round ' + b.round + " · block " + (idx + 1) + ' of 6 · started <span class="stamp" id="stamp-' + id + '">' + (S.starts[id] ? esc(S.starts[id]) : "–") + "</span></span></div></div>";
+      h += '<div class="settings"><pre class="settings-text" data-f="' + b.f + '">' + esc(settingsText(b.f)) + '</pre><button class="btn" type="button" data-action="copyset" data-f="' + b.f + '">Copy</button></div>';
+      h += '<div class="rows">';
+      h += check("c-" + id + "-set", "Recorder set to these values", "");
+      h += check("c-" + id + "-rec", "Recording started", "Tap Mark to note the time.", '<button class="btn" type="button" data-action="mark" data-block="' + id + '">Mark</button>');
+      h += check("c-" + id + "-card", "Block card shown to both cameras", "", '<button class="btn" type="button" data-action="card" data-text="' + id + '">Show ' + id + "</button>");
+      h += "</div>";
+      if (b.place) {
+        h += '<span class="sub-title">Ball placements · 10 s each, nobody within 2 m</span><div class="rows">';
+        SPOTS.forEach(function (s, i) {
+          var n = "S" + (i + 1);
+          h += check("c-" + id + "-s" + (i + 1), n + " · " + s, "",
+            '<button class="btn" type="button" data-action="card" data-text="' + n + '">' + n + '</button><button class="btn" type="button" data-action="timer" data-sec="10" data-label="' + id + " " + n + '" data-target="c-' + id + "-s" + (i + 1) + '">10 s</button>');
+        });
+        h += "</div>";
+      }
+      h += '<span class="sub-title">Drills · same sequence every block</span><div class="rows">';
+      DRILLS.forEach(function (d, i) { h += check("c-" + id + "-d" + (i + 1), d[0], d[1]); });
+      h += "</div>";
+      h += '<span class="sub-title">Play</span><div class="rows">';
+      h += check("c-" + id + "-play", "5 minutes of normal small-sided play", "", '<button class="btn" type="button" data-action="timer" data-sec="300" data-label="' + id + ' play" data-target="c-' + id + '-play">5:00</button>');
+      h += check("c-" + id + "-stop", "Recording stopped", "");
+      h += "</div>";
+      h += '<div class="field"><label for="n-' + id + '">Anything odd in ' + id + "? (ball out of the ground, someone blocking a camera)</label>" +
+        '<textarea id="n-' + id + '" data-note="' + id + '">' + esc(S.notes[id] || "") + "</textarea></div>";
+      h += "</article>";
+      if (b.round === 1) r1 += h; else r2 += h;
+    });
+    document.getElementById("r1").innerHTML = r1;
+    document.getElementById("r2").innerHTML = r2;
+  }
+
+  function num(v) { var n = parseFloat(v); return isNaN(n) ? null : n; }
+  function dryStatus(f) {
+    var d = S.dry[f] || {}, a = num(d.c0), b = num(d.c1), dr = num(d.drop), min = FORMATS[f].min;
+    if (a === null || b === null || dr === null) return "idle";
+    return (a >= min && b >= min && dr < 1) ? "ok" : "warn";
+  }
+  function updateDry() {
+    var advice = "";
+    Object.keys(FORMATS).forEach(function (f) {
+      var st = dryStatus(f), chip = document.getElementById("dry-chip-" + f);
+      chip.className = "chip " + st;
+      chip.textContent = st === "ok" ? "Holds its rate" : st === "warn" ? "Below target" : "Not checked";
+    });
+    if (dryStatus("B") === "warn") advice = "B can't hold 30 fps. Tell Claude before you go to the ground.";
+    else if (dryStatus("A") === "warn") advice = "A should hold 30 fps easily. Check the recorder before you go.";
+    else if (dryStatus("C") === "warn") advice = "C below 10 fps is still worth recording. Note the numbers; they are part of the result.";
+    else if (["A", "B", "C"].every(function (f) { return dryStatus(f) === "ok"; })) advice = "All three hold their rate. You're ready for the ground.";
+    document.getElementById("dry-advice").textContent = advice;
+  }
+  function updateUpload() {
+    var v = num(S.upload), chip = document.getElementById("upload-chip");
+    if (v === null) { chip.className = "chip idle"; chip.textContent = "Not tested"; return; }
+    if (v >= 25) { chip.className = "chip ok"; chip.textContent = "Keeps up live"; }
+    else if (v >= 20) { chip.className = "chip warn"; chip.textContent = "Tight"; }
+    else { chip.className = "chip bad"; chip.textContent = "Too slow for live"; }
+  }
+  function updateProgress() {
+    var boxes = document.querySelectorAll("input[data-check]"), done = 0;
+    boxes.forEach(function (b) { if (b.checked) done++; });
+    document.getElementById("count").textContent = done + " of " + boxes.length + " done";
+    document.getElementById("barfill").style.width = (boxes.length ? (100 * done / boxes.length) : 0) + "%";
+    var next = null;
+    BLOCKS.forEach(function (b) {
+      var el = document.getElementById("blk-" + b.id), stopped = !!S.checks["c-" + b.id + "-stop"];
+      if (el) el.classList.toggle("done", stopped);
+      if (!next && !stopped) next = b;
+    });
+    var dryDone = ["A", "B", "C"].every(function (f) { return dryStatus(f) !== "idle"; });
+    var n = document.getElementById("next");
+    if (!dryDone && !S.starts.A1) n.innerHTML = 'Next: <a href="#before">home check</a>';
+    else if (next) n.innerHTML = 'Next: <a href="#blk-' + next.id + '">' + next.id + "</a> · " + esc(FORMATS[next.f].label);
+    else n.innerHTML = 'All blocks recorded · <a href="#bring">bring back</a>';
+  }
+  function refreshSettings() {
+    document.querySelectorAll(".settings-text").forEach(function (el) { el.textContent = settingsText(el.getAttribute("data-f")); });
+  }
+
+  var toastTimer = null;
+  function toast(msg) {
+    var t = document.getElementById("toast"); t.textContent = msg; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 2200);
+  }
+  function copyText(text, okMsg) {
+    var done = function () { toast(okMsg); };
+    var fail = function () {
+      var fb = document.getElementById("fallback"); fb.hidden = false; fb.value = text; fb.focus(); fb.select();
+      toast("Copy is blocked here. The text is selected below.");
+    };
+    try { navigator.clipboard.writeText(text).then(done, fail); } catch (e) { fail(); }
+  }
+  function buildLog() {
+    var lines = ["Camera format field test log", "Light: " + (S.light === "flood" ? "floodlights, MAX_SHUTTER_US 10000" : "daylight, MAX_SHUTTER_US 4000"), ""];
+    lines.push("Home check (cam0 fps / cam1 fps / dropped %):");
+    Object.keys(FORMATS).forEach(function (f) { var d = S.dry[f] || {}; lines.push("  " + f + ": " + (d.c0 || "?") + " / " + (d.c1 || "?") + " / " + (d.drop || "?")); });
+    lines.push("Upload at the ground: " + (S.upload ? S.upload + " Mbit/s" : "not tested"), "");
+    BLOCKS.forEach(function (b) {
+      var boxes = document.querySelectorAll('[data-block="' + b.id + '"] input[data-check]'), done = 0;
+      boxes.forEach(function (x) { if (x.checked) done++; });
+      lines.push(b.id + " (" + FORMATS[b.f].label + "): started " + (S.starts[b.id] || "?") + ", " + done + " of " + boxes.length + " steps ticked" + (S.notes[b.id] ? ". Notes: " + S.notes[b.id].replace(/\s+/g, " ").trim() : ""));
+    });
+    return lines.join("\n");
+  }
+
+  // Wake lock and sound, both optional
+  var wake = null, audio = null;
+  function keepAwake() { try { if (navigator.wakeLock && !wake) navigator.wakeLock.request("screen").then(function (l) { wake = l; l.addEventListener("release", function () { wake = null; }); }, function () {}); } catch (e) {} }
+  function letSleep() { try { if (wake) wake.release(); } catch (e) {} wake = null; }
+  function beep() {
+    try {
+      if (!audio) return;
+      [0, 0.32].forEach(function (off) {
+        var o = audio.createOscillator(), g = audio.createGain();
+        o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
+        var t0 = audio.currentTime + off; g.gain.setValueAtTime(0.25, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.25);
+        o.start(t0); o.stop(t0 + 0.26);
+      });
+    } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
+  }
+
+  // Timer
+  var T = null, tick = null;
+  function fmt(sec) { sec = Math.max(0, Math.ceil(sec)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
+  function startTimer(sec, label, target) {
+    stopTimer(true);
+    try { if (!audio) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) audio = new AC(); } if (audio && audio.state === "suspended") audio.resume(); } catch (e) {}
+    T = { end: Date.now() + sec * 1000, label: label, target: target };
+    var bar = document.getElementById("timer"); bar.classList.remove("finished"); bar.hidden = false;
+    document.getElementById("t-label").textContent = label;
+    keepAwake(); render(); tick = setInterval(render, 200);
+    function render() {
+      if (!T) return;
+      var left = (T.end - Date.now()) / 1000;
+      document.getElementById("t-left").textContent = fmt(left);
+      if (left <= 0) finish();
+    }
+  }
+  function finish() {
+    clearInterval(tick); tick = null; beep();
+    var bar = document.getElementById("timer"); bar.classList.add("finished");
+    document.getElementById("t-left").textContent = "Done";
+    if (T && T.target) { S.checks[T.target] = true; save(); var box = document.getElementById(T.target); if (box) box.checked = true; updateProgress(); }
+    T = null;
+    setTimeout(function () { if (!T) { bar.hidden = true; letSleep(); } }, 2500);
+  }
+  function stopTimer(silent) {
+    clearInterval(tick); tick = null; T = null;
+    if (!silent) { document.getElementById("timer").hidden = true; letSleep(); }
+  }
+
+  // Events
+  document.addEventListener("change", function (e) {
+    var t = e.target;
+    if (t.matches("input[data-check]")) { S.checks[t.id] = t.checked; save(); updateProgress(); }
+    if (t.name === "light") { S.light = t.value; save(); refreshSettings(); }
+  });
+  document.addEventListener("input", function (e) {
+    var t = e.target;
+    if (t.matches("[data-dry]")) {
+      var parts = t.id.split("-"); var f = parts[1], k = parts[2];
+      S.dry[f] = S.dry[f] || {}; S.dry[f][k] = t.value; save(); updateDry(); updateProgress();
+    } else if (t.id === "upload") { S.upload = t.value; save(); updateUpload(); }
+    else if (t.matches("[data-note]")) { S.notes[t.getAttribute("data-note")] = t.value; save(); }
+  });
+  var resetArmed = null;
+  document.addEventListener("click", function (e) {
+    var cam = document.getElementById("camcard");
+    if (!cam.hidden && cam.contains(e.target)) { cam.hidden = true; if (!T) letSleep(); return; }
+    var btn = e.target.closest("[data-action]");
+    if (!btn) return;
+    var a = btn.getAttribute("data-action");
+    if (btn.closest("label")) e.preventDefault();
+    if (a === "card") {
+      document.getElementById("camcard-text").textContent = btn.getAttribute("data-text");
+      cam.hidden = false; keepAwake();
+    } else if (a === "timer") {
+      startTimer(parseInt(btn.getAttribute("data-sec"), 10), btn.getAttribute("data-label"), btn.getAttribute("data-target"));
+    } else if (a === "stoptimer") {
+      stopTimer(false);
+    } else if (a === "mark") {
+      var id = btn.getAttribute("data-block"), now = new Date();
+      var stamp = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0") + ":" + String(now.getSeconds()).padStart(2, "0");
+      S.starts[id] = stamp; S.checks["c-" + id + "-rec"] = true; save();
+      document.getElementById("stamp-" + id).textContent = stamp;
+      var box = document.getElementById("c-" + id + "-rec"); if (box) box.checked = true;
+      updateProgress(); toast(id + " started at " + stamp);
+    } else if (a === "copyset") {
+      copyText(settingsText(btn.getAttribute("data-f")), "Settings copied");
+    } else if (a === "copylog") {
+      copyText(buildLog(), "Log copied. Paste it to Claude.");
+    } else if (a === "reset") {
+      if (resetArmed) {
+        clearTimeout(resetArmed); resetArmed = null;
+        try { localStorage.removeItem(KEY); } catch (err) {}
+        S = load(); renderAll(); btn.textContent = "Reset everything"; toast("Everything reset");
+      } else {
+        btn.textContent = "Tap again to reset everything";
+        resetArmed = setTimeout(function () { resetArmed = null; btn.textContent = "Reset everything"; }, 4000);
+      }
+    }
+  });
+  document.addEventListener("keydown", function (e) {
+    var cam = document.getElementById("camcard");
+    if (e.key === "Escape" && !cam.hidden) cam.hidden = true;
+  });
+
+  function renderAll() {
+    renderFormats(); renderDry();
+    renderList("setup", SETUP, "c-setup-"); renderList("bringback", BRING, "c-bring-");
+    renderBlocks();
+    document.getElementById(S.light === "flood" ? "light-flood" : "light-day").checked = true;
+    document.getElementById("upload").value = S.upload || "";
+    updateDry(); updateUpload(); updateProgress();
+  }
+  renderAll();
+})();
+</script>
