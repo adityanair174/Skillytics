@@ -53,6 +53,10 @@ the ball benchmark of record per camera. No tracker default changed.
   ball, live-slice wiring, and a whole-match check of the stitched output against today's warm-up.
   The plain survey misses small junk, and the hand-over saves 9-11 s more per camera than
   survey-global but needs slices to pass spots to each other.
+- **Follow-up, same day ([below](#the-pitch-guard-and-the-whole-match-check)):** an opt-in pitch
+  guard removes the anchor_jan19 losses and keeps QF-1's slice and benchmark gains, but on a
+  whole match on T4s it costs real-ball frames wherever junk lies on the pitch. Survey-global
+  stays opt-in; `track` stays the default.
 
 ## What was built (opt-in, off by default)
 
@@ -229,6 +233,112 @@ What was handed over, and what changed:
   gains (`pb_v2_handover_spots/full_frame_survey/`; its anchor runs are the ones copied into the
   candidate here).
 
+## The pitch guard and the whole-match check
+
+Same day, same branch. An opt-in guard for the resting ball, the two checks above re-run with it,
+and a whole-match check of the stitched output on T4s. No default changed.
+
+- **The guard.** A mask of the pitch and a margin around it, built from the calibration on a 2-px
+  grid (`field_of_play.build_field_of_play_mask`, margin 0.5 m here). With it, the survey-only
+  warm-up neither watches nor learns places inside the mask, and spots handed over inside it are not
+  taken: what lies on the pitch is left to the tracked rule, as after today's warm-up. Off by default
+  everywhere: `run_ball_tracking_single_camera(warm_up_pitch_guard_m=...)`, `match_chunks chunk
+  --ball-warm-up-pitch-guard-m`, `ball_sweep_budget track --warm-up-pitch-guard-m`,
+  `run_ball_track_v2 --warm-up-pitch-guard-mask`, `ab_ball_track_v2_paired_benchmark
+  --candidate-pitch-guard-masks` (a clip without a mask, i.e. without a calibration, is handed
+  nothing). The search log notes the candidates it left unwatched (`pitch_guarded_xy`). Five new
+  tests (a survey cannot hide a ball waiting for kick-off; spots handed over on the pitch are
+  dropped; the tracked rule still learns what rests on the pitch; no guard changes nothing; the
+  runner builds it from the calibration); 649 pass.
+- **QF-1 9000-10800 is unchanged.** Survey-global with the guard gives the unguarded survey-global
+  slice byte for byte on all 1,800 frames of both cameras, so it still matches today's warm-up: the
+  same 1,062 (left) and 1,474 (right) frames show the ball, all within 2 px. The guard left 42 and 26
+  survey candidates on the pitch unwatched and kept every spot: the spare ball (0.69 / 0.80 m beyond
+  the far touchline), the corner object (1.24 m). Warm-up 21.3 + 18.9 = 40.2 s of T4 model time, as
+  before.
+- **Benchmark: the anchor losses are gone and the qf1 gains stay** (per camera, against the same
+  copied run of record):
+
+| | cam0 baseline | cam0 hand-over | cam0 + guard | cam1 baseline | cam1 hand-over | cam1 + guard |
+|---|---|---|---|---|---|---|
+| Visible frames found (of 264 / 210) | 224 | 224 | 227 | 179 | 179 | 180 |
+| Boxed frames found (of 65 / 68) | 43 | 43 | 43 | 48 | 49 | 48 |
+| ... IoU >= 0.25 | 35 | 35 | 35 | 36 | 38 | 36 |
+| ... centre within 2 ball widths | 37 | 37 | 37 | 41 | 43 | 41 |
+| False-sighting frames (of 175 / 337) | 35 | 40 | 40 | 72 | 76 | 73 |
+
+  The kick-off ball lies inside the guard on both anchor clips, so nothing is handed over and their
+  annotations are byte-identical to the run of record (found 72 and 56, against 69 and 55 handed
+  over). The spare ball lies outside it on both qf1 clips (0.59 / 0.80 m by the benchmark's
+  calibration), so their annotations are byte-identical to the unguarded hand-over (found 51 -> 54
+  and 39 -> 40; the five cam0 false sightings are still the ball in a player's hands). night_cam1 has
+  no calibration, so with the guard it is handed nothing and its two IoU hits go. Pooled: found
+  403 -> 407, IoU 71 -> 71, false sightings 107 -> 113.
+
+![The guard masks with the spots each clip would be handed](../evidence/benchmarks/ball-warmup-spots-2026-10/pitch_guard_masks.jpg)
+
+- **At the far touchline the guard decides on 2-3 pixels.** There a pixel spans about 0.2 m of
+  ground down the frame (8 px: 1.5-1.7 m). The spare ball's box is 6 px, so its centre sits 3 px
+  above where it touches the ground and projects about 0.6 m further out: by its ground contact
+  it lies within 0.2 m of the line, inside the calibration's error. The guard keeps it only because
+  it tests the ball's centre, and by the same token a ball resting on the far touchline would
+  count as off the pitch.
+
+### The whole match on T4s
+
+QF-1 (43,969 frames, 24.4 min) split into 10 chunks of 4,440 frames, each on an on-demand T4 with
+4 CPUs (Modal, `deploy/gpu/cloud_tests/chunked_match.py`), gpu compute profile, mock players,
+merged with `match_chunks merge`: once with today's `track` warm-up, once with `survey-global` and
+the 0.5-m guard. Same code (db1acc4), calibration and videos; about 5.9 container-hours, $5.3-5.8.
+
+| | left: track | left: survey-global + guard | right: track | right: survey-global + guard |
+|---|---|---|---|---|
+| Frames showing the ball, whole match | 30,743 | 30,729 | 28,390 | 28,370 |
+| ... in the same place (within 2 px) | 30,614 | | 28,356 | |
+| ... in different places | 19 | | 9 | |
+| ... shown by one only, not on a known static spot | 101 | 19 | 18 | 1 |
+| ... shown by one only, on a static spot | 9 | 77 | 7 | 4 |
+| Dropped after the run on a static spot | 785 | 1,034 | 1,076 | 1,105 |
+
+- **Of the frames today's warm-up shows the ball in, 99.6% (left) and 99.9% (right) show it in
+  the same place after survey-global, and the differences sit after the boundaries:** 161 of the left camera's 206 one-sided frames, and 19 of
+  the right's 30, fall in the first 960 frames of a chunk.
+- **Ball tracking T4 time 10,814 -> 9,883 s, 931 s (8.6%) less.** Per chunk (track / survey-global):
+  771 / 786 (chunk 0, no warm-up in either), 1,324 / 1,130, 1,303 / 1,161, 1,300 / 1,223, 951 / 720,
+  976 / 978, 1,370 / 1,211, 1,000 / 823, 950 / 822, 869 / 1,031: a median of 142 s less per
+  boundary. Each chunk ran on its own T4 host and these runs keep no search log, so the per-chunk
+  times carry host noise (chunk 0's +14 s; chunk 9's +162 s is not explained); the like-for-like
+  price is the warm-up's model time above (164 -> 40 s per boundary).
+- **The guard's cost: junk on the pitch.** A small piece of debris lies on the turf just inside the
+  near touchline in the left camera's view, (1444, 1044), 0.0 m off the pitch, all match. Today's
+  warm-up learns it before each slice; the guarded survey cannot, so the slice follows it as the
+  ball until the 30-s rule learns it, about 900 frames in, and misses the real ball meanwhile. At
+  boundaries 5, 6 and 8 survey-global's static stretch for the debris began 930, 845 and 1,020
+  frames after today's (so it was learned that much later), and today's showed 37, 18 and 39 real-ball frames there that survey-global did not
+  (the ball in play, e.g. frame 23080 in [`whole_match_qf1_objects.jpg`](../evidence/benchmarks/ball-warmup-spots-2026-10/whole_match_qf1_objects.jpg)).
+  Checked like for like on the Mac at boundary 5 (standard profile, left camera, frames
+  22200-23160 after the same survey-global warm-up with and without the guard): unguarded, the
+  survey watched the debris from 21150 and the slice learned it at 22410; guarded, the survey
+  ignored it 12 times and the slice showed it as the ball in 63 of its first 960 frames. Today's
+  warm-up over the same stretch learned it from 21270; the unguarded run gives its slice exactly
+  (904 frames showing the ball, all within 2 px), the guarded run differs from it in 66. Boundaries 6 and 8 were not checked without the guard, and at
+  boundary 4 the unguarded survey missed the debris too (next point), so the guard accounts for
+  some, not necessarily all, of the 94.
+- **Not the guard: boundary 4.** There a second red ball rests on the far touchline, (619, 191),
+  0.26 m beyond it, 40 px from the ball in play. Today's warm-up learned it (and the debris) before
+  the slice; survey-global, guarded or not, learned neither (Mac, frames 17760-18720: identical with
+  and without the guard, 697 frames showing the ball). In chunk 4 survey-global showed the debris
+  in 33 frames, the resting ball in 13 and the (107, 217) object in 7 where today's showed nothing,
+  and the resting ball in 13 frames where today's showed the ball in play. The right camera's few differences (boundaries 4 and 7) involve
+  spots 1-2 m off the pitch, also survey-vs-tracking timing.
+- **Verdict.** The pitch guard does what it was built for, and the benchmark and the QF-1 slice
+  show no cost, but it is not the guard to make survey-global a default: on a whole match it hands
+  every on-pitch static object back to the slice's first minutes, and at the far touchline it
+  works on 2-3 pixels. The next candidate is the other one named above: keep a surveyed spot only
+  once the tracked rule confirms it, its candidates staying within 6 px over the first tracked
+  frames (static debris passes; a placed ball that wanders 8.5 px does not). Survey-global stays
+  opt-in, without the guard by default; `track` stays the default.
+
 ## Limits and what is left
 
 - **One minute of one match** for cost and for the comparison with today's warm-up. Costs are
@@ -241,9 +351,8 @@ What was handed over, and what changed:
   the spots but no tracked warm-up, which is harsher than a real slice.
 - **The resting ball.** Learning spots from sparse surveys calls a ball resting for 30 s (before a
   kick-off, in a stoppage) static where tracking does not, and the hand-over then hides it until it
-  moves. Candidate guards, untested: keep only spots off the pitch (the QF-1 junk lay 0.6-1.3 m
-  outside it; the kick-off ball sits on the halfway line), or check a surveyed spot with the tracked
-  rule over its first tracked frames.
+  moves. The pitch guard (below) fixes the kick-off case but leaves on-pitch junk to the tracked
+  rule; checking a surveyed spot with the tracked rule over its first tracked frames is untested.
 - **Live slices** (`feature/live-processing`) do not take these warm-ups yet: the slice job fetches
   segments from `Chunk.ball_from`, which `survey` / `survey-global` move 120 frames earlier. A
   hand-over between live slices also needs a slice to publish the spots it knows, and the next one
@@ -321,3 +430,55 @@ Step 4 ran clip by clip; clips whose hand-over file holds no spot were not track
 candidate is the baseline: an empty hand-over re-run of `jan19_g2_cam1` gave annotations byte-identical
 to the run of record), and both anchor clips' candidates come from the full-frame survey's hand-over,
 whose spots lie within 0.4 px of the global survey's (`pb_v2_ab_global/candidate/PROVENANCE.md`).
+
+The pitch guard and the whole-match check (same variables; code at 9b4e2d4 for the Mac runs, db1acc4 on
+the T4s; runs in `$R/qf1_survey_global_guard_warmup`, `$R/pb_v2_ab_guard`, `$R/whole_match`; summaries,
+chunk metas, the Modal logs and figures in `evidence/benchmarks/ball-warmup-spots-2026-10/`):
+
+```bash
+# 6. QF-1 9000-10800 with the guard, both cameras, then price it and compare (ball_*.json frame by frame)
+for camera in left right; do
+  $T track --camera $camera "${CAL[@]}" "${S[@]}" --warm-up-frames 120 --survey-frames 960 --survey-global-tiles \
+    --warm-up-pitch-guard-m 0.5 --output-dir $R/qf1_survey_global_guard_warmup
+done
+$T analyze "${CAL[@]}" --run-dir $R/qf1_survey_global_guard_warmup --no-figures
+
+# 7. benchmark with the guard: masks of the pitch + 0.5 m on a 2-px grid, with the calibrations of the 3-m masks
+#    (field_of_play_masks_2026_10_12/README.md; no night masks), then the A/B (baseline: the run of record, copied)
+for clip in anchor_jan19_cam0 anchor_jan19_cam1 jan19_g2_cam0 jan19_g2_cam1 qf1_cam0 qf1_cam1 prokick_game1_cam0 prokick_game1_cam1; do
+  case $clip in anchor_jan19*|jan19_g2*) cal=calibration_game4_pose_recovered.yaml;; *) cal=calibration_qf1_fisheye.yaml;; esac
+  case $clip in *cam0) cam=left_camera;; *) cam=right_camera;; esac
+  .vision/bin/python -m product_pipeline.research.build_field_of_play_mask --calibration-points product_pipeline/calibration/$cal \
+    --camera $cam --camera-intrinsics product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json \
+    --video data/test_videos/paired_benchmark_v2/$clip.mp4 --frame 300 --margin-m 0.5 --cell-px 2 \
+    --out $R/pb_v2_pitch_guard_masks/$clip.npz --preview $R/pb_v2_pitch_guard_masks/$clip.jpg
+done
+caffeinate -i .vision/bin/python -m product_pipeline.research.ab_ball_track_v2_paired_benchmark \
+  --baseline-config $CONFIG --candidate-config $CONFIG --field-of-play-masks $M \
+  --candidate-static-spots $R/pb_v2_seeds_global --candidate-pitch-guard-masks $R/pb_v2_pitch_guard_masks \
+  --output-root $R/pb_v2_ab_guard --clip anchor_jan19_cam0 --clip anchor_jan19_cam1 --clip qf1_cam0 --clip qf1_cam1
+# (the other six candidates copied as pb_v2_ab_guard/candidate/PROVENANCE.md says; then re-run with no --clip to score all)
+
+# 8. the whole match on T4s (Modal; inputs on the skillytics-bench volume as deploy/gpu/cloud_tests/README.md says)
+git ls-files -co --exclude-standard product_pipeline scripts requirements.txt ruff.toml | grep -v __pycache__ \
+  | tar -czf code_warmup_guard.tar.gz -T -
+modal volume put skillytics-bench code_warmup_guard.tar.gz /code_warmup_guard.tar.gz
+B=(--game qf1 --chunks 10 --no-whole --no-finish --players mock --code code_warmup_guard.tar.gz)
+modal run --detach deploy/gpu/cloud_tests/chunked_match.py "${B[@]}" --tag qf1_10chunks_ball_track
+modal run --detach deploy/gpu/cloud_tests/chunked_match.py "${B[@]}" --tag qf1_10chunks_ball_survey_global_guard \
+  --chunk-args "--ball-warm-up survey-global --ball-warm-up-pitch-guard-m 0.5"
+modal volume get skillytics-bench /chunked/qf1_10chunks_ball_track $R/whole_match/track
+modal volume get skillytics-bench /chunked/qf1_10chunks_ball_survey_global_guard $R/whole_match/survey_global_guard
+.vision/bin/python evidence/benchmarks/ball-warmup-spots-2026-10/whole_match_qf1_t4/compare_whole_match.py \
+  $R/whole_match/track/qf1_10chunks_ball_track $R/whole_match/survey_global_guard/qf1_10chunks_ball_survey_global_guard
+
+# 9. the guard alone at two boundaries (Mac, left camera): survey-global with and without it, and today's warm-up
+for s in 17760 22200; do
+  $T track --camera left "${CAL[@]}" --weights models/ball-rfdetr-base-phase2i.pth --start $s --frames 960 \
+    --warm-up-frames 120 --survey-frames 960 --survey-global-tiles --warm-up-pitch-guard-m 0.5 --output-dir $R/whole_match/heads_mac/c${s}_guard
+  $T track --camera left "${CAL[@]}" --weights models/ball-rfdetr-base-phase2i.pth --start $s --frames 960 \
+    --warm-up-frames 120 --survey-frames 960 --survey-global-tiles --output-dir $R/whole_match/heads_mac/c${s}_noguard
+  $T track --camera left "${CAL[@]}" --weights models/ball-rfdetr-base-phase2i.pth --start $s --frames 960 \
+    --warm-up-frames 960 --output-dir $R/whole_match/heads_mac/c${s}_track
+done
+```

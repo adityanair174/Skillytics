@@ -1,0 +1,25 @@
+Note that running a local entrypoint in detached mode only keeps the last triggered Modal function alive after the parent process has been killed or disconnected.
+✓ Initialized. View run at 
+Modal app ap-4vn6qCd7Q7unJdLRuYxZmf
+✓ Created objects.
+├── ✓ Uploaded 
+│   /Users/adityanair/Dev/skillytics/.claude/worktrees/interesting-gauss-c0ea99/
+│   deploy/gpu/cloud_tests/chunked_match.py
+├── ✓ Created Function whole_run.
+├── ✓ Created Function merge_and_finish.
+└── ✓ Created Function chunk_run.
+{"step": "chunk_0", "exit": 0, "wall_s": 790.8}
+{"step": "chunk_1", "exit": 0, "wall_s": 1344.4}
+{"step": "chunk_2", "exit": 0, "wall_s": 1323.1}
+{"step": "chunk_3", "exit": 0, "wall_s": 1321.0}
+{"step": "chunk_4", "exit": 0, "wall_s": 972.4}
+{"step": "chunk_5", "exit": 0, "wall_s": 995.2}
+{"step": "chunk_6", "exit": 0, "wall_s": 1389.2}
+{"step": "chunk_7", "exit": 0, "wall_s": 1019.2}
+{"step": "chunk_8", "exit": 0, "wall_s": 969.5}
+{"step": "chunk_9", "exit": 0, "wall_s": 885.7}
+{"chunks_done_s": 1955.3}
+{"step": "merge", "merge": {"exit": 0, "wall_s": 11.3}}
+{"chunked_total_s": 2115.2}
+✓ App completed. View run at 
+Modal app ap-4vn6qCd7Q7unJdLRuYxZmf
