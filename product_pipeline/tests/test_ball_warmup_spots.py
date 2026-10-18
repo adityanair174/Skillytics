@@ -12,6 +12,7 @@ import pytest
 from product_pipeline.ball_track_manager_v2 import BallTrackConfig, BallTrackManagerV2, RoiDetection
 from product_pipeline.ball_tracking import load_static_spots, run_ball_tracking_single_camera
 from product_pipeline.calibrate_field import load_field_spec
+from product_pipeline.field_of_play import FieldOfPlayMask
 from product_pipeline.gpu.match_chunks import (
     BALL_SHORT_WARMUP_FRAMES,
     BALL_SURVEY_WARMUP_FRAMES,
@@ -19,6 +20,7 @@ from product_pipeline.gpu.match_chunks import (
     Chunk,
     ball_warm_up_frames,
 )
+from product_pipeline.research.ab_ball_track_v2_paired_benchmark import candidate_seed_args
 from product_pipeline.research.ball_sweep_budget import compare_camera, split_warm_up
 
 # The production config's search settings (4x8 / exit gate / static spots), scaled to a 300 x 200 frame.
@@ -188,6 +190,84 @@ def test_the_new_log_fields_change_no_decision() -> None:
     assert runs[0] == runs[1]
 
 
+# ---- the pitch guard: a ball resting on the pitch is not hidden ------------------------------------
+
+RESTING = (150.0, 120.0)
+# The pitch and its margin: x >= 100, y >= 80 (10-px cells); the junk at (60, 40) lies off it.
+_inside = np.zeros((20, 30), bool)
+_inside[8:, 10:] = True
+PITCH_GUARD = FieldOfPlayMask(inside=_inside, cell_px=10, margin_m=0.5)
+
+
+class _KickOffDetector(_ScriptedDetector):
+    """The junk off the pitch, and the match ball resting on it until kicked at frame `kick`."""
+
+    def __init__(self, kick: int = 45) -> None:
+        super().__init__()
+        self.kick = kick
+
+    def detect(self, frame_bgr, roi_xyxy, upscale, raw_threshold):
+        self.calls += 1
+        x0, y0, x1, y1 = [float(v) for v in roi_xyxy]
+        rolled = max(0, self.frame_index - self.kick)
+        objects = [(*JUNK, 0.5), (RESTING[0] + 2.0 * rolled, RESTING[1], 0.7)]
+        return [
+            RoiDetection(bbox_xyxy=np.asarray([cx - 4, cy - 4, cx + 4, cy + 4], np.float32), score=score)
+            for cx, cy, score in objects
+            if x0 <= cx <= x1 and y0 <= cy <= y1
+        ]
+
+
+def _at_rest(xy) -> bool:
+    return xy is not None and float(np.hypot(xy[0] - RESTING[0], xy[1] - RESTING[1])) <= 10.0
+
+
+def test_the_pitch_guard_keeps_a_survey_from_hiding_a_ball_resting_for_kick_off() -> None:
+    found = {}
+    for guard in (None, PITCH_GUARD):
+        detector = _KickOffDetector()
+        manager = BallTrackManagerV2(detector, 300, 200, CONFIG, log_sweeps=True, warm_up_pitch_guard=guard)
+        _survey(manager, detector, 0, 30)
+        spots = sorted((s["x"], s["y"]) for s in manager.static_spots)
+        centres = _track(manager, detector, 30, 100)
+        found[guard is not None] = (spots, centres, manager)
+    spots, centres, _ = found[False]
+    assert spots == sorted([JUNK, RESTING])  # the sparse survey calls the waiting ball static ...
+    assert not any(_at_rest(centres[f]) for f in range(30, 45))  # ... and hides it until it is kicked
+    spots, centres, manager = found[True]
+    assert spots == [JUNK]  # the junk off the pitch is still known before the first tracked frame
+    assert not any(_on_junk(c) for c in centres.values())
+    assert sum(_at_rest(centres[f]) for f in range(30, 45)) >= 12
+    assert manager.stats["warmup_pitch_guard_ignored"] == 6  # the resting ball, once per survey
+    guarded = [r for r in manager.sweep_log if r.get("pitch_guarded_xy")]
+    assert len(guarded) == 6 and guarded[0]["pitch_guarded_xy"] == [list(RESTING)]
+
+
+def test_the_pitch_guard_drops_spots_handed_over_on_the_pitch_and_only_guards_the_warm_up() -> None:
+    detector = _KickOffDetector(kick=200)  # the ball never moves here
+    manager = BallTrackManagerV2(detector, 300, 200, CONFIG, warm_up_pitch_guard=PITCH_GUARD)
+    assert manager.seed_static_spots([{"x": JUNK[0], "y": JUNK[1]}, {"x": RESTING[0], "y": RESTING[1]}], 30) == 1
+    assert manager.stats["static_spots_seed_pitch_guarded"] == 1 and manager.stats["static_spots_seeded"] == 1
+    centres = _track(manager, detector, 30, 100)
+    assert not any(_on_junk(c) for c in centres.values())
+    assert _at_rest(centres[30])
+    # The tracked rule still learns what rests on the pitch: the guard only limits the warm-up.
+    assert RESTING in [(s["x"], s["y"]) for s in manager.static_spot_history if not s.get("seeded")]
+
+
+def test_without_a_pitch_guard_nothing_changes() -> None:
+    runs = []
+    for kwargs in ({}, {"warm_up_pitch_guard": None}):
+        detector = _KickOffDetector()
+        manager = BallTrackManagerV2(detector, 300, 200, CONFIG, log_sweeps=True, **kwargs)
+        _survey(manager, detector, 0, 30)
+        centres = _track(manager, detector, 30, 100)
+        log = [{k: v for k, v in record.items() if k != "ms"} for record in manager.sweep_log]
+        runs.append((centres, manager.stats, log, detector.calls))
+    assert runs[0] == runs[1]
+    assert "warmup_pitch_guard_ignored" not in runs[0][1]
+
+
 # ---- the ball runner, on a video ------------------------------------------------------------------
 
 
@@ -214,14 +294,14 @@ class _BrightSpotDetector:
         ]
 
 
-def _run(video: Path, **kwargs):
+def _run(video: Path, homography: np.ndarray = np.eye(3), **kwargs):
     field_spec = load_field_spec(Path(__file__).resolve().parents[1] / "calibration" / "field_template.yaml")
     return run_ball_tracking_single_camera(
         video_path=video,
         camera_id="left",
         weights_path=Path("unused.pth"),
         model_name="rfdetr-base",
-        homography_img_to_field=np.eye(3),
+        homography_img_to_field=homography,
         field_spec=field_spec,
         config=CONFIG,
         detector=_BrightSpotDetector(),
@@ -269,6 +349,36 @@ def test_the_runner_surveys_before_its_first_tracked_frame_or_takes_spots_handed
     assert [f["ball_detected"] for f in seeded["frames"]] == [f["ball_detected"] for f in surveyed["frames"]]
     with pytest.raises(ValueError):
         _run(video, start_frame=40, survey_from=50)
+
+
+def test_the_runner_builds_the_pitch_guard_from_the_calibration(tmp_path: Path) -> None:
+    video = tmp_path / "cam.avi"
+    _write_video(video)
+    surveyed = _run(video, start_frame=40, survey_from=0)
+    # The 50 x 30 m template pitch, one pixel a metre: the junk at (60, 40) lies 14 m off it.
+    off = _run(video, start_frame=40, survey_from=0, warm_up_pitch_guard_m=0.5)
+    assert off["warm_up"].pop("pitch_guard") == {
+        "off_pitch_m": 0.5,
+        "survey_candidates_ignored": 0,
+        "static_spots_not_seeded": 0,
+    }
+    assert off["stats"].pop("warmup_pitch_guard_ignored") == 0
+    assert json.dumps(off, sort_keys=True) == json.dumps(surveyed, sort_keys=True)
+    # Half a metre a pixel: the junk at (30, 20) m is on the pitch, so the survey leaves it to the tracked rule.
+    on = _run(video, np.diag([0.5, 0.5, 1.0]), start_frame=40, survey_from=0, warm_up_pitch_guard_m=0.5)
+    assert on["warm_up"]["pitch_guard"]["survey_candidates_ignored"] == 8
+    assert on["warm_up"]["static_spots_known_at_tracked_from"] == 0 and _junk_frames(on) > 0
+    handover = tmp_path / "spots.json"
+    handover.write_text(json.dumps({"left": surveyed}), encoding="utf-8")
+    seeded = _run(
+        video,
+        np.diag([0.5, 0.5, 1.0]),
+        start_frame=40,
+        seed_static_spots=load_static_spots(handover, "left"),
+        warm_up_pitch_guard_m=0.5,
+    )
+    assert seeded["warm_up"]["static_spots_seeded"] == 0
+    assert seeded["warm_up"]["pitch_guard"]["static_spots_not_seeded"] == 1
 
 
 def test_load_static_spots_reads_lists_results_and_per_camera_files(tmp_path: Path) -> None:
@@ -330,11 +440,12 @@ def test_split_warm_up_prices_the_warm_up_apart_and_compare_checks_the_junk() ->
 def test_the_chunk_command_passes_the_warm_up_on(tmp_path: Path, monkeypatch) -> None:
     import product_pipeline.gpu.match_chunks as match_chunks_module
 
-    calls, global_tiles = [], []
+    calls, global_tiles, guards = [], [], []
 
     def fake_ball(video_path, camera_id, *args, start_frame=0, end_frame=None, **kwargs):
         calls.append((camera_id, start_frame, end_frame, kwargs.get("survey_from"), kwargs.get("seed_static_spots")))
         global_tiles.append(kwargs.get("survey_global_tiles"))
+        guards.append(kwargs.get("warm_up_pitch_guard_m"))
         return {"camera_id": camera_id, "fps": 30.0, "total_frames": 0, "frames": [], "stats": {}, "static_spots": []}
 
     monkeypatch.setattr(match_chunks_module, "run_ball_tracking_single_camera", fake_ball)
@@ -368,6 +479,7 @@ def test_the_chunk_command_passes_the_warm_up_on(tmp_path: Path, monkeypatch) ->
 
     def chunk(*own):  # chunk 1 of 1500 frames in 2: frames 840-1500
         global_tiles.clear()
+        guards.clear()
         out = tmp_path / f"chunk_{len(list(tmp_path.glob('chunk_*')))}"
         assert (
             match_chunks_module.main(
@@ -389,6 +501,10 @@ def test_the_chunk_command_passes_the_warm_up_on(tmp_path: Path, monkeypatch) ->
     assert meta["ball_from"] == 0 and meta["ball"]["warm_up"]["mode"] == "survey"
     found, meta = chunk("--ball-warm-up", "survey-global")
     assert found == [("left", 720, 1500, 0, None), ("right", 720, 1500, 0, None)] and global_tiles == [True, True]
+    assert guards == [None, None] and "pitch_guard_m" not in meta["ball"]["warm_up"]
+    found, meta = chunk("--ball-warm-up", "survey-global", "--ball-warm-up-pitch-guard-m", "0.5")
+    assert found == [("left", 720, 1500, 0, None), ("right", 720, 1500, 0, None)] and guards == [0.5, 0.5]
+    assert meta["ball"]["warm_up"]["pitch_guard_m"] == 0.5
     found, meta = chunk("--ball-warm-up", "seeded", "--ball-static-spots", str(tmp_path / "spots_{camera}.json"))
     assert found == [
         ("left", 720, 1500, None, [{"x": 1.0, "y": 3.0}]),
@@ -397,3 +513,24 @@ def test_the_chunk_command_passes_the_warm_up_on(tmp_path: Path, monkeypatch) ->
     assert meta["ball_from"] == 720 and meta["ball"]["warm_up"]["tracked_from"] == 720
     with pytest.raises(ValueError, match="needs static spots"):
         chunk("--ball-warm-up", "seeded")
+
+
+def test_the_benchmark_hands_over_through_the_pitch_guard_or_not_at_all(tmp_path: Path) -> None:
+    spots, guards = tmp_path / "spots", tmp_path / "guards"
+    spots.mkdir()
+    guards.mkdir()
+    for clip in ("qf1_cam0", "night_cam1"):
+        (spots / f"{clip}.json").write_text("[]", encoding="utf-8")
+    (guards / "qf1_cam0.npz").write_bytes(b"")
+    assert candidate_seed_args("qf1_cam0", spots, None) == (["--seed-static-spots", str(spots / "qf1_cam0.json")], True)
+    assert candidate_seed_args("qf1_cam0", spots, guards) == (
+        [
+            "--seed-static-spots",
+            str(spots / "qf1_cam0.json"),
+            "--warm-up-pitch-guard-mask",
+            str(guards / "qf1_cam0.npz"),
+        ],
+        "pitch guarded",
+    )
+    assert candidate_seed_args("night_cam1", spots, guards) == ([], "no pitch guard mask: nothing handed over")
+    assert candidate_seed_args("jan19_g2_cam1", spots, guards) == ([], False)
