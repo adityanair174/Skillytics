@@ -41,7 +41,8 @@ the ball benchmark of record per camera. No tracker default changed.
   (more than 30 s still, [`anchor_jan19_cam0_kickoff_ball.jpg`](../evidence/benchmarks/ball-warmup-spots-2026-10/anchor_jan19_cam0_kickoff_ball.jpg));
   handed over, it hid the ball until the kick, 66 frames: 3 and 1 fewer labelled frames found on
   the two cameras. A tracked warm-up over the same frames did not learn it: its denser positions
-  wandered 8.5 px, past the rule's 6.
+  wandered 8.5 px, past the rule's 6 (corrected [below](#the-confirm-guard): the 8.5 px include the
+  kick's first frame; at rest they span 5.5 px).
 - **Benchmark per camera** (ADR-0004; each clip starts knowing what the global-tile survey learned
   over the 32 s of video before it): found unchanged on both cameras (cam0 224 of 264, cam1 179 of
   210); on cam1 two more IoU hits (36 -> 38); false sightings up on both, 35 -> 40 on cam0 (all five
@@ -57,6 +58,12 @@ the ball benchmark of record per camera. No tracker default changed.
   guard removes the anchor_jan19 losses and keeps QF-1's slice and benchmark gains, but on a
   whole match on T4s it costs real-ball frames wherever junk lies on the pitch. Survey-global
   stays opt-in; `track` stays the default.
+- **Second follow-up ([below](#the-confirm-guard)):** an opt-in confirm guard, which keeps a surveyed or handed-over
+  spot provisional until its first 120 tracked frames confirm it within 6 px, keeps every gain (QF-1's slice and
+  boundary 5 unchanged, the qf1 benchmark gains) but does not protect the resting ball. A ball waiting for kick-off
+  sits as still as junk (0.4-1.4 px), so the rule confirms it: the anchor_jan19 losses come back on the benchmark
+  (cam0 found 224 -> 224, cam1 179 -> 177). In a real slice the survey's cell is completed by the tracked rule
+  before the guard can see it, and the ball is hidden until kicked (0 of 67 frames, today's warm-up 67).
 
 ## What was built (opt-in, off by default)
 
@@ -339,7 +346,117 @@ the 0.5-m guard. Same code (db1acc4), calibration and videos; about 5.9 containe
   works on 2-3 pixels. The next candidate is the other one named above: keep a surveyed spot only
   once the tracked rule confirms it, its candidates staying within 6 px over the first tracked
   frames (static debris passes; a placed ball that wanders 8.5 px does not). Survey-global stays
-  opt-in, without the guard by default; `track` stays the default.
+  opt-in, without the guard by default; `track` stays the default. (Tried [below](#the-confirm-guard): the
+  placed ball does not wander, and the confirm guard does not keep it.)
+
+## The confirm guard
+
+Same branch, same day: the other guard named above, built opt-in and checked per camera. No default changed.
+
+- **The guard.** `BallTrackManagerV2(warm_up_confirm_frames=N)`: a spot the survey-only warm-up learned, or one
+  handed over, stays provisional over the first N tracked frames. Every tracked sighting within 10 px of it
+  (`static_spot_radius_px`) counts. Once those sightings span more than 6 px (`static_spot_max_wander_px`), the
+  spot is released and forgotten (no retroactive drop). After N tracked frames with at least two sightings it is
+  confirmed, and from then on works like a learned spot, known from its first sighting, so the frames it was
+  followed in are dropped after the run. Off by default everywhere:
+  `run_ball_tracking_single_camera(warm_up_confirm_frames=...)`, `match_chunks chunk
+  --ball-warm-up-confirm-frames`, `ball_sweep_budget track --warm-up-confirm-frames`, `run_ball_track_v2
+  --warm-up-confirm-frames`, `ab_ball_track_v2_paired_benchmark --candidate-confirm-frames`. Here N = 120, the
+  short warm-up's tracked frames, so a slice starts with the verdict. It needs no calibration. Six new tests, one
+  of them pinning its limit (below); 655 pass.
+- **Provisional means watched, not dropped.** step() drops none of a provisional spot's candidates, so whatever
+  lies there is followed, as by a tracker that never knew the spot. The trade-off:
+  - *Dropped* would keep all of the survey's gains from the first tracked frame (junk never followed). But it
+    hides a resting ball until the ball wanders, and always on the first frames. In production
+    (`static_spot_require_competitor` off) a spot's candidates are dropped whatever else is in view, so the ball
+    could be released only by sightings made while it was hidden, from broad searches alone.
+  - *Watched* lets the tracker follow junk until the verdict. With N inside the slice's tracked warm-up this
+    costs no slice frames: the junk is followed in warm-up frames, and once confirmed its frames are dropped
+    after the run. A hand-over with no tracked warm-up (the benchmark) follows the junk for its first N frames.
+
+  The choice does not decide the outcome below: the rule confirms the kick-off ball either way.
+- **The kick-off ball sits still, so the 6-px rule cannot release it.** The "8.5 px" above includes the kick. In
+  today's tracked warm-up before anchor_jan19 (left camera), the resting ball's reported positions span 8.5 px
+  over frames 2191-3217, but frame 3217 is the first of the kick. Over its rest, 2191-3216, they span 5.5 px, at
+  most 5.5 px in any 120 frames, and 0.4 px (left) and 0.5 px (right) in the 120 frames before the clip
+  (3030-3149). Within the clip, before the kick, the run of record's positions span 1.4 px (cam0, frames 0-66)
+  and 0.5 px (cam1, frames 0-65; it moves at 66 there). Why today's warm-up never learned it is not shown
+  here. Its reported positions never wandered 6 px, so some candidate it did not report must have restarted
+  the cell, perhaps in one of the two short stretches where the reported position moved 2-4 px (2195-2213
+  and 2893-2901). Either way, the tracked rule kept this ball by a margin of under a pixel.
+- **Benchmark, per camera** (as step 7, against the same copied run of record): the qf1 gains stay, but the
+  anchor losses come back, on cam1 worse than without a guard.
+
+| | cam0 baseline | cam0 hand-over | cam0 + pitch guard | cam0 + confirm guard | cam1 baseline | cam1 hand-over | cam1 + pitch guard | cam1 + confirm guard |
+|---|---|---|---|---|---|---|---|---|
+| Visible frames found (of 264 / 210) | 224 | 224 | 227 | 224 | 179 | 179 | 180 | 177 |
+| Boxed frames found (of 65 / 68) | 43 | 43 | 43 | 43 | 48 | 49 | 48 | 49 |
+| ... IoU >= 0.25 | 35 | 35 | 35 | 35 | 36 | 38 | 36 | 38 |
+| ... centre within 2 ball widths | 37 | 37 | 37 | 37 | 41 | 43 | 41 | 43 |
+| False-sighting frames (of 175 / 337) | 35 | 40 | 40 | 40 | 72 | 76 | 73 | 76 |
+
+  - anchor_jan19_cam0 / cam1: the kick-off ball, handed over, is watched over the clip's first 120 frames and
+    followed through its rest. Its 70 and 69 sightings, the kick's first frame included, span 5.27 and 2.6 px,
+    so it is confirmed at frame 120. Known from frame 0, the retroactive drop then removes the frames it was
+    followed in. Found 72 -> 69 (frames 0, 30, 60) and 56 -> 53 (frames 0, 30, 60; the unguarded hand-over lost
+    only 60).
+  - qf1_cam0 / cam1: the spare ball is confirmed at frame 120 (2 and 3 sightings, 0.23 and 0.83 px); the
+    annotations are byte-identical to the unguarded hand-over (found 51 -> 54 and 39 -> 40; the five cam0 false
+    sightings are still the ball in a player's hands).
+  - night_cam1: its spot (987, 377) is confirmed at frame 120 (9 sightings, 0.7 px) and the annotations are
+    byte-identical to the unguarded hand-over (IoU 9 -> 11, false sightings 32 -> 35). The confirm guard needs no
+    calibration, so unlike the pitch guard it hands this clip its spot.
+  - The other five clips have nothing to hand over: copied from `pb_v2_ab_global/candidate`.
+- **The anchor clip as a real slice** (Mac, Jan-19 Game-1, both cameras): 960 survey frames (2070-3029), 120
+  tracked frames (3030-3149), then the clip's frames 3150-3299. This is a short warm-up as a live slice runs it;
+  the benchmark's hand-over instead starts tracking at the clip's first frame.
+
+| | left: today | left: survey-global | left: + confirm guard | right: today | right: survey-global | right: + confirm guard |
+|---|---|---|---|---|---|---|
+| Resting ball learned as a static spot | never | 3090, tracked | 3090, tracked | never | 3030, tracked | 3030, tracked |
+| Spots provisional at the first tracked frame | | | 0 | | | 0 |
+| Clip frames 0-66 (before the kick) showing the resting ball | 67 | 0 | 0 | 67 | 0 | 0 |
+| ... showing something else as the ball | 0 | 6 | 6 | 0 | 15 | 15 |
+| Clip frames 67-149 showing the ball | 81 | 81 | 81 | 83 | 82 | 82 |
+
+  The survey does not finish learning the ball before tracking starts. Its sightings sit in an open cell (from
+  2190 left, 2130 right), which the tracked rule completes in the first tracked frames, at 3090 and 3030. The
+  guard covers only spots learned before the first tracked frame, so it has nothing to watch: with and without
+  it the slice is byte-identical on both cameras. The kick-off ball is hidden in all 67 frames until it is
+  kicked, where today's warm-up shows it in every one. Had the guard covered the cell, 0.35-0.5 px over the 120
+  tracked frames would have confirmed it all the same. The pitch guard avoids this only because it never lets
+  the survey watch a place on the pitch.
+  ([`anchor_real_slice.png`](../evidence/benchmarks/ball-warmup-spots-2026-10/confirm_guard/anchor_real_slice.png),
+  [`anchor_real_slice_check.json`](../evidence/benchmarks/ball-warmup-spots-2026-10/confirm_guard/anchor_real_slice_check.json))
+
+![The anchor clip as a real slice: where each warm-up showed the ball](../evidence/benchmarks/ball-warmup-spots-2026-10/confirm_guard/anchor_real_slice.png)
+
+- **QF-1 9000-10800 is unchanged.** With the guard, survey-global shows the ball in the same 1,062 (left) and 1,474
+  (right) frames as today's warm-up, all within 2 px; on the right the slice is byte-identical to the unguarded
+  survey-global. The spare ball, learned by the survey, is provisional from 8880 and confirmed at 9000 (35 and 2
+  sightings spanning 1.29 and 0.12 px). Watched, the left camera follows it in 37 of the 120 tracked warm-up
+  frames, where the unguarded survey followed it in none. So the left slice differs from the unguarded one in
+  its track numbers and in where its first frames' dropped reports sat: 3 frames on the spare ball and 115 on
+  the corner object were dropped after the run, against 0 and 117 unguarded (today's: 0 and 114). Warm-up: 20.1
+  + 18.9 = 39.1 s of T4 model time (unguarded 40.2 s), cheaper because following the spare ball takes local
+  searches instead of sweeps; the slice's own frames cost the same (222.7 and 122.6 s).
+  ([`qf1_confirm_compare.json`](../evidence/benchmarks/ball-warmup-spots-2026-10/confirm_guard/qf1_confirm_compare.json),
+  [`qf1_survey_global_confirm_warmup_budget.json`](../evidence/benchmarks/ball-warmup-spots-2026-10/confirm_guard/qf1_survey_global_confirm_warmup_budget.json))
+- **Boundary 5 is unchanged** (QF-1 left camera, slice 22200-23159, Mac, standard profile). With the guard the
+  slice is byte-identical to the unguarded survey-global on all 960 frames, so it is still today's: 904 frames
+  show the ball, all within 2 px of today's. The debris at (1444, 1044) goes as without the guard: the survey
+  watches it from 21150 and the slice learns it at 22410. The unguarded survey had not learned it before the
+  slice either: the slice learns it from the survey's cell. It is never shown as the ball, against 63 frames
+  with the pitch guard. Again the guard had nothing to watch.
+  ([`boundary5_c22200_compare.json`](../evidence/benchmarks/ball-warmup-spots-2026-10/confirm_guard/boundary5_c22200_compare.json))
+- **Not run: the T4 whole-match check.** At both real boundaries checked the guard changed nothing, and on the
+  benchmark it fails, so a whole-match run (~$3) would price a guard that does not do its job.
+- **Verdict.** The confirm guard keeps every gain (QF-1, boundary 5, the qf1 clips), but it does not protect the
+  resting ball. A ball waiting for kick-off sits within 0.4-1.4 px, as still as junk, so the 6-px rule confirms it.
+  In two of the three slices checked (the anchor clip, boundary 5) the survey's cell was completed by the
+  tracked rule in the slice's tracked frames, outside the guard altogether. How still something is does not separate a ball waiting for kick-off from debris; where it
+  lies does (the pitch guard), at the cost of on-pitch debris. Survey-global stays opt-in, with neither guard by
+  default; `track` stays the default.
 
 ## Limits and what is left
 
@@ -354,7 +471,9 @@ the 0.5-m guard. Same code (db1acc4), calibration and videos; about 5.9 containe
 - **The resting ball.** Learning spots from sparse surveys calls a ball resting for 30 s (before a
   kick-off, in a stoppage) static where tracking does not, and the hand-over then hides it until it
   moves. The pitch guard (below) fixes the kick-off case but leaves on-pitch junk to the tracked
-  rule; checking a surveyed spot with the tracked rule over its first tracked frames is untested.
+  rule; the confirm guard (below), which checks a surveyed spot over its first tracked frames, does not fix it:
+  the waiting ball is as still as junk. In a real slice the trouble is also the survey's open cells, which the
+  tracked rule completes in the first tracked frames, not only the spots the survey finished.
 - **Live slices** (`feature/live-processing`) do not take these warm-ups yet: the slice job fetches
   segments from `Chunk.ball_from`, which `survey` / `survey-global` move 120 frames earlier. A
   hand-over between live slices also needs a slice to publish the spots it knows, and the next one
@@ -483,4 +602,49 @@ for s in 17760 22200; do
   $T track --camera left "${CAL[@]}" --weights models/ball-rfdetr-base-phase2i.pth --start $s --frames 960 \
     --warm-up-frames 960 --output-dir $R/whole_match/heads_mac/c${s}_track
 done
+```
+
+The confirm guard (same variables; code at 3169866; runs in `$R/qf1_survey_global_confirm_warmup`,
+`$R/pb_v2_ab_confirm`, `$R/whole_match/heads_mac/c22200_confirm`, `$R/anchor_jan19_*`; `confirm_guard.sh` and
+`pb_v2_ab_confirm/run_candidate.sh` there are these commands; comparisons and figure in
+`evidence/benchmarks/ball-warmup-spots-2026-10/confirm_guard/`):
+
+```bash
+E=evidence/benchmarks/ball-warmup-spots-2026-10/confirm_guard
+# 10. QF-1 9000-10800 with the confirm guard, both cameras; price it; compare with today's warm-up frame by frame
+for camera in left right; do
+  $T track --camera $camera "${CAL[@]}" "${S[@]}" --warm-up-frames 120 --survey-frames 960 --survey-global-tiles \
+    --warm-up-confirm-frames 120 --output-dir $R/qf1_survey_global_confirm_warmup
+done
+$T analyze "${CAL[@]}" --run-dir $R/qf1_survey_global_confirm_warmup --no-figures
+.vision/bin/python $E/compare_slices.py $R/qf1_tracked_warmup_960 $R/qf1_survey_global_confirm_warmup left --junk 1011,217 --junk 1770,670
+.vision/bin/python $E/compare_slices.py $R/qf1_tracked_warmup_960 $R/qf1_survey_global_confirm_warmup right --junk 1713,297
+
+# 11. benchmark with the confirm guard: baseline the run of record (copied from pb_v2_ab_guard/baseline), the five
+#     clips with nothing to hand over copied from pb_v2_ab_global/candidate; then re-run with no --clip to score all
+caffeinate -i .vision/bin/python -m product_pipeline.research.ab_ball_track_v2_paired_benchmark \
+  --baseline-config $CONFIG --candidate-config $CONFIG --field-of-play-masks $M \
+  --candidate-static-spots $R/pb_v2_seeds_global --candidate-confirm-frames 120 --output-root $R/pb_v2_ab_confirm \
+  --clip anchor_jan19_cam0 --clip anchor_jan19_cam1 --clip qf1_cam0 --clip qf1_cam1 --clip night_cam1
+
+# 12. boundary 5 with the confirm guard (Mac, left camera), against step 9's runs
+$T track --camera left "${CAL[@]}" --weights models/ball-rfdetr-base-phase2i.pth --start 22200 --frames 960 \
+  --warm-up-frames 120 --survey-frames 960 --survey-global-tiles --warm-up-confirm-frames 120 \
+  --output-dir $R/whole_match/heads_mac/c22200_confirm
+.vision/bin/python $E/compare_slices.py $R/whole_match/heads_mac/c22200_noguard $R/whole_match/heads_mac/c22200_confirm left --junk 1444,1044
+
+# 13. the anchor clip as a real slice (Jan-19 Game-1, step 5's calibration), both cameras; step 5 ran today's on the left
+J=(--left-video "$G/cam0_2026-01-19_18-59-13.mp4" --right-video "$G/cam1_2026-01-19_18-59-13.mp4"
+   --calibration-points product_pipeline/calibration/calibration_game4_pose_recovered.yaml
+   --camera-intrinsics product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json
+   --field-spec product_pipeline/calibration/field_37_25x27_75.yaml --undistort-mode fisheye --fisheye-balance 0.0
+   --weights models/ball-rfdetr-base-phase2i.pth --start 3150 --frames 150)
+for camera in left right; do
+  $T track --camera $camera "${J[@]}" --warm-up-frames 120 --survey-frames 960 --survey-global-tiles \
+    --output-dir $R/anchor_jan19_survey_global
+  $T track --camera $camera "${J[@]}" --warm-up-frames 120 --survey-frames 960 --survey-global-tiles \
+    --warm-up-confirm-frames 120 --output-dir $R/anchor_jan19_survey_global_confirm
+done
+$T track --camera right "${J[@]}" --warm-up-frames 960 --output-dir $R/anchor_jan19_tracked_warmup_960
+.vision/bin/python $E/anchor_real_slice.py $R $E/anchor_real_slice_check.json $E/anchor_real_slice.png
 ```

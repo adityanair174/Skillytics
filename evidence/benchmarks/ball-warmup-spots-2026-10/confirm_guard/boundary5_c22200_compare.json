@@ -1,0 +1,264 @@
+{
+ "what": "QF-1 left camera, slice 22200-23159 (whole-match boundary 5), Mac standard profile; b = survey-global + confirm guard (120)",
+ "c22200_track_vs_c22200_confirm": {
+  "camera": "left",
+  "frames": [
+   22200,
+   23159
+  ],
+  "frame_count": 960,
+  "shown_a": 904,
+  "shown_b": 904,
+  "same_place_within_2px": 904,
+  "different_place": 0,
+  "only_a": 0,
+  "only_b": 0,
+  "identical_entries": 56,
+  "first_differences": [],
+  "junk": [
+   {
+    "px": [
+     1444.0,
+     1044.0
+    ],
+    "a_shown_on_it": 0,
+    "a_dropped_on_it_after_the_run": 0,
+    "b_shown_on_it": 0,
+    "b_dropped_on_it_after_the_run": 0
+   }
+  ],
+  "a_warm_up": {
+   "static_spots_known_at_tracked_from": null,
+   "confirm_guard": null,
+   "static_spots": [
+    {
+     "x_px": 1442.8623657226562,
+     "y_px": 1044.3527221679688,
+     "first_frame": 21270,
+     "last_frame": 23100
+    }
+   ]
+  },
+  "b_warm_up": {
+   "static_spots_known_at_tracked_from": 0,
+   "confirm_guard": {
+    "confirm_frames": 120,
+    "provisional_at_tracked_from": 0,
+    "spots": [],
+    "still_provisional": []
+   },
+   "static_spots": [
+    {
+     "x_px": 1442.7216796875,
+     "y_px": 1044.22802734375,
+     "first_frame": 21150,
+     "last_frame": 23100
+    }
+   ]
+  }
+ },
+ "c22200_noguard_vs_c22200_confirm": {
+  "camera": "left",
+  "frames": [
+   22200,
+   23159
+  ],
+  "frame_count": 960,
+  "shown_a": 904,
+  "shown_b": 904,
+  "same_place_within_2px": 904,
+  "different_place": 0,
+  "only_a": 0,
+  "only_b": 0,
+  "identical_entries": 960,
+  "first_differences": [],
+  "junk": [
+   {
+    "px": [
+     1444.0,
+     1044.0
+    ],
+    "a_shown_on_it": 0,
+    "a_dropped_on_it_after_the_run": 0,
+    "b_shown_on_it": 0,
+    "b_dropped_on_it_after_the_run": 0
+   }
+  ],
+  "a_warm_up": {
+   "static_spots_known_at_tracked_from": 0,
+   "confirm_guard": null,
+   "static_spots": [
+    {
+     "x_px": 1442.7216796875,
+     "y_px": 1044.22802734375,
+     "first_frame": 21150,
+     "last_frame": 23100
+    }
+   ]
+  },
+  "b_warm_up": {
+   "static_spots_known_at_tracked_from": 0,
+   "confirm_guard": {
+    "confirm_frames": 120,
+    "provisional_at_tracked_from": 0,
+    "spots": [],
+    "still_provisional": []
+   },
+   "static_spots": [
+    {
+     "x_px": 1442.7216796875,
+     "y_px": 1044.22802734375,
+     "first_frame": 21150,
+     "last_frame": 23100
+    }
+   ]
+  }
+ },
+ "c22200_guard_vs_c22200_confirm": {
+  "camera": "left",
+  "frames": [
+   22200,
+   23159
+  ],
+  "frame_count": 960,
+  "shown_a": 929,
+  "shown_b": 904,
+  "same_place_within_2px": 865,
+  "different_place": 37,
+  "only_a": 27,
+  "only_b": 2,
+  "identical_entries": 849,
+  "first_differences": [
+   {
+    "frame": 23039,
+    "a": [
+     1442.47412109375,
+     1044.4283447265625
+    ],
+    "b": null
+   },
+   {
+    "frame": 23040,
+    "a": [
+     1442.6319580078125,
+     1044.6796875
+    ],
+    "b": null
+   },
+   {
+    "frame": 23041,
+    "a": [
+     1442.5966796875,
+     1044.6610107421875
+    ],
+    "b": null
+   },
+   {
+    "frame": 23042,
+    "a": [
+     1442.6287841796875,
+     1044.427001953125
+    ],
+    "b": null
+   },
+   {
+    "frame": 23043,
+    "a": [
+     1442.602294921875,
+     1044.594482421875
+    ],
+    "b": null
+   },
+   {
+    "frame": 23044,
+    "a": [
+     1442.6015625,
+     1044.593994140625
+    ],
+    "b": null
+   },
+   {
+    "frame": 23045,
+    "a": [
+     1442.60400390625,
+     1044.610107421875
+    ],
+    "b": null
+   },
+   {
+    "frame": 23046,
+    "a": [
+     1442.6259765625,
+     1044.559814453125
+    ],
+    "b": null
+   },
+   {
+    "frame": 23047,
+    "a": [
+     1442.6456298828125,
+     1044.56201171875
+    ],
+    "b": null
+   },
+   {
+    "frame": 23048,
+    "a": [
+     1442.6109619140625,
+     1044.60888671875
+    ],
+    "b": null
+   },
+   {
+    "frame": 23049,
+    "a": [
+     1442.599609375,
+     1044.573974609375
+    ],
+    "b": null
+   },
+   {
+    "frame": 23050,
+    "a": [
+     1442.6458740234375,
+     1044.6220703125
+    ],
+    "b": null
+   }
+  ],
+  "junk": [
+   {
+    "px": [
+     1444.0,
+     1044.0
+    ],
+    "a_shown_on_it": 63,
+    "a_dropped_on_it_after_the_run": 0,
+    "b_shown_on_it": 0,
+    "b_dropped_on_it_after_the_run": 0
+   }
+  ],
+  "a_warm_up": {
+   "static_spots_known_at_tracked_from": 0,
+   "confirm_guard": null,
+   "static_spots": []
+  },
+  "b_warm_up": {
+   "static_spots_known_at_tracked_from": 0,
+   "confirm_guard": {
+    "confirm_frames": 120,
+    "provisional_at_tracked_from": 0,
+    "spots": [],
+    "still_provisional": []
+   },
+   "static_spots": [
+    {
+     "x_px": 1442.7216796875,
+     "y_px": 1044.22802734375,
+     "first_frame": 21150,
+     "last_frame": 23100
+    }
+   ]
+  }
+ }
+}
