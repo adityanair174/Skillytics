@@ -327,7 +327,9 @@ the 0.5-m guard. Same code (db1acc4), calibration and videos; about 5.9 containe
 - **Not the guard: boundary 4.** There a second red ball rests on the far touchline, (619, 191),
   0.26 m beyond it, 40 px from the ball in play. Today's warm-up learned it (and the debris) before
   the slice; survey-global, guarded or not, learned neither (Mac, frames 17760-18720: identical with
-  and without the guard, 697 frames showing the ball). In chunk 4 survey-global showed the debris
+  and without the guard, 697 frames showing the ball; today's warm-up over the same stretch learned
+  the debris, the resting ball and an object at (1802, 728) from 17103-17296, and survey-global
+  showed 47 frames it did not, 34 of them on the debris). In chunk 4 survey-global showed the debris
   in 33 frames, the resting ball in 13 and the (107, 217) object in 7 where today's showed nothing,
   and the resting ball in 13 frames where today's showed the ball in play. The right camera's few differences (boundaries 4 and 7) involve
   spots 1-2 m off the pitch, also survey-vs-tracking timing.
