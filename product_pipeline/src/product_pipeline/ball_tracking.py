@@ -60,8 +60,8 @@ def make_ball_detector(model_name: str, weights_path: Path, compute_profile: Com
     )
 
 
-# The warm-up pitch guard's grid: finer than the field-of-play filter's 8 px, since QF-1's spare ball lies
-# only 0.6-0.7 m off the pitch and an 8-px cell spans 0.1-0.2 m at the far touchline.
+# The warm-up pitch guard's grid: finer than the field-of-play filter's 8 px. QF-1's spare ball lies 0.6-0.8 m
+# beyond the far touchline by its centre, about 3 px in the image: there an 8-px cell spans 1.5-1.7 m down.
 WARM_UP_PITCH_GUARD_CELL_PX = 2
 
 
