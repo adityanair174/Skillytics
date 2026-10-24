@@ -243,10 +243,19 @@ def test_uplink_reports_a_segment_changed_on_the_card(tmp_path: Path) -> None:
     record(match, "cam1", synthetic_frames(10))
     spool.finish_match(match)
     video = match.path / "cam0" / "seg_00000.h264"
+    captured = spool.read_json(match.path / "cam0" / spool.sidecar_name(0))["sha256"]
     video.write_bytes(video.read_bytes()[:-1] + b"\x00")
     make_uplink(tmp_path, s3).run_once()
     row = s3.json(f"ingest/prokick/{match.match_id}/manifest.json")["cameras"]["cam0"]["segments"][0]
     assert row["integrity"] == "changed_on_disk" and row["sha256"] == spool.file_sha256(video)[0]
+    # The sidecar live processing reads describes the uploaded bytes, so a slice can check them.
+    uploaded = s3.json(f"ingest/prokick/{match.match_id}/cam0/{spool.sidecar_name(0)}")
+    assert uploaded["sha256"] == row["sha256"] and uploaded["bytes"] == len(s3.body(row["key"]))
+    assert uploaded["capture_sha256"] == captured and uploaded["integrity"] == "changed_on_disk"
+    assert uploaded["session_type"] == "match"
+    # An unchanged segment keeps its capture hash.
+    other = s3.json(f"ingest/prokick/{match.match_id}/cam1/{spool.sidecar_name(0)}")
+    assert other["integrity"] == "ok" and "capture_sha256" not in other
 
 
 def test_finalize_recovers_a_match_cut_off_by_a_flat_battery(tmp_path: Path) -> None:
@@ -329,6 +338,30 @@ def test_sync_offset_uses_the_pipeline_sign_convention() -> None:
     assert (plan.left_start_frame, plan.right_start_frame) == (2, 0)  # left frame 2 = right frame 0
     assert ground_ingest.sync_offset_frames(left, camera(1_000_000 + 5_000_000), fps)[0] is None
     assert ground_ingest.sync_offset_frames(left, camera(None), fps)[0] is None
+
+
+def test_camera_alignment_flags_cameras_that_drift_apart(tmp_path: Path) -> None:
+    s3 = FakeS3()
+    match = new_match(tmp_path)
+    record(match, "cam0", synthetic_frames(90))
+    lossy = synthetic_frames(90)
+    del lossy[40:45]  # cam1 loses five frames mid-match; cam0 keeps them
+    record(match, "cam1", lossy)
+    spool.finish_match(match)
+    make_uplink(tmp_path, s3).run_once()
+    parsed = ground_ingest.parse_manifest(s3.json(f"ingest/prokick/{match.match_id}/manifest.json"))
+
+    assert ground_ingest.dropped_frames(parsed.cameras["cam0"]) == 0
+    assert ground_ingest.dropped_frames(parsed.cameras["cam1"]) == 5
+    alignment = ground_ingest.camera_alignment(parsed.cameras["cam0"], parsed.cameras["cam1"])
+    assert alignment["drift_frames"] == 5 and alignment["reliable"] is False
+    assert "drift 5 frames" in ground_ingest.alignment_warning(alignment)
+
+    steady = ground_ingest.camera_alignment(parsed.cameras["cam0"], parsed.cameras["cam0"])
+    assert steady["drift_frames"] == 0 and steady["reliable"] is True
+    assert ground_ingest.alignment_warning(steady) is None
+    untimed = ground_ingest.Camera("c", (ground_ingest.Segment(0, "k", 1, "a" * 64),))
+    assert ground_ingest.camera_alignment(untimed, untimed)["drift_frames"] is None
 
 
 def test_job_settings_run_a_discovery_pass_for_matches_only() -> None:

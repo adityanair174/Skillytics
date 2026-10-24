@@ -235,6 +235,23 @@ class Uplink:
     def _put_bytes(self, data: bytes, key: str, content_type: str) -> None:
         self.s3.put_object(Bucket=self.settings.bucket, Key=key, Body=data, ContentType=content_type)
 
+    def uploaded_sidecar(
+        self, seg: ReadySegment, sidecar: Dict[str, Any], sha: str, size: int, integrity: str
+    ) -> Dict[str, Any]:
+        """The sidecar as S3 gets it: its size and SHA-256 describe the bytes actually uploaded (the
+        cloud checks each segment against them), the capture-time ones are kept when they differ,
+        and it carries the session type, which live processing needs before the manifest exists."""
+        out = dict(sidecar)
+        out["integrity"] = integrity
+        if integrity != "ok":
+            out["capture_sha256"], out["capture_bytes"] = sidecar.get("sha256"), sidecar.get("bytes")
+            out["sha256"], out["bytes"] = sha, size
+        try:
+            out["session_type"] = str(read_json(seg.match.match_file).get("session_type") or "match")
+        except (OSError, ValueError):
+            pass
+        return out
+
     def upload_segment(self, seg: ReadySegment) -> Dict[str, Any]:
         sidecar = read_json(seg.sidecar)
         sha, size = file_sha256(seg.video)
@@ -257,7 +274,11 @@ class Uplink:
             {"sha256": sha, "capture-sha256": str(sidecar.get("sha256")), "camera": seg.camera},
         )
         seconds = max(self.clock() - started, 1e-6)
-        self._put_bytes(seg.sidecar.read_bytes(), sidecar_key, "application/json")
+        self._put_bytes(
+            json.dumps(self.uploaded_sidecar(seg, sidecar, sha, size, integrity), indent=2).encode("utf-8"),
+            sidecar_key,
+            "application/json",
+        )
         rate = size * 8 / seconds / 1e6
         self.last_rate_mbps = rate
         marker = {

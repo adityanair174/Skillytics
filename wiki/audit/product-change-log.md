@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-15
+updated: 2026-10-24
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-24] ingest-camera-drift | The ingest measures how far the two cameras drift apart over a match
+
+- change_type: `pipeline`
+- summary: Review finding on PR #20. The pipeline pairs left frame N with right frame N + offset, one offset per match from the sensor clocks, so every frame one camera drops and the other keeps shifts all later pairs. The ingest now counts each camera's dropped frames from the sidecars' timestamps (frame slots between first and last frame at the median interval, minus frames recorded) and reports the drift between the cameras (`camera_alignment` in the ingest status, the assembly summary and the job's `source`). A drift above 3 frames, or no timestamps, adds a warning. This flags the problem; it does not realign the frames. A timestamp-based alignment is the real fix and depends on the recording format (the Pi dropped 6-8% of frames at 12 MP in June).
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [tests](../../product_pipeline/tests/test_ground_upload.py)
 
 ## [2026-10-15] ball-tensorrt-trial | TensorRT ball engines on trial as the opt-in compute profile gpu-tensorrt
 

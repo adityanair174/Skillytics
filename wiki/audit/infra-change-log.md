@@ -2,7 +2,7 @@
 title: Infra Change Log
 page_type: log
 status: canonical
-updated: 2026-10-13
+updated: 2026-10-24
 summary: Append-only log of major backend, storage, queue, worker, deployment, and operational changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -18,6 +18,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major infrastructure and operational truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-24] uplink-sidecar-integrity | The uploaded sidecar describes the bytes actually uploaded
+
+- change_type: `infra`
+- summary: Review finding on PR #20. When a segment changed on the card after recording, the uplink uploaded it as it was but sent the capture-time sidecar, so live slices (which check segments against the sidecar) would refuse that segment on every retry and the match would never finish. The sidecar sent to S3 now carries the uploaded size and SHA-256, keeps the capture-time ones as `capture_sha256` / `capture_bytes`, says `integrity`, and carries the match's `session_type` so live processing knows it before the manifest. The copy on the card is unchanged.
+- affected_areas: none
+- decision_refs: none
+- evidence: [uplink](../../deploy/ground/skillytics_ground/uplink.py), [tests](../../product_pipeline/tests/test_ground_upload.py)
 
 ## [2026-10-13] ground-uplink | The ground rig uploads each match to S3 while it is recorded
 
