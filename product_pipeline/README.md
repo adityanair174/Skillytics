@@ -951,6 +951,23 @@ With ReID identity a chunk also stores an appearance feature for every tracked p
 (`gpu/identity_features.py`); the finish's identity stage samples them from the bundle instead of
 reading the video. `match_chunks.json` in the bundle reports how many tracks each boundary linked.
 
+Live slices (`match_chunks slice`) are chunks whose frames are given instead of planned, run on a
+file holding only the recording's segments they need (`--left-first-frame`/`--right-first-frame`
+say which frame each file starts at): production queues them while the match uploads
+(`gpu/live_slices.py`, `deploy/gpu/README.md`, "Live"). `merge` takes them once they cover the
+match end to end, the last marked `--final`.
+
+### Review videos (`--videos`)
+
+`run_game` draws four review videos: the camera overlay (`global_overlay.mp4`), the field map
+(`field_map_overlay.mp4`), its debug version and the review combo. They are for checking a run by
+eye; the player app plays the original footage and draws its own overlays from the timelines
+(`player-app/scripts/export_replay.py`, `export_match_bundle.py`). On the 24-min QF-1 match they took
+41 of the 50 minutes of the whole-match finish on a T4 machine. `--videos none` skips them and writes
+every timeline, statistic and report unchanged; matches from the ground default to it (the worker
+setting `"videos": "none"`, overridden by `"videos": "all"` in a ground's profile settings). The
+default stays `all`, so local runs are unchanged.
+
 ### S3 + SQS Worker
 
 Run the EC2 worker:
