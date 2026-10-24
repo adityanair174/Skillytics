@@ -13,6 +13,8 @@ S3, under matches/<ground>/<match>/:
 
     live/state.json                 the ingest's record: segments seen, slices queued, the finish job
     live/slices/slice_KKKK/...      a slice's results; done.json is written last
+    live/slices/slice_KKKK/failed.json  its last failed attempt; the ingest marks the match stalled
+                                    once a slice has failed on every attempt (record_failure)
     live/finish_queued.json         written once (a conditional put), so the finish is queued once
     video/<camera>.mp4              the whole recordings, joined when the manifest lands
 
@@ -34,6 +36,7 @@ from .match_chunks import CHUNK_ALIGN_FRAMES, Chunk
 STATE_SCHEMA = "skillytics.live.state/1"
 SLICE_KIND = "live_slice"
 FINISH_KIND = "live_finish"
+FAILED_NAME = "failed.json"
 CAMERAS = ("left", "right")
 
 
@@ -291,6 +294,36 @@ def maybe_queue_finish(s3: Any, bucket: str, base: str, send: Callable[[Dict[str
     return send(state["finish_job"])
 
 
+def record_failure(
+    s3: Any, job: Dict[str, Any], error: str, attempt: Optional[int] = None, max_attempts: Optional[int] = None
+) -> Dict[str, Any]:
+    """A live job's attempt failed. `attempt` is the message's receive count and `max_attempts` the
+    queue's maxReceiveCount: after that many failures SQS moves the job to the dead-letter queue.
+
+    A slice writes failed.json next to its results; its S3 event reaches the ingest, which marks the
+    slice failed in state.json and the match stalled in ingest_status.json once the slice has
+    `gave_up` (the finish waits for every slice, so it would never be queued, silently). A finish
+    writes its job_status.json."""
+    from ..job_worker import parse_s3_uri
+
+    bucket, prefix = parse_s3_uri(str(job["output"]["s3_uri"]))
+    gave_up = attempt is not None and max_attempts is not None and int(attempt) >= int(max_attempts)
+    record = {
+        "job_id": job.get("job_id"),
+        "kind": job.get("kind"),
+        "status": "FAILED",
+        "attempt": attempt,
+        "max_attempts": max_attempts,
+        "gave_up": gave_up,
+        "error": str(error)[-2000:],
+        "updated_at_utc": _utc_now(),
+    }
+    if job.get("kind") == SLICE_KIND:
+        record["slice"] = job.get("slice")
+    _put_json(s3, bucket, f"{prefix}/{FAILED_NAME if job.get('kind') == SLICE_KIND else 'job_status.json'}", record)
+    return record
+
+
 # ---- the worker side ---------------------------------------------------------------------------------
 def _fetch_segments(s3: Any, bucket: str, items: Sequence[Dict[str, Any]], work: Path, name: str, fps: float) -> Path:
     from ..ground_ingest import Camera, Segment, join_segments, tag_mp4
@@ -412,6 +445,12 @@ def process_live_slice(
             "finished_at_utc": _utc_now(),
         }
         _put_json(s3, out_bucket, f"{prefix}/done.json", done)  # last: the slice counts as done from here
+        failed = _read_json(s3, out_bucket, f"{prefix}/{FAILED_NAME}")
+        if failed and failed.get("status") != "RECOVERED":
+            # Done after a failed attempt (perhaps redriven from the dead-letter queue, perhaps after
+            # failing there again): the ingest clears the slice's mark and the match's stall, if any.
+            recovered = {**failed, "status": "RECOVERED", "gave_up": False, "recovered_at_utc": _utc_now()}
+            _put_json(s3, out_bucket, f"{prefix}/{FAILED_NAME}", recovered)
         done["finish_message_id"] = maybe_queue_finish(s3, bucket, job["match"]["base"], send)
         return done
     finally:
