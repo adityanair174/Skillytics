@@ -12,7 +12,8 @@ const script = read('../src/modules/enquiry.js');
 test('one primary action, in the same words everywhere', () => {
   assert.equal(page.match(/Join the early pilot <span/g)?.length, 3, 'nav, hero and closing invitation');
   assert.doesNotMatch(page, /Be part of the beginning/);
-  assert.equal(page.match(/data-open-access/g)?.length, 3);
+  // menu, hero, closing invitation, and the header's Join once you're past the hero
+  assert.equal(page.match(/data-open-access/g)?.length, 4);
 });
 
 test('search results and shared links say plainly what Skillytics is', () => {
@@ -79,4 +80,17 @@ test('no character that an iPhone turns into an emoji', () => {
   for (const [name, text] of [['index.html', page], ['privacy.html', privacy], ['enquiry.js', script]]) {
     assert.doesNotMatch(text, /[\u2194-\u2199\u2733\u2734\u2747]/u, `${name} has an emoji-prone character`);
   }
+});
+
+test('a first visit on a phone always shows the next thing to do', () => {
+  // the hero says how to start, and steps aside once you have
+  assert.match(page, /<p class="swipe-cue" aria-hidden="true">.*Swipe up to begin<\/p>/);
+  assert.match(v8css, /\.has-scrolled \.swipe-cue\s*{[^}]*opacity:\s*0/);
+  // the match story shows its six steps as a bar
+  assert.match(page, /<div class="find__progress" aria-hidden="true">(<i><\/i>){6}<\/div>/);
+  // past the hero, the header keeps the way in, as a proper tap target
+  assert.match(page, /<a class="nav-join" href="#early-access" data-open-access>Join<span class="nav-join__more">&nbsp;the early pilot<\/span><\/a>/);
+  assert.match(v8css, /\.past-hero \.nav-join\s*{[^}]*min-height:\s*44px/s);
+  // while you choose, the players' rings pulse, and stop once someone is chosen
+  assert.match(read('../src/find.js'), /chosen === null && progress >= STEPS\[2\] && progress < AUTO_PICK_AT/);
 });

@@ -46,7 +46,7 @@ export function pitchView(bounds, box, { rise = 1, upright = box.h > box.w * 1.0
   });
 
   if (rise >= 1) {
-    const fit = fitPitch(bounds, box);
+    const fit = fitPitch(bounds, box, upright);
     return view(fit.scale, fit.upright ? Math.PI / 2 : 0, Math.PI / 2, (x, y) => fit.at(x, y));
   }
 
@@ -144,9 +144,15 @@ export function storyBox(width, height, desktop) {
   const phone = width < 680;
   const side = phone ? 16 : Math.max(48, width * 0.07);
   const top = phone ? 104 : 88;
-  const bottom = phone ? 236 : 72;
+  // short phone screens (two browser toolbars) get tighter words, so less room for them
+  const bottom = phone ? (height < 720 ? 200 : 236) : 72;
   return { x: side, y: top, w: width - side * 2, h: Math.max(80, height - top - bottom) };
 }
+
+// Whether the match view stands the pitch upright. A phone held upright always does, however
+// little height the browser leaves (Chrome on iPhone keeps a bar at the top and the bottom,
+// which used to tip the pitch onto its side); anything else follows the shape of the box.
+export const uprightFor = (width, box, desktop) => (!desktop && width < 680) || box.h > box.w * 1.05;
 
 // Under the opening line, the drawing sits centred below it.
 export function openingBox(width, height, desktop) {
