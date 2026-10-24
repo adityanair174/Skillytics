@@ -34,6 +34,7 @@ import logging
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import time
 from dataclasses import dataclass
@@ -63,6 +64,9 @@ MANIFEST_NAME = "manifest.json"
 SESSION_TYPES = ("match", "practice")
 # Both cameras hang off one Pi and start within milliseconds; a bigger gap means a broken clock.
 MAX_SYNC_OFFSET_S = 2.0
+# Frames one camera may fall behind the other over a match before the pairing of their frames (one
+# start offset for the whole match) is flagged: about a tenth of a second at 30 fps.
+MAX_ALIGNMENT_DRIFT_FRAMES = 3
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
@@ -87,6 +91,7 @@ class Segment:
     long_intervals: int = 0
     max_interval_us: Optional[int] = None
     integrity: str = "ok"
+    median_interval_us: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -176,6 +181,7 @@ def parse_manifest(payload: Dict[str, Any]) -> GroundMatch:
                     long_intervals=int(row.get("long_intervals") or 0),
                     max_interval_us=_opt_int(row.get("max_interval_us")),
                     integrity=str(row.get("integrity") or "ok"),
+                    median_interval_us=_opt_int(row.get("median_interval_us")),
                 )
             )
         target = (camera.get("settings") or {}).get("target_fps")
@@ -253,6 +259,48 @@ def sync_offset_frames(left: Camera, right: Camera, fps: float) -> Tuple[Optiona
         return None, f"camera starts {abs(delta_s):.3f} s apart is implausible for one Pi"
     after_ms = (t_right - t_left) / 1000
     return int(round(delta_s * fps)), f"sensor clock: right camera started {after_ms:+.1f} ms after the left"
+
+
+def dropped_frames(camera: Camera) -> Optional[int]:
+    """Frames the sensor clock says the camera lost: the frame slots between its first and last frame
+    at its median frame interval, minus the frames it recorded. None without frame timestamps."""
+    segments = camera.segments
+    if not segments or any(seg.frames is None or seg.first_pts_us is None or seg.last_pts_us is None for seg in segments):
+        return None
+    medians = [seg.median_interval_us for seg in segments if seg.median_interval_us]
+    if not medians:
+        return None
+    span_us = int(segments[-1].last_pts_us) - int(segments[0].first_pts_us)
+    slots = int(round(span_us / statistics.median(medians))) + 1
+    return max(0, slots - sum(int(seg.frames) for seg in segments))
+
+
+def camera_alignment(left: Camera, right: Camera) -> Dict[str, Any]:
+    """How far the two cameras drift apart over the match. The pipeline pairs left frame N with right
+    frame N + offset, with one offset for the whole match, so every frame one camera drops and the
+    other keeps shifts all later pairs by a frame. A drift above MAX_ALIGNMENT_DRIFT_FRAMES is
+    reported, so cross-camera results (ball fusion, identity) are not trusted silently."""
+    lost_left, lost_right = dropped_frames(left), dropped_frames(right)
+    drift = None if lost_left is None or lost_right is None else abs(lost_left - lost_right)
+    return {
+        "dropped_frames": {left.name: lost_left, right.name: lost_right},
+        "drift_frames": drift,
+        "max_drift_frames": MAX_ALIGNMENT_DRIFT_FRAMES,
+        "reliable": None if drift is None else drift <= MAX_ALIGNMENT_DRIFT_FRAMES,
+    }
+
+
+def alignment_warning(alignment: Dict[str, Any]) -> Optional[str]:
+    drift = alignment.get("drift_frames")
+    if drift is None:
+        return "camera alignment: no frame timestamps, so drift between the cameras is unknown"
+    if drift > MAX_ALIGNMENT_DRIFT_FRAMES:
+        lost = ", ".join(f"{name} {count}" for name, count in alignment["dropped_frames"].items())
+        return (
+            f"camera alignment: the cameras drift {drift} frames apart over the match (dropped frames: {lost}); "
+            "cross-camera results pair frames up to that far apart"
+        )
+    return None
 
 
 def frame_gap_summary(camera: Camera) -> Dict[str, Any]:
@@ -679,6 +727,10 @@ def process_manifest(s3: Any, sqs: Any, bucket: str, manifest_key: str, config: 
         if offset is None:
             offset = int(profile.get("right_offset_frames", 0))
             warnings.append(f"camera sync: {sync_note}; used the ground's default offset {offset}")
+        alignment = camera_alignment(match.cameras[left_name], match.cameras[right_name])
+        drift_warning = alignment_warning(alignment)
+        if drift_warning:
+            warnings.append(drift_warning)
 
         if live_tail is not None:
             live = _record_live_finish(s3, sqs, bucket, base, match, profile, videos, offset, config)
@@ -711,7 +763,7 @@ def process_manifest(s3: Any, sqs: Any, bucket: str, manifest_key: str, config: 
             left_video_s3_uri=videos[left_name], right_video_s3_uri=videos[right_name], right_offset_frames=offset
         )
         payload = build_queue_payload(api, job_id, inputs, job_settings(profile, match))
-        payload["source"] = {"ground_manifest_s3_uri": manifest_uri}
+        payload["source"] = {"ground_manifest_s3_uri": manifest_uri, "camera_alignment": alignment}
 
         message_id = None
         if _read_json_object(s3, bucket, f"{job_prefix(api, job_id)}/job_status.json") is not None:
@@ -730,6 +782,7 @@ def process_manifest(s3: Any, sqs: Any, bucket: str, manifest_key: str, config: 
             cameras=cameras,
             right_offset_frames=offset,
             sync=sync_note,
+            camera_alignment=alignment,
             warnings=warnings,
             assembly_seconds=round(time.time() - started, 1),
             job=payload,
@@ -866,7 +919,8 @@ def assemble_local(match_dir: Path, out_dir: Path, cameras: Tuple[str, str] = ("
     offset, note = sync_offset_frames(
         match.cameras[cameras[0]], match.cameras[cameras[1]], summary["cameras"][cameras[0]]["fps"]
     )
-    summary.update(left=cameras[0], right=cameras[1], right_offset_frames=offset, sync=note)
+    alignment = camera_alignment(match.cameras[cameras[0]], match.cameras[cameras[1]])
+    summary.update(left=cameras[0], right=cameras[1], right_offset_frames=offset, sync=note, camera_alignment=alignment)
     (out_dir / "assembly.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
 
