@@ -364,43 +364,58 @@ def process_live_slice(
     started = time.time()
     work = work_root / job["job_id"]
     shutil.rmtree(work, ignore_errors=True)
-    out = work / "out"
-    bucket = job["match"]["bucket"]
-    videos, first_frames = {}, {}
-    for side in CAMERAS:
-        spec = job["segments"][side]
-        videos[side] = _fetch_segments(s3, bucket, spec["items"], work / "video", spec["camera"], float(spec["fps"]))
-        first_frames[side] = int(spec["first_frame"])
-    fetched_s = time.time() - started
-
-    chunk = Chunk(int(job["slice"]["index"]), int(job["slice"]["start"]), int(job["slice"]["end"]))
-    argv = ["--left-video", str(videos["left"]), "--right-video", str(videos["right"]), "--right-offset-frames", "0"]
-    argv += _common_inputs(s3, job, work / "inputs") + ["--output-dir", str(out)]
-    from .. import run_game
-
-    meta = match_chunks.run_live_slice(
-        run_game.build_parser().parse_args(argv), chunk, first_frames, final=bool(job["slice"]["final"])
-    )
-    footage_s = 0.0
-    if encode_footage:
-        t0 = time.time()
+    try:
+        out = work / "out"
+        bucket = job["match"]["bucket"]
+        videos, first_frames = {}, {}
         for side in CAMERAS:
-            encode_piece(videos[side], first_frames[side], chunk.start, chunk.end, out / f"replay_{side}.mp4")
-        footage_s = time.time() - t0
+            spec = job["segments"][side]
+            videos[side] = _fetch_segments(
+                s3, bucket, spec["items"], work / "video", spec["camera"], float(spec["fps"])
+            )
+            first_frames[side] = int(spec["first_frame"])
+        fetched_s = time.time() - started
 
-    out_bucket, prefix = parse_s3_uri(job["output"]["s3_uri"])
-    uploaded = _upload_dir(s3, out, out_bucket, prefix)
-    done = {
-        "job_id": job["job_id"],
-        "slice": job["slice"],
-        "timings_s": {**meta["timings_s"], "fetch_segments": round(fetched_s, 1), "app_footage": round(footage_s, 1)},
-        "outputs": len(uploaded),
-        "finished_at_utc": _utc_now(),
-    }
-    _put_json(s3, out_bucket, f"{prefix}/done.json", done)  # last: the slice counts as done from here
-    shutil.rmtree(work, ignore_errors=True)
-    done["finish_message_id"] = maybe_queue_finish(s3, bucket, job["match"]["base"], send)
-    return done
+        chunk = Chunk(int(job["slice"]["index"]), int(job["slice"]["start"]), int(job["slice"]["end"]))
+        argv = [
+            "--left-video",
+            str(videos["left"]),
+            "--right-video",
+            str(videos["right"]),
+            "--right-offset-frames",
+            "0",
+        ]
+        argv += _common_inputs(s3, job, work / "inputs") + ["--output-dir", str(out)]
+        from .. import run_game
+
+        meta = match_chunks.run_live_slice(
+            run_game.build_parser().parse_args(argv), chunk, first_frames, final=bool(job["slice"]["final"])
+        )
+        footage_s = 0.0
+        if encode_footage:
+            t0 = time.time()
+            for side in CAMERAS:
+                encode_piece(videos[side], first_frames[side], chunk.start, chunk.end, out / f"replay_{side}.mp4")
+            footage_s = time.time() - t0
+
+        out_bucket, prefix = parse_s3_uri(job["output"]["s3_uri"])
+        uploaded = _upload_dir(s3, out, out_bucket, prefix)
+        done = {
+            "job_id": job["job_id"],
+            "slice": job["slice"],
+            "timings_s": {
+                **meta["timings_s"],
+                "fetch_segments": round(fetched_s, 1),
+                "app_footage": round(footage_s, 1),
+            },
+            "outputs": len(uploaded),
+            "finished_at_utc": _utc_now(),
+        }
+        _put_json(s3, out_bucket, f"{prefix}/done.json", done)  # last: the slice counts as done from here
+        done["finish_message_id"] = maybe_queue_finish(s3, bucket, job["match"]["base"], send)
+        return done
+    finally:
+        shutil.rmtree(work, ignore_errors=True)  # a failed slice must not fill the worker's disk
 
 
 def finish_job(
@@ -429,71 +444,73 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
     started = time.time()
     work = work_root / job["job_id"]
     shutil.rmtree(work, ignore_errors=True)
-    bucket, base = job["match"]["bucket"], job["match"]["base"]
-    slices_dir = work / "slices"
-    for index in range(int(job["slices"])):
-        prefix = slice_prefix(base, index)
-        listing = s3.list_objects_v2(Bucket=bucket, Prefix=prefix + "/")
-        keys = [row["Key"] for row in listing.get("Contents", [])]
-        while listing.get("IsTruncated"):
-            listing = s3.list_objects_v2(
-                Bucket=bucket, Prefix=prefix + "/", ContinuationToken=listing["NextContinuationToken"]
-            )
-            keys += [row["Key"] for row in listing.get("Contents", [])]
-        for key in keys:
-            dest = slices_dir / f"chunk_{index}" / key[len(prefix) + 1 :]
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            s3.download_file(bucket, key, str(dest))
-    fetched_s = time.time() - started
-    t0 = time.time()
-    merge_chunks(slices_dir, work / "bundle")
-    merged_s = time.time() - t0
+    try:
+        bucket, base = job["match"]["bucket"], job["match"]["base"]
+        slices_dir = work / "slices"
+        for index in range(int(job["slices"])):
+            prefix = slice_prefix(base, index)
+            listing = s3.list_objects_v2(Bucket=bucket, Prefix=prefix + "/")
+            keys = [row["Key"] for row in listing.get("Contents", [])]
+            while listing.get("IsTruncated"):
+                listing = s3.list_objects_v2(
+                    Bucket=bucket, Prefix=prefix + "/", ContinuationToken=listing["NextContinuationToken"]
+                )
+                keys += [row["Key"] for row in listing.get("Contents", [])]
+            for key in keys:
+                dest = slices_dir / f"chunk_{index}" / key[len(prefix) + 1 :]
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                s3.download_file(bucket, key, str(dest))
+        fetched_s = time.time() - started
+        t0 = time.time()
+        merge_chunks(slices_dir, work / "bundle")
+        merged_s = time.time() - t0
 
-    inputs = job["input"]
-    out = work / "outputs"
-    argv = [
-        "--left-video",
-        str(_download(s3, inputs["left_video_s3_uri"], work / "inputs" / "left.mp4")),
-        "--right-video",
-        str(_download(s3, inputs["right_video_s3_uri"], work / "inputs" / "right.mp4")),
-        "--right-offset-frames",
-        str(int(inputs.get("right_offset_frames", 0))),
-    ]
-    argv += _common_inputs(s3, job, work / "inputs")
-    argv += ["--reuse-detections-from", str(work / "bundle"), "--output-dir", str(out)]
-    t0 = time.time()
-    manifest = run_game.run_pipeline(run_game.build_parser().parse_args(argv))
-    game_s = time.time() - t0
+        inputs = job["input"]
+        out = work / "outputs"
+        argv = [
+            "--left-video",
+            str(_download(s3, inputs["left_video_s3_uri"], work / "inputs" / "left.mp4")),
+            "--right-video",
+            str(_download(s3, inputs["right_video_s3_uri"], work / "inputs" / "right.mp4")),
+            "--right-offset-frames",
+            str(int(inputs.get("right_offset_frames", 0))),
+        ]
+        argv += _common_inputs(s3, job, work / "inputs")
+        argv += ["--reuse-detections-from", str(work / "bundle"), "--output-dir", str(out)]
+        t0 = time.time()
+        manifest = run_game.run_pipeline(run_game.build_parser().parse_args(argv))
+        game_s = time.time() - t0
 
-    t0 = time.time()
-    for side in CAMERAS:
-        pieces = [slices_dir / f"chunk_{i}" / f"replay_{side}.mp4" for i in range(int(job["slices"]))]
-        if all(piece.exists() for piece in pieces):
-            join_pieces(pieces, out / "replay" / f"{side}.mp4")
-    footage_s = time.time() - t0
+        t0 = time.time()
+        for side in CAMERAS:
+            pieces = [slices_dir / f"chunk_{i}" / f"replay_{side}.mp4" for i in range(int(job["slices"]))]
+            if all(piece.exists() for piece in pieces):
+                join_pieces(pieces, out / "replay" / f"{side}.mp4")
+        footage_s = time.time() - t0
 
-    out_bucket, prefix = parse_s3_uri(job["output"]["s3_uri"])
-    uploaded = _upload_dir(s3, out, out_bucket, f"{prefix}/outputs")
-    _put_json(
-        s3,
-        out_bucket,
-        f"{prefix}/job_status.json",
-        {
-            "job_id": job["job_id"],
-            "status": "SUCCEEDED",
-            "updated_at_utc": _utc_now(),
-            "detail": {
-                "kind": FINISH_KIND,
-                "uploaded_outputs": len(uploaded),
-                "counts": manifest.get("counts", {}),
-                "timings_s": {
-                    "fetch_slices": round(fetched_s, 1),
-                    "merge": round(merged_s, 1),
-                    "run_game": round(game_s, 1),
-                    "app_footage": round(footage_s, 1),
+        out_bucket, prefix = parse_s3_uri(job["output"]["s3_uri"])
+        uploaded = _upload_dir(s3, out, out_bucket, f"{prefix}/outputs")
+        _put_json(
+            s3,
+            out_bucket,
+            f"{prefix}/job_status.json",
+            {
+                "job_id": job["job_id"],
+                "status": "SUCCEEDED",
+                "updated_at_utc": _utc_now(),
+                "detail": {
+                    "kind": FINISH_KIND,
+                    "uploaded_outputs": len(uploaded),
+                    "counts": manifest.get("counts", {}),
+                    "timings_s": {
+                        "fetch_slices": round(fetched_s, 1),
+                        "merge": round(merged_s, 1),
+                        "run_game": round(game_s, 1),
+                        "app_footage": round(footage_s, 1),
+                    },
                 },
             },
-        },
-    )
-    shutil.rmtree(work, ignore_errors=True)
-    return manifest
+        )
+        return manifest
+    finally:
+        shutil.rmtree(work, ignore_errors=True)  # the whole videos alone are gigabytes

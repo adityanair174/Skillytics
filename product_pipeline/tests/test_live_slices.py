@@ -18,6 +18,8 @@ from product_pipeline.gpu.live_slices import (
     contiguous_segments,
     maybe_queue_finish,
     plan_slices,
+    process_live_finish,
+    process_live_slice,
     segments_for,
 )
 from product_pipeline.gpu.match_chunks import Chunk
@@ -319,3 +321,36 @@ def test_a_match_processed_live_gives_the_whole_video_run(tmp_path: Path, monkey
     for side in ("left", "right"):
         name = f"detections_{side}_tracks.json"
         assert person_rows(out / name) == person_rows(whole / name)
+
+
+def test_a_failed_slice_or_finish_leaves_nothing_on_the_worker_disk(tmp_path: Path) -> None:
+    s3, base = FakeS3(), "matches/prokick/m1"
+    key = "ingest/prokick/m1/cam0/seg_00000.h264"
+    s3.put_object(Bucket=BUCKET, Key=key, Body=b"x" * 1000)
+    segment = {"key": key, "bytes": 1000, "sha256": "0" * 64}  # not the uploaded bytes: the fetch fails
+    side = {"camera": "cam0", "first_frame": 0, "fps": 30.0, "items": [segment]}
+    job = {
+        "job_id": "prokick_m1_slice_0000",
+        "kind": "live_slice",
+        "slice": {"index": 0, "start": 0, "end": 120, "final": False},
+        "segments": {"left": side, "right": side},
+        "match": {"bucket": BUCKET, "base": base},
+        "output": {"s3_uri": f"s3://{BUCKET}/{base}/live/slices/slice_0000"},
+    }
+    work = tmp_path / "worker"
+    with pytest.raises(ground_ingest.IngestError, match="does not match"):
+        process_live_slice(job, s3, work, lambda _job: "m-1")
+    assert (work / "video").exists() is False and not (work / job["job_id"]).exists()
+
+    # The finish downloads a slice's results, then fails to join them (the slice has no chunk.json).
+    s3.put_object(Bucket=BUCKET, Key=f"{base}/live/slices/slice_0000/replay_left.mp4", Body=b"x" * 1000)
+    finish = {
+        "job_id": "prokick_m1",
+        "kind": "live_finish",
+        "match": {"bucket": BUCKET, "base": base},
+        "slices": 1,
+        "output": {"s3_uri": f"s3://{BUCKET}/jobs/prokick_m1"},
+    }
+    with pytest.raises(FileNotFoundError, match="chunk"):
+        process_live_finish(finish, s3, work)
+    assert not (work / "prokick_m1").exists()
