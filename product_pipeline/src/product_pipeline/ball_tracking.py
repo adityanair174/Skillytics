@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -395,8 +395,13 @@ def fuse_ball_timelines(
     max_speed_mps: float = 35.0,
     fuse_agreeing_detections: bool = True,
     max_projection_clamp_distance_m: float | None = 0.75,
+    right_frame_map: Sequence[int] | None = None,
 ) -> List[Dict[str, Any]]:
     """Fuse ball detections with the trust-aware product defaults.
+
+    Aligned frame i pairs left frame alignment_left_start + i with right frame
+    alignment_right_start + i, or with right_frame_map[i] when the cameras are paired by frame times
+    (AlignmentPlan.right_frames).
 
     Pipeline (in order):
       1. Confidence-weight agreeing real detections; otherwise retain the
@@ -418,7 +423,7 @@ def fuse_ball_timelines(
 
     for aligned_idx in range(aligned_frames):
         left_idx = alignment_left_start + aligned_idx
-        right_idx = alignment_right_start + aligned_idx
+        right_idx = alignment_right_start + aligned_idx if right_frame_map is None else int(right_frame_map[aligned_idx])
 
         left_frame = left_by_idx.get(left_idx)
         right_frame = right_by_idx.get(right_idx)

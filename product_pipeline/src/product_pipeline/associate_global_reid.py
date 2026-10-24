@@ -510,12 +510,16 @@ def _records_from_payload(
     start_frame: int,
     features: Dict[int, List[Tuple[int, np.ndarray]]],
     min_track_frames: int,
+    to_aligned: Optional[Callable[[int], int]] = None,
 ) -> Tuple[List[TrackRecord], List[int]]:
     """Build merge records with frame indices shifted into aligned space.
 
     Returns (records, leftover_local_ids) where leftovers are person tracks too
     short to carry a reliable embedding; they still need singleton global ids.
     """
+    def aligned_of(frame_index: int) -> int:
+        return to_aligned(frame_index) if to_aligned is not None else frame_index - int(start_frame)
+
     track_boxes = _track_boxes(payload)
     field_xy = _field_xy_by_track(payload)
     records: List[TrackRecord] = []
@@ -524,7 +528,7 @@ def _records_from_payload(
         if len(rows) < int(min_track_frames):
             leftovers.append(int(local_id))
             continue
-        aligned_frames = {int(fi) - int(start_frame) for fi, _bbox in rows}
+        aligned_frames = {aligned_of(int(fi)) for fi, _bbox in rows}
         samples = features.get(local_id, [])
         embedding: Optional[np.ndarray] = None
         if samples:
@@ -538,7 +542,7 @@ def _records_from_payload(
                 start_frame=min(aligned_frames),
                 end_frame=max(aligned_frames),
                 embedding=embedding,
-                field_xy_by_frame={int(fi) - int(start_frame): xy for fi, xy in field_xy.get(local_id, {}).items()},
+                field_xy_by_frame={aligned_of(int(fi)): xy for fi, xy in field_xy.get(local_id, {}).items()},
                 detection_count=len(rows),
             )
         )
@@ -987,10 +991,10 @@ def _count_unlinked_twins(
     two real players who only meet repeatedly.
     """
 
-    def _positions(detections: Dict[str, Any], start_frame: int) -> Dict[int, List[Tuple[int, float, float]]]:
+    def _positions(detections: Dict[str, Any], camera: str) -> Dict[int, List[Tuple[int, float, float]]]:
         out: Dict[int, List[Tuple[int, float, float]]] = {}
         for frame in detections.get("frames", []):
-            aligned = int(frame.get("frame_index", -1)) - int(start_frame)
+            aligned = alignment.aligned_index(camera, int(frame.get("frame_index", -1)))
             entries = []
             for track in frame.get("tracks", []):
                 gid = track.get("global_player_id")
@@ -1000,8 +1004,8 @@ def _count_unlinked_twins(
             out[aligned] = entries
         return out
 
-    left_by_frame = _positions(left_detections, alignment.left_start_frame)
-    right_by_frame = _positions(right_detections, alignment.right_start_frame)
+    left_by_frame = _positions(left_detections, "left")
+    right_by_frame = _positions(right_detections, "right")
     pair_observations: Dict[Tuple[int, int], List[Tuple[int, bool]]] = defaultdict(list)
     for aligned in set(left_by_frame) & set(right_by_frame):
         frame_pairs: set[Tuple[int, int]] = set()
@@ -1294,6 +1298,7 @@ def associate_global_tracks_reid(
             start_frame=int(start_frame),
             features=features,
             min_track_frames=int(cfg["min_track_frames"]),
+            to_aligned=partial(alignment.aligned_index, camera),
         )
         records.extend(camera_records)
         leftovers_by_camera[camera] = leftovers
