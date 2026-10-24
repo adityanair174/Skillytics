@@ -290,3 +290,28 @@ The homepage was also visually verified in Chrome.
   at Amateur and Advanced, with no console errors.
 - Rollback target: `75cac136` (stadium menu and football interaction release). The
   consumer app was not deployed.
+
+## Update: next-game ending, upright pitch in Chrome and first-visit guidance, 24 October
+
+- Pushed `744b580` (PR #16) and `5a9b3cd` (PR #28, stacked on #16) on
+  `feature/website-mobile-first-visit`, then ran `npm run deploy` from `website/` on a clean
+  tree at `5a9b3cd`. Production deployment: `https://eeca91c2.skillytics-site.pages.dev`
+  (Cloudflare Pages project `skillytics-site`, production branch `main`). Verified
+  `https://skillytics.pro/` serves `/assets/index-D8nu7yMF.js`, matching the build.
+- Next game (06): the camera comes back down to match day, the cameras film again
+  ("Filming · next game") and the pass, the run and the ball back play out with the players
+  standing on the pitch.
+- Chrome on iPhone: its two toolbars left a phone's match-view box wider than tall, which laid
+  the pitch on its side. A phone held upright now always stands it upright, with tighter step
+  words below 720px of height. Smoother scrolling: the header's scroll handler runs once per
+  frame and only on change, unchanged scene frames are not redrawn, and touch screens get the
+  card's blur and glow held still and solid panels over the match.
+- First visit on a phone: "Swipe up to begin" on the hero, a six-step bar along the bottom of
+  the match story, pulsing rings while nobody is chosen, and a Join button in the header once
+  the hero's own button has scrolled away.
+- Validation: all 81 website tests passed and the production build passed (through the deploy
+  script). Headless Chrome on the live domain at 390×660 (Chrome-like phone height) and
+  1440×900 showed the swipe cue, the upright pitch, the step bar, the pulse, the next-game
+  ending and the header Join, with no console errors.
+- Rollback target: `75ebea7c` (match-day opening and card model release). The consumer app
+  was not deployed.
