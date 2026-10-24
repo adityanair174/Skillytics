@@ -23,7 +23,7 @@ This page answers what major infrastructure and operational truths changed, when
 
 - change_type: `infra`
 - summary: Review finding on PR #20. When a segment changed on the card after recording, the uplink uploaded it as it was but sent the capture-time sidecar, so live slices (which check segments against the sidecar) would refuse that segment on every retry and the match would never finish. The sidecar sent to S3 now carries the uploaded size and SHA-256, keeps the capture-time ones as `capture_sha256` / `capture_bytes`, says `integrity`, and carries the match's `session_type` so live processing knows it before the manifest. The copy on the card is unchanged.
-- affected_areas: none
+- affected_areas: [[wiki/core/api-and-worker-flow]]
 - decision_refs: none
 - evidence: [uplink](../../deploy/ground/skillytics_ground/uplink.py), [tests](../../product_pipeline/tests/test_ground_upload.py)
 
