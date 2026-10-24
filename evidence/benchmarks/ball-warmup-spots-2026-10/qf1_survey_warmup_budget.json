@@ -1,0 +1,1622 @@
+{
+ "run_dir": "/Users/adityanair/Dev/skillytics/output/ball_warmup_spots_2026_10/qf1_survey_warmup",
+ "cost_model": {
+  "t4_call_ms_by_traced_batch": {
+   "1": 10.0,
+   "8": 61.0,
+   "16": 118.0,
+   "24": 178.0,
+   "32": 236.0
+  },
+  "source": "GPU_COMPUTE_PROFILE_2026_10_13.md"
+ },
+ "pitch_seen": {
+  "left_only": 0.1542,
+  "right_only": 0.2215,
+  "both": 0.5996,
+  "neither": 0.0246
+ },
+ "entry_band_m": 5.0,
+ "cameras": {
+  "left": {
+   "camera": "left",
+   "frames": 1800,
+   "frames_with_ball_shown": 1226,
+   "first_ball_shown_after_frames": 0,
+   "searches": 2069,
+   "t4_model_ms": 220842,
+   "t4_model_ms_per_frame": 122.7,
+   "broad_share_of_ball_model_time": 0.9506,
+   "mac_wall_ms_logged": 10353294,
+   "tiles_per_broad_search": {
+    "global": 28,
+    "full_frame": 15
+   },
+   "by_trigger": {
+    "idle_global": {
+     "searches": 525,
+     "tiles_per_search": 28.0,
+     "t4_ms": 123900,
+     "share_of_ball_model_time": 0.561,
+     "mac_ms": 6160873,
+     "with_candidates": 51,
+     "candidate_taken": 50,
+     "taken_off_pitch_object": 28,
+     "taken_as_shown_ball": 12,
+     "taken_and_lasting": 6,
+     "taken_ball_and_lasting": 5
+    },
+    "weak_track_global": {
+     "searches": 183,
+     "tiles_per_search": 28.0,
+     "t4_ms": 43188,
+     "share_of_ball_model_time": 0.1956,
+     "mac_ms": 2097601,
+     "with_candidates": 113,
+     "candidate_taken": 105,
+     "taken_off_pitch_object": 79,
+     "taken_as_shown_ball": 105,
+     "taken_and_lasting": 9,
+     "taken_ball_and_lasting": 7
+    },
+    "held_lost_global": {
+     "searches": 52,
+     "tiles_per_search": 28.0,
+     "t4_ms": 12272,
+     "share_of_ball_model_time": 0.0556,
+     "mac_ms": 411901,
+     "with_candidates": 16,
+     "candidate_taken": 7,
+     "taken_off_pitch_object": 4,
+     "taken_as_shown_ball": 7,
+     "taken_and_lasting": 3,
+     "taken_ball_and_lasting": 1
+    },
+    "local": {
+     "searches": 1086,
+     "tiles_per_search": 1.0,
+     "t4_ms": 10860,
+     "share_of_ball_model_time": 0.0492,
+     "mac_ms": 307023,
+     "with_candidates": 916,
+     "candidate_taken": 914,
+     "taken_off_pitch_object": 113,
+     "taken_as_shown_ball": 914,
+     "taken_and_lasting": 862,
+     "taken_ball_and_lasting": 749
+    },
+    "held_periodic_global": {
+     "searches": 42,
+     "tiles_per_search": 28.0,
+     "t4_ms": 9912,
+     "share_of_ball_model_time": 0.0449,
+     "mac_ms": 402909,
+     "with_candidates": 28,
+     "candidate_taken": 26,
+     "taken_off_pitch_object": 20,
+     "taken_as_shown_ball": 26,
+     "taken_and_lasting": 6,
+     "taken_ball_and_lasting": 4
+    },
+    "cold_start_full_frame": {
+     "searches": 84,
+     "tiles_per_search": 15.0,
+     "t4_ms": 9912,
+     "share_of_ball_model_time": 0.0449,
+     "mac_ms": 558411,
+     "with_candidates": 6,
+     "candidate_taken": 6,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 0,
+     "taken_and_lasting": 1,
+     "taken_ball_and_lasting": 1
+    },
+    "survey": {
+     "searches": 45,
+     "tiles_per_search": 15.0,
+     "t4_ms": 5310,
+     "share_of_ball_model_time": 0.024,
+     "mac_ms": 205956,
+     "with_candidates": 42,
+     "candidate_taken": 0,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 0,
+     "taken_and_lasting": 0,
+     "taken_ball_and_lasting": 0
+    },
+    "held_full_frame": {
+     "searches": 41,
+     "tiles_per_search": 15.0,
+     "t4_ms": 4838,
+     "share_of_ball_model_time": 0.0219,
+     "mac_ms": 173016,
+     "with_candidates": 13,
+     "candidate_taken": 1,
+     "taken_off_pitch_object": 1,
+     "taken_as_shown_ball": 1,
+     "taken_and_lasting": 1,
+     "taken_ball_and_lasting": 0
+    },
+    "pending_full_frame": {
+     "searches": 5,
+     "tiles_per_search": 15.0,
+     "t4_ms": 590,
+     "share_of_ball_model_time": 0.0027,
+     "mac_ms": 33143,
+     "with_candidates": 4,
+     "candidate_taken": 4,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 4,
+     "taken_and_lasting": 0,
+     "taken_ball_and_lasting": 0
+    },
+    "pending_local": {
+     "searches": 6,
+     "tiles_per_search": 1.0,
+     "t4_ms": 60,
+     "share_of_ball_model_time": 0.0003,
+     "mac_ms": 2461,
+     "with_candidates": 1,
+     "candidate_taken": 1,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 1,
+     "taken_and_lasting": 1,
+     "taken_ball_and_lasting": 1
+    }
+   },
+   "search_time_by_other_camera_state": {
+    "all": {
+     "other_camera_ball_0_10m_outside_this_view": 0.4536,
+     "other_camera_ball_inside_this_view": 0.1379,
+     "other_camera_ball_over_10m_outside_this_view": 0.0037,
+     "other_camera_shows_no_ball": 0.3313
+    },
+    "later_frames": {
+     "other_camera_ball_inside_this_view": 0.5216,
+     "other_camera_shows_no_ball": 0.1852
+    }
+   },
+   "cross_camera_gate": {
+    "shown": {
+     "5m": {
+      "gated_searches": 51,
+      "gated_t4_ms": 11328,
+      "share_of_broad_time": 0.054,
+      "share_of_ball_model_time": 0.0513,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": 4.2,
+      "saving_share_keeping_entry_tiles": 0.0383,
+      "gated_searches_taking_a_candidate": 19,
+      "of_which_lasting": 0,
+      "by_trigger": {
+       "cold_start_full_frame": 472,
+       "held_full_frame": 236,
+       "held_lost_global": 472,
+       "held_periodic_global": 472,
+       "idle_global": 4956,
+       "weak_track_global": 4720
+      }
+     },
+     "10m": {
+      "gated_searches": 4,
+      "gated_t4_ms": 826,
+      "share_of_broad_time": 0.0039,
+      "share_of_ball_model_time": 0.0037,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": 0.0,
+      "saving_share_keeping_entry_tiles": 0.0037,
+      "gated_searches_taking_a_candidate": 0,
+      "of_which_lasting": 0,
+      "by_trigger": {
+       "cold_start_full_frame": 118,
+       "idle_global": 708
+      }
+     },
+     "15m": {
+      "gated_searches": 3,
+      "gated_t4_ms": 590,
+      "share_of_broad_time": 0.0028,
+      "share_of_ball_model_time": 0.0027,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": 0.0,
+      "saving_share_keeping_entry_tiles": 0.0027,
+      "gated_searches_taking_a_candidate": 0,
+      "of_which_lasting": 0,
+      "by_trigger": {
+       "cold_start_full_frame": 118,
+       "idle_global": 472
+      }
+     }
+    },
+    "detected": {
+     "5m": {
+      "gated_searches": 47,
+      "gated_t4_ms": 10502,
+      "share_of_broad_time": 0.05,
+      "share_of_ball_model_time": 0.0476,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": 4.5,
+      "saving_share_keeping_entry_tiles": 0.0346,
+      "gated_searches_taking_a_candidate": 19,
+      "of_which_lasting": 0,
+      "by_trigger": {
+       "cold_start_full_frame": 354,
+       "held_full_frame": 236,
+       "held_lost_global": 472,
+       "held_periodic_global": 472,
+       "idle_global": 4248,
+       "weak_track_global": 4720
+      }
+     },
+     "10m": {
+      "gated_searches": 0,
+      "gated_t4_ms": 0,
+      "share_of_broad_time": 0.0,
+      "share_of_ball_model_time": 0.0,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": null,
+      "saving_share_keeping_entry_tiles": 0.0,
+      "gated_searches_taking_a_candidate": 0,
+      "of_which_lasting": 0,
+      "by_trigger": {}
+     },
+     "15m": {
+      "gated_searches": 0,
+      "gated_t4_ms": 0,
+      "share_of_broad_time": 0.0,
+      "share_of_ball_model_time": 0.0,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": null,
+      "saving_share_keeping_entry_tiles": 0.0,
+      "gated_searches_taking_a_candidate": 0,
+      "of_which_lasting": 0,
+      "by_trigger": {}
+     }
+    },
+    "detected_live": {
+     "5m": {
+      "gated_searches": 47,
+      "gated_t4_ms": 10502,
+      "share_of_broad_time": 0.05,
+      "share_of_ball_model_time": 0.0476,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": 4.5,
+      "saving_share_keeping_entry_tiles": 0.0346,
+      "gated_searches_taking_a_candidate": 19,
+      "of_which_lasting": 0,
+      "by_trigger": {
+       "cold_start_full_frame": 354,
+       "held_full_frame": 236,
+       "held_lost_global": 472,
+       "held_periodic_global": 472,
+       "idle_global": 4248,
+       "weak_track_global": 4720
+      }
+     },
+     "10m": {
+      "gated_searches": 0,
+      "gated_t4_ms": 0,
+      "share_of_broad_time": 0.0,
+      "share_of_ball_model_time": 0.0,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": null,
+      "saving_share_keeping_entry_tiles": 0.0,
+      "gated_searches_taking_a_candidate": 0,
+      "of_which_lasting": 0,
+      "by_trigger": {}
+     },
+     "15m": {
+      "gated_searches": 0,
+      "gated_t4_ms": 0,
+      "share_of_broad_time": 0.0,
+      "share_of_ball_model_time": 0.0,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": null,
+      "saving_share_keeping_entry_tiles": 0.0,
+      "gated_searches_taking_a_candidate": 0,
+      "of_which_lasting": 0,
+      "by_trigger": {}
+     }
+    }
+   },
+   "cross_camera_cue": {
+    "searches": 149,
+    "share_of_ball_model_time": 0.1379,
+    "later_frames_share_of_ball_model_time": 0.5216,
+    "took_the_ball": 17,
+    "cue_error_px_median": 4.4,
+    "cue_error_within_135_px": 14,
+    "cue_error_within_320_px": 17,
+    "saving_share_with_8_tile_cued_search": 0.0967,
+    "later_frames_saving_share_with_8_tile_cued_search": 0.3636
+   },
+   "bounded_lost_track_search": {
+    "share_of_ball_model_time": 0.0775,
+    "saving_share_with_8_tile_bounded_search": 0.0631,
+    "later_frames_saving_share_with_8_tile_bounded_search": 0.2651
+   },
+   "frames_shown_while_other_detects_ball_outside_this_view": {
+    "5m": 26,
+    "10m": 0,
+    "15m": 0
+   },
+   "tiles_taken_from": {
+    "global": {
+     "r0c0": 2,
+     "r0c1": 3,
+     "r0c2": 16,
+     "r0c3": 0,
+     "r0c4": 0,
+     "r1c0": 7,
+     "r1c1": 9,
+     "r1c2": 5,
+     "r1c3": 6,
+     "r1c4": 2,
+     "r1c5": 0,
+     "r1c6": 0,
+     "r2c0": 3,
+     "r2c1": 0,
+     "r2c2": 1,
+     "r2c3": 1,
+     "r2c4": 1,
+     "r2c5": 0,
+     "r2c6": 0,
+     "r2c7": 0,
+     "r3c0": 0,
+     "r3c1": 0,
+     "r3c2": 0,
+     "r3c3": 0,
+     "r3c4": 0,
+     "r3c5": 1,
+     "r3c6": 0,
+     "r3c7": 0
+    },
+    "full_frame": {
+     "r0c0": 6,
+     "r0c1": 0,
+     "r0c2": 0,
+     "r1c0": 0,
+     "r1c1": 2,
+     "r1c2": 0,
+     "r1c3": 0,
+     "r2c0": 0,
+     "r2c1": 0,
+     "r2c2": 0,
+     "r2c3": 0,
+     "r3c0": 0,
+     "r3c1": 0,
+     "r3c2": 0,
+     "r3c3": 2
+    }
+   },
+   "tiles_junk_taken_from": {
+    "global": {
+     "r3c7": 126,
+     "r1c0": 3,
+     "r0c0": 2
+    },
+    "full_frame": {
+     "r0c0": 1
+    }
+   },
+   "tiles_never_taken": {
+    "global": [
+     "r0c3",
+     "r0c4",
+     "r1c5",
+     "r1c6",
+     "r2c1",
+     "r2c5",
+     "r2c6",
+     "r2c7",
+     "r3c0",
+     "r3c1",
+     "r3c2",
+     "r3c3",
+     "r3c4",
+     "r3c6",
+     "r3c7"
+    ],
+    "full_frame": [
+     "r0c1",
+     "r0c2",
+     "r1c0",
+     "r1c2",
+     "r1c3",
+     "r2c0",
+     "r2c1",
+     "r2c2",
+     "r2c3",
+     "r3c0",
+     "r3c1",
+     "r3c2"
+    ]
+   },
+   "saving_share_dropping_never_taken_tiles": 0.4621,
+   "broad_reacquisition_vs_last_shown_ball": {
+    "held: lost track": {
+     "taken": 3,
+     "frames_since_last_shown_median": 1.0,
+     "px_from_last_shown_median": 0.1,
+     "within_135_px": 3,
+     "within_320_px": 3
+    },
+    "held: periodic": {
+     "taken": 6,
+     "frames_since_last_shown_median": 1.0,
+     "px_from_last_shown_median": 0.3,
+     "within_135_px": 6,
+     "within_320_px": 6
+    },
+    "idle / weak track": {
+     "taken": 58,
+     "frames_since_last_shown_median": 4.0,
+     "px_from_last_shown_median": 229.7,
+     "within_135_px": 27,
+     "within_320_px": 31
+    }
+   },
+   "stationary_objects": [
+    {
+     "x": 1769.8,
+     "y": 669.8,
+     "first": 9000,
+     "last": 9729,
+     "takes": 126,
+     "metres_off_pitch": 1.3,
+     "kind": "object_off_pitch"
+    },
+    {
+     "x": 385.2,
+     "y": 189.9,
+     "first": 9234,
+     "last": 10672,
+     "takes": 119,
+     "metres_off_pitch": 0.7,
+     "kind": "object_off_pitch"
+    },
+    {
+     "x": 379.0,
+     "y": 197.3,
+     "first": 10360,
+     "last": 10673,
+     "takes": 21,
+     "metres_off_pitch": 0.0,
+     "kind": "at_rest_on_pitch"
+    }
+   ],
+   "off_pitch_object_share_of_ball_model_time": 0.202,
+   "phases": {
+    "first_960_frames": {
+     "frames": 960,
+     "t4_model_ms_per_frame": 190.2,
+     "broad_share": 0.9835,
+     "off_pitch_object_share": 0.2359,
+     "by_group_ms_per_frame": {
+      "local": 3.1,
+      "held: lost track": 5.0,
+      "held: periodic": 7.4,
+      "idle / weak track": 172.6,
+      "survey": 2.1
+     },
+     "frames_shown": 417,
+     "by_trigger": {
+      "idle_global": {
+       "searches": 500,
+       "tiles_per_search": 28.0,
+       "t4_ms": 118000,
+       "share_of_ball_model_time": 0.6462,
+       "mac_ms": 5988429,
+       "with_candidates": 45,
+       "candidate_taken": 44,
+       "taken_off_pitch_object": 28,
+       "taken_as_shown_ball": 11,
+       "taken_and_lasting": 1,
+       "taken_ball_and_lasting": 0
+      },
+      "weak_track_global": {
+       "searches": 159,
+       "tiles_per_search": 28.0,
+       "t4_ms": 37524,
+       "share_of_ball_model_time": 0.2055,
+       "mac_ms": 1938805,
+       "with_candidates": 101,
+       "candidate_taken": 93,
+       "taken_off_pitch_object": 78,
+       "taken_as_shown_ball": 93,
+       "taken_and_lasting": 1,
+       "taken_ball_and_lasting": 0
+      },
+      "cold_start_full_frame": {
+       "searches": 82,
+       "tiles_per_search": 15.0,
+       "t4_ms": 9676,
+       "share_of_ball_model_time": 0.053,
+       "mac_ms": 550731,
+       "with_candidates": 5,
+       "candidate_taken": 5,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 0,
+       "taken_and_lasting": 1,
+       "taken_ball_and_lasting": 1
+      },
+      "held_periodic_global": {
+       "searches": 30,
+       "tiles_per_search": 28.0,
+       "t4_ms": 7080,
+       "share_of_ball_model_time": 0.0388,
+       "mac_ms": 319696,
+       "with_candidates": 23,
+       "candidate_taken": 21,
+       "taken_off_pitch_object": 19,
+       "taken_as_shown_ball": 21,
+       "taken_and_lasting": 1,
+       "taken_ball_and_lasting": 0
+      },
+      "held_lost_global": {
+       "searches": 17,
+       "tiles_per_search": 28.0,
+       "t4_ms": 4012,
+       "share_of_ball_model_time": 0.022,
+       "mac_ms": 175464,
+       "with_candidates": 10,
+       "candidate_taken": 6,
+       "taken_off_pitch_object": 4,
+       "taken_as_shown_ball": 6,
+       "taken_and_lasting": 2,
+       "taken_ball_and_lasting": 0
+      },
+      "local": {
+       "searches": 296,
+       "tiles_per_search": 1.0,
+       "t4_ms": 2960,
+       "share_of_ball_model_time": 0.0162,
+       "mac_ms": 92770,
+       "with_candidates": 191,
+       "candidate_taken": 190,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 190,
+       "taken_and_lasting": 183,
+       "taken_ball_and_lasting": 183
+      },
+      "survey": {
+       "searches": 17,
+       "tiles_per_search": 15.0,
+       "t4_ms": 2006,
+       "share_of_ball_model_time": 0.011,
+       "mac_ms": 97197,
+       "with_candidates": 14,
+       "candidate_taken": 0,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 0,
+       "taken_and_lasting": 0,
+       "taken_ball_and_lasting": 0
+      },
+      "held_full_frame": {
+       "searches": 7,
+       "tiles_per_search": 15.0,
+       "t4_ms": 826,
+       "share_of_ball_model_time": 0.0045,
+       "mac_ms": 43641,
+       "with_candidates": 3,
+       "candidate_taken": 0,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 0,
+       "taken_and_lasting": 0,
+       "taken_ball_and_lasting": 0
+      },
+      "pending_full_frame": {
+       "searches": 4,
+       "tiles_per_search": 15.0,
+       "t4_ms": 472,
+       "share_of_ball_model_time": 0.0026,
+       "mac_ms": 29285,
+       "with_candidates": 3,
+       "candidate_taken": 3,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 3,
+       "taken_and_lasting": 0,
+       "taken_ball_and_lasting": 0
+      },
+      "pending_local": {
+       "searches": 5,
+       "tiles_per_search": 1.0,
+       "t4_ms": 50,
+       "share_of_ball_model_time": 0.0003,
+       "mac_ms": 2205,
+       "with_candidates": 1,
+       "candidate_taken": 1,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 1,
+       "taken_and_lasting": 1,
+       "taken_ball_and_lasting": 1
+      }
+     }
+    },
+    "later_frames": {
+     "frames": 840,
+     "t4_model_ms_per_frame": 45.5,
+     "broad_share": 0.7931,
+     "off_pitch_object_share": 0.0401,
+     "by_group_ms_per_frame": {
+      "local": 9.4,
+      "held: lost track": 14.6,
+      "held: periodic": 3.4,
+      "idle / weak track": 14.2,
+      "survey": 3.9
+     },
+     "frames_shown": 809,
+     "by_trigger": {
+      "held_lost_global": {
+       "searches": 35,
+       "tiles_per_search": 28.0,
+       "t4_ms": 8260,
+       "share_of_ball_model_time": 0.216,
+       "mac_ms": 236437,
+       "with_candidates": 6,
+       "candidate_taken": 1,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 1,
+       "taken_and_lasting": 1,
+       "taken_ball_and_lasting": 1
+      },
+      "local": {
+       "searches": 790,
+       "tiles_per_search": 1.0,
+       "t4_ms": 7900,
+       "share_of_ball_model_time": 0.2066,
+       "mac_ms": 214253,
+       "with_candidates": 725,
+       "candidate_taken": 724,
+       "taken_off_pitch_object": 113,
+       "taken_as_shown_ball": 724,
+       "taken_and_lasting": 679,
+       "taken_ball_and_lasting": 566
+      },
+      "idle_global": {
+       "searches": 25,
+       "tiles_per_search": 28.0,
+       "t4_ms": 5900,
+       "share_of_ball_model_time": 0.1543,
+       "mac_ms": 172445,
+       "with_candidates": 6,
+       "candidate_taken": 6,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 1,
+       "taken_and_lasting": 5,
+       "taken_ball_and_lasting": 5
+      },
+      "weak_track_global": {
+       "searches": 24,
+       "tiles_per_search": 28.0,
+       "t4_ms": 5664,
+       "share_of_ball_model_time": 0.1481,
+       "mac_ms": 158796,
+       "with_candidates": 12,
+       "candidate_taken": 12,
+       "taken_off_pitch_object": 1,
+       "taken_as_shown_ball": 12,
+       "taken_and_lasting": 8,
+       "taken_ball_and_lasting": 7
+      },
+      "held_full_frame": {
+       "searches": 34,
+       "tiles_per_search": 15.0,
+       "t4_ms": 4012,
+       "share_of_ball_model_time": 0.1049,
+       "mac_ms": 129375,
+       "with_candidates": 10,
+       "candidate_taken": 1,
+       "taken_off_pitch_object": 1,
+       "taken_as_shown_ball": 1,
+       "taken_and_lasting": 1,
+       "taken_ball_and_lasting": 0
+      },
+      "survey": {
+       "searches": 28,
+       "tiles_per_search": 15.0,
+       "t4_ms": 3304,
+       "share_of_ball_model_time": 0.0864,
+       "mac_ms": 108759,
+       "with_candidates": 28,
+       "candidate_taken": 0,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 0,
+       "taken_and_lasting": 0,
+       "taken_ball_and_lasting": 0
+      },
+      "held_periodic_global": {
+       "searches": 12,
+       "tiles_per_search": 28.0,
+       "t4_ms": 2832,
+       "share_of_ball_model_time": 0.0741,
+       "mac_ms": 83213,
+       "with_candidates": 5,
+       "candidate_taken": 5,
+       "taken_off_pitch_object": 1,
+       "taken_as_shown_ball": 5,
+       "taken_and_lasting": 5,
+       "taken_ball_and_lasting": 4
+      },
+      "cold_start_full_frame": {
+       "searches": 2,
+       "tiles_per_search": 15.0,
+       "t4_ms": 236,
+       "share_of_ball_model_time": 0.0062,
+       "mac_ms": 7680,
+       "with_candidates": 1,
+       "candidate_taken": 1,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 0,
+       "taken_and_lasting": 0,
+       "taken_ball_and_lasting": 0
+      },
+      "pending_full_frame": {
+       "searches": 1,
+       "tiles_per_search": 15.0,
+       "t4_ms": 118,
+       "share_of_ball_model_time": 0.0031,
+       "mac_ms": 3857,
+       "with_candidates": 1,
+       "candidate_taken": 1,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 1,
+       "taken_and_lasting": 0,
+       "taken_ball_and_lasting": 0
+      },
+      "pending_local": {
+       "searches": 1,
+       "tiles_per_search": 1.0,
+       "t4_ms": 10,
+       "share_of_ball_model_time": 0.0003,
+       "mac_ms": 256,
+       "with_candidates": 0,
+       "candidate_taken": 0,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 0,
+       "taken_and_lasting": 0,
+       "taken_ball_and_lasting": 0
+      }
+     }
+    }
+   },
+   "warm_up": {
+    "first_960_frames_ms_per_frame": 190.2,
+    "later_frames_ms_per_frame": 45.5,
+    "first_120_frames_ms_per_frame": 227.9
+   },
+   "warm_up_run": {
+    "surveys": 32,
+    "survey_t4_ms": 3776,
+    "tracked_frames": 120,
+    "tracked_t4_ms": 9948,
+    "tracked_t4_ms_per_frame": 82.9,
+    "tracked_frames_shown": 109,
+    "t4_model_ms": 13724,
+    "static_spots_learned": [
+     {
+      "frame": 8850,
+      "xy": [
+       1010.5,
+       216.4
+      ]
+     }
+    ],
+    "static_spots_seeded": 0
+   }
+  },
+  "right": {
+   "camera": "right",
+   "frames": 1800,
+   "frames_with_ball_shown": 1474,
+   "first_ball_shown_after_frames": 6,
+   "searches": 2055,
+   "t4_model_ms": 122586,
+   "t4_model_ms_per_frame": 68.1,
+   "broad_share_of_ball_model_time": 0.8864,
+   "mac_wall_ms_logged": 7799548,
+   "tiles_per_broad_search": {
+    "global": 23,
+    "full_frame": 15
+   },
+   "by_trigger": {
+    "idle_global": {
+     "searches": 294,
+     "tiles_per_search": 23.0,
+     "t4_ms": 52332,
+     "share_of_ball_model_time": 0.4269,
+     "mac_ms": 3788482,
+     "with_candidates": 40,
+     "candidate_taken": 40,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 14,
+     "taken_and_lasting": 14,
+     "taken_ball_and_lasting": 14
+    },
+    "weak_track_global": {
+     "searches": 113,
+     "tiles_per_search": 23.0,
+     "t4_ms": 20114,
+     "share_of_ball_model_time": 0.1641,
+     "mac_ms": 1260190,
+     "with_candidates": 44,
+     "candidate_taken": 44,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 44,
+     "taken_and_lasting": 27,
+     "taken_ball_and_lasting": 27
+    },
+    "local": {
+     "searches": 1386,
+     "tiles_per_search": 1.0,
+     "t4_ms": 13860,
+     "share_of_ball_model_time": 0.1131,
+     "mac_ms": 611351,
+     "with_candidates": 1220,
+     "candidate_taken": 1214,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 1214,
+     "taken_and_lasting": 1100,
+     "taken_ball_and_lasting": 1100
+    },
+    "held_lost_global": {
+     "searches": 74,
+     "tiles_per_search": 23.0,
+     "t4_ms": 13172,
+     "share_of_ball_model_time": 0.1075,
+     "mac_ms": 763003,
+     "with_candidates": 24,
+     "candidate_taken": 11,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 11,
+     "taken_and_lasting": 6,
+     "taken_ball_and_lasting": 6
+    },
+    "held_full_frame": {
+     "searches": 59,
+     "tiles_per_search": 15.0,
+     "t4_ms": 6962,
+     "share_of_ball_model_time": 0.0568,
+     "mac_ms": 394353,
+     "with_candidates": 10,
+     "candidate_taken": 4,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 4,
+     "taken_and_lasting": 2,
+     "taken_ball_and_lasting": 2
+    },
+    "survey": {
+     "searches": 47,
+     "tiles_per_search": 15.0,
+     "t4_ms": 5546,
+     "share_of_ball_model_time": 0.0452,
+     "mac_ms": 290957,
+     "with_candidates": 45,
+     "candidate_taken": 0,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 0,
+     "taken_and_lasting": 0,
+     "taken_ball_and_lasting": 0
+    },
+    "held_periodic_global": {
+     "searches": 28,
+     "tiles_per_search": 23.0,
+     "t4_ms": 4984,
+     "share_of_ball_model_time": 0.0407,
+     "mac_ms": 292126,
+     "with_candidates": 13,
+     "candidate_taken": 11,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 11,
+     "taken_and_lasting": 5,
+     "taken_ball_and_lasting": 5
+    },
+    "cold_start_full_frame": {
+     "searches": 42,
+     "tiles_per_search": 15.0,
+     "t4_ms": 4956,
+     "share_of_ball_model_time": 0.0404,
+     "mac_ms": 358920,
+     "with_candidates": 7,
+     "candidate_taken": 7,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 0,
+     "taken_and_lasting": 3,
+     "taken_ball_and_lasting": 3
+    },
+    "pending_full_frame": {
+     "searches": 5,
+     "tiles_per_search": 15.0,
+     "t4_ms": 590,
+     "share_of_ball_model_time": 0.0048,
+     "mac_ms": 36418,
+     "with_candidates": 5,
+     "candidate_taken": 5,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 5,
+     "taken_and_lasting": 2,
+     "taken_ball_and_lasting": 2
+    },
+    "pending_local": {
+     "searches": 7,
+     "tiles_per_search": 1.0,
+     "t4_ms": 70,
+     "share_of_ball_model_time": 0.0006,
+     "mac_ms": 3749,
+     "with_candidates": 2,
+     "candidate_taken": 2,
+     "taken_off_pitch_object": 0,
+     "taken_as_shown_ball": 2,
+     "taken_and_lasting": 1,
+     "taken_ball_and_lasting": 1
+    }
+   },
+   "search_time_by_other_camera_state": {
+    "all": {
+     "other_camera_ball_0_10m_outside_this_view": 0.0068,
+     "other_camera_ball_inside_this_view": 0.2007,
+     "other_camera_ball_over_10m_outside_this_view": 0.1171,
+     "other_camera_shows_no_ball": 0.5166
+    },
+    "later_frames": {
+     "other_camera_ball_0_10m_outside_this_view": 0.0231,
+     "other_camera_ball_inside_this_view": 0.5288,
+     "other_camera_shows_no_ball": 0.1434
+    }
+   },
+   "cross_camera_gate": {
+    "shown": {
+     "5m": {
+      "gated_searches": 85,
+      "gated_t4_ms": 14350,
+      "share_of_broad_time": 0.1321,
+      "share_of_ball_model_time": 0.1171,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": 4.7,
+      "saving_share_keeping_entry_tiles": 0.0748,
+      "gated_searches_taking_a_candidate": 12,
+      "of_which_lasting": 3,
+      "by_trigger": {
+       "cold_start_full_frame": 1416,
+       "held_lost_global": 178,
+       "held_periodic_global": 534,
+       "idle_global": 10680,
+       "pending_full_frame": 118,
+       "weak_track_global": 1424
+      }
+     },
+     "10m": {
+      "gated_searches": 85,
+      "gated_t4_ms": 14350,
+      "share_of_broad_time": 0.1321,
+      "share_of_ball_model_time": 0.1171,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": 4.7,
+      "saving_share_keeping_entry_tiles": 0.0748,
+      "gated_searches_taking_a_candidate": 12,
+      "of_which_lasting": 3,
+      "by_trigger": {
+       "cold_start_full_frame": 1416,
+       "held_lost_global": 178,
+       "held_periodic_global": 534,
+       "idle_global": 10680,
+       "pending_full_frame": 118,
+       "weak_track_global": 1424
+      }
+     },
+     "15m": {
+      "gated_searches": 0,
+      "gated_t4_ms": 0,
+      "share_of_broad_time": 0.0,
+      "share_of_ball_model_time": 0.0,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": null,
+      "saving_share_keeping_entry_tiles": 0.0,
+      "gated_searches_taking_a_candidate": 0,
+      "of_which_lasting": 0,
+      "by_trigger": {}
+     }
+    },
+    "detected": {
+     "5m": {
+      "gated_searches": 55,
+      "gated_t4_ms": 9190,
+      "share_of_broad_time": 0.0846,
+      "share_of_ball_model_time": 0.075,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": 4.6,
+      "saving_share_keeping_entry_tiles": 0.0476,
+      "gated_searches_taking_a_candidate": 7,
+      "of_which_lasting": 1,
+      "by_trigger": {
+       "cold_start_full_frame": 1062,
+       "held_lost_global": 178,
+       "held_periodic_global": 178,
+       "idle_global": 6408,
+       "pending_full_frame": 118,
+       "weak_track_global": 1246
+      }
+     },
+     "10m": {
+      "gated_searches": 55,
+      "gated_t4_ms": 9190,
+      "share_of_broad_time": 0.0846,
+      "share_of_ball_model_time": 0.075,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": 4.6,
+      "saving_share_keeping_entry_tiles": 0.0476,
+      "gated_searches_taking_a_candidate": 7,
+      "of_which_lasting": 1,
+      "by_trigger": {
+       "cold_start_full_frame": 1062,
+       "held_lost_global": 178,
+       "held_periodic_global": 178,
+       "idle_global": 6408,
+       "pending_full_frame": 118,
+       "weak_track_global": 1246
+      }
+     },
+     "15m": {
+      "gated_searches": 0,
+      "gated_t4_ms": 0,
+      "share_of_broad_time": 0.0,
+      "share_of_ball_model_time": 0.0,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": null,
+      "saving_share_keeping_entry_tiles": 0.0,
+      "gated_searches_taking_a_candidate": 0,
+      "of_which_lasting": 0,
+      "by_trigger": {}
+     }
+    },
+    "detected_live": {
+     "5m": {
+      "gated_searches": 55,
+      "gated_t4_ms": 9190,
+      "share_of_broad_time": 0.0846,
+      "share_of_ball_model_time": 0.075,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": 4.6,
+      "saving_share_keeping_entry_tiles": 0.0476,
+      "gated_searches_taking_a_candidate": 7,
+      "of_which_lasting": 1,
+      "by_trigger": {
+       "cold_start_full_frame": 1062,
+       "held_lost_global": 178,
+       "held_periodic_global": 178,
+       "idle_global": 6408,
+       "pending_full_frame": 118,
+       "weak_track_global": 1246
+      }
+     },
+     "10m": {
+      "gated_searches": 55,
+      "gated_t4_ms": 9190,
+      "share_of_broad_time": 0.0846,
+      "share_of_ball_model_time": 0.075,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": 4.6,
+      "saving_share_keeping_entry_tiles": 0.0476,
+      "gated_searches_taking_a_candidate": 7,
+      "of_which_lasting": 1,
+      "by_trigger": {
+       "cold_start_full_frame": 1062,
+       "held_lost_global": 178,
+       "held_periodic_global": 178,
+       "idle_global": 6408,
+       "pending_full_frame": 118,
+       "weak_track_global": 1246
+      }
+     },
+     "15m": {
+      "gated_searches": 0,
+      "gated_t4_ms": 0,
+      "share_of_broad_time": 0.0,
+      "share_of_ball_model_time": 0.0,
+      "later_frames_share_of_ball_model_time": 0.0,
+      "entry_tiles_per_gated_search": null,
+      "saving_share_keeping_entry_tiles": 0.0,
+      "gated_searches_taking_a_candidate": 0,
+      "of_which_lasting": 0,
+      "by_trigger": {}
+     }
+    }
+   },
+   "cross_camera_cue": {
+    "searches": 151,
+    "share_of_ball_model_time": 0.2007,
+    "later_frames_share_of_ball_model_time": 0.5288,
+    "took_the_ball": 33,
+    "cue_error_px_median": 11.8,
+    "cue_error_within_135_px": 30,
+    "cue_error_within_320_px": 30,
+    "saving_share_with_8_tile_cued_search": 0.1255,
+    "later_frames_saving_share_with_8_tile_cued_search": 0.3287
+   },
+   "bounded_lost_track_search": {
+    "share_of_ball_model_time": 0.1642,
+    "saving_share_with_8_tile_bounded_search": 0.1274,
+    "later_frames_saving_share_with_8_tile_bounded_search": 0.2547
+   },
+   "frames_shown_while_other_detects_ball_outside_this_view": {
+    "5m": 65,
+    "10m": 65,
+    "15m": 0
+   },
+   "tiles_taken_from": {
+    "global": {
+     "r1c1": 0,
+     "r1c2": 36,
+     "r1c3": 0,
+     "r1c4": 19,
+     "r1c5": 0,
+     "r1c6": 1,
+     "r1c7": 5,
+     "r2c0": 0,
+     "r2c1": 3,
+     "r2c2": 16,
+     "r2c3": 9,
+     "r2c4": 5,
+     "r2c5": 0,
+     "r2c6": 4,
+     "r2c7": 2,
+     "r3c0": 1,
+     "r3c1": 1,
+     "r3c2": 0,
+     "r3c3": 0,
+     "r3c4": 0,
+     "r3c5": 3,
+     "r3c6": 1,
+     "r3c7": 0
+    },
+    "full_frame": {
+     "r0c1": 0,
+     "r0c2": 1,
+     "r0c3": 3,
+     "r1c0": 0,
+     "r1c1": 10,
+     "r1c2": 0,
+     "r1c3": 1,
+     "r2c0": 0,
+     "r2c1": 0,
+     "r2c2": 0,
+     "r2c3": 0,
+     "r3c0": 0,
+     "r3c1": 1,
+     "r3c2": 0,
+     "r3c3": 0
+    }
+   },
+   "tiles_junk_taken_from": {
+    "global": {},
+    "full_frame": {}
+   },
+   "tiles_never_taken": {
+    "global": [
+     "r1c1",
+     "r1c3",
+     "r1c5",
+     "r2c0",
+     "r2c5",
+     "r3c2",
+     "r3c3",
+     "r3c4",
+     "r3c7"
+    ],
+    "full_frame": [
+     "r0c1",
+     "r1c0",
+     "r1c2",
+     "r2c0",
+     "r2c1",
+     "r2c2",
+     "r2c3",
+     "r3c0",
+     "r3c2",
+     "r3c3"
+    ]
+   },
+   "saving_share_dropping_never_taken_tiles": 0.2984,
+   "broad_reacquisition_vs_last_shown_ball": {
+    "held: lost track": {
+     "taken": 15,
+     "frames_since_last_shown_median": 1.0,
+     "px_from_last_shown_median": 1.8,
+     "within_135_px": 15,
+     "within_320_px": 15
+    },
+    "held: periodic": {
+     "taken": 11,
+     "frames_since_last_shown_median": 1.0,
+     "px_from_last_shown_median": 0.7,
+     "within_135_px": 11,
+     "within_320_px": 11
+    },
+    "idle / weak track": {
+     "taken": 95,
+     "frames_since_last_shown_median": 3.0,
+     "px_from_last_shown_median": 54.4,
+     "within_135_px": 68,
+     "within_320_px": 76
+    }
+   },
+   "stationary_objects": [
+    {
+     "x": 722.5,
+     "y": 366.0,
+     "first": 9317,
+     "last": 9742,
+     "takes": 27,
+     "metres_off_pitch": 0.0,
+     "kind": "at_rest_on_pitch"
+    },
+    {
+     "x": 726.2,
+     "y": 361.0,
+     "first": 9398,
+     "last": 9734,
+     "takes": 200,
+     "metres_off_pitch": 0.0,
+     "kind": "at_rest_on_pitch"
+    },
+    {
+     "x": 1085.4,
+     "y": 322.6,
+     "first": 10359,
+     "last": 10671,
+     "takes": 105,
+     "metres_off_pitch": 0.0,
+     "kind": "at_rest_on_pitch"
+    }
+   ],
+   "off_pitch_object_share_of_ball_model_time": 0.0,
+   "phases": {
+    "first_960_frames": {
+     "frames": 960,
+     "t4_model_ms_per_frame": 90.2,
+     "broad_share": 0.929,
+     "off_pitch_object_share": 0.0,
+     "by_group_ms_per_frame": {
+      "local": 6.4,
+      "held: lost track": 8.8,
+      "held: periodic": 3.2,
+      "idle / weak track": 69.4,
+      "survey": 2.5
+     },
+     "frames_shown": 670,
+     "by_trigger": {
+      "idle_global": {
+       "searches": 266,
+       "tiles_per_search": 23.0,
+       "t4_ms": 47348,
+       "share_of_ball_model_time": 0.5467,
+       "mac_ms": 3560447,
+       "with_candidates": 31,
+       "candidate_taken": 31,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 12,
+       "taken_and_lasting": 8,
+       "taken_ball_and_lasting": 8
+      },
+      "weak_track_global": {
+       "searches": 79,
+       "tiles_per_search": 23.0,
+       "t4_ms": 14062,
+       "share_of_ball_model_time": 0.1624,
+       "mac_ms": 982601,
+       "with_candidates": 25,
+       "candidate_taken": 25,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 25,
+       "taken_and_lasting": 12,
+       "taken_ball_and_lasting": 12
+      },
+      "local": {
+       "searches": 609,
+       "tiles_per_search": 1.0,
+       "t4_ms": 6090,
+       "share_of_ball_model_time": 0.0703,
+       "mac_ms": 312101,
+       "with_candidates": 523,
+       "candidate_taken": 521,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 521,
+       "taken_and_lasting": 476,
+       "taken_ball_and_lasting": 476
+      },
+      "held_lost_global": {
+       "searches": 33,
+       "tiles_per_search": 23.0,
+       "t4_ms": 5874,
+       "share_of_ball_model_time": 0.0678,
+       "mac_ms": 428771,
+       "with_candidates": 11,
+       "candidate_taken": 7,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 7,
+       "taken_and_lasting": 4,
+       "taken_ball_and_lasting": 4
+      },
+      "cold_start_full_frame": {
+       "searches": 40,
+       "tiles_per_search": 15.0,
+       "t4_ms": 4720,
+       "share_of_ball_model_time": 0.0545,
+       "mac_ms": 348228,
+       "with_candidates": 6,
+       "candidate_taken": 6,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 0,
+       "taken_and_lasting": 2,
+       "taken_ball_and_lasting": 2
+      },
+      "held_periodic_global": {
+       "searches": 17,
+       "tiles_per_search": 23.0,
+       "t4_ms": 3026,
+       "share_of_ball_model_time": 0.0349,
+       "mac_ms": 202060,
+       "with_candidates": 8,
+       "candidate_taken": 8,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 8,
+       "taken_and_lasting": 3,
+       "taken_ball_and_lasting": 3
+      },
+      "held_full_frame": {
+       "searches": 22,
+       "tiles_per_search": 15.0,
+       "t4_ms": 2596,
+       "share_of_ball_model_time": 0.03,
+       "mac_ms": 190883,
+       "with_candidates": 1,
+       "candidate_taken": 1,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 1,
+       "taken_and_lasting": 1,
+       "taken_ball_and_lasting": 1
+      },
+      "survey": {
+       "searches": 20,
+       "tiles_per_search": 15.0,
+       "t4_ms": 2360,
+       "share_of_ball_model_time": 0.0272,
+       "mac_ms": 142561,
+       "with_candidates": 18,
+       "candidate_taken": 0,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 0,
+       "taken_and_lasting": 0,
+       "taken_ball_and_lasting": 0
+      },
+      "pending_full_frame": {
+       "searches": 4,
+       "tiles_per_search": 15.0,
+       "t4_ms": 472,
+       "share_of_ball_model_time": 0.0054,
+       "mac_ms": 31007,
+       "with_candidates": 4,
+       "candidate_taken": 4,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 4,
+       "taken_and_lasting": 1,
+       "taken_ball_and_lasting": 1
+      },
+      "pending_local": {
+       "searches": 6,
+       "tiles_per_search": 1.0,
+       "t4_ms": 60,
+       "share_of_ball_model_time": 0.0007,
+       "mac_ms": 3388,
+       "with_candidates": 2,
+       "candidate_taken": 2,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 2,
+       "taken_and_lasting": 1,
+       "taken_ball_and_lasting": 1
+      }
+     }
+    },
+    "later_frames": {
+     "frames": 840,
+     "t4_model_ms_per_frame": 42.8,
+     "broad_share": 0.7838,
+     "off_pitch_object_share": 0.0,
+     "by_group_ms_per_frame": {
+      "local": 9.3,
+      "held: lost track": 13.9,
+      "held: periodic": 2.3,
+      "idle / weak track": 13.6,
+      "survey": 3.8
+     },
+     "frames_shown": 804,
+     "by_trigger": {
+      "local": {
+       "searches": 777,
+       "tiles_per_search": 1.0,
+       "t4_ms": 7770,
+       "share_of_ball_model_time": 0.216,
+       "mac_ms": 299250,
+       "with_candidates": 697,
+       "candidate_taken": 693,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 693,
+       "taken_and_lasting": 624,
+       "taken_ball_and_lasting": 624
+      },
+      "held_lost_global": {
+       "searches": 41,
+       "tiles_per_search": 23.0,
+       "t4_ms": 7298,
+       "share_of_ball_model_time": 0.2028,
+       "mac_ms": 334231,
+       "with_candidates": 13,
+       "candidate_taken": 4,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 4,
+       "taken_and_lasting": 2,
+       "taken_ball_and_lasting": 2
+      },
+      "weak_track_global": {
+       "searches": 34,
+       "tiles_per_search": 23.0,
+       "t4_ms": 6052,
+       "share_of_ball_model_time": 0.1682,
+       "mac_ms": 277589,
+       "with_candidates": 19,
+       "candidate_taken": 19,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 19,
+       "taken_and_lasting": 15,
+       "taken_ball_and_lasting": 15
+      },
+      "idle_global": {
+       "searches": 28,
+       "tiles_per_search": 23.0,
+       "t4_ms": 4984,
+       "share_of_ball_model_time": 0.1385,
+       "mac_ms": 228035,
+       "with_candidates": 9,
+       "candidate_taken": 9,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 2,
+       "taken_and_lasting": 6,
+       "taken_ball_and_lasting": 6
+      },
+      "held_full_frame": {
+       "searches": 37,
+       "tiles_per_search": 15.0,
+       "t4_ms": 4366,
+       "share_of_ball_model_time": 0.1214,
+       "mac_ms": 203470,
+       "with_candidates": 9,
+       "candidate_taken": 3,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 3,
+       "taken_and_lasting": 1,
+       "taken_ball_and_lasting": 1
+      },
+      "survey": {
+       "searches": 27,
+       "tiles_per_search": 15.0,
+       "t4_ms": 3186,
+       "share_of_ball_model_time": 0.0886,
+       "mac_ms": 148395,
+       "with_candidates": 27,
+       "candidate_taken": 0,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 0,
+       "taken_and_lasting": 0,
+       "taken_ball_and_lasting": 0
+      },
+      "held_periodic_global": {
+       "searches": 11,
+       "tiles_per_search": 23.0,
+       "t4_ms": 1958,
+       "share_of_ball_model_time": 0.0544,
+       "mac_ms": 90066,
+       "with_candidates": 5,
+       "candidate_taken": 3,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 3,
+       "taken_and_lasting": 2,
+       "taken_ball_and_lasting": 2
+      },
+      "cold_start_full_frame": {
+       "searches": 2,
+       "tiles_per_search": 15.0,
+       "t4_ms": 236,
+       "share_of_ball_model_time": 0.0066,
+       "mac_ms": 10691,
+       "with_candidates": 1,
+       "candidate_taken": 1,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 0,
+       "taken_and_lasting": 1,
+       "taken_ball_and_lasting": 1
+      },
+      "pending_full_frame": {
+       "searches": 1,
+       "tiles_per_search": 15.0,
+       "t4_ms": 118,
+       "share_of_ball_model_time": 0.0033,
+       "mac_ms": 5411,
+       "with_candidates": 1,
+       "candidate_taken": 1,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 1,
+       "taken_and_lasting": 1,
+       "taken_ball_and_lasting": 1
+      },
+      "pending_local": {
+       "searches": 1,
+       "tiles_per_search": 1.0,
+       "t4_ms": 10,
+       "share_of_ball_model_time": 0.0003,
+       "mac_ms": 361,
+       "with_candidates": 0,
+       "candidate_taken": 0,
+       "taken_off_pitch_object": 0,
+       "taken_as_shown_ball": 0,
+       "taken_and_lasting": 0,
+       "taken_ball_and_lasting": 0
+      }
+     }
+    }
+   },
+   "warm_up": {
+    "first_960_frames_ms_per_frame": 90.2,
+    "later_frames_ms_per_frame": 42.8,
+    "first_120_frames_ms_per_frame": 63.6
+   },
+   "warm_up_run": {
+    "surveys": 32,
+    "survey_t4_ms": 3776,
+    "tracked_frames": 120,
+    "tracked_t4_ms": 9470,
+    "tracked_t4_ms_per_frame": 78.9,
+    "tracked_frames_shown": 77,
+    "t4_model_ms": 13246,
+    "static_spots_learned": [
+     {
+      "frame": 8820,
+      "xy": [
+       1712.2,
+       297.0
+      ]
+     }
+    ],
+    "static_spots_seeded": 0
+   }
+  }
+ },
+ "warm_up_budget": {
+  "per_frame_ms": {
+   "first_960": 140.2,
+   "first_120": 145.8,
+   "later": 44.1
+  },
+  "slice_2_5_min": {
+   "own_frames": 4440,
+   "added_frames_share": 0.2162,
+   "added_model_time_share": 0.6874,
+   "added_model_time_share_120_known_spots": 0.0894,
+   "added_model_time_share_measured_warm_up": 0.0689
+  },
+  "tail_slice_40_s": {
+   "own_frames": 1200,
+   "added_frames_share": 0.8,
+   "added_model_time_share": 2.5433,
+   "added_model_time_share_120_known_spots": 0.3306,
+   "added_model_time_share_measured_warm_up": 0.2548
+  },
+  "match_60_min": {
+   "slices": 29,
+   "warm_up_frames": 26880,
+   "added_frames_share": 0.2489,
+   "added_model_time_share": 0.7913,
+   "added_model_time_share_120_known_spots": 0.1029,
+   "added_model_time_share_measured_warm_up": 0.0793
+  }
+ }
+}

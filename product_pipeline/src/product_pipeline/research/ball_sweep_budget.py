@@ -15,6 +15,14 @@ timeline next to the log. The log only records, so the timeline is the one a nor
 
 `gate-check` tests the cross-camera gate on one camera pair of paired_benchmark_v2 against its
 ground-truth labels, from an existing benchmark run (`--pair`, `--runs-root`, `--gt-root`).
+
+Short warm-ups with the static spots known (BALL_WARMUP_SPOTS_2026_10.md): `track --warm-up-frames N`
+tracks N frames before `--start` first, `--survey-frames M` runs the survey-only warm-up over the M frames
+before those, and `--seed-static-spots` hands the tracker spots learned elsewhere (`--warm-up-pitch-guard-m`
+keeps both to static spots that far off the pitch); `analyze` then reports
+the frames from `--start` on and prices the warm-up apart. `survey` runs the survey-only warm-up alone and
+writes the spots it learned as a hand-over file. `warm-up-compare` sets runs side by side: the cost and
+the ball shown in each stretch, and when each known piece of junk stopped being followed.
 """
 
 from __future__ import annotations
@@ -27,7 +35,7 @@ import subprocess
 import sys
 import time
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -96,8 +104,13 @@ def _git(*argv: str) -> str:
         return ""
 
 
+def _spots_path(path: Optional[Path], camera: str) -> Optional[Path]:
+    """A static-spot file for one camera: "{camera}" in the path stands for left or right."""
+    return None if path is None else Path(str(path).replace("{camera}", camera))
+
+
 def track(args: argparse.Namespace) -> int:
-    from product_pipeline.ball_tracking import run_ball_tracking_single_camera
+    from product_pipeline.ball_tracking import load_static_spots, run_ball_tracking_single_camera
     from product_pipeline.compute_profile import resolve_compute_profile
 
     homographies, transforms = _calibration_args(args)
@@ -111,7 +124,13 @@ def track(args: argparse.Namespace) -> int:
         "git_commit": _git("rev-parse", "HEAD"),
         "git_dirty": bool(_git("status", "--porcelain", "--untracked-files=no")),
     }
+    # The analysed stretch starts at --start; a warm-up runs before it (survey-only first, then tracked).
+    tracked_from = int(args.start) - int(args.warm_up_frames)
+    survey_from = tracked_from - int(args.survey_frames) if args.survey_frames else None
+    if min(tracked_from, tracked_from if survey_from is None else survey_from) < 0:
+        raise ValueError(f"The warm-up would start before frame 0 ({survey_from or tracked_from})")
     for camera in CAMERAS if args.camera == "both" else (args.camera,):
+        seed_path = _spots_path(args.seed_static_spots, camera)
         started = time.time()
         result = run_ball_tracking_single_camera(
             video_path=videos[camera],
@@ -123,9 +142,14 @@ def track(args: argparse.Namespace) -> int:
             config=config,
             image_point_transform=transforms[camera],
             compute_profile=profile,
-            start_frame=int(args.start),
+            start_frame=tracked_from,
             end_frame=int(args.start) + int(args.frames),
             log_sweeps=True,
+            survey_from=survey_from,
+            seed_static_spots=None if seed_path is None else load_static_spots(seed_path, camera),
+            survey_global_tiles=bool(args.survey_global_tiles),
+            warm_up_pitch_guard_m=args.warm_up_pitch_guard_m,
+            warm_up_confirm_frames=args.warm_up_confirm_frames,
         )
         wall_s = time.time() - started
         log = result.pop("sweep_log")
@@ -138,6 +162,14 @@ def track(args: argparse.Namespace) -> int:
             "video": str(videos[camera]),
             "start_frame": int(args.start),
             "frames": int(args.frames),
+            "warm_up_frames": int(args.warm_up_frames),
+            "survey_frames": int(args.survey_frames),
+            "tracked_from": tracked_from,
+            "survey_from": survey_from,
+            "survey_global_tiles": bool(args.survey_global_tiles),
+            "seed_static_spots": None if seed_path is None else str(seed_path),
+            "warm_up_pitch_guard_m": args.warm_up_pitch_guard_m,
+            "warm_up_confirm_frames": args.warm_up_confirm_frames,
             "ball_config": str(config_path),
             "weights": str(args.weights),
             "compute_profile": profile.to_dict(),
@@ -153,6 +185,97 @@ def track(args: argparse.Namespace) -> int:
         }
         (args.output_dir / f"manifest_{camera}.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
         print(json.dumps({k: manifest[k] for k in ("camera", "wall_s", "searches_logged")}), flush=True)
+    return 0
+
+
+def survey(args: argparse.Namespace) -> int:
+    """The survey-only warm-up alone, over frames --start to --end of one camera's video: the static spots
+    it learns, written as a hand-over file (`track --seed-static-spots`, run_ball_track_v2 --seed-static-spots).
+    The field-of-play filter comes from --field-of-play-mask, or from the calibration as `track` builds it."""
+    from product_pipeline.ball_tracking import make_ball_detector
+    from product_pipeline.compute_profile import resolve_compute_profile
+    from product_pipeline.field_of_play import load_field_of_play_mask
+    from product_pipeline.video_frames import frame_reader
+
+    config_path = args.ball_config or default_product_ball_track_config_path()
+    config = load_ball_track_config(config_path)
+    if args.no_field_of_play:
+        config = replace(config, field_of_play_filter_enabled=False)
+    video = args.video or {"left": args.left_video, "right": args.right_video}[args.camera]
+    if video is None:
+        raise ValueError("Pass --video, or the camera's video with the calibration arguments")
+    cap = cv2.VideoCapture(str(video))
+    if not cap.isOpened():
+        raise RuntimeError(f"Cannot open video: {video}")
+    width, height = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    field_of_play = None
+    if config.field_of_play_filter_enabled:
+        if args.field_of_play_mask is not None:
+            field_of_play = load_field_of_play_mask(args.field_of_play_mask)
+        elif args.calibration_points is not None:
+            homographies, transforms = _calibration_args(args)
+            field_of_play = build_field_of_play_mask(
+                width,
+                height,
+                homographies[args.camera],
+                load_field_spec(args.field_spec),
+                transforms[args.camera],
+                margin_m=float(config.field_of_play_margin_m),
+            )
+        else:
+            raise ValueError("The config filters the field of play: pass --field-of-play-mask or the calibration")
+    profile = resolve_compute_profile(args.compute_profile)
+    manager = BallTrackManagerV2(
+        detector=make_ball_detector(args.model_name, args.weights, profile),
+        frame_width=width,
+        frame_height=height,
+        config=config,
+        field_of_play=field_of_play,
+        batch_tiles=profile.batch_ball_tiles,
+        log_sweeps=True,
+    )
+    started = time.time()
+    read = frame_reader(cap, Path(video), int(args.start), int(args.end))
+    frame_index = int(args.start)
+    while True:
+        ok, frame = read()
+        if not ok:
+            break
+        manager.survey_step(frame, frame_index, global_tiles=bool(args.global_tiles))
+        frame_index += 1
+    cap.release()
+    if frame_index < int(args.end):
+        raise RuntimeError(f"{video} ended at frame {frame_index}, before {args.end}")
+    log = manager.sweep_log or []
+    result = {
+        "camera_id": args.camera,
+        "video": str(video),
+        "survey_from": int(args.start),
+        "survey_to": int(args.end),
+        "surveys": int(manager.stats.get("warmup_surveys", 0)),
+        "global_surveys": int(manager.stats.get("warmup_global_surveys", 0)),
+        "t4_model_ms": round(sum(t4_call_ms(int(r["tiles"])) for r in log)),
+        "wall_s": round(time.time() - started, 1),
+        # The hand-over: the spots known when tracking would start at --end.
+        "static_spots": [
+            {"x_px": float(s["x"]), "y_px": float(s["y"]), "first_frame": int(s["first"]), "last_frame": int(s["last"])}
+            for s in manager.static_spots
+        ],
+        "learned": [{"frame": int(r["frame"]), "xy": xy} for r in log for xy in r.get("new_static_spot_xy", [])],
+        "places_still_watched": len(manager.static_cells),
+        "ball_config": str(config_path),
+        "field_of_play": (
+            None if field_of_play is None else str(args.field_of_play_mask or f"calibration {args.calibration_points}")
+        ),
+        "weights": str(args.weights),
+        "compute_profile": profile.to_dict(),
+        "git_commit": _git("rev-parse", "HEAD"),
+        "git_dirty": bool(_git("status", "--porcelain", "--untracked-files=no")),
+        "argv": sys.argv,
+    }
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(result, indent=1), encoding="utf-8")
+    print(json.dumps({k: result[k] for k in ("camera_id", "surveys", "static_spots", "wall_s")}), flush=True)
     return 0
 
 
@@ -350,6 +473,50 @@ def _read_camera(run_dir: Path, camera: str) -> Tuple[List[Dict[str, Any]], Dict
     log = [json.loads(line) for line in (run_dir / f"sweep_log_{camera}.jsonl").read_text().splitlines() if line]
     ball = json.loads((run_dir / f"ball_{camera}.json").read_text())
     return log, ball
+
+
+def _read_manifest(run_dir: Path, camera: str) -> Dict[str, Any]:
+    path = run_dir / f"manifest_{camera}.json"
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def _stretch_start(manifest: Dict[str, Any], ball: Dict[str, Any]) -> int:
+    """The first frame of the stretch a run reports on; frames before it are its warm-up."""
+    if manifest.get("start_frame") is not None:
+        return int(manifest["start_frame"])
+    return min(int(f["frame_index"]) for f in ball["frames"])
+
+
+def split_warm_up(
+    log: List[Dict[str, Any]], ball: Dict[str, Any], start: int
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[str, Any]]:
+    """A run's searches and frames from `start` on, and what its warm-up before `start` ran and cost:
+    the survey-only warm-up's surveys, then the tracked warm-up frames."""
+    before = [r for r in log if int(r["frame"]) < start]
+    surveys = [r for r in before if r["trigger"].startswith("warmup")]
+    tracked = [r for r in before if not r["trigger"].startswith("warmup")]
+    tracked_frames = [f for f in ball["frames"] if int(f["frame_index"]) < start]
+    survey_ms = sum(t4_call_ms(int(r["tiles"])) for r in surveys)
+    tracked_ms = sum(t4_call_ms(int(r["tiles"])) for r in tracked)
+    warm_up = {
+        "surveys": sum(1 for r in surveys if r["trigger"] == "warmup_survey"),
+        "global_surveys": sum(1 for r in surveys if r["trigger"] == "warmup_global_survey"),
+        "survey_t4_ms": round(survey_ms),
+        "tracked_frames": len(tracked_frames),
+        "tracked_t4_ms": round(tracked_ms),
+        "tracked_t4_ms_per_frame": round(tracked_ms / len(tracked_frames), 1) if tracked_frames else None,
+        "tracked_frames_shown": sum(1 for f in tracked_frames if f.get("ball_detected")),
+        "t4_model_ms": round(survey_ms + tracked_ms),
+        "static_spots_learned": [
+            {"frame": int(r["frame"]), "xy": xy} for r in before for xy in r.get("new_static_spot_xy", [])
+        ],
+        "static_spots_seeded": int((ball.get("warm_up") or {}).get("static_spots_seeded") or 0),
+    }
+    provisional = [{"frame": int(r["frame"]), "xy": xy} for r in before for xy in r.get("new_provisional_spot_xy", [])]
+    if provisional:
+        warm_up["static_spots_provisional"] = provisional
+    after = [r for r in log if int(r["frame"]) >= start]
+    return after, {**ball, "frames": [f for f in ball["frames"] if int(f["frame_index"]) >= start]}, warm_up
 
 
 def ball_positions(
@@ -728,10 +895,15 @@ def analyze_camera(
 
 
 def warm_up_budget(
-    per_frame_ms_warm: float, per_frame_ms_steady: float, per_frame_ms_first_120: float
+    per_frame_ms_warm: float,
+    per_frame_ms_steady: float,
+    per_frame_ms_first_120: float,
+    measured_warm_up_ms: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Ball work the 960-frame warm-up adds to a slice, and over a 60-min match cut as live slices: in frames,
-    and in model time with this run's per-frame costs (a cold start's first 960 frames, the frames after)."""
+    and in model time with this run's per-frame costs (a cold start's first 960 frames, the frames after).
+    `measured_warm_up_ms` is the model time a camera's warm-up took in this run, where it had one (a short
+    warm-up knowing the static spots); it is set against the same slices."""
     out: Dict[str, Any] = {
         "per_frame_ms": {
             "first_960": per_frame_ms_warm,
@@ -748,6 +920,8 @@ def warm_up_budget(
             # if the slice started knowing the static spots, 120 frames would settle the track state
             "added_model_time_share_120_known_spots": _share(120 * per_frame_ms_first_120, own),
         }
+        if measured_warm_up_ms is not None:
+            out[name]["added_model_time_share_measured_warm_up"] = _share(measured_warm_up_ms, own)
     match_frames = 60 * 60 * 30
     starts = live_slice_starts(match_frames)
     warm = sum(min(BALL_WARMUP_FRAMES, s) for s in starts)
@@ -760,6 +934,10 @@ def warm_up_budget(
         "added_model_time_share": _share(warm * per_frame_ms_warm, own),
         "added_model_time_share_120_known_spots": _share(warm_120 * per_frame_ms_first_120, own),
     }
+    if measured_warm_up_ms is not None:  # every slice but the first has a warm-up
+        out["match_60_min"]["added_model_time_share_measured_warm_up"] = _share(
+            sum(1 for s in starts if s) * measured_warm_up_ms, own
+        )
     return out
 
 
@@ -777,6 +955,13 @@ def analyze(args: argparse.Namespace) -> int:
         for c in CAMERAS
     }
     data = {c: _read_camera(args.run_dir, c) for c in CAMERAS}
+    # A run with a warm-up before its stretch (track --warm-up-frames / --survey-frames): the stretch is
+    # analysed as any run, the warm-up priced apart.
+    warm_ups: Dict[str, Dict[str, Any]] = {}
+    for c in CAMERAS:
+        log, ball = data[c]
+        log, ball, warm_ups[c] = split_warm_up(log, ball, _stretch_start(_read_manifest(args.run_dir, c), ball))
+        data[c] = (log, ball)
     positions = {c: ball_positions(data[c][1], homographies[c], transforms[c], field_spec) for c in CAMERAS}
 
     cameras = {
@@ -793,6 +978,9 @@ def analyze(args: argparse.Namespace) -> int:
         )
         for c in CAMERAS
     }
+    for c in CAMERAS:
+        cameras[c]["warm_up_run"] = warm_ups[c]
+    had_warm_up = any(w["surveys"] or w["tracked_frames"] for w in warm_ups.values())
     pitch_cells = _pitch_cells(grid, field_spec)
     seen = {c: footprints[c] & pitch_cells for c in CAMERAS}
     warm = float(np.mean([cameras[c]["warm_up"]["first_960_frames_ms_per_frame"] for c in CAMERAS]))
@@ -810,7 +998,12 @@ def analyze(args: argparse.Namespace) -> int:
         },
         "entry_band_m": ENTRY_BAND_M,
         "cameras": cameras,
-        "warm_up_budget": warm_up_budget(round(warm, 1), round(steady, 1), round(first_120, 1)),
+        "warm_up_budget": warm_up_budget(
+            round(warm, 1),
+            round(steady, 1),
+            round(first_120, 1),
+            float(np.mean([warm_ups[c]["t4_model_ms"] for c in CAMERAS])) if had_warm_up else None,
+        ),
     }
     (args.run_dir / "budget.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     if not args.no_figures:
@@ -993,6 +1186,271 @@ def gate_check(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---- short warm-ups set side by side ----------------------------------------------------------------
+
+FIRST_FRAMES = 960  # a slice's first frames: what the 960-frame warm-up paid for on a cold start
+
+
+def _near(xy: Optional[Sequence[float]], spot: Sequence[float], radius: float) -> bool:
+    return xy is not None and math.hypot(float(xy[0]) - spot[0], float(xy[1]) - spot[1]) <= radius
+
+
+def junk_check(
+    log: List[Dict[str, Any]],
+    ball: Dict[str, Any],
+    manifest: Dict[str, Any],
+    spot: Sequence[float],
+    start: int,
+    radius: float,
+) -> Dict[str, Any]:
+    """For one known piece of junk (a pixel): from which frame the tracker knew it as a static spot, and
+    from the stretch's start on, when it first dropped a candidate there, how often it still took the
+    junk as the ball, and in how many frames it reported the ball there (dropped after the run or not)."""
+    known = [s for s in ball.get("static_spots", []) if _near((s["x_px"], s["y_px"]), spot, radius)]
+    learned = [int(r["frame"]) for r in log for xy in r.get("new_static_spot_xy", []) if _near(xy, spot, radius)]
+    if not learned and known and not any("new_static_spot_xy" in r for r in log):
+        # A log from before positions were logged: the search that created a spot, after its first sighting.
+        first = min(int(s["first_frame"]) for s in known)
+        learned = [int(r["frame"]) for r in log if r.get("new_static_spots") and int(r["frame"]) >= first][:1]
+    seeded = any(s.get("seeded") for s in known)
+    confirmed = [int(s["confirmed_frame"]) for s in known if "confirmed_frame" in s]
+    first_read = next((manifest[k] for k in ("survey_from", "tracked_from") if manifest.get(k) is not None), start)
+    if confirmed:  # learned or handed over, then provisional until the tracked frames confirmed it
+        known_from = min(confirmed)
+    else:
+        known_from = int(first_read) if seeded else (min(learned) if learned else None)
+    logged_suppression = any("suppressed_xy" in r for r in log)
+    suppressed = [
+        int(r["frame"])
+        for r in log
+        if int(r["frame"]) >= start
+        for xy in r.get("suppressed_xy", [])
+        if _near(xy, spot, radius)
+    ]
+    taken = [
+        int(r["frame"])
+        for r in log
+        if int(r["frame"]) >= start and r["outcome"] in ("ball", "probation") and _near(r.get("xy"), spot, radius)
+    ]
+    on_it = [
+        int(f["frame_index"])
+        for f in ball["frames"]
+        if int(f["frame_index"]) >= start
+        and (_near(f.get("dropped_on_static_spot_px"), spot, radius) or _near(f.get("center_px"), spot, radius))
+    ]
+
+    def first_and_rest(frames: List[int]) -> Dict[str, int]:
+        return {
+            f"first_{FIRST_FRAMES}": sum(1 for f in frames if f < start + FIRST_FRAMES),
+            "after": sum(1 for f in frames if f >= start + FIRST_FRAMES),
+        }
+
+    return {
+        "spot_px": [float(spot[0]), float(spot[1])],
+        "static_spot": [{k: v for k, v in s.items()} for s in known],
+        "seeded": seeded,
+        "known_from_frame": known_from,
+        "known_at_stretch_start": known_from is not None and known_from <= start,
+        "first_suppressed_frame": (min(suppressed) if suppressed else None) if logged_suppression else "not logged",
+        "suppressed_candidates": first_and_rest(suppressed) if logged_suppression else "not logged",
+        "taken_as_ball": first_and_rest(taken),
+        "frames_reported_on_it": first_and_rest(on_it),
+    }
+
+
+def compare_camera(
+    log: List[Dict[str, Any]],
+    ball: Dict[str, Any],
+    manifest: Dict[str, Any],
+    junk: Sequence[Sequence[float]],
+    radius: float,
+) -> Dict[str, Any]:
+    """One camera of one run: model time and ball shown in the warm-up and in the stretch's first 960
+    frames and the rest, and the junk check."""
+    start = _stretch_start(manifest, ball)
+    after, stretch, warm_up = split_warm_up(log, ball, start)
+    end = max(int(f["frame_index"]) for f in stretch["frames"]) + 1 if stretch["frames"] else start
+    per_frame = np.zeros(end - start)
+    for r in after:
+        per_frame[int(r["frame"]) - start] += t4_call_ms(int(r["tiles"]))
+    shown = np.zeros(end - start, dtype=bool)
+    positions = []  # where the ball was reported over the first frames: (x, y, dropped after the run)
+    for f in stretch["frames"]:
+        shown[int(f["frame_index"]) - start] = bool(f.get("ball_detected"))
+        if int(f["frame_index"]) < start + FIRST_FRAMES:
+            if f.get("ball_detected"):
+                positions.append((*f["center_px"], False))
+            elif f.get("dropped_on_static_spot_px") is not None:
+                positions.append((*f["dropped_on_static_spot_px"], True))
+
+    def part(lo: int, hi: int) -> Dict[str, Any]:
+        hi = min(hi, len(per_frame))
+        if hi <= lo:
+            return {"frames": 0}
+        rows = [r for r in after if lo <= int(r["frame"]) - start < hi]
+        broad = sum(t4_call_ms(int(r["tiles"])) for r in rows if r["trigger"] not in LOCAL_TRIGGERS)
+        return {
+            "frames": hi - lo,
+            "t4_model_ms": round(float(per_frame[lo:hi].sum())),
+            "t4_model_ms_per_frame": round(float(per_frame[lo:hi].mean()), 1),
+            "broad_share": _share(broad, float(per_frame[lo:hi].sum())),
+            "frames_shown": int(shown[lo:hi].sum()),
+            "searches": len(rows),
+        }
+
+    return {
+        "stretch_start": start,
+        "tracked_from": manifest.get("tracked_from", start),
+        "survey_from": manifest.get("survey_from"),
+        "seed_static_spots": manifest.get("seed_static_spots"),
+        "warm_up": warm_up,
+        f"first_{FIRST_FRAMES}": part(0, FIRST_FRAMES),
+        "after": part(FIRST_FRAMES, len(per_frame)),
+        "stretch": part(0, len(per_frame)),
+        "static_spot_stats": {
+            k: v for k, v in (ball.get("stats") or {}).items() if "static_spot" in k or k == "warmup_surveys"
+        },
+        "junk": [junk_check(log, ball, manifest, spot, start, radius) for spot in junk],
+        "_per_frame_ms": per_frame,
+        "_shown": shown,
+        "_positions": positions,
+    }
+
+
+def warm_up_compare(args: argparse.Namespace) -> int:
+    runs = dict(item.split("=", 1) for item in args.run)
+    junk: Dict[str, List[Tuple[float, float]]] = defaultdict(list)
+    for item in args.junk:
+        camera, xy = item.split("=", 1)
+        x, y = (float(v) for v in xy.split(","))
+        junk[camera].append((x, y))
+    results: Dict[str, Dict[str, Any]] = {}
+    for name, run_dir in runs.items():
+        results[name] = {}
+        for camera in CAMERAS:
+            if not (Path(run_dir) / f"ball_{camera}.json").exists():
+                continue
+            log, ball = _read_camera(Path(run_dir), camera)
+            manifest = _read_manifest(Path(run_dir), camera)
+            results[name][camera] = compare_camera(log, ball, manifest, junk.get(camera, []), float(args.radius_px))
+    # A slice's ball model time: its warm-up plus its own frames at the steady-state cost of each run.
+    for name, cameras in results.items():
+        for camera, row in cameras.items():
+            steady = row["after"].get("t4_model_ms_per_frame")
+            if steady:
+                row["slice_budget"] = {
+                    label: {
+                        "own_frames_t4_s": round(frames * steady / 1000.0, 1),
+                        "warm_up_t4_s": round(row["warm_up"]["t4_model_ms"] / 1000.0, 1),
+                        "warm_up_share_of_own": _share(row["warm_up"]["t4_model_ms"], frames * steady),
+                    }
+                    for label, frames in (("slice_2_5_min", SLICE_FRAMES), ("tail_slice_40_s", TAIL_FRAMES))
+                }
+    if args.figure is not None:
+        _plot_compare(args.figure, results)
+    videos = dict(item.split("=", 1) for item in args.video)
+    if args.positions_figure is not None:
+        for camera, video in videos.items():
+            rows = [(name, cameras[camera]) for name, cameras in results.items() if camera in cameras]
+            frame = int(args.positions_frame if args.positions_frame is not None else rows[0][1]["stretch_start"])
+            _draw_positions(
+                Path(f"{args.positions_figure}_{camera}.jpg"), Path(video), frame, camera, rows, float(args.radius_px)
+            )
+    summary = {
+        "runs": runs,
+        "junk": dict(junk),
+        "radius_px": float(args.radius_px),
+        "cost_model": {"t4_call_ms_by_traced_batch": T4_CALL_MS, "source": "GPU_COMPUTE_PROFILE_2026_10_13.md"},
+        "results": {
+            name: {camera: {k: v for k, v in row.items() if not k.startswith("_")} for camera, row in cameras.items()}
+            for name, cameras in results.items()
+        },
+    }
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(summary, indent=1, default=str), encoding="utf-8")
+    for name, cameras in summary["results"].items():
+        for camera, row in cameras.items():
+            first = row[f"first_{FIRST_FRAMES}"]
+            print(
+                f"{name:>12} {camera:>5}: warm-up {row['warm_up']['t4_model_ms'] / 1000:6.1f} s "
+                f"({row['warm_up']['surveys']} surveys, {row['warm_up']['tracked_frames']} tracked frames); "
+                f"first {FIRST_FRAMES}: {first.get('t4_model_ms_per_frame')} ms/frame, "
+                f"ball shown in {first.get('frames_shown')}; after: {row['after'].get('t4_model_ms_per_frame')} "
+                f"ms/frame, shown in {row['after'].get('frames_shown')} of {row['after'].get('frames')}; junk known "
+                + ", ".join(str(j["known_from_frame"]) for j in row["junk"]),
+                flush=True,
+            )
+    return 0
+
+
+def _draw_positions(
+    path: Path, video: Path, frame_index: int, camera: str, rows: List[Tuple[str, Dict[str, Any]]], radius: float
+) -> None:
+    """One panel per run on a frame of `camera`: where the run reported the ball over its stretch's first 960
+    frames (green: kept; red: reported live, then dropped after the run as a static object), the known junk
+    circled in yellow."""
+    cap = cv2.VideoCapture(str(video))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
+    ok, image = cap.read()
+    cap.release()
+    if not ok:
+        return
+    panels = []
+    for name, row in rows:
+        panel = image.copy()
+        for x, y, dropped in row["_positions"]:
+            cv2.circle(panel, (int(x), int(y)), 6, (40, 40, 230) if dropped else (60, 200, 60), -1)
+        for junk in row["junk"]:
+            x, y = junk["spot_px"]
+            cv2.circle(panel, (int(x), int(y)), int(max(radius, 14)), (0, 220, 255), 3)
+        kept = sum(1 for *_xy, dropped in row["_positions"] if not dropped)
+        dropped = len(row["_positions"]) - kept
+        label = f"{name}: first {FIRST_FRAMES} frames, ball shown {kept}, reported on junk then dropped {dropped}"
+        cv2.rectangle(panel, (0, 0), (panel.shape[1], 64), (0, 0, 0), -1)
+        cv2.putText(panel, label, (20, 44), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (255, 255, 255), 3, cv2.LINE_AA)
+        panels.append(cv2.resize(panel, None, fx=0.5, fy=0.5))
+    while len(panels) % 2:
+        panels.append(np.zeros_like(panels[0]))
+    grid = np.vstack([np.hstack(panels[i : i + 2]) for i in range(0, len(panels), 2)])
+    cv2.imwrite(str(path), grid, [cv2.IMWRITE_JPEG_QUALITY, 85])
+
+
+def _plot_compare(path: Path, results: Dict[str, Dict[str, Any]]) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    colours = ["#5f6368", "#1a73e8", "#188038", "#f29900", "#a142f4"]
+    fig, axes = plt.subplots(2, 1, figsize=(15, 8), sharex=True)
+    for ax, camera in zip(axes, CAMERAS):
+        rows = [(name, cameras[camera]) for name, cameras in results.items() if camera in cameras]
+        for i, (name, row) in enumerate(rows):
+            colour = colours[i % len(colours)]
+            start = int(row["stretch_start"])
+            x = np.arange(start, start + len(row["_per_frame_ms"]))
+            smooth = np.convolve(row["_per_frame_ms"], np.ones(31) / 31.0, mode="same")
+            ax.plot(x, smooth, color=colour, lw=1.4, label=f"{name}: T4 model ms per frame (31-frame mean)")
+            band = np.where(row["_shown"], -12.0 - 9.0 * i, np.nan)
+            ax.plot(x, band, color=colour, lw=4, solid_capstyle="butt")
+            for j in row["junk"]:
+                if isinstance(j["known_from_frame"], int):
+                    ax.axvline(j["known_from_frame"], color=colour, lw=0.8, ls="--")
+        ax.axvspan(start, start + FIRST_FRAMES, color="#fce8e6", alpha=0.5, lw=0)
+        ax.set_ylim(-12.0 - 9.0 * len(rows), 330)
+        ax.set_ylabel("T4 model ms per frame")
+        ax.set_title(
+            f"{camera} camera: model time per frame (lines) and frames showing the ball (bars below 0); dashed: "
+            "the frames the junk became known static spots; shaded: the stretch's first 960 frames",
+            fontsize=9,
+        )
+        ax.legend(loc="upper right", fontsize=8)
+    axes[-1].set_xlabel("frame")
+    fig.tight_layout()
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+
+
 # ---- figures -------------------------------------------------------------------------------------
 
 TRIGGER_GROUPS = {
@@ -1140,12 +1598,12 @@ def _plot_timeline(path: Path, data, positions, distance_maps, grid: PitchGrid) 
     plt.close(fig)
 
 
-def _add_calibration_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--left-video", type=Path, required=True)
-    parser.add_argument("--right-video", type=Path, required=True)
-    parser.add_argument("--calibration-points", type=Path, required=True)
+def _add_calibration_arguments(parser: argparse.ArgumentParser, required: bool = True) -> None:
+    parser.add_argument("--left-video", type=Path, required=required)
+    parser.add_argument("--right-video", type=Path, required=required)
+    parser.add_argument("--calibration-points", type=Path, required=required)
     parser.add_argument("--camera-intrinsics", type=Path, default=None)
-    parser.add_argument("--field-spec", type=Path, required=True)
+    parser.add_argument("--field-spec", type=Path, required=required)
     parser.add_argument("--undistort-mode", default=None)
     parser.add_argument("--fisheye-balance", type=float, default=None)
 
@@ -1164,7 +1622,67 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--ball-config", type=Path, default=None, help="default: the production config")
     run.add_argument("--compute-profile", default="standard")
     run.add_argument("--output-dir", type=Path, required=True)
+    run.add_argument(
+        "--warm-up-frames", type=int, default=0, help="track this many frames before --start first (default 0)"
+    )
+    run.add_argument(
+        "--survey-frames",
+        type=int,
+        default=0,
+        help="survey-only warm-up over this many frames before the tracked warm-up (default 0: none)",
+    )
+    run.add_argument(
+        "--seed-static-spots",
+        type=Path,
+        default=None,
+        help='static spots to hand the tracker (a survey or ball file); "{camera}" stands for left or right',
+    )
+    run.add_argument(
+        "--survey-global-tiles", action="store_true", help="the survey-only warm-up also uses the global tiles"
+    )
+    run.add_argument(
+        "--warm-up-pitch-guard-m",
+        type=float,
+        default=None,
+        help="the survey and the spots handed over keep only static spots more than this many metres off the pitch",
+    )
+    run.add_argument(
+        "--warm-up-confirm-frames",
+        type=int,
+        default=None,
+        help="the spots the survey learned or was handed are only watched over this many tracked frames, "
+        "released if they wander and confirmed if not",
+    )
     run.set_defaults(func=track)
+
+    look = sub.add_parser("survey", help="the survey-only warm-up alone: write the static spots it learns")
+    _add_calibration_arguments(look, required=False)
+    look.add_argument("--camera", choices=CAMERAS, required=True)
+    look.add_argument("--video", type=Path, default=None, help="default: the camera's video (--left/right-video)")
+    look.add_argument("--start", type=int, required=True)
+    look.add_argument("--end", type=int, required=True, help="the first frame tracking would start at")
+    look.add_argument("--field-of-play-mask", type=Path, default=None, help="research.build_field_of_play_mask")
+    look.add_argument("--no-field-of-play", action="store_true", help="survey with the field-of-play filter off")
+    look.add_argument("--global-tiles", action="store_true", help="also survey with the global sweep's tiles")
+    look.add_argument("--weights", type=Path, default=Path("models/ball-rfdetr-base-phase2i.pth"))
+    look.add_argument("--model-name", default="rfdetr-base")
+    look.add_argument("--ball-config", type=Path, default=None, help="default: the production config")
+    look.add_argument("--compute-profile", default="standard")
+    look.add_argument("--out", type=Path, required=True)
+    look.set_defaults(func=survey)
+
+    side = sub.add_parser("warm-up-compare", help="runs side by side: warm-up cost, ball shown, junk followed")
+    side.add_argument("--run", action="append", required=True, metavar="NAME=RUN_DIR")
+    side.add_argument("--junk", action="append", default=[], metavar="CAMERA=X,Y", help="a known junk pixel")
+    side.add_argument("--radius-px", type=float, default=10.0, help="the static-spot radius (default 10)")
+    side.add_argument("--figure", type=Path, default=None)
+    side.add_argument("--video", action="append", default=[], metavar="CAMERA=VIDEO", help="for --positions-figure")
+    side.add_argument(
+        "--positions-figure", default=None, help="path prefix: <prefix>_<camera>.jpg, the reported ball per run"
+    )
+    side.add_argument("--positions-frame", type=int, default=None, help="the frame drawn (default: stretch start)")
+    side.add_argument("--out", type=Path, required=True)
+    side.set_defaults(func=warm_up_compare)
 
     report = sub.add_parser("analyze", help="join both cameras' logs and timelines into budget.json and figures")
     _add_calibration_arguments(report)

@@ -1,0 +1,10 @@
+# DYLD_LIBRARY_PATH=/opt/homebrew/opt/expat/lib PYTORCH_ENABLE_MPS_FALLBACK=1 PYTHONPATH=product_pipeline/src \
+#   .vision/bin/python evidence/benchmarks/ball-warmup-spots-2026-10/corner_object_probe.py 8550 8640 8730 8850 8970 9030 9300
+# QF-1 left camera; candidates within 15 px of the corner object (1770, 670): (x, y, score), all scores shown
+8550 survey tiles (min 0.32): [(1768.5, 669.5, 0.083)] | global tiles (min 0.27): [(1769.1, 669.6, 0.384)]
+8640 survey tiles (min 0.32): [] | global tiles (min 0.27): [(1769.0, 669.3, 0.193)]
+8730 survey tiles (min 0.32): [(1769.0, 670.1, 0.067)] | global tiles (min 0.27): [(1769.5, 669.8, 0.067)]
+8850 survey tiles (min 0.32): [] | global tiles (min 0.27): []
+8970 survey tiles (min 0.32): [] | global tiles (min 0.27): [(1769.3, 669.6, 0.307)]
+9030 survey tiles (min 0.32): [] | global tiles (min 0.27): [(1769.3, 669.6, 0.2)]
+9300 survey tiles (min 0.32): [] | global tiles (min 0.27): [(1769.6, 669.6, 0.331)]

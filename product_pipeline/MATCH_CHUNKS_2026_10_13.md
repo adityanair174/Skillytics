@@ -19,7 +19,10 @@ many GPUs as there are chunks.
   points of both practice videos; a seek that lands elsewhere raises).
 - **Warm-ups.** A chunk starts tracking players 120 frames early (longer than a lost track is
   kept, 90 frames) and the ball 960 frames early (longer than the 30-s static-spot rule), so that
-  each tracker reaches the chunk's first frame in the state a whole run would be in.
+  each tracker reaches the chunk's first frame in the state a whole run would be in. On trial,
+  opt-in (`chunk --ball-warm-up survey`, or `seeded` with `--ball-static-spots`): the ball tracker
+  learns the static spots from surveys alone, or is handed them, and tracks only the last 120
+  warm-up frames (`BALL_WARMUP_SPOTS_2026_10.md`).
 - **Stitching (`merge`, CPU, seconds).** Player tracks are linked across each boundary by the
   detections both chunks reported in the warm-up frames (identical boxes, at least 3 shared
   frames, one to one), and ids are numbered as one whole run numbers them. Ball frames are joined,

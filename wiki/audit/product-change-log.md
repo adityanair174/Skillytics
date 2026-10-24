@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-24] ball-warmup-live-slices | Ball warm-up options reach live slices; the warm-up work stacks on the live pipeline
+
+- change_type: `pipeline`
+- summary: Review finding on PRs #22/#23, which were built on #17 while #21 had refactored chunk tracking into `_track_chunk`, shared by whole-match chunks and live slices (the two conflicted in `gpu/match_chunks.py`). Both PRs now build on #21, and the warm-up options travel as one `BallWarmUp` (mode, static spots, pitch guard, confirm frames) through `run_chunk`, `run_live_slice` and `_track_chunk`. A live slice job may carry an opt-in `ball_warm_up`; without one it tracks the full warm-up as before, and the default stays `track`. A survey warm-up needs the slice's segments to start at the survey's first frame: the worker refuses a file that starts later.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [chunks](../../product_pipeline/src/product_pipeline/gpu/match_chunks.py), [live slices](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [tests](../../product_pipeline/tests/test_ball_warmup_spots.py)
+
 ## [2026-10-24] live-slice-settings | Every slice of a live match runs with the same settings
 
 - change_type: `pipeline`
@@ -39,6 +47,30 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
 - decision_refs: none
 - evidence: [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [tests](../../product_pipeline/tests/test_ground_upload.py)
+
+## [2026-10-18] ball-warmup-confirm-guard | A confirm guard keeps the short warm-up's gains but confirms a ball waiting for kick-off like junk; survey-global stays opt-in
+
+- change_type: `pipeline`
+- summary: No default changed. New, opt-in: a confirm guard for the short ball warm-ups (`BallTrackManagerV2(warm_up_confirm_frames=N)`, `run_ball_tracking_single_camera(warm_up_confirm_frames=...)`, `match_chunks chunk --ball-warm-up-confirm-frames`, `ball_sweep_budget track --warm-up-confirm-frames`, `run_ball_track_v2 --warm-up-confirm-frames`, `ab_ball_track_v2_paired_benchmark --candidate-confirm-frames`): a spot the survey-only warm-up learned, or one handed over, is only watched (none of its candidates dropped) over the first N tracked frames, released if its tracked sightings span more than 6 px, confirmed after N frames otherwise (N = 120 here; no calibration needed). QF-1 9000-10800: the same 1,062 / 1,474 ball frames as today's warm-up, all within 2 px (right byte-identical to unguarded survey-global), warm-up 39.1 s of T4 model time (40.2 unguarded). Boundary 5 (Mac, left): byte-identical to unguarded survey-global, which matches today's, and the debris is never shown as the ball. Benchmark per camera against the run of record: cam0 found 224 -> 224, cam1 179 -> 177, IoU 35 / 36 -> 35 / 38, false sightings 35 -> 40 / 72 -> 76; the qf1 gains and night_cam1's IoU gains stay (byte-identical to the unguarded hand-over), but the anchor_jan19 losses come back (72 -> 69, 56 -> 53): the kick-off ball's sightings span 5.27 / 2.6 px, so it is confirmed and dropped. The record's 8.5-px wander of that ball included the kick's first frame; at rest it spans 5.5 px over 1,026 frames and 0.4-0.5 px over the 120 frames before the clip. As a real slice (survey 2070-3029, track 3030-3149, Mac, both cameras), the survey leaves the ball in an open cell that the tracked rule completes at 3090 / 3030, outside the guard: survey-global with or without it shows the resting ball in 0 of the 67 frames before the kick, today's warm-up in 67. The T4 whole-match check was not run. Neither guard makes survey-global a default; `track` stays the default.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
+- evidence: [record](../../product_pipeline/BALL_WARMUP_SPOTS_2026_10.md#the-confirm-guard), [tracker](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [runner](../../product_pipeline/src/product_pipeline/ball_tracking.py), [chunks](../../product_pipeline/src/product_pipeline/gpu/match_chunks.py), [tests](../../product_pipeline/tests/test_ball_warmup_spots.py), [evidence](../../evidence/benchmarks/ball-warmup-spots-2026-10/confirm_guard/)
+
+## [2026-10-18] ball-warmup-pitch-guard | A pitch guard fixes the short warm-up's kick-off case but costs real-ball frames on a whole match; survey-global stays opt-in
+
+- change_type: `pipeline`
+- summary: No default changed. New, opt-in: a pitch guard for the short ball warm-ups (`BallTrackManagerV2(warm_up_pitch_guard=mask)`, `run_ball_tracking_single_camera(warm_up_pitch_guard_m=...)`, `match_chunks chunk --ball-warm-up-pitch-guard-m`, `ball_sweep_budget track --warm-up-pitch-guard-m`, `run_ball_track_v2 --warm-up-pitch-guard-mask`, `ab_ball_track_v2_paired_benchmark --candidate-pitch-guard-masks`, `build_field_of_play_mask --cell-px`): with a mask of the pitch + 0.5 m from the calibration (2-px grid), the survey-only warm-up neither watches nor learns places inside it and handed-over spots inside it are not taken. QF-1 9000-10800, both cameras: byte-identical to the unguarded survey-global slice (so still today's warm-up's output, within 2 px), warm-up 40.2 s of T4 model time as before. Benchmark per camera against the run of record: cam0 found 224 -> 227, cam1 179 -> 180 (unguarded hand-over 224 / 179), IoU 35 / 36 unchanged, false sightings 35 -> 40 / 72 -> 73; the anchor_jan19 kick-off losses are gone (annotations byte-identical to the run of record), the qf1 gains stay (byte-identical to the unguarded hand-over), night_cam1 (no calibration) is handed nothing. Whole match on T4s (QF-1, 10 chunks, gpu profile, Modal, ~$5.5): survey-global + guard against today's `track` warm-up show the ball in the same place on 99.6% (left) / 99.9% (right) of today's ball frames; ball tracking T4 time 10,814 -> 9,883 s (-8.6%, median -142 s per boundary, per-chunk host noise). But the guard hands on-pitch junk back to each slice's first minutes: debris inside the near touchline (left camera) was learned up to 1,020 frames late at three boundaries, and today's showed 37 / 18 / 39 real-ball frames there that survey-global did not; at boundary 5 the guard alone is the cause (Mac, like for like: unguarded = today's exactly, guarded differs in 66 frames). At the far touchline the guard decides on 2-3 px (a ball's centre projects ~0.6 m beyond its ground contact). Next candidate: confirm a surveyed spot with the tracked 6-px rule. `chunked_match.py` gained --code, --chunk-args, --players mock and --no-finish.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
+- evidence: [record](../../product_pipeline/BALL_WARMUP_SPOTS_2026_10.md#the-pitch-guard-and-the-whole-match-check), [tracker](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [runner](../../product_pipeline/src/product_pipeline/ball_tracking.py), [chunks](../../product_pipeline/src/product_pipeline/gpu/match_chunks.py), [tests](../../product_pipeline/tests/test_ball_warmup_spots.py), [cloud run](../../deploy/gpu/cloud_tests/chunked_match.py), [evidence](../../evidence/benchmarks/ball-warmup-spots-2026-10/)
+
+## [2026-10-18] ball-warmup-spots | A ball warm-up that surveys for the static spots gives today's slice for a quarter of the warm-up; opt-in trial, not a default
+
+- change_type: `pipeline`
+- summary: No default changed. New, opt-in: a survey-only ball warm-up (`BallTrackManagerV2.survey_step`, optionally with the global sweep's tiles; `run_ball_tracking_single_camera(survey_from=..., survey_global_tiles=...)`), a hand-over of static spots learned elsewhere (`seed_static_spots`, `load_static_spots`), and `match_chunks chunk --ball-warm-up survey|survey-global|seeded` (120 tracked frames after 960 surveyed, or after spots handed over; `track`, 960 tracked frames, stays the default). QF-1 frames 9000-10800, both cameras, priced at T4 model-call time: every short warm-up knows the spare ball before the slice and never follows it (a cold start reported it in 627 / 120 of its first 960 frames). The warm-up drops from 164 s (today's 960 tracked frames, both cameras) to 40 s with the global-tile survey, 27 s with the plain survey, 19 s with the hand-over, the slice's own frames costing the same (343-345 s). With the global tiles the slice comes out exactly as after today's warm-up on every frame of both cameras; the plain survey and the hand-over miss a small object by the corner flag (scored 0.07-0.08 in the survey's full-frame tiles, up to 0.38 in the global ones) and show it as the ball in 169 frames that today's warm-up drops. Savings with the global-tile survey: 12% of a 2.5-min slice's ball model time, 31% of a 40-s tail slice's, 14% of a 60-min match's (0.96 T4 GPU-hours, $0.56). Corrects the sweep budget: the slice's first 960 frames cost the same after any warm-up (190-192 ms a frame on the left camera), they are expensive because of the play, and today's warm-up costs about what a slice's frames cost, not 2.2 times, so the lever is about half the budget's 32%. Benchmark of record per camera, each clip handed the spots surveyed over the 32 s before it (5 of 10 clips got any): found unchanged (cam0 224, cam1 179), cam1 IoU>=0.25 36 -> 38, false sightings cam0 35 -> 40 (the ball in a player's hands, labelled occluded) and cam1 72 -> 76; pooled 403 / 71 -> 73 / 107 -> 116. Before the hand-over or the survey can be a default: sparse surveys learned the match ball resting 30 s for a kick-off as static (a tracked warm-up did not) and hid it until kicked (anchor_jan19: -3 / -1 found frames); live slices need wiring and a whole-match check.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
+- evidence: [record](../../product_pipeline/BALL_WARMUP_SPOTS_2026_10.md), [tracker](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [runner](../../product_pipeline/src/product_pipeline/ball_tracking.py), [chunks](../../product_pipeline/src/product_pipeline/gpu/match_chunks.py), [research script](../../product_pipeline/src/product_pipeline/research/ball_sweep_budget.py), [tests](../../product_pipeline/tests/test_ball_warmup_spots.py), [evidence](../../evidence/benchmarks/ball-warmup-spots-2026-10/)
 
 ## [2026-10-17] live-after-whistle-estimate | Live processing: about 43 min after the whistle on 10 T4s, not 20-30; the last full slice sets it
 
@@ -432,6 +464,30 @@ This page answers what major product-facing truths changed, when they changed, a
 - decision_refs: none
 - evidence: [onboard_game.py](../../product_pipeline/src/product_pipeline/onboard_game.py), [calibration_from_clicks.py](../../product_pipeline/src/product_pipeline/calibration_from_clicks.py), [field click tool template](../../product_pipeline/src/product_pipeline/assets/field_click_tool.template.html), [test_onboard_calibration.py](../../product_pipeline/tests/test_onboard_calibration.py)
 
+## [2026-06-07] calibration-b-optin | Fisheye calibration B merged as opt-in runtime profile
+
+- change_type: `product`
+- summary: Introduces calibration B (fisheye 10pt manual candidate) as an additive opt-in runtime profile. Fixes the support-hull coordinate-space contract (anchors were being double-undistorted). Adds per-camera anchor solver, A/B comparison harness, and runtime-launchability guards. Default calibration (A / pinhole 8pt) is unchanged. B reduces clamping from 5.2% to 0% and unsupported rate from 39% to 16% on the tested window. Validated end-to-end on real game4 footage with the detector stack.
+- affected_areas: [[wiki/core/calibration]], [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [calibration_b_fisheye_10pt.yaml](../../product_pipeline/calibration/calibration_b_fisheye_10pt.yaml), [calibration_b_fisheye_10pt_notes.md](../../product_pipeline/calibration/calibration_b_fisheye_10pt_notes.md), [calibration-b.yaml profile](../../product_pipeline/configs/profiles/calibration-b.yaml), [metric_projection.py](../../product_pipeline/src/product_pipeline/metric_projection.py), [calibration_comparison.py](../../product_pipeline/src/product_pipeline/research/calibration_comparison.py), [test_calibration_b_profile_runtime.py](../../product_pipeline/tests/test_calibration_b_profile_runtime.py)
+
+## [2026-06-07] minimap-smoothness | Smooth minimap + render lower-band players; lower-band calibration diagnosis
+
+- change_type: `product`
+- summary: Fixed visible minimap jumpiness and players appearing/disappearing. Added velocity-limited EMA smoothing to rendered field-map positions (caps fusion source-switch snaps; jumps 25->0 per 30s window) and changed the main minimap to render degraded lower-band players instead of dropping them (flicker ~21->4). Metrics keep their own raw smoothing, so analytics are unaffected. Also diagnosed that the near-touchline (W>=20) calibration weakness is residual peripheral fisheye distortion (not anchor count) and added a checkerboard recalibration protocol + tooling as the durable fix.
+- affected_areas: [[wiki/core/calibration]], [[wiki/core/outputs-and-data-contract]], [[wiki/current-state]]
+- decision_refs: none
+- evidence: [field_map_export.py](../../product_pipeline/src/product_pipeline/field_map_export.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [test_field_map_smoothing.py](../../product_pipeline/tests/test_field_map_smoothing.py), [DENSE_GRID_DIAGNOSIS.md](../../product_pipeline/calibration/DENSE_GRID_DIAGNOSIS.md), [CHECKERBOARD_CALIBRATION_PROTOCOL.md](../../product_pipeline/calibration/CHECKERBOARD_CALIBRATION_PROTOCOL.md)
+
+## [2026-06-07] ball-fisheye-projection | Ball projection made calibration-profile aware and source-footage overlay renderer added
+
+- change_type: `product`
+- summary: Covers commits `f9026f13` and `876b79c6`. The integrated ball path now routes detected ball pixels through the same per-camera image-point transform used for player projection, so calibration-B fisheye intrinsics work without assuming a pinhole `K` matrix. The frozen `hybrid_moderate` detector/tracker is unchanged, and default pinhole calibration behavior is intended to remain equivalent. The branch also adds a per-camera overlay renderer for left/right source footage so player boxes and the fused ball can be validated against the raw camera views. Validation recorded in the commit history includes focused ball fisheye projection tests, pinhole-equivalence coverage, no-transform coverage, 28 focused tests passing, and a 30s game4 calibration-B players+ball run with 756/900 fused-ball frames. Risks / follow-ups: continue judging ball-detector changes through GT-pack benchmarks, treat calibration B as opt-in until separately promoted, and use source-footage overlays to inspect geometry drift or camera-specific ball failures.
+- affected_areas: [[wiki/core/ball-tracker-and-game-analytics]], [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/calibration]]
+- decision_refs: none
+- evidence: [ball_tracking.py](../../product_pipeline/src/product_pipeline/ball_tracking.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [test_ball_fisheye_projection.py](../../product_pipeline/tests/test_ball_fisheye_projection.py), [test_e2e_smoke.py](../../product_pipeline/tests/test_e2e_smoke.py), [render_per_camera_overlays.py](../../scripts/render_per_camera_overlays.py), [calibration-b.yaml profile](../../product_pipeline/configs/profiles/calibration-b.yaml)
+
 ## [2026-04-12] canonical-launch | Added one-command local launcher and cleaned the runtime surface
 
 - change_type: `product`
@@ -509,27 +565,3 @@ This page answers what major product-facing truths changed, when they changed, a
 - [[wiki/audit/decision-register]]
 - [[wiki/audit/infra-change-log]]
 - [[wiki/current-state]]
-
-## [2026-06-07] calibration-b-optin | Fisheye calibration B merged as opt-in runtime profile
-
-- change_type: `product`
-- summary: Introduces calibration B (fisheye 10pt manual candidate) as an additive opt-in runtime profile. Fixes the support-hull coordinate-space contract (anchors were being double-undistorted). Adds per-camera anchor solver, A/B comparison harness, and runtime-launchability guards. Default calibration (A / pinhole 8pt) is unchanged. B reduces clamping from 5.2% to 0% and unsupported rate from 39% to 16% on the tested window. Validated end-to-end on real game4 footage with the detector stack.
-- affected_areas: [[wiki/core/calibration]], [[wiki/current-state]], [[wiki/core/canonical-two-camera-pipeline]]
-- decision_refs: none
-- evidence: [calibration_b_fisheye_10pt.yaml](../../product_pipeline/calibration/calibration_b_fisheye_10pt.yaml), [calibration_b_fisheye_10pt_notes.md](../../product_pipeline/calibration/calibration_b_fisheye_10pt_notes.md), [calibration-b.yaml profile](../../product_pipeline/configs/profiles/calibration-b.yaml), [metric_projection.py](../../product_pipeline/src/product_pipeline/metric_projection.py), [calibration_comparison.py](../../product_pipeline/src/product_pipeline/research/calibration_comparison.py), [test_calibration_b_profile_runtime.py](../../product_pipeline/tests/test_calibration_b_profile_runtime.py)
-
-## [2026-06-07] minimap-smoothness | Smooth minimap + render lower-band players; lower-band calibration diagnosis
-
-- change_type: `product`
-- summary: Fixed visible minimap jumpiness and players appearing/disappearing. Added velocity-limited EMA smoothing to rendered field-map positions (caps fusion source-switch snaps; jumps 25->0 per 30s window) and changed the main minimap to render degraded lower-band players instead of dropping them (flicker ~21->4). Metrics keep their own raw smoothing, so analytics are unaffected. Also diagnosed that the near-touchline (W>=20) calibration weakness is residual peripheral fisheye distortion (not anchor count) and added a checkerboard recalibration protocol + tooling as the durable fix.
-- affected_areas: [[wiki/core/calibration]], [[wiki/core/outputs-and-data-contract]], [[wiki/current-state]]
-- decision_refs: none
-- evidence: [field_map_export.py](../../product_pipeline/src/product_pipeline/field_map_export.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [test_field_map_smoothing.py](../../product_pipeline/tests/test_field_map_smoothing.py), [DENSE_GRID_DIAGNOSIS.md](../../product_pipeline/calibration/DENSE_GRID_DIAGNOSIS.md), [CHECKERBOARD_CALIBRATION_PROTOCOL.md](../../product_pipeline/calibration/CHECKERBOARD_CALIBRATION_PROTOCOL.md)
-
-## [2026-06-07] ball-fisheye-projection | Ball projection made calibration-profile aware and source-footage overlay renderer added
-
-- change_type: `product`
-- summary: Covers commits `f9026f13` and `876b79c6`. The integrated ball path now routes detected ball pixels through the same per-camera image-point transform used for player projection, so calibration-B fisheye intrinsics work without assuming a pinhole `K` matrix. The frozen `hybrid_moderate` detector/tracker is unchanged, and default pinhole calibration behavior is intended to remain equivalent. The branch also adds a per-camera overlay renderer for left/right source footage so player boxes and the fused ball can be validated against the raw camera views. Validation recorded in the commit history includes focused ball fisheye projection tests, pinhole-equivalence coverage, no-transform coverage, 28 focused tests passing, and a 30s game4 calibration-B players+ball run with 756/900 fused-ball frames. Risks / follow-ups: continue judging ball-detector changes through GT-pack benchmarks, treat calibration B as opt-in until separately promoted, and use source-footage overlays to inspect geometry drift or camera-specific ball failures.
-- affected_areas: [[wiki/core/ball-tracker-and-game-analytics]], [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/calibration]]
-- decision_refs: none
-- evidence: [ball_tracking.py](../../product_pipeline/src/product_pipeline/ball_tracking.py), [run_game.py](../../product_pipeline/src/product_pipeline/run_game.py), [test_ball_fisheye_projection.py](../../product_pipeline/tests/test_ball_fisheye_projection.py), [test_e2e_smoke.py](../../product_pipeline/tests/test_e2e_smoke.py), [render_per_camera_overlays.py](../../scripts/render_per_camera_overlays.py), [calibration-b.yaml profile](../../product_pipeline/configs/profiles/calibration-b.yaml)

@@ -1,0 +1,108 @@
+{
+ "left": {
+  "today (960 tracked)": {
+   "run": "anchor_jan19_tracked_warmup_960",
+   "tracked_from": 2190,
+   "resting_ball_learned": [],
+   "confirm_guard": null,
+   "frames_reporting_it_3030_3149": 120,
+   "their_spread_px": 0.4,
+   "slice_frames_before_kick": 67,
+   "showing_the_ball_before_kick": 67,
+   "showing_the_resting_ball_before_kick": 67,
+   "showing_the_ball_after_kick": 81
+  },
+  "survey-global": {
+   "run": "anchor_jan19_survey_global",
+   "tracked_from": 3030,
+   "resting_ball_learned": [
+    {
+     "frame": 3090,
+     "trigger": "survey"
+    }
+   ],
+   "confirm_guard": null,
+   "frames_reporting_it_3030_3149": 64,
+   "their_spread_px": 0.35,
+   "slice_frames_before_kick": 67,
+   "showing_the_ball_before_kick": 6,
+   "showing_the_resting_ball_before_kick": 0,
+   "showing_the_ball_after_kick": 81
+  },
+  "survey-global + confirm guard": {
+   "run": "anchor_jan19_survey_global_confirm",
+   "tracked_from": 3030,
+   "resting_ball_learned": [
+    {
+     "frame": 3090,
+     "trigger": "survey"
+    }
+   ],
+   "confirm_guard": {
+    "confirm_frames": 120,
+    "provisional_at_tracked_from": 0,
+    "spots": [],
+    "still_provisional": []
+   },
+   "frames_reporting_it_3030_3149": 64,
+   "their_spread_px": 0.35,
+   "slice_frames_before_kick": 67,
+   "showing_the_ball_before_kick": 6,
+   "showing_the_resting_ball_before_kick": 0,
+   "showing_the_ball_after_kick": 81
+  }
+ },
+ "right": {
+  "today (960 tracked)": {
+   "run": "anchor_jan19_tracked_warmup_960",
+   "tracked_from": 2190,
+   "resting_ball_learned": [],
+   "confirm_guard": null,
+   "frames_reporting_it_3030_3149": 120,
+   "their_spread_px": 0.5,
+   "slice_frames_before_kick": 67,
+   "showing_the_ball_before_kick": 67,
+   "showing_the_resting_ball_before_kick": 67,
+   "showing_the_ball_after_kick": 83
+  },
+  "survey-global": {
+   "run": "anchor_jan19_survey_global",
+   "tracked_from": 3030,
+   "resting_ball_learned": [
+    {
+     "frame": 3030,
+     "trigger": "idle_global"
+    }
+   ],
+   "confirm_guard": null,
+   "frames_reporting_it_3030_3149": 0,
+   "their_spread_px": null,
+   "slice_frames_before_kick": 67,
+   "showing_the_ball_before_kick": 15,
+   "showing_the_resting_ball_before_kick": 0,
+   "showing_the_ball_after_kick": 82
+  },
+  "survey-global + confirm guard": {
+   "run": "anchor_jan19_survey_global_confirm",
+   "tracked_from": 3030,
+   "resting_ball_learned": [
+    {
+     "frame": 3030,
+     "trigger": "idle_global"
+    }
+   ],
+   "confirm_guard": {
+    "confirm_frames": 120,
+    "provisional_at_tracked_from": 0,
+    "spots": [],
+    "still_provisional": []
+   },
+   "frames_reporting_it_3030_3149": 0,
+   "their_spread_px": null,
+   "slice_frames_before_kick": 67,
+   "showing_the_ball_before_kick": 15,
+   "showing_the_resting_ball_before_kick": 0,
+   "showing_the_ball_after_kick": 82
+  }
+ }
+}

@@ -45,6 +45,15 @@ each proposed cut could save at most. No tracker default changed.
 | Fewer tiles per sweep (trace steps of 8) | up to 20% (left, 28 -> 24 tiles) and 24% (right, 23 -> 16) | 60 s cannot say which tiles to drop | collect a whole-match per-tile log first |
 | Tighter acquisition margin (broad searches drop candidates > 0.5 m off the pitch, not 3 m) | the junk share, cold start only (overlaps the first lever) | all three junk objects lay 0.8-1.3 m off the pitch | candidate, benchmark first |
 
+The first lever is built as an opt-in trial and checked on QF-1 and the benchmark per camera:
+`BALL_WARMUP_SPOTS_2026_10.md`. That check corrects this record's warm-up figures: the first 960
+frames here cost more because of the play in them, not because they are a cold start: after today's
+960-frame tracked warm-up the left camera spends 192 ms per frame on them, more than the cold start's
+102, because following the spare ball had replaced sweeps with local searches. The
+tracked warm-up costs about what a slice's own frames cost, so it adds about 19% / 71% / 22% of the
+ball model time (not 47% / 174% / 54%), and a short warm-up knowing the spots saves 14% / 35% / 15%
+(not 29% / 58% / 32%).
+
 The savings do not add up across rows; each is the saving if that lever alone found everything the
 search it replaces found. Model time converts to money only roughly: ball tracking is 75-80% of a
 slice's GPU time, so 32% of ball model time over a match is about a quarter of its 10.7 T4 GPU-hours

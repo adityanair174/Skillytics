@@ -1,0 +1,343 @@
+{
+ "what": "QF-1 9000-10800 per camera, Mac standard profile; b = survey-global + confirm guard (120)",
+ "qf1_tracked_warmup_960_vs_confirm_left": {
+  "camera": "left",
+  "frames": [
+   9000,
+   10799
+  ],
+  "frame_count": 1800,
+  "shown_a": 1062,
+  "shown_b": 1062,
+  "same_place_within_2px": 1062,
+  "different_place": 0,
+  "only_a": 0,
+  "only_b": 0,
+  "identical_entries": 717,
+  "first_differences": [],
+  "junk": [
+   {
+    "px": [
+     1011.0,
+     217.0
+    ],
+    "a_shown_on_it": 0,
+    "a_dropped_on_it_after_the_run": 0,
+    "b_shown_on_it": 0,
+    "b_dropped_on_it_after_the_run": 3
+   },
+   {
+    "px": [
+     1770.0,
+     670.0
+    ],
+    "a_shown_on_it": 0,
+    "a_dropped_on_it_after_the_run": 114,
+    "b_shown_on_it": 0,
+    "b_dropped_on_it_after_the_run": 115
+   }
+  ],
+  "a_warm_up": {
+   "static_spots_known_at_tracked_from": null,
+   "confirm_guard": null,
+   "static_spots": [
+    {
+     "x_px": 1010.3609924316406,
+     "y_px": 216.63650512695312,
+     "first_frame": 8040,
+     "last_frame": 10761
+    },
+    {
+     "x_px": 1769.4337158203125,
+     "y_px": 669.5554809570312,
+     "first_frame": 8545,
+     "last_frame": 9729
+    },
+    {
+     "x_px": 107.84093475341797,
+     "y_px": 217.48297119140625,
+     "first_frame": 9000,
+     "last_frame": 10190
+    }
+   ]
+  },
+  "b_warm_up": {
+   "static_spots_known_at_tracked_from": 0,
+   "confirm_guard": {
+    "confirm_frames": 120,
+    "provisional_at_tracked_from": 1,
+    "spots": [
+     {
+      "x": 1010.6,
+      "y": 216.5,
+      "first": 7920,
+      "outcome": "confirmed",
+      "frame": 9000,
+      "tracked_sightings": 35,
+      "tracked_wander_px": 1.29
+     }
+    ],
+    "still_provisional": []
+   },
+   "static_spots": [
+    {
+     "x_px": 1010.6267395019531,
+     "y_px": 216.5079345703125,
+     "first_frame": 7920,
+     "last_frame": 10761,
+     "confirmed_frame": 9000
+    },
+    {
+     "x_px": 1769.4971923828125,
+     "y_px": 669.5516357421875,
+     "first_frame": 8550,
+     "last_frame": 9729
+    },
+    {
+     "x_px": 107.84093475341797,
+     "y_px": 217.48297119140625,
+     "first_frame": 9000,
+     "last_frame": 10190
+    }
+   ]
+  }
+ },
+ "qf1_tracked_warmup_960_vs_confirm_right": {
+  "camera": "right",
+  "frames": [
+   9000,
+   10799
+  ],
+  "frame_count": 1800,
+  "shown_a": 1474,
+  "shown_b": 1474,
+  "same_place_within_2px": 1474,
+  "different_place": 0,
+  "only_a": 0,
+  "only_b": 0,
+  "identical_entries": 326,
+  "first_differences": [],
+  "junk": [
+   {
+    "px": [
+     1713.0,
+     297.0
+    ],
+    "a_shown_on_it": 0,
+    "a_dropped_on_it_after_the_run": 0,
+    "b_shown_on_it": 0,
+    "b_dropped_on_it_after_the_run": 0
+   }
+  ],
+  "a_warm_up": {
+   "static_spots_known_at_tracked_from": null,
+   "confirm_guard": null,
+   "static_spots": [
+    {
+     "x_px": 1711.983642578125,
+     "y_px": 297.0818786621094,
+     "first_frame": 8045,
+     "last_frame": 10755
+    }
+   ]
+  },
+  "b_warm_up": {
+   "static_spots_known_at_tracked_from": 0,
+   "confirm_guard": {
+    "confirm_frames": 120,
+    "provisional_at_tracked_from": 1,
+    "spots": [
+     {
+      "x": 1712.2,
+      "y": 297.0,
+      "first": 7920,
+      "outcome": "confirmed",
+      "frame": 9000,
+      "tracked_sightings": 2,
+      "tracked_wander_px": 0.12
+     }
+    ],
+    "still_provisional": []
+   },
+   "static_spots": [
+    {
+     "x_px": 1712.162109375,
+     "y_px": 297.0300598144531,
+     "first_frame": 7920,
+     "last_frame": 10755,
+     "confirmed_frame": 9000
+    }
+   ]
+  }
+ },
+ "qf1_survey_global_warmup_vs_confirm_left": {
+  "camera": "left",
+  "frames": [
+   9000,
+   10799
+  ],
+  "frame_count": 1800,
+  "shown_a": 1062,
+  "shown_b": 1062,
+  "same_place_within_2px": 1062,
+  "different_place": 0,
+  "only_a": 0,
+  "only_b": 0,
+  "identical_entries": 720,
+  "first_differences": [],
+  "junk": [
+   {
+    "px": [
+     1011.0,
+     217.0
+    ],
+    "a_shown_on_it": 0,
+    "a_dropped_on_it_after_the_run": 0,
+    "b_shown_on_it": 0,
+    "b_dropped_on_it_after_the_run": 3
+   },
+   {
+    "px": [
+     1770.0,
+     670.0
+    ],
+    "a_shown_on_it": 0,
+    "a_dropped_on_it_after_the_run": 117,
+    "b_shown_on_it": 0,
+    "b_dropped_on_it_after_the_run": 115
+   }
+  ],
+  "a_warm_up": {
+   "static_spots_known_at_tracked_from": 1,
+   "confirm_guard": null,
+   "static_spots": [
+    {
+     "x_px": 1010.6267395019531,
+     "y_px": 216.5079345703125,
+     "first_frame": 7920,
+     "last_frame": 10761
+    },
+    {
+     "x_px": 1769.4971923828125,
+     "y_px": 669.5554809570312,
+     "first_frame": 8550,
+     "last_frame": 9729
+    },
+    {
+     "x_px": 107.84093475341797,
+     "y_px": 217.48297119140625,
+     "first_frame": 9000,
+     "last_frame": 10190
+    }
+   ]
+  },
+  "b_warm_up": {
+   "static_spots_known_at_tracked_from": 0,
+   "confirm_guard": {
+    "confirm_frames": 120,
+    "provisional_at_tracked_from": 1,
+    "spots": [
+     {
+      "x": 1010.6,
+      "y": 216.5,
+      "first": 7920,
+      "outcome": "confirmed",
+      "frame": 9000,
+      "tracked_sightings": 35,
+      "tracked_wander_px": 1.29
+     }
+    ],
+    "still_provisional": []
+   },
+   "static_spots": [
+    {
+     "x_px": 1010.6267395019531,
+     "y_px": 216.5079345703125,
+     "first_frame": 7920,
+     "last_frame": 10761,
+     "confirmed_frame": 9000
+    },
+    {
+     "x_px": 1769.4971923828125,
+     "y_px": 669.5516357421875,
+     "first_frame": 8550,
+     "last_frame": 9729
+    },
+    {
+     "x_px": 107.84093475341797,
+     "y_px": 217.48297119140625,
+     "first_frame": 9000,
+     "last_frame": 10190
+    }
+   ]
+  }
+ },
+ "qf1_survey_global_warmup_vs_confirm_right": {
+  "camera": "right",
+  "frames": [
+   9000,
+   10799
+  ],
+  "frame_count": 1800,
+  "shown_a": 1474,
+  "shown_b": 1474,
+  "same_place_within_2px": 1474,
+  "different_place": 0,
+  "only_a": 0,
+  "only_b": 0,
+  "identical_entries": 1800,
+  "first_differences": [],
+  "junk": [
+   {
+    "px": [
+     1713.0,
+     297.0
+    ],
+    "a_shown_on_it": 0,
+    "a_dropped_on_it_after_the_run": 0,
+    "b_shown_on_it": 0,
+    "b_dropped_on_it_after_the_run": 0
+   }
+  ],
+  "a_warm_up": {
+   "static_spots_known_at_tracked_from": 1,
+   "confirm_guard": null,
+   "static_spots": [
+    {
+     "x_px": 1712.162109375,
+     "y_px": 297.0300598144531,
+     "first_frame": 7920,
+     "last_frame": 10755
+    }
+   ]
+  },
+  "b_warm_up": {
+   "static_spots_known_at_tracked_from": 0,
+   "confirm_guard": {
+    "confirm_frames": 120,
+    "provisional_at_tracked_from": 1,
+    "spots": [
+     {
+      "x": 1712.2,
+      "y": 297.0,
+      "first": 7920,
+      "outcome": "confirmed",
+      "frame": 9000,
+      "tracked_sightings": 2,
+      "tracked_wander_px": 0.12
+     }
+    ],
+    "still_provisional": []
+   },
+   "static_spots": [
+    {
+     "x_px": 1712.162109375,
+     "y_px": 297.0300598144531,
+     "first_frame": 7920,
+     "last_frame": 10755,
+     "confirmed_frame": 9000
+    }
+   ]
+  }
+ }
+}

@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Protocol, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Protocol, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -593,6 +593,8 @@ class BallTrackManagerV2:
         field_of_play: Optional[FieldOfPlayMask] = None,
         batch_tiles: bool = False,
         log_sweeps: bool = False,
+        warm_up_pitch_guard: Optional[FieldOfPlayMask] = None,
+        warm_up_confirm_frames: Optional[int] = None,
     ):
         self.detector = detector
         self.frame_width = int(frame_width)
@@ -601,6 +603,26 @@ class BallTrackManagerV2:
         if self.config.field_of_play_filter_enabled and field_of_play is None:
             raise ValueError("field_of_play_filter_enabled needs a FieldOfPlayMask built from the camera calibration")
         self.field_of_play = field_of_play if self.config.field_of_play_filter_enabled else None
+        # Opt-in guard for the short warm-ups (BALL_WARMUP_SPOTS_2026_10.md), off by default: a mask of the
+        # pitch and a margin around it. The survey-only warm-up neither watches nor learns places inside it,
+        # and spots handed over there are not taken, so only the tracked rule learns what lies on the pitch.
+        # Sparse surveys call a ball resting 30 s for a kick-off static; the tracked rule's dense positions
+        # wander past static_spot_max_wander_px and do not.
+        self.warm_up_pitch_guard = warm_up_pitch_guard
+        # The other opt-in guard for the short warm-ups, off by default (None or 0): a spot the survey-only
+        # warm-up learned, or one handed over, is provisional until the tracked rule confirms it. Provisional
+        # spots are only watched: step() drops none of their candidates, so a ball resting there is followed
+        # as by a tracker that never knew the spot. Each tracked sighting within static_spot_radius_px counts;
+        # once those sightings span more than static_spot_max_wander_px the spot is released (forgotten),
+        # otherwise it is confirmed after warm_up_confirm_frames tracked frames (and at least two sightings)
+        # and from then on works like a learned spot.
+        if warm_up_confirm_frames is not None and int(warm_up_confirm_frames) < 0:
+            raise ValueError("warm_up_confirm_frames must be 0 (off) or more")
+        self.warm_up_confirm_frames = int(warm_up_confirm_frames or 0)
+        self.provisional_spots: List[Dict[str, Any]] = []
+        # What became of each provisional spot (the runners report it): confirmed or released, and when.
+        self.warm_up_spot_checks: List[Dict[str, Any]] = []
+        self.first_tracked_frame: Optional[int] = None
         # GPU compute profile: send all tiles of a broad search to the detector in one call. The
         # tiles, thresholds and candidate handling are the same as tile by tile.
         if batch_tiles and not hasattr(detector, "detect_batch"):
@@ -613,6 +635,8 @@ class BallTrackManagerV2:
         self.sweep_log: Optional[List[Dict[str, object]]] = [] if log_sweeps else None
         self._frame_searches: List[Dict[str, object]] = []
         self._tiles_searched = 0
+        self._suppressed_xy: List[List[float]] = []
+        self._guarded_xy: List[List[float]] = []
         self.state: Optional[BallTrackState] = None
         self.pending_fallback: Optional[PendingFallbackCandidate] = None
         self.pending_commit_context: Optional[PendingCommitContext] = None
@@ -893,25 +917,41 @@ class BallTrackManagerV2:
 
     # --- opt-in search log (log_sweeps) ---
 
-    def _search_started(self) -> Tuple[float, int]:
+    def _search_started(self) -> Tuple[float, int, int]:
         if self.sweep_log is None:
-            return 0.0, 0
-        return time.perf_counter(), int(self.stats["static_spots_created"])
+            return 0.0, 0, 0
+        self._suppressed_xy = []
+        self._guarded_xy = []
+        return time.perf_counter(), int(self.stats["static_spots_created"]), len(self.provisional_spots)
 
     def _log_search(
-        self, trigger: str, started: Tuple[float, int], candidates: List[BallCandidate], tiles: int
+        self, trigger: str, started: Tuple[float, int, int], candidates: List[BallCandidate], tiles: int
     ) -> None:
         if self.sweep_log is None:
             return
-        self._frame_searches.append(
-            {
-                "trigger": trigger,
-                "tiles": int(tiles),
-                "candidates": len(candidates),
-                "ms": round((time.perf_counter() - started[0]) * 1000.0, 2),
-                "new_static_spots": int(self.stats["static_spots_created"]) - started[1],
-            }
-        )
+        new_spots = int(self.stats["static_spots_created"]) - started[1]
+        record: Dict[str, object] = {
+            "trigger": trigger,
+            "tiles": int(tiles),
+            "candidates": len(candidates),
+            "ms": round((time.perf_counter() - started[0]) * 1000.0, 2),
+            "new_static_spots": new_spots,
+        }
+        # Where: the spots this search created, and the candidates it dropped for lying on a known spot.
+        if new_spots:
+            record["new_static_spot_xy"] = [
+                [round(float(s["x"]), 1), round(float(s["y"]), 1)] for s in self.static_spot_history[-new_spots:]
+            ]
+        # The survey-only warm-up's spots under warm_up_confirm_frames: learned, but provisional.
+        if self.first_tracked_frame is None and len(self.provisional_spots) > started[2]:
+            record["new_provisional_spot_xy"] = [
+                [round(float(s["x"]), 1), round(float(s["y"]), 1)] for s in self.provisional_spots[started[2] :]
+            ]
+        if self._suppressed_xy:
+            record["suppressed_xy"] = self._suppressed_xy
+        if self._guarded_xy:  # candidates the warm-up's pitch guard kept the survey from watching
+            record["pitch_guarded_xy"] = self._guarded_xy
+        self._frame_searches.append(record)
 
     def _log_state(self) -> Dict[str, object]:
         state = self.state
@@ -970,10 +1010,77 @@ class BallTrackManagerV2:
 
     def _static_spot_at(self, x: float, y: float) -> Optional[Dict[str, float]]:
         radius = float(self.config.static_spot_radius_px)
-        for spot in self.static_spots:
+        # Provisional spots are known places to the survey-only warm-up, and only watched once tracking starts.
+        known = self.static_spots
+        if self.provisional_spots and self.first_tracked_frame is None:
+            known = self.static_spots + self.provisional_spots
+        for spot in known:
             if float(np.hypot(x - spot["x"], y - spot["y"])) <= radius:
                 return spot
         return None
+
+    def _watch_provisional_spots(self, x: float, y: float, frame_index: int) -> None:
+        """A tracked sighting near a provisional spot: release the spot once its sightings wander."""
+        radius = float(self.config.static_spot_radius_px)
+        for spot in list(self.provisional_spots):
+            if float(np.hypot(x - spot["x"], y - spot["y"])) > radius:
+                continue
+            seen = spot.setdefault("tracked", {"x0": x, "x1": x, "y0": y, "y1": y, "sightings": 0})
+            seen.update(
+                {
+                    "x0": min(seen["x0"], x),
+                    "x1": max(seen["x1"], x),
+                    "y0": min(seen["y0"], y),
+                    "y1": max(seen["y1"], y),
+                    "sightings": seen["sightings"] + 1,
+                }
+            )
+            spot["last"] = frame_index
+            if max(seen["x1"] - seen["x0"], seen["y1"] - seen["y0"]) > float(self.config.static_spot_max_wander_px):
+                self.provisional_spots.remove(spot)
+                self._check_provisional_spot(spot, "released", frame_index)
+
+    def _check_provisional_spot(self, spot: Dict[str, Any], outcome: str, frame_index: int) -> None:
+        seen = spot.get("tracked") or {}
+        self.warm_up_spot_checks.append(
+            {
+                "x": round(float(spot["x"]), 1),
+                "y": round(float(spot["y"]), 1),
+                "first": int(spot["first"]),
+                **({"seeded": True} if spot.get("seeded") else {}),
+                "outcome": outcome,
+                "frame": int(frame_index),
+                "tracked_sightings": int(seen.get("sightings", 0)),
+                "tracked_wander_px": (
+                    round(max(seen["x1"] - seen["x0"], seen["y1"] - seen["y0"]), 2) if seen else None
+                ),
+            }
+        )
+        key = f"warmup_spots_{outcome}"
+        self.stats[key] = self.stats.get(key, 0) + 1
+
+    def _settle_provisional_spots(self, frame_index: int) -> None:
+        """At a tracked frame: confirm the provisional spots watched for warm_up_confirm_frames tracked frames
+        and seen at least twice there without wandering. A confirmed spot becomes a learned one (known from
+        its first sighting, so the retroactive drop covers the frames it was followed in) and takes over the
+        place from any cell the tracked rule had started there meanwhile."""
+        if self.first_tracked_frame is None:
+            self.first_tracked_frame = int(frame_index)
+        if not self.provisional_spots or frame_index - self.first_tracked_frame < self.warm_up_confirm_frames:
+            return
+        radius = float(self.config.static_spot_radius_px)
+        for spot in [s for s in self.provisional_spots if (s.get("tracked") or {}).get("sightings", 0) >= 2]:
+            self.provisional_spots.remove(spot)
+            self._check_provisional_spot(spot, "confirmed", frame_index)
+            if self._static_spot_at(spot["x"], spot["y"]) is not None:
+                continue  # the tracked rule learned it meanwhile
+            confirmed = {k: v for k, v in spot.items() if k != "tracked"}
+            confirmed["confirmed"] = int(frame_index)
+            self.static_spots.append(confirmed)
+            self.static_spot_history.append(confirmed)
+            self.static_cells = [
+                c for c in self.static_cells if float(np.hypot(c["cx"] - spot["x"], c["cy"] - spot["y"])) > radius
+            ]
 
     def _observe_static_candidates(self, candidates: List[BallCandidate]) -> None:
         """Accumulate where candidates appear; promote spots that never move to static spots."""
@@ -981,6 +1088,8 @@ class BallTrackManagerV2:
         frame_index = int(self.current_frame_index)
         for candidate in candidates:
             x, y = float(candidate.center_xy[0]), float(candidate.center_xy[1])
+            if self.provisional_spots and self.first_tracked_frame is not None:
+                self._watch_provisional_spots(x, y, frame_index)
             spot = self._static_spot_at(x, y)
             if spot is not None:
                 spot["last"] = frame_index
@@ -1019,9 +1128,13 @@ class BallTrackManagerV2:
                 cfg.static_spot_min_hits
             ):
                 spot = {"x": (x0 + x1) / 2.0, "y": (y0 + y1) / 2.0, "first": cell["first"], "last": frame_index}
+                self.static_cells.remove(cell)
+                if self.warm_up_confirm_frames and self.first_tracked_frame is None:
+                    self.provisional_spots.append(spot)  # learned by the survey-only warm-up
+                    self.stats["warmup_spots_provisional"] = self.stats.get("warmup_spots_provisional", 0) + 1
+                    continue
                 self.static_spots.append(spot)
                 self.static_spot_history.append(spot)
-                self.static_cells.remove(cell)
                 self.stats["static_spots_created"] += 1
 
     def _expire_static_state(self, frame_index: int) -> None:
@@ -1029,6 +1142,10 @@ class BallTrackManagerV2:
         kept = [spot for spot in self.static_spots if frame_index - spot["last"] <= ttl]
         self.stats["static_spots_expired"] += len(self.static_spots) - len(kept)
         self.static_spots = kept
+        if self.provisional_spots:
+            for spot in [s for s in self.provisional_spots if frame_index - s["last"] > ttl]:
+                self.provisional_spots.remove(spot)
+                self._check_provisional_spot(spot, "expired", frame_index)
         self.static_cells = [cell for cell in self.static_cells if frame_index - cell["last"] <= ttl]
 
     def _has_recent_competitor(self) -> bool:
@@ -1045,6 +1162,13 @@ class BallTrackManagerV2:
             return candidates
         kept = [c for c in candidates if self._static_spot_at(float(c.center_xy[0]), float(c.center_xy[1])) is None]
         self.stats["static_spot_suppressed_candidates"] += len(candidates) - len(kept)
+        if self.sweep_log is not None and len(kept) < len(candidates):
+            kept_ids = {id(c) for c in kept}
+            self._suppressed_xy.extend(
+                [round(float(c.center_xy[0]), 1), round(float(c.center_xy[1]), 1)]
+                for c in candidates
+                if id(c) not in kept_ids
+            )
         return kept
 
     def _static_spot_survey(self, frame_bgr: np.ndarray, frame_index: int) -> None:
@@ -1052,16 +1176,98 @@ class BallTrackManagerV2:
         interval = max(1, int(self.config.static_spot_survey_interval))
         if self.state is None or frame_index % interval != 0:
             return
-        self.stats["static_spot_surveys"] += 1
+        self._survey(frame_bgr, "survey", "static_spot_surveys")
+
+    def _survey(
+        self, frame_bgr: np.ndarray, trigger: str, stat: str, global_tiles: bool = False, guarded: bool = False
+    ) -> None:
+        """Look for static objects without taking any: the full-frame tiles, or the global sweep's. `guarded`
+        (the survey-only warm-up) leaves what lies inside warm_up_pitch_guard unwatched."""
+        self.stats[stat] = self.stats.get(stat, 0) + 1
         started = self._search_started()
+        cfg = self.config
         candidates = self._tiled_candidates(
             frame_bgr,
-            self._build_full_frame_tiles(),
-            self.config.full_frame_tile_upscale,
-            self.config.full_frame_score_min,
+            self._build_tiles() if global_tiles else self._build_full_frame_tiles(),
+            cfg.global_tile_upscale if global_tiles else cfg.full_frame_tile_upscale,
+            cfg.global_score_min if global_tiles else cfg.full_frame_score_min,
         )
-        self._observe_static_candidates(candidates)
-        self._log_search("survey", started, candidates, self._tiles_searched)
+        watched = candidates
+        if guarded and self.warm_up_pitch_guard is not None:
+            guard = self.warm_up_pitch_guard
+            watched = [c for c in candidates if not guard.contains(*map(float, c.center_xy))]
+            ignored = len(candidates) - len(watched)
+            self.stats["warmup_pitch_guard_ignored"] = self.stats.get("warmup_pitch_guard_ignored", 0) + ignored
+            if self.sweep_log is not None and ignored:
+                self._guarded_xy = [
+                    [round(float(c.center_xy[0]), 1), round(float(c.center_xy[1]), 1)]
+                    for c in candidates
+                    if guard.contains(*map(float, c.center_xy))
+                ]
+        self._observe_static_candidates(watched)
+        self._log_search(trigger, started, candidates, self._tiles_searched)
+
+    # --- known static spots at the start of a slice (opt-in, BALL_WARMUP_SPOTS_2026_10.md) ---
+    # A match slice's tracker starts fresh, so without these it re-learns every static object with the
+    # 30-s rule, following it as the ball meanwhile; that is what its long tracked warm-up is for.
+
+    def survey_frame(self, frame_index: int) -> bool:
+        """Whether the survey-only warm-up looks at this frame; the frames in between need no image."""
+        return int(frame_index) % max(1, int(self.config.static_spot_survey_interval)) == 0
+
+    def survey_step(self, frame_bgr: Optional[np.ndarray], frame_index: int, global_tiles: bool = False) -> None:
+        """Survey-only warm-up: on a frame survey_frame() picks, run the static-spot survey whether or not
+        a track is held (step() surveys only while one is), and nothing else: no ball search, no track,
+        no output. Spots it learns, and the places it is still watching, carry into step(); the track
+        state stays a fresh tracker's. Call it for the frames before the first tracked one, in order;
+        frames it does not survey can be skipped (frame_bgr is then not looked at).
+
+        `global_tiles` also looks with the global sweep's tiles (finer, a lower score floor): a tracked
+        warm-up's sweeps see small objects there that the full-frame tiles miss (QF-1's left camera: an
+        object by the corner flag scores up to 0.38 in the global tiles, under 0.1 in the full-frame ones).
+
+        With a warm_up_pitch_guard, candidates inside it are neither watched nor learned here. With
+        warm_up_confirm_frames, the spots learned here are provisional (see __init__)."""
+        if not self.config.static_spot_memory_enabled:
+            raise ValueError("The survey-only warm-up needs static_spot_memory_enabled")
+        if self.state is not None or self.prev_gray is not None:
+            raise ValueError("The survey-only warm-up runs before the first tracked frame")
+        self.current_frame_index = int(frame_index)
+        if not self.survey_frame(frame_index):
+            return
+        state_at_start = self._log_state() if self.sweep_log is not None else {}
+        self._expire_static_state(int(frame_index))
+        self._survey(frame_bgr, "warmup_survey", "warmup_surveys", guarded=True)
+        if global_tiles:
+            self._survey(frame_bgr, "warmup_global_survey", "warmup_global_surveys", global_tiles=True, guarded=True)
+        if self.sweep_log is not None:
+            self._flush_search_log(int(frame_index), state_at_start, None, None, None)
+
+    def seed_static_spots(self, spots: Sequence[Dict[str, float]], frame_index: int) -> int:
+        """Hand-over: start knowing static spots learned elsewhere (`x`, `y` in this camera's pixels),
+        as if each had just been seen at `frame_index`: from there on its candidates are dropped like a
+        learned spot's, and it expires like one once unseen for static_spot_ttl_frames. A spot already
+        known is not added twice, nor one inside the warm_up_pitch_guard. With warm_up_confirm_frames they are
+        provisional (see __init__). Call it before the first tracked frame. Returns how many were added."""
+        if not self.config.static_spot_memory_enabled:
+            raise ValueError("Static spots can only be handed over with static_spot_memory_enabled")
+        added = 0
+        for given in spots:
+            x, y = float(given["x"]), float(given["y"])
+            if self.warm_up_pitch_guard is not None and self.warm_up_pitch_guard.contains(x, y):
+                self.stats["static_spots_seed_pitch_guarded"] = self.stats.get("static_spots_seed_pitch_guarded", 0) + 1
+                continue
+            if self._static_spot_at(x, y) is not None:
+                continue
+            spot = {"x": x, "y": y, "first": int(frame_index), "last": int(frame_index), "seeded": True}
+            added += 1
+            if self.warm_up_confirm_frames:
+                self.provisional_spots.append(spot)
+                continue
+            self.static_spots.append(spot)
+            self.static_spot_history.append(spot)
+        self.stats["static_spots_seeded"] = self.stats.get("static_spots_seeded", 0) + added
+        return added
 
     def _local_candidates(
         self,
@@ -1935,6 +2141,8 @@ class BallTrackManagerV2:
         state_at_start = self._log_state() if self.sweep_log is not None else {}
         if self.config.static_spot_memory_enabled:
             self._expire_static_state(int(frame_index))
+            if self.warm_up_confirm_frames:
+                self._settle_provisional_spots(int(frame_index))
             self._static_spot_survey(frame_bgr, int(frame_index))
         if self.pending_fallback is not None and int(frame_index) - int(self.pending_fallback.frame_index) > 1:
             self._clear_pending_fallback()

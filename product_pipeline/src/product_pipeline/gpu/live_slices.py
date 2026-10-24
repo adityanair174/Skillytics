@@ -378,8 +378,21 @@ def process_live_slice(
     argv += _common_inputs(s3, job, work / "inputs") + ["--output-dir", str(out)]
     from .. import run_game
 
+    # A job may carry an opt-in ball warm-up ({"mode", "static_spots", "pitch_guard_m", "confirm_frames"},
+    # match_chunks.BallWarmUp); without one the slice tracks the full warm-up, as whole-match chunks do.
+    warm = job.get("ball_warm_up") or {}
+    warm_up = match_chunks.BallWarmUp(
+        mode=str(warm.get("mode", "track")),
+        static_spots=Path(warm["static_spots"]) if warm.get("static_spots") else None,
+        pitch_guard_m=float(warm["pitch_guard_m"]) if warm.get("pitch_guard_m") is not None else None,
+        confirm_frames=int(warm["confirm_frames"]) if warm.get("confirm_frames") else None,
+    )
     meta = match_chunks.run_live_slice(
-        run_game.build_parser().parse_args(argv), chunk, first_frames, final=bool(job["slice"]["final"])
+        run_game.build_parser().parse_args(argv),
+        chunk,
+        first_frames,
+        final=bool(job["slice"]["final"]),
+        warm_up=warm_up,
     )
     footage_s = 0.0
     if encode_footage:

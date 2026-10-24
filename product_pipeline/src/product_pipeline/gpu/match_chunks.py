@@ -38,7 +38,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, replace
 from functools import partial
 from pathlib import Path
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -47,6 +47,7 @@ from ..ball_track_manager_v2 import frames_on_static_spots
 from ..ball_tracking import (
     default_product_ball_track_config_path,
     load_ball_track_config,
+    load_static_spots,
     make_ball_detector,
     run_ball_tracking_single_camera,
 )
@@ -65,6 +66,15 @@ PLAYER_WARMUP_FRAMES = 120
 # Longer than the ball tracker's 30-s static-spot rule (900 frames) plus two surveys, so a spot a
 # whole run already knows at a boundary is learned again before the next chunk's own frames.
 BALL_WARMUP_FRAMES = 960
+# Opt-in short ball warm-ups (BALL_WARMUP_SPOTS_2026_10.md). A tracker that starts knowing the static
+# spots needs only BALL_SHORT_WARMUP_FRAMES tracked frames before the chunk's own. "survey" learns the
+# spots first with the static-spot survey alone, every 30th frame of the BALL_SURVEY_WARMUP_FRAMES
+# before those (the 30-s rule plus two surveys); "survey-global" also surveys with the global sweep's tiles,
+# which see small objects the full-frame tiles miss; "seeded" is handed them (--ball-static-spots).
+# "track", the default, tracks all BALL_WARMUP_FRAMES.
+BALL_WARMUPS = ("track", "survey", "survey-global", "seeded")
+BALL_SHORT_WARMUP_FRAMES = 120
+BALL_SURVEY_WARMUP_FRAMES = 960
 # Warm-up frames in which two chunks' tracks must share a detection to be stitched into one.
 MIN_LINK_FRAMES = 3
 # Each chunk's ball tracker numbers its tracks from 1; the merge moves chunk k's to k * this, so
@@ -88,6 +98,42 @@ class Chunk:
     @property
     def ball_from(self) -> int:
         return max(0, self.start - BALL_WARMUP_FRAMES)
+
+
+@dataclass(frozen=True)
+class BallWarmUp:
+    """How a chunk's or slice's ball tracker warms up (BALL_WARMUP_SPOTS_2026_10.md); the default is
+    today's: track all BALL_WARMUP_FRAMES. `static_spots` is a JSON of static spots to hand the
+    tracker (ball_tracking.load_static_spots), "{camera}" in the path standing for left or right.
+    `pitch_guard_m` keeps the survey and the spots handed over to what lies more than that many metres
+    off the pitch; `confirm_frames` keeps them provisional over the first tracked frames until the
+    tracked rule confirms them (run_ball_tracking_single_camera's warm_up_* arguments)."""
+
+    mode: str = "track"
+    static_spots: Optional[Path] = None
+    pitch_guard_m: Optional[float] = None
+    confirm_frames: Optional[int] = None
+
+    @property
+    def is_default(self) -> bool:
+        return (
+            self.mode == "track"
+            and self.static_spots is None
+            and self.pitch_guard_m is None
+            and not self.confirm_frames
+        )
+
+
+def ball_warm_up_frames(chunk: Chunk, warm_up: str = "track") -> Tuple[Optional[int], int]:
+    """The first survey-only frame (None: no survey) and the first tracked frame of a chunk's ball warm-up."""
+    if warm_up not in BALL_WARMUPS:
+        raise ValueError(f"Unknown ball warm-up {warm_up!r}: use one of {', '.join(BALL_WARMUPS)}")
+    if warm_up == "track":
+        return None, chunk.ball_from
+    track_from = max(0, chunk.start - BALL_SHORT_WARMUP_FRAMES)
+    if warm_up in ("survey", "survey-global"):
+        return max(0, track_from - BALL_SURVEY_WARMUP_FRAMES), track_from
+    return None, track_from
 
 
 def plan_chunks(frame_count: int, chunks: int) -> List[Chunk]:
@@ -126,7 +172,9 @@ def _settings_and_profile(args: argparse.Namespace):
     return settings, compute_profile
 
 
-def run_chunk(args: argparse.Namespace, chunk_index: int, chunks: int) -> Dict[str, Any]:
+def run_chunk(
+    args: argparse.Namespace, chunk_index: int, chunks: int, warm_up: BallWarmUp = BallWarmUp()
+) -> Dict[str, Any]:
     """Track one chunk of the match (both cameras) and write it to `args.output_dir`."""
     settings, compute_profile = _settings_and_profile(args)
     frame_count = max(_frame_count(args.left_video), _frame_count(args.right_video))
@@ -135,26 +183,37 @@ def run_chunk(args: argparse.Namespace, chunk_index: int, chunks: int) -> Dict[s
         raise ValueError(f"Chunk {chunk_index} does not exist: {frame_count} frames make {len(plan)} chunks")
     chunk = plan[chunk_index]
     meta = {"chunk": asdict(chunk), "chunks": len(plan), "requested_chunks": int(chunks), "frame_count": frame_count}
-    return _track_chunk(args, chunk, settings, compute_profile, meta)
+    return _track_chunk(args, chunk, settings, compute_profile, meta, warm_up)
 
 
 def run_live_slice(
-    args: argparse.Namespace, chunk: Chunk, first_frames: Dict[str, int], final: bool = False
+    args: argparse.Namespace,
+    chunk: Chunk,
+    first_frames: Dict[str, int],
+    final: bool = False,
+    warm_up: BallWarmUp = BallWarmUp(),
 ) -> Dict[str, Any]:
     """Track one live slice: `chunk`'s frames, from files that start at `first_frames[camera]`."""
     if chunk.start % CHUNK_ALIGN_FRAMES:
         raise ValueError(f"A slice must start on a multiple of {CHUNK_ALIGN_FRAMES} frames, not {chunk.start}")
+    survey_from, track_from = ball_warm_up_frames(chunk, warm_up.mode)
+    first_needed = track_from if survey_from is None else survey_from
     for video, camera in ((args.left_video, "left"), (args.right_video, "right")):
-        if int(first_frames[camera]) > chunk.ball_from:
+        if int(first_frames[camera]) > first_needed:
             raise ValueError(f"The {camera} file starts at frame {first_frames[camera]}, after {chunk.ball_from}")
         set_first_frame(video, int(first_frames[camera]))
     settings, compute_profile = _settings_and_profile(args)
     meta = {"chunk": asdict(chunk), "plan": "live", "final": bool(final), "first_frames": dict(first_frames)}
-    return _track_chunk(args, chunk, settings, compute_profile, meta)
+    return _track_chunk(args, chunk, settings, compute_profile, meta, warm_up)
 
 
 def _track_chunk(
-    args: argparse.Namespace, chunk: Chunk, settings: Dict[str, Any], compute_profile, meta: Dict[str, Any]
+    args: argparse.Namespace,
+    chunk: Chunk,
+    settings: Dict[str, Any],
+    compute_profile,
+    meta: Dict[str, Any],
+    warm_up: BallWarmUp = BallWarmUp(),
 ) -> Dict[str, Any]:
     from .. import run_game
 
@@ -205,7 +264,15 @@ def _track_chunk(
         identity = {"feature": feature, "rows": {camera: len(store) for (_video, camera), store in zip(videos, stores)}}
 
     ball: Dict[str, Any] | None = None
+    survey_from, ball_track_from = ball_warm_up_frames(chunk, warm_up.mode)
+    if warm_up.mode == "seeded" and warm_up.static_spots is None:
+        raise ValueError("The seeded ball warm-up needs static spots to start from (--ball-static-spots)")
     if getattr(args, "ball_weights", None):
+        seeds = {
+            camera: load_static_spots(Path(str(warm_up.static_spots).replace("{camera}", camera)), camera)
+            for camera in CAMERAS
+            if warm_up.static_spots is not None
+        }
         t0 = time.time()
         field_spec = load_field_spec(args.field_spec)
         calibration = solve_field_calibration(args.calibration_points, args.field_spec)
@@ -233,8 +300,13 @@ def _track_chunk(
                     image_point_transform=transforms.get(f"{camera}_camera"),
                     compute_profile=compute_profile,
                     detector=shared,
-                    start_frame=chunk.ball_from,
+                    start_frame=ball_track_from,
                     end_frame=chunk.end,
+                    survey_from=survey_from,
+                    seed_static_spots=seeds.get(camera),
+                    survey_global_tiles=warm_up.mode == "survey-global",
+                    warm_up_pitch_guard_m=warm_up.pitch_guard_m,
+                    warm_up_confirm_frames=warm_up.confirm_frames,
                 )
                 for video, camera in videos
             ],
@@ -247,11 +319,20 @@ def _track_chunk(
             "retroactive_drop": bool(config.static_spot_memory_enabled and config.static_spot_retroactive_drop),
             "static_spot_radius_px": float(config.static_spot_radius_px),
         }
+        if not warm_up.is_default:
+            ball["warm_up"] = {
+                "mode": warm_up.mode,
+                "survey_from": survey_from,
+                "tracked_from": ball_track_from,
+                "static_spots": None if warm_up.static_spots is None else str(warm_up.static_spots),
+                **({"pitch_guard_m": float(warm_up.pitch_guard_m)} if warm_up.pitch_guard_m is not None else {}),
+                **({"confirm_frames": int(warm_up.confirm_frames)} if warm_up.confirm_frames else {}),
+            }
 
     meta = {
         **meta,
         "player_from": chunk.player_from,
-        "ball_from": chunk.ball_from if ball is not None else None,
+        "ball_from": (ball_track_from if survey_from is None else survey_from) if ball is not None else None,
         "ball": ball,
         "identity": identity,
         "compute_profile": compute_profile.to_dict(),
@@ -488,8 +569,54 @@ def main(argv: Sequence[str] | None = None) -> int:
         own = argparse.ArgumentParser(prog="match_chunks chunk", description="Track one chunk of a match.")
         own.add_argument("--chunk-index", type=int, required=True)
         own.add_argument("--chunks", type=int, required=True, help="How many chunks the match is split into.")
+        own.add_argument(
+            "--ball-warm-up",
+            choices=BALL_WARMUPS,
+            default="track",
+            help=(
+                f"track (default): track the {BALL_WARMUP_FRAMES} frames before the chunk. survey: survey "
+                f"{BALL_SURVEY_WARMUP_FRAMES} frames for static spots, then track {BALL_SHORT_WARMUP_FRAMES} "
+                "(survey-global: survey with the global sweep's tiles as well). "
+                f"seeded: track {BALL_SHORT_WARMUP_FRAMES}, knowing the spots in --ball-static-spots. Opt-in trial."
+            ),
+        )
+        own.add_argument(
+            "--ball-static-spots",
+            type=Path,
+            default=None,
+            help='JSON of static spots to hand the ball tracker; "{camera}" in the path stands for left or right.',
+        )
+        own.add_argument(
+            "--ball-warm-up-pitch-guard-m",
+            type=float,
+            default=None,
+            help=(
+                "With survey, survey-global or seeded: learn or take only static spots more than this many "
+                "metres off the pitch (e.g. 0.5), so a ball resting on it for a kick-off is not hidden. Opt-in trial."
+            ),
+        )
+        own.add_argument(
+            "--ball-warm-up-confirm-frames",
+            type=int,
+            default=None,
+            help=(
+                "With survey, survey-global or seeded: the spots learned or handed over are only watched over "
+                "this many tracked frames (e.g. 120), released if their sightings wander past the static-spot "
+                "rule's 6 px and confirmed if not. Opt-in trial."
+            ),
+        )
         chunk_args, game_argv = own.parse_known_args(rest)
-        meta = run_chunk(run_game.build_parser().parse_args(game_argv), chunk_args.chunk_index, chunk_args.chunks)
+        meta = run_chunk(
+            run_game.build_parser().parse_args(game_argv),
+            chunk_args.chunk_index,
+            chunk_args.chunks,
+            BallWarmUp(
+                mode=chunk_args.ball_warm_up,
+                static_spots=chunk_args.ball_static_spots,
+                pitch_guard_m=chunk_args.ball_warm_up_pitch_guard_m,
+                confirm_frames=chunk_args.ball_warm_up_confirm_frames,
+            ),
+        )
         print(json.dumps({key: meta[key] for key in ("chunk", "chunks", "timings_s")}))
         return 0
     merge = argparse.ArgumentParser(prog="match_chunks merge", description="Stitch chunk results into a bundle.")

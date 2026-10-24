@@ -17,6 +17,7 @@ from ..ball_track_manager_v2 import (
     frames_on_static_spots,
     xyxy_to_xywh,
 )
+from ..ball_tracking import load_static_spots
 from ..compute_profile import COMPUTE_PROFILES, STANDARD, resolve_compute_profile
 from ..field_of_play import load_field_of_play_mask
 
@@ -88,6 +89,33 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Mask from research.build_field_of_play_mask; required when the config enables the field-of-play filter.",
+    )
+    parser.add_argument(
+        "--seed-static-spots",
+        type=Path,
+        default=None,
+        help=(
+            "JSON of static spots learned elsewhere (ball_tracking.load_static_spots), known to the tracker from "
+            "the first frame: the hand-over trial of BALL_WARMUP_SPOTS_2026_10.md. Needs the static-spot memory."
+        ),
+    )
+    parser.add_argument(
+        "--warm-up-pitch-guard-mask",
+        type=Path,
+        default=None,
+        help=(
+            "Mask of the pitch and a margin (research.build_field_of_play_mask --margin-m 0.5): spots handed over "
+            "inside it are not taken, so a ball resting on the pitch is not hidden (BALL_WARMUP_SPOTS_2026_10.md)."
+        ),
+    )
+    parser.add_argument(
+        "--warm-up-confirm-frames",
+        type=int,
+        default=None,
+        help=(
+            "Spots handed over are only watched over this many tracked frames: released if their sightings "
+            "wander past the static-spot rule's 6 px, confirmed if not (BALL_WARMUP_SPOTS_2026_10.md)."
+        ),
     )
     return parser
 
@@ -221,6 +249,13 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         batch_size=compute_profile.ball_tile_batch,
         engine=compute_profile.ball_engine,
     )
+    guard_path = getattr(args, "warm_up_pitch_guard_mask", None)
+    pitch_guard = load_field_of_play_mask(guard_path) if guard_path is not None else None
+    if pitch_guard is not None and pitch_guard.inside.shape != (
+        int(np.ceil(frame_height / pitch_guard.cell_px)),
+        int(np.ceil(frame_width / pitch_guard.cell_px)),
+    ):
+        raise ValueError(f"Pitch guard mask {guard_path} was built for a different frame size")
     manager = BallTrackManagerV2(
         detector=detector,
         frame_width=frame_width,
@@ -228,7 +263,11 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         config=config,
         field_of_play=field_of_play,
         batch_tiles=compute_profile.batch_ball_tiles,
+        warm_up_pitch_guard=pitch_guard,
+        warm_up_confirm_frames=getattr(args, "warm_up_confirm_frames", None),
     )
+    seed_path = getattr(args, "seed_static_spots", None)
+    seeded = None if seed_path is None else manager.seed_static_spots(load_static_spots(seed_path), start_frame)
 
     coco_data = {
         "info": {
@@ -358,12 +397,33 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "coverage_ratio": (frames_with_ball / len(coco_data["images"])) if coco_data["images"] else 0.0,
         "manager_stats": manager.stats,
         "static_spots": [
-            {"x_px": float(s["x"]), "y_px": float(s["y"]), "first_frame": int(s["first"]), "last_frame": int(s["last"])}
+            {
+                "x_px": float(s["x"]),
+                "y_px": float(s["y"]),
+                "first_frame": int(s["first"]),
+                "last_frame": int(s["last"]),
+                **({"seeded": True} if s.get("seeded") else {}),
+                **({"confirmed_frame": int(s["confirmed"])} if "confirmed" in s else {}),
+            }
             for s in manager.static_spot_history
         ],
         "config": config.__dict__,
         "compute_profile": compute_profile.to_dict(),
     }
+    if seed_path is not None:
+        meta["static_spot_seed"] = {"path": str(seed_path), "seeded": seeded}
+        if pitch_guard is not None:
+            meta["static_spot_seed"]["pitch_guard"] = {
+                "mask": str(guard_path),
+                "off_pitch_m": pitch_guard.margin_m,
+                "not_seeded": int(manager.stats.get("static_spots_seed_pitch_guarded", 0)),
+            }
+        if manager.warm_up_confirm_frames:
+            meta["static_spot_seed"]["confirm_guard"] = {
+                "confirm_frames": int(manager.warm_up_confirm_frames),
+                "spots": manager.warm_up_spot_checks,
+                "still_provisional": len(manager.provisional_spots),
+            }
     with local_meta_json_path.open("w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
 
