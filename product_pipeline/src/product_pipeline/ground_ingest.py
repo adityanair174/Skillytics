@@ -260,7 +260,9 @@ def dropped_frames(camera: Camera) -> Optional[int]:
     """Frames the sensor clock says the camera lost: the frame slots between its first and last frame
     at its median frame interval, minus the frames it recorded. None without frame timestamps."""
     segments = camera.segments
-    if not segments or any(seg.frames is None or seg.first_pts_us is None or seg.last_pts_us is None for seg in segments):
+    if not segments or any(
+        seg.frames is None or seg.first_pts_us is None or seg.last_pts_us is None for seg in segments
+    ):
         return None
     medians = [seg.median_interval_us for seg in segments if seg.median_interval_us]
     if not medians:
