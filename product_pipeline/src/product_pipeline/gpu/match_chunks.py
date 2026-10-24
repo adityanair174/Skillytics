@@ -116,7 +116,12 @@ class BallWarmUp:
 
     @property
     def is_default(self) -> bool:
-        return self.mode == "track" and self.static_spots is None and self.pitch_guard_m is None and not self.confirm_frames
+        return (
+            self.mode == "track"
+            and self.static_spots is None
+            and self.pitch_guard_m is None
+            and not self.confirm_frames
+        )
 
 
 def ball_warm_up_frames(chunk: Chunk, warm_up: str = "track") -> Tuple[Optional[int], int]:

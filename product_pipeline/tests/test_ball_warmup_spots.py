@@ -710,7 +710,9 @@ def test_a_live_slice_takes_the_same_warm_up_as_a_chunk(tmp_path: Path, monkeypa
     calls = []
 
     def fake_ball(video_path, camera_id, *args, start_frame=0, end_frame=None, **kwargs):
-        calls.append((camera_id, start_frame, end_frame, kwargs.get("survey_from"), kwargs.get("warm_up_confirm_frames")))
+        calls.append(
+            (camera_id, start_frame, end_frame, kwargs.get("survey_from"), kwargs.get("warm_up_confirm_frames"))
+        )
         return {"camera_id": camera_id, "fps": 30.0, "total_frames": 0, "frames": [], "stats": {}, "static_spots": []}
 
     monkeypatch.setattr(match_chunks_module, "run_ball_tracking_single_camera", fake_ball)

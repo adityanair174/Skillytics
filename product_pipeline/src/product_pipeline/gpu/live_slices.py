@@ -388,7 +388,11 @@ def process_live_slice(
         confirm_frames=int(warm["confirm_frames"]) if warm.get("confirm_frames") else None,
     )
     meta = match_chunks.run_live_slice(
-        run_game.build_parser().parse_args(argv), chunk, first_frames, final=bool(job["slice"]["final"]), warm_up=warm_up
+        run_game.build_parser().parse_args(argv),
+        chunk,
+        first_frames,
+        final=bool(job["slice"]["final"]),
+        warm_up=warm_up,
     )
     footage_s = 0.0
     if encode_footage:
