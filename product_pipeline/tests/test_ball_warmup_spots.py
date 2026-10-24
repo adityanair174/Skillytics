@@ -701,3 +701,48 @@ def test_the_benchmark_hands_over_through_the_pitch_guard_or_not_at_all(tmp_path
     )
     with pytest.raises(ValueError, match="one guard"):
         candidate_seed_args("qf1_cam0", spots, guards, 120)
+
+
+def test_a_live_slice_takes_the_same_warm_up_as_a_chunk(tmp_path: Path, monkeypatch) -> None:
+    import product_pipeline.gpu.match_chunks as match_chunks_module
+    import product_pipeline.run_game as run_game_module
+
+    calls = []
+
+    def fake_ball(video_path, camera_id, *args, start_frame=0, end_frame=None, **kwargs):
+        calls.append((camera_id, start_frame, end_frame, kwargs.get("survey_from"), kwargs.get("warm_up_confirm_frames")))
+        return {"camera_id": camera_id, "fps": 30.0, "total_frames": 0, "frames": [], "stats": {}, "static_spots": []}
+
+    monkeypatch.setattr(match_chunks_module, "run_ball_tracking_single_camera", fake_ball)
+    root = Path(__file__).resolve().parents[1]
+    weights = tmp_path / "ball.pth"
+    weights.write_text("stub", encoding="utf-8")
+    game = []
+    for camera in ("left", "right"):
+        video = tmp_path / f"{camera}.avi"
+        writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"MJPG"), 30.0, (96, 64))
+        for _ in range(1500):
+            writer.write(np.full((64, 96, 3), 10, np.uint8))
+        writer.release()
+        game += [f"--{camera}-video", str(video)]
+    game += ["--calibration-points", str(root / "samples" / "tiny_calibration_points.yaml")]
+    game += ["--field-spec", str(root / "calibration" / "field_template.yaml"), "--right-offset-frames", "0"]
+    game += ["--detection-mode", "mock", "--skip-team-detection", "--ball-weights", str(weights)]
+
+    def live(warm_up, first_frame=0):
+        args = run_game_module.build_parser().parse_args([*game, "--output-dir", str(tmp_path / f"slice_{len(calls)}")])
+        chunk = match_chunks_module.Chunk(1, 840, 1500)
+        return match_chunks_module.run_live_slice(
+            args, chunk, {"left": first_frame, "right": first_frame}, final=True, warm_up=warm_up
+        )
+
+    meta = live(match_chunks_module.BallWarmUp())
+    assert sorted(calls) == [("left", 0, 1500, None, None), ("right", 0, 1500, None, None)]
+    assert "warm_up" not in meta["ball"]
+    calls.clear()
+    meta = live(match_chunks_module.BallWarmUp(mode="survey-global", confirm_frames=120))
+    assert sorted(calls) == [("left", 720, 1500, 0, 120), ("right", 720, 1500, 0, 120)]
+    assert meta["ball"]["warm_up"]["mode"] == "survey-global" and meta["ball_from"] == 0
+    # A slice file that starts after the survey's first frame cannot serve that warm-up.
+    with pytest.raises(ValueError, match="starts at frame 120"):
+        live(match_chunks_module.BallWarmUp(mode="survey"), first_frame=120)

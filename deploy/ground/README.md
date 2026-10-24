@@ -1,0 +1,312 @@
+# The ground rig: from the Pi's SD card to S3 while the match is played
+
+Last updated 2026-10-13. Status: built and tested on the Mac (below); **not yet run on the Pi or
+against AWS**.
+
+The Pi records each camera as 60-second segments. A small service on the Pi (the **uplink**)
+sends every segment to S3 as soon as it closes, so by the final whistle almost everything is
+already in the cloud. When recording stops and the last segments are up, the uplink uploads a
+manifest; S3 announces it, the cloud checks every segment, rebuilds each camera's MP4 and queues
+the standard pipeline job.
+
+```
+Pi at the ground                                       AWS, ap-south-1
+record_match.py ─► SD card: spool/<match>/cam0|cam1/seg_*.h264
+                         │ uplink (systemd service; retries until it gets through)
+                         ▼
+                   S3 ingest/<ground>/<match>/cam0/seg_00000.h264 ...   (during the match)
+                   S3 ingest/<ground>/<match>/manifest.json             (last: "match complete")
+                         │ S3 event ─► SQS skillytics-ground-ingest
+                         ▼
+                   product-ground-ingest: check SHA-256s, join, tag MP4 at the measured fps,
+                   sync the cameras ─► S3 matches/<ground>/<match>/video/cam0.mp4, cam1.mp4
+                         │ SQS skillytics-pipeline-jobs
+                         ▼
+                   job_worker ─► run_game (GPU image) ─► S3 jobs/<ground>_<match>/outputs/
+```
+
+Why segments and not a live stream: a live stream (RTMP/SRT) drops or blurs frames when the
+connection struggles, and loses whatever is sent while it is down. Segments are store-and-forward:
+the SD card is the buffer, nothing is lost when the network drops, every byte is checked end to
+end, and the cloud gets the same full-quality video the Pi recorded, about a minute behind live.
+
+What the cloud rebuilds is the same file as before: joining the segments and tagging them with
+`ffmpeg -fflags +genpts -r <fps> -c copy` gives a byte-identical MP4 to the one the recorder used
+to make from a single .h264 file (checked on a real match, below). The frame rate now comes from
+the sensor timestamps of the frames actually written, which also fixes a small error in the old
+tag: it counted the 3-second warm-up frames as recorded frames.
+
+## 1. Getting internet (and power) at the ground
+
+**The catch:** the Pi's Wi-Fi does one job at a time. When it finds no known network it becomes
+a hotspot, and a hotspot has no internet, so nothing uploads. Uploading during the match needs
+an internet path the Pi can use while recording.
+
+**Best, wherever the ground can provide it: an Ethernet cable that also carries power (PoE).**
+Run it from a PoE+ switch or injector on the venue's broadband router to the pole:
+
+- One cable brings internet and power. There is no battery to charge or go flat mid-match, and
+  the Pi can stay on between matches, so uploads finish by themselves and the clock stays right.
+- Uploads go over the cable, so the Pi's Wi-Fi stays free to run its hotspot for the operator's
+  phone. The hotspot problem disappears.
+- Fibre broadband is usually faster than mobile, and fibre plans often upload as fast as they
+  download. Even the high-res settings in section 2 can keep up.
+
+What it takes:
+
+- **At the ground end:** a **PoE+** (802.3at, 30 W per port) switch or injector on the venue's
+  router. Plain PoE (802.3af, about 13 W) leaves little headroom for a Pi 5 encoding two cameras.
+- **At the Pi:** a Pi 5 PoE+ HAT, or a PoE+ splitter with a USB-C 5 V output. Pi 5 HATs are
+  third-party for now, for example Waveshare's PoE HAT (G) or (H): 802.3af/at, 5 V 5 A out, and
+  the (H) clears the official Active Cooler. The official Raspberry Pi PoE+ HAT fits the Pi 4 and
+  3B+, not the Pi 5. Check the HAT clears your cooler and both camera cables.
+- **The cable run:** outdoor-rated (UV-resistant) Cat6, at most 100 m from switch to Pi. Fit a
+  surge protector where the cable comes down the pole (a 15 m pole is a lightning target) and use
+  a weatherproof enclosure with a cable gland.
+- **Software:** none. Raspberry Pi OS uses the cable by itself, and the uplink uses whichever
+  connection reaches the internet. Do check that the Pi still starts its hotspot with the cable
+  plugged in. If your fallback script tests for internet rather than for a known Wi-Fi network,
+  it will not, and the operator then reaches the Pi over the venue's network instead.
+
+If the ground's cable carries power but no internet, the Pi still needs one of these for the upload:
+
+| Option | Good | Watch out for |
+|---|---|---|
+| **A. A pocket 4G/5G router (or a phone hotspot), saved as a known network on the Pi** | No change to the Pi. The operator's phone joins the same router to reach the Pi. | Switch the router on **before** the Pi boots, or the Pi falls back to its own hotspot. Keep the router near the pole (or on the mount) and powered. |
+| **B. A USB 4G/5G modem on the Pi** | The Pi keeps its own hotspot for the operator. A modem up the pole gets a better signal than one at ground level. | Draws more from the battery. Needs ModemManager set up once. |
+| **C. The venue's Wi-Fi** | Fast and cheap per GB. | Depends on the venue. The Pi's Wi-Fi is then busy, so it has no hotspot. |
+
+Recommended: **Ethernet with PoE+ wherever the ground offers it**, pilot included. Cameras are
+fixed per ground, so one cable install serves every match there. Otherwise use **A** with a 5G
+router on an unlimited data plan. A 60-min match at today's 1080p settings is about 6.4 GB, which
+rules out capped daily 4G plans.
+
+On battery, also fit the Pi 5's **RTC battery**. Without it the clock is wrong after a power-off
+until the Pi reaches the internet, and S3 refuses requests from a clock more than 15 minutes off.
+The uplink says so in its log and keeps retrying until the clock is fixed. A PoE-powered Pi stays
+on and keeps its clock set over the cable.
+
+## 2. How fast the upload has to be
+
+The uplink keeps up during the match only if the upload speed beats **both cameras' bitrate
+added together** (plus about 5% overhead). If it is slower, the backlog grows during the match
+and goes up after the final whistle:
+
+    minutes after the whistle ≈ match minutes × (recording Mbit/s ÷ upload Mbit/s − 1)
+
+Otherwise it is just the last segment: under a minute.
+
+| Recording (two cameras) | Total | Per 60-min match | Upload 10 Mbit/s | 20 Mbit/s | 50 Mbit/s |
+|---|---|---|---|---|---|
+| 1080p30, as the Jan 2026 matches (7.1 Mbit/s each) | 14.2 Mbit/s | 6.4 GB | about +27 min | under 1 min | under 30 s |
+| 12 MP at ~10 fps, as the June high-res test delivered (10 Mbit/s each) | 20 Mbit/s | 9.0 GB | about +62 min | no headroom | under 30 s |
+| 12 MP at 15 fps at the 30 Mbit/s asked for | 60 Mbit/s | 27 GB | about +5 h | about +2 h | about +13 min |
+
+For scale: Opensignal measured 5G upload speeds in India averaging about 19-23 Mbit/s (Airtel,
+2025), and about 9 Mbit/s across all networks including 4G. So **1080p over decent 5G keeps up
+with some headroom, and 4G does not**. On a wired line, check the plan's *upload* speed:
+50 Mbit/s keeps up with the first two rows, and the 60 Mbit/s row needs about 65 Mbit/s or more.
+Averages hide the ground you are at. The uplink logs the real speed of every segment
+(`journalctl -u skillytics-uplink`), and that is the number to trust.
+
+The high-res numbers hide a surprise. On the Pi 5, picamera2's `H264Encoder` is a software encoder
+that budgets bits per frame as if the camera ran at 30 fps unless you pass `framerate=`. The June
+recording asked for 30 Mbit/s and got 10 Mbit/s at its ~10 fps (30 × 10/30). Passing
+`framerate=TARGET_FPS` would make it really 30 Mbit/s, three times as much to upload. Decide that
+on purpose.
+
+## 3. Set up the Pi (once)
+
+From the repo on the Mac, copy this folder to the Pi:
+
+```bash
+rsync -av deploy/ground/ pi@raspberrypi.local:~/skillytics-ground/
+```
+
+Then on the Pi:
+
+```bash
+cd ~/skillytics-ground
+python3 -m venv --system-site-packages venv   # sees the picamera2 that came with Raspberry Pi OS
+venv/bin/pip install boto3
+sudo mkdir -p /etc/skillytics
+sudo cp uplink.env.example /etc/skillytics/uplink.env
+sudo nano /etc/skillytics/uplink.env           # bucket and ground id from step 6
+mkdir -p ~/.aws && nano ~/.aws/credentials && chmod 600 ~/.aws/credentials
+sudo cp systemd/skillytics-uplink.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now skillytics-uplink
+```
+
+`~/.aws/credentials` holds the rig's upload-only key (step 6):
+
+```
+[skillytics-rig]
+aws_access_key_id = ...
+aws_secret_access_key = ...
+```
+
+The service starts at boot and runs whenever the Pi is on, at the lowest CPU and disk priority so
+it never takes time from the encoders. It never deletes anything.
+
+## 4. Record
+
+**Either** use `record_match.py`: your June recorder (`dual_record_highres.py`) with the output
+changed and every change marked `[UPLINK]`; camera settings, AE/AWB lock and shutter cap are
+untouched:
+
+```bash
+cd ~/skillytics-ground && venv/bin/python record_match.py --ground prokick              # [r] start, [s] stop
+cd ~/skillytics-ground && venv/bin/python record_match.py --ground prokick --session practice
+```
+
+**Or** change your own recorder in four places (keep the file in `~/skillytics-ground`, or put
+that folder on `PYTHONPATH`):
+
+```python
+from skillytics_ground import spool
+from skillytics_ground.segments import SegmentedOutput
+
+# 1. On start, instead of building cam0_<time>.h264 paths:
+match = spool.start_match(
+    "/home/pi/skillytics/spool",
+    ground_id="prokick",
+    session_type="match",
+    cameras={"cam0": {"target_fps": TARGET_FPS}, "cam1": {"target_fps": TARGET_FPS}},
+)
+
+# 2. Record through segmented outputs instead of FileOutput(path). Pass the encoder: it carries
+#    the sensor clock that lets the cloud sync the two cameras exactly.
+out0 = SegmentedOutput(match.camera_dir("cam0"), "cam0", 60, encoder=encoder0)
+out1 = SegmentedOutput(match.camera_dir("cam1"), "cam1", 60, encoder=encoder1)
+picam0.start_recording(encoder0, out0)
+picam1.start_recording(encoder1, out1)
+
+# 3. On stop, after both stop_recording() calls:
+spool.finish_match(match)
+
+# 4. Delete the ffmpeg MP4 conversion and the os.remove() of the .h264 files.
+```
+
+Keep the encoder's default keyframe every 30 frames (`iperiod`): segments can only start on a
+keyframe. `session_type` is `match` or `practice`; it decides how the cloud runs the pipeline.
+
+## 5. At the ground
+
+- On a pocket router (option A): switch the router on, then the Pi. On Ethernet there is nothing
+  to do.
+- Check the uplink: `systemctl status skillytics-uplink`, or
+  `set -a; . /etc/skillytics/uplink.env; set +a; ~/skillytics-ground/venv/bin/python -m skillytics_ground.uplink status`
+  (what is uploaded, the backlog, the last measured speed, free space).
+- From anywhere, the rig's heartbeat is at `s3://<bucket>/ingest/<ground>/_rig/status.json`
+  (updated every minute while it is online).
+- **No internet at all?** Nothing is lost. The uplink sends everything the next time the Pi joins
+  a known network (for example back home). Or copy `spool/<match>` off the card and build the
+  videos on the Mac:
+  `PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.ground_ingest assemble <match folder> --out <dir>`
+  (it prints the `right_offset_frames` to use with `run_game`).
+- **Battery died mid-match?** After the Pi is back on:
+  `python -m skillytics_ground.uplink finalize <match_id>` closes the cut-off segment and marks the
+  match complete, so it uploads like any other.
+- **Clearing the card** is by hand: `status` marks matches as announced; delete their folders once
+  the cloud has processed them.
+
+## 6. The cloud side (once)
+
+1. Create the bucket, the two queues, the S3 event and the rig's upload-only user (review
+   [aws/ground-uplink.cloudformation.yaml](aws/ground-uplink.cloudformation.yaml) first):
+
+   ```bash
+   aws cloudformation deploy --region ap-south-1 --stack-name skillytics-ground-uplink \
+     --template-file deploy/ground/aws/ground-uplink.cloudformation.yaml \
+     --parameter-overrides BucketName=skillytics-data-<account id>-aps1 GroundId=prokick \
+     --capabilities CAPABILITY_NAMED_IAM
+   aws cloudformation describe-stacks --region ap-south-1 --stack-name skillytics-ground-uplink --query "Stacks[0].Outputs"
+   ```
+
+2. Make the rig's key; it goes into the Pi's `~/.aws/credentials`:
+
+   ```bash
+   aws iam create-access-key --user-name skillytics-rig-prokick
+   ```
+
+   It can only add files under `ingest/prokick/`: no reading, listing or deleting, so a stolen Pi
+   exposes no footage. Another ground = deploy the template again with a new `GroundId` and stack
+   name (or add a user with the same policy).
+
+3. Publish the ground's calibration from its registry entry. The repo stays the source of truth;
+   S3 gets a copy with each file's SHA-256 and the commit it came from:
+
+   ```bash
+   PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.ground_ingest publish-ground \
+     product_pipeline/calibration/grounds/prokick.yaml --bucket <bucket> \
+     --field-spec product_pipeline/calibration/field_37_25x27_75.yaml \
+     --settings-json '{"compute_profile": "gpu", "identity_mode": "reid", "ball_weights": "/models/ball-rfdetr-base-phase2i.pth"}' \
+     --processing live
+   ```
+
+   The calibration's own `undistort_mode` and `fisheye_balance` are added for you (Pro Kick's
+   Marking-3 calibration is fisheye). Republish after every recalibration. `--processing live`
+   tracks each match in slices on several GPUs while it is recorded
+   ([../gpu/README.md](../gpu/README.md), "Live"); without it a match runs as one job once its
+   manifest lands. Matches from the ground draw no review videos (the app draws its own
+   overlays); add `"videos": "all"` to the settings to get them.
+
+4. Run the two workers on the cloud machine (the GPU image has ffmpeg; give the machine's role
+   the `skillytics-cloud-worker` policy):
+
+   ```bash
+   product-ground-ingest run --queue-url <GroundIngestQueueUrl> --pipeline-queue-url <PipelineJobsQueueUrl>
+   product-worker --queue-url <PipelineJobsQueueUrl> --region ap-south-1 --visibility-timeout-seconds 43200
+   ```
+
+   For a live ground, run one ingest consumer (it keeps each match's slice plan) and 8-10 GPU
+   workers for a 60-min match (about 10 slices are in flight and more barely help;
+   [../gpu/README.md](../gpu/README.md), "Live"), with `--visibility-timeout-seconds 900`.
+
+What the cloud does with a match:
+
+- **Checks:** every segment's SHA-256 and size against the manifest. A mismatch fails the match
+  with a reason in `matches/<ground>/<match>/ingest_status.json`, never a video with a hole.
+- **Syncs:** the cameras from the Pi's sensor clock (`right_offset_frames`, the sign
+  `associate_global` uses). Dropped frames are counted per camera in the status file.
+- **Queues:** `practice` sessions run in one step. A `match` runs the identity-discovery pass
+  (`skip_team_detection`), because a team-coloured run still needs a person to pick seeds (root
+  README, "Running a match").
+- **Live grounds:** every segment's sidecar event records the segment and queues the slices both
+  cameras now cover; the manifest queues the rest as 40-s slices and joins the whole videos; the
+  last slice to finish queues the finish. The plan is in `matches/<ground>/<match>/live/state.json`.
+- **Does not repeat itself:** a manifest event delivered twice does not queue the match twice.
+  Run a match again by hand with
+  `product-ground-ingest dispatch s3://<bucket>/ingest/<ground>/<match>/manifest.json --pipeline-queue-url <q> --rerun`.
+
+## 7. What is tested, and what is not yet
+
+Tested on the Mac:
+
+- `product_pipeline/tests/test_ground_upload.py` (18 tests). These cover segment splitting,
+  sidecars and timestamps, the picamera2 output, and uploading during recording with the manifest
+  last. They also cover a lost connection, missing and altered segments, `finalize`, S3 event
+  parsing, the sync sign against `build_alignment_plan`, `publish-ground` with Pro Kick's real
+  calibration, and checksum refusal. An end-to-end test runs a real H.264 stream from Pi-style
+  segments through to a valid worker job, with byte-identical MP4s.
+- **Real footage:** both cameras of the 2026-01-19 18:59 Pro Kick match went through. That is
+  2 × 27 min, 48,987 frames each. Each camera was cut into 28 segments of 60 s by `SegmentWriter`,
+  then rebuilt by `ground_ingest`. The MP4s are byte-identical to the old recorder's remux
+  (cam0 MD5 43be17a2…, cam1 497bb66e…). The measured rate was 30.000 fps and the offset 0.
+  Rebuilding both cameras took 9 s on the MacBook.
+- The full product-pipeline suite: 643 passed.
+
+Not yet tested:
+
+- **On the Pi with the cameras.** That covers picamera2 calling the output, the encoder's real
+  keyframes and timestamps, and CPU and SD card load with the uplink running. **First thing to
+  do:** record 2-3 minutes at home on Wi-Fi with the uplink running, then run
+  `uplink status` and look at the segments in S3.
+- **Against real S3/SQS.** The template has not been deployed. Its references were checked
+  offline, not by AWS.
+- **Upload speed at the ground.**
+
+Live processing (`--processing live`) is tested on the Mac the same way, end to end with real
+H.264 segments (`product_pipeline/tests/test_live_slices.py`), and not yet against real S3 and
+SQS. Without it the cloud runs a match as one job on one GPU (about 9-10 h for 60 min).

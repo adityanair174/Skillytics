@@ -1,0 +1,508 @@
+"""Live split processing: track a match in slices on several GPUs while it is being recorded.
+
+The Pi uploads each camera's recording as 60-s segments while the match is played (deploy/ground).
+The ingest (ground_ingest.py) records every segment as its sidecar lands and queues a slice job as
+soon as both cameras' segments cover the slice; when the manifest lands, the rest of the match
+becomes short slices so that little work is left after the final whistle. A slice job (job_worker)
+fetches only the segments it needs, tracks its frames (match_chunks slice) and encodes its stretch
+of the app's footage (app_replay.py). Once the manifest has landed and every slice is done, the
+finish job joins the slices (match_chunks merge), runs the whole-match stages
+(run_game --reuse-detections-from) and joins the footage.
+
+S3, under matches/<ground>/<match>/:
+
+    live/state.json                 the ingest's record: segments seen, slices queued, the finish job
+    live/slices/slice_KKKK/...      a slice's results; done.json is written last
+    live/finish_queued.json         written once (a conditional put), so the finish is queued once
+    video/<camera>.mp4              the whole recordings, joined when the manifest lands
+
+Only the ingest writes state.json (run one ingest consumer); slice jobs read it to queue the finish.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import time
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+from .match_chunks import CHUNK_ALIGN_FRAMES, Chunk
+
+STATE_SCHEMA = "skillytics.live.state/1"
+SLICE_KIND = "live_slice"
+FINISH_KIND = "live_finish"
+CAMERAS = ("left", "right")
+
+
+@dataclass(frozen=True)
+class LivePlan:
+    """How a match is cut. Every length is a multiple of the chunk alignment (120 frames)."""
+
+    # 2.5 min at 30 fps, as in the QF-1 run on 10 T4s: 24-37 min of work per slice there, about 20-30
+    # since the 2026-10-15 ball speed-ups. The slice ending in the match's last 2.5 min is queued
+    # around the final whistle, so it, not the tail slices, sets the time to results (about 41 min
+    # after the whistle with a GPU free for every slice; deploy/gpu/README.md, "Live").
+    slice_frames: int = 4440
+    # The frames left when the manifest lands are cut into 40-s slices, which finish in minutes.
+    tail_frames: int = 1200
+    # At most this much of the match is cut into tail slices (normally the remainder is less than a
+    # slice plus a segment); a longer remainder, after a slow upload, gets full slices first.
+    tail_window_frames: int = 6240
+
+    def __post_init__(self) -> None:
+        for name in ("slice_frames", "tail_frames", "tail_window_frames"):
+            value = int(getattr(self, name))
+            if value <= 0 or value % CHUNK_ALIGN_FRAMES:
+                raise ValueError(f"{name} must be a positive multiple of {CHUNK_ALIGN_FRAMES}, got {value}")
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+# ---- planning (pure) -----------------------------------------------------------------------------
+def contiguous_segments(segments: Dict[str, Dict[str, Any]]) -> List[Tuple[int, int, Dict[str, Any]]]:
+    """(first_frame, end_frame, segment) for segments 0, 1, 2, ... up to the first one not yet seen."""
+    spans = []
+    frame = 0
+    index = 0
+    while str(index) in segments:
+        segment = segments[str(index)]
+        frames = int(segment["frames"])
+        spans.append((frame, frame + frames, segment))
+        frame += frames
+        index += 1
+    return spans
+
+
+def available_frames(segments: Dict[str, Dict[str, Any]]) -> int:
+    spans = contiguous_segments(segments)
+    return spans[-1][1] if spans else 0
+
+
+def plan_slices(
+    next_index: int, next_start: int, available: int, final_total: Optional[int], plan: LivePlan
+) -> List[Tuple[Chunk, bool]]:
+    """Slices to queue now, with whether each is the match's last.
+
+    While recording: whole slices the uploaded frames cover. Once the match is complete
+    (`final_total`): the rest of the match, the last `tail_window_frames` of it in tail slices.
+    """
+    out: List[Tuple[Chunk, bool]] = []
+    start, index = int(next_start), int(next_index)
+    if final_total is None:
+        # Strictly inside the uploaded frames: the match's last frame always falls in a slice queued
+        # once the manifest lands, so that slice can be marked as the last one.
+        while start + plan.slice_frames < available:
+            out.append((Chunk(index, start, start + plan.slice_frames), False))
+            start, index = start + plan.slice_frames, index + 1
+        return out
+    total = int(final_total)
+    tail_from = max(start, total - plan.tail_window_frames)
+    tail_from -= (tail_from - start) % CHUNK_ALIGN_FRAMES  # tail slices start on aligned frames too
+    while start < tail_from:
+        end = min(start + plan.slice_frames, tail_from)
+        out.append((Chunk(index, start, end), False))
+        start, index = end, index + 1
+    while start < total:
+        end = min(start + plan.tail_frames, total)
+        out.append((Chunk(index, start, end), end == total))
+        start, index = end, index + 1
+    return out
+
+
+def segments_for(segments: Dict[str, Dict[str, Any]], from_frame: int, to_frame: int) -> Tuple[int, List[Dict]]:
+    """The first frame and the segments covering frames `from_frame` to `to_frame` (exclusive)."""
+    spans = contiguous_segments(segments)
+    chosen = [(first, segment) for first, end, segment in spans if end > from_frame and first < to_frame]
+    if not chosen or chosen[0][0] > from_frame:
+        raise ValueError(f"segments do not cover frame {from_frame}")
+    return chosen[0][0], [segment for _first, segment in chosen]
+
+
+def measured_fps(segments: Dict[str, Dict[str, Any]], fallback: float = 30.0) -> float:
+    """Frames over time from the sidecars' sensor timestamps, as ground_ingest.measured_fps."""
+    intervals = span = 0
+    for _first, _end, segment in contiguous_segments(segments):
+        frames, first, last = segment.get("frames"), segment.get("first_pts_us"), segment.get("last_pts_us")
+        if frames and frames >= 2 and first is not None and last is not None and last > first:
+            intervals += int(frames) - 1
+            span += int(last) - int(first)
+    return intervals * 1_000_000 / span if intervals and span else float(fallback)
+
+
+# ---- the ingest's record of a match --------------------------------------------------------------
+def state_key(base: str) -> str:
+    return f"{base}/live/state.json"
+
+
+def slice_prefix(base: str, index: int) -> str:
+    return f"{base}/live/slices/slice_{int(index):04d}"
+
+
+def new_state(ground_id: str, match_id: str, roles: Dict[str, str], plan: LivePlan) -> Dict[str, Any]:
+    return {
+        "schema": STATE_SCHEMA,
+        "ground_id": ground_id,
+        "match_id": match_id,
+        "roles": dict(roles),
+        "plan": asdict(plan),
+        "segments": {roles["left"]: {}, roles["right"]: {}},
+        "slices": [],
+        "final_total": None,
+        "finish_job": None,
+        "updated_at_utc": _utc_now(),
+    }
+
+
+def record_segment(state: Dict[str, Any], camera: str, sidecar: Dict[str, Any], key: str) -> bool:
+    """Add a segment from its sidecar; False if it was already recorded or is not one of our cameras."""
+    if camera not in state["segments"]:
+        return False
+    index = str(int(sidecar["index"]))
+    if index in state["segments"][camera]:
+        return False
+    state["segments"][camera][index] = {
+        "key": key,
+        "sha256": str(sidecar["sha256"]).lower(),
+        "bytes": int(sidecar["bytes"]),
+        "frames": int(sidecar["frames"]),
+        "first_pts_us": sidecar.get("first_pts_us"),
+        "last_pts_us": sidecar.get("last_pts_us"),
+    }
+    return True
+
+
+def slice_job(
+    state: Dict[str, Any], chunk: Chunk, final: bool, bucket: str, base: str, inputs: Dict[str, Any], settings: Dict
+) -> Dict[str, Any]:
+    """The worker message for one slice: the segments each camera needs, from the ball warm-up on."""
+    segments = {}
+    for side in CAMERAS:
+        camera = state["roles"][side]
+        first, items = segments_for(state["segments"][camera], chunk.ball_from, chunk.end)
+        segments[side] = {
+            "camera": camera,
+            "first_frame": first,
+            "fps": round(measured_fps(state["segments"][camera]), 3),
+            "items": items,
+        }
+    return {
+        "job_id": f"{state['ground_id']}_{state['match_id']}_slice_{chunk.index:04d}",
+        "kind": SLICE_KIND,
+        "slice": {**asdict(chunk), "final": bool(final)},
+        "segments": segments,
+        "input": {
+            k: inputs[k]
+            for k in ("calibration_points_s3_uri", "field_spec_s3_uri", "camera_intrinsics_s3_uri")
+            if inputs.get(k)
+        },
+        "settings": dict(settings),
+        "match": {"bucket": bucket, "base": base},
+        "output": {"s3_uri": f"s3://{bucket}/{slice_prefix(base, chunk.index)}"},
+        "created_at_utc": _utc_now(),
+    }
+
+
+def queue_ready_slices(
+    state: Dict[str, Any],
+    bucket: str,
+    base: str,
+    inputs: Dict[str, Any],
+    settings: Dict[str, Any],
+    send: Callable[[Dict[str, Any]], str],
+) -> List[Dict[str, Any]]:
+    """Queue every slice the recorded segments allow now; returns the queued jobs."""
+    plan = LivePlan(**state["plan"])
+    done = state["slices"]
+    next_start = done[-1]["end"] if done else 0
+    if done and done[-1].get("final"):
+        return []
+    available = min(available_frames(state["segments"][state["roles"][side]]) for side in CAMERAS)
+    queued = []
+    for chunk, final in plan_slices(len(done), next_start, available, state.get("final_total"), plan):
+        job = slice_job(state, chunk, final, bucket, base, inputs, settings)
+        message_id = send(job)
+        done.append(
+            {
+                **asdict(chunk),
+                "final": final,
+                "job_id": job["job_id"],
+                "message_id": message_id,
+                "queued_at_utc": _utc_now(),
+            }
+        )
+        queued.append(job)
+    return queued
+
+
+# ---- the finish --------------------------------------------------------------------------------------
+def _put_json(s3: Any, bucket: str, key: str, payload: Dict[str, Any], **extra) -> None:
+    s3.put_object(
+        Bucket=bucket,
+        Key=key,
+        Body=json.dumps(payload, indent=2, sort_keys=True).encode("utf-8"),
+        ContentType="application/json",
+        **extra,
+    )
+
+
+def _exists(s3: Any, bucket: str, key: str) -> bool:
+    try:
+        s3.get_object(Bucket=bucket, Key=key)["Body"].read()
+        return True
+    except Exception as exc:  # noqa: BLE001 - botocore and the test fake raise differently
+        code = str(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
+        if code in ("NoSuchKey", "404", "NotFound"):
+            return False
+        raise
+
+
+def _read_json(s3: Any, bucket: str, key: str) -> Optional[Dict[str, Any]]:
+    try:
+        return json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())
+    except Exception as exc:  # noqa: BLE001
+        code = str(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
+        if code in ("NoSuchKey", "404", "NotFound"):
+            return None
+        raise
+
+
+def maybe_queue_finish(s3: Any, bucket: str, base: str, send: Callable[[Dict[str, Any]], str]) -> Optional[str]:
+    """Queue the finish job once: when the manifest has landed, every slice is done and the whole
+    videos exist. Safe to call from every slice job and from the ingest; returns the message id."""
+    state = _read_json(s3, bucket, state_key(base))
+    if not state or not state.get("finish_job") or not state["slices"] or not state["slices"][-1].get("final"):
+        return None
+    for row in state["slices"]:
+        if not _exists(s3, bucket, f"{slice_prefix(base, row['index'])}/done.json"):
+            return None
+    marker = {"job_id": state["finish_job"]["job_id"], "queued_at_utc": _utc_now()}
+    try:
+        _put_json(s3, bucket, f"{base}/live/finish_queued.json", marker, IfNoneMatch="*")
+    except Exception as exc:  # noqa: BLE001
+        code = str(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
+        if code in ("PreconditionFailed", "ConditionalRequestConflict", "412"):
+            return None  # another slice job queued it first
+        raise
+    return send(state["finish_job"])
+
+
+# ---- the worker side ---------------------------------------------------------------------------------
+def _fetch_segments(s3: Any, bucket: str, items: Sequence[Dict[str, Any]], work: Path, name: str, fps: float) -> Path:
+    from ..ground_ingest import Camera, Segment, join_segments, tag_mp4
+
+    camera = Camera(
+        name=name,
+        segments=tuple(
+            Segment(index=i, key=item["key"], bytes=int(item["bytes"]), sha256=str(item["sha256"]))
+            for i, item in enumerate(items)
+        ),
+    )
+
+    def fetch(segment, dest: Path) -> None:
+        s3.download_file(bucket, segment.key, str(dest))
+
+    raw = join_segments(camera, fetch, work)
+    mp4 = work / f"{name}.mp4"
+    try:
+        tag_mp4(raw, mp4, fps)
+    finally:
+        raw.unlink(missing_ok=True)
+    return mp4
+
+
+def _download(s3: Any, uri: str, dest: Path) -> Path:
+    from ..job_worker import parse_s3_uri
+
+    bucket, key = parse_s3_uri(uri)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    s3.download_file(bucket, key, str(dest))
+    return dest
+
+
+def _common_inputs(s3: Any, job: Dict[str, Any], inputs_dir: Path) -> List[str]:
+    """run_game arguments for the calibration tuple and settings (job_worker's mapping)."""
+    from ..job_worker import _settings_to_cli_args
+
+    inputs = job["input"]
+    argv = [
+        "--calibration-points",
+        str(_download(s3, inputs["calibration_points_s3_uri"], inputs_dir / "calibration_points.yaml")),
+        "--field-spec",
+        str(_download(s3, inputs["field_spec_s3_uri"], inputs_dir / "field_spec.yaml")),
+    ]
+    if inputs.get("camera_intrinsics_s3_uri"):
+        argv += [
+            "--camera-intrinsics",
+            str(_download(s3, inputs["camera_intrinsics_s3_uri"], inputs_dir / "intrinsics.json")),
+        ]
+    return argv + _settings_to_cli_args(job.get("settings") or {})
+
+
+def _upload_dir(s3: Any, source: Path, bucket: str, prefix: str) -> List[str]:
+    uploaded = []
+    for path in sorted(source.rglob("*")):
+        if path.is_file():
+            key = f"{prefix.rstrip('/')}/{path.relative_to(source).as_posix()}"
+            s3.upload_file(str(path), bucket, key)
+            uploaded.append(key)
+    return uploaded
+
+
+def process_live_slice(
+    job: Dict[str, Any], s3: Any, work_root: Path, send: Callable[[Dict[str, Any]], str], encode_footage: bool = True
+) -> Dict[str, Any]:
+    """Run one slice job: fetch its segments, track it, encode its footage, upload, then maybe the finish."""
+    from ..job_worker import parse_s3_uri
+    from . import match_chunks
+    from .app_replay import encode_piece
+
+    started = time.time()
+    work = work_root / job["job_id"]
+    shutil.rmtree(work, ignore_errors=True)
+    out = work / "out"
+    bucket = job["match"]["bucket"]
+    videos, first_frames = {}, {}
+    for side in CAMERAS:
+        spec = job["segments"][side]
+        videos[side] = _fetch_segments(s3, bucket, spec["items"], work / "video", spec["camera"], float(spec["fps"]))
+        first_frames[side] = int(spec["first_frame"])
+    fetched_s = time.time() - started
+
+    chunk = Chunk(int(job["slice"]["index"]), int(job["slice"]["start"]), int(job["slice"]["end"]))
+    argv = ["--left-video", str(videos["left"]), "--right-video", str(videos["right"]), "--right-offset-frames", "0"]
+    argv += _common_inputs(s3, job, work / "inputs") + ["--output-dir", str(out)]
+    from .. import run_game
+
+    # A job may carry an opt-in ball warm-up ({"mode", "static_spots", "pitch_guard_m", "confirm_frames"},
+    # match_chunks.BallWarmUp); without one the slice tracks the full warm-up, as whole-match chunks do.
+    warm = job.get("ball_warm_up") or {}
+    warm_up = match_chunks.BallWarmUp(
+        mode=str(warm.get("mode", "track")),
+        static_spots=Path(warm["static_spots"]) if warm.get("static_spots") else None,
+        pitch_guard_m=float(warm["pitch_guard_m"]) if warm.get("pitch_guard_m") is not None else None,
+        confirm_frames=int(warm["confirm_frames"]) if warm.get("confirm_frames") else None,
+    )
+    meta = match_chunks.run_live_slice(
+        run_game.build_parser().parse_args(argv), chunk, first_frames, final=bool(job["slice"]["final"]), warm_up=warm_up
+    )
+    footage_s = 0.0
+    if encode_footage:
+        t0 = time.time()
+        for side in CAMERAS:
+            encode_piece(videos[side], first_frames[side], chunk.start, chunk.end, out / f"replay_{side}.mp4")
+        footage_s = time.time() - t0
+
+    out_bucket, prefix = parse_s3_uri(job["output"]["s3_uri"])
+    uploaded = _upload_dir(s3, out, out_bucket, prefix)
+    done = {
+        "job_id": job["job_id"],
+        "slice": job["slice"],
+        "timings_s": {**meta["timings_s"], "fetch_segments": round(fetched_s, 1), "app_footage": round(footage_s, 1)},
+        "outputs": len(uploaded),
+        "finished_at_utc": _utc_now(),
+    }
+    _put_json(s3, out_bucket, f"{prefix}/done.json", done)  # last: the slice counts as done from here
+    shutil.rmtree(work, ignore_errors=True)
+    done["finish_message_id"] = maybe_queue_finish(s3, bucket, job["match"]["base"], send)
+    return done
+
+
+def finish_job(
+    state: Dict[str, Any], bucket: str, base: str, inputs: Dict[str, Any], settings: Dict[str, Any], jobs_prefix: str
+) -> Dict[str, Any]:
+    job_id = f"{state['ground_id']}_{state['match_id']}"
+    return {
+        "job_id": job_id,
+        "kind": FINISH_KIND,
+        "match": {"bucket": bucket, "base": base},
+        "slices": len(state["slices"]),
+        "input": dict(inputs),
+        "settings": {k: v for k, v in settings.items() if k != "ball_weights"},  # the bundle holds the ball
+        "output": {"s3_uri": f"s3://{bucket}/{jobs_prefix.rstrip('/')}/{job_id}"},
+        "created_at_utc": _utc_now(),
+    }
+
+
+def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[str, Any]:
+    """Join the slices, run the whole-match stages and join the app's footage; returns run_game's manifest."""
+    from .. import run_game
+    from ..job_worker import parse_s3_uri
+    from .app_replay import join_pieces
+    from .match_chunks import merge_chunks
+
+    started = time.time()
+    work = work_root / job["job_id"]
+    shutil.rmtree(work, ignore_errors=True)
+    bucket, base = job["match"]["bucket"], job["match"]["base"]
+    slices_dir = work / "slices"
+    for index in range(int(job["slices"])):
+        prefix = slice_prefix(base, index)
+        listing = s3.list_objects_v2(Bucket=bucket, Prefix=prefix + "/")
+        keys = [row["Key"] for row in listing.get("Contents", [])]
+        while listing.get("IsTruncated"):
+            listing = s3.list_objects_v2(
+                Bucket=bucket, Prefix=prefix + "/", ContinuationToken=listing["NextContinuationToken"]
+            )
+            keys += [row["Key"] for row in listing.get("Contents", [])]
+        for key in keys:
+            dest = slices_dir / f"chunk_{index}" / key[len(prefix) + 1 :]
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            s3.download_file(bucket, key, str(dest))
+    fetched_s = time.time() - started
+    t0 = time.time()
+    merge_chunks(slices_dir, work / "bundle")
+    merged_s = time.time() - t0
+
+    inputs = job["input"]
+    out = work / "outputs"
+    argv = [
+        "--left-video",
+        str(_download(s3, inputs["left_video_s3_uri"], work / "inputs" / "left.mp4")),
+        "--right-video",
+        str(_download(s3, inputs["right_video_s3_uri"], work / "inputs" / "right.mp4")),
+        "--right-offset-frames",
+        str(int(inputs.get("right_offset_frames", 0))),
+    ]
+    argv += _common_inputs(s3, job, work / "inputs")
+    argv += ["--reuse-detections-from", str(work / "bundle"), "--output-dir", str(out)]
+    t0 = time.time()
+    manifest = run_game.run_pipeline(run_game.build_parser().parse_args(argv))
+    game_s = time.time() - t0
+
+    t0 = time.time()
+    for side in CAMERAS:
+        pieces = [slices_dir / f"chunk_{i}" / f"replay_{side}.mp4" for i in range(int(job["slices"]))]
+        if all(piece.exists() for piece in pieces):
+            join_pieces(pieces, out / "replay" / f"{side}.mp4")
+    footage_s = time.time() - t0
+
+    out_bucket, prefix = parse_s3_uri(job["output"]["s3_uri"])
+    uploaded = _upload_dir(s3, out, out_bucket, f"{prefix}/outputs")
+    _put_json(
+        s3,
+        out_bucket,
+        f"{prefix}/job_status.json",
+        {
+            "job_id": job["job_id"],
+            "status": "SUCCEEDED",
+            "updated_at_utc": _utc_now(),
+            "detail": {
+                "kind": FINISH_KIND,
+                "uploaded_outputs": len(uploaded),
+                "counts": manifest.get("counts", {}),
+                "timings_s": {
+                    "fetch_slices": round(fetched_s, 1),
+                    "merge": round(merged_s, 1),
+                    "run_game": round(game_s, 1),
+                    "app_footage": round(footage_s, 1),
+                },
+            },
+        },
+    )
+    shutil.rmtree(work, ignore_errors=True)
+    return manifest

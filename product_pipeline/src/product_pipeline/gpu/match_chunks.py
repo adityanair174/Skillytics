@@ -20,6 +20,11 @@ chunks into a bundle that `run_game --reuse-detections-from` takes for the whole
   and ids are numbered as one run numbers them (left camera first, in order of first appearance);
 - ball frames are joined, and positions on spots any chunk learned to be static are dropped across
   the whole match, as one run drops them after the fact.
+
+Live slices (`slice`, from gpu/live_slices.py) are chunks whose frames are given rather than planned
+from the whole video, run on files that hold only the recording's segments they need (the frame
+each file starts at is passed in), while the match is still being recorded. `merge` takes them like
+planned chunks, once they cover the match end to end.
 """
 
 from __future__ import annotations
@@ -50,6 +55,7 @@ from ..calibrate_field import load_field_spec, solve_field_calibration
 from ..compute_profile import resolve_compute_profile
 from ..parallel_cameras import run_cameras
 from ..split_player_impure_tracklets import _make_featurizer
+from ..video_frames import set_first_frame
 from .identity_features import FeatureStore, compute_feature_store, person_boxes_by_frame
 
 # Chunk boundaries fall on whole player batches (8 frames) and ball surveys (every 30 frames).
@@ -94,6 +100,25 @@ class Chunk:
         return max(0, self.start - BALL_WARMUP_FRAMES)
 
 
+@dataclass(frozen=True)
+class BallWarmUp:
+    """How a chunk's or slice's ball tracker warms up (BALL_WARMUP_SPOTS_2026_10.md); the default is
+    today's: track all BALL_WARMUP_FRAMES. `static_spots` is a JSON of static spots to hand the
+    tracker (ball_tracking.load_static_spots), "{camera}" in the path standing for left or right.
+    `pitch_guard_m` keeps the survey and the spots handed over to what lies more than that many metres
+    off the pitch; `confirm_frames` keeps them provisional over the first tracked frames until the
+    tracked rule confirms them (run_ball_tracking_single_camera's warm_up_* arguments)."""
+
+    mode: str = "track"
+    static_spots: Optional[Path] = None
+    pitch_guard_m: Optional[float] = None
+    confirm_frames: Optional[int] = None
+
+    @property
+    def is_default(self) -> bool:
+        return self.mode == "track" and self.static_spots is None and self.pitch_guard_m is None and not self.confirm_frames
+
+
 def ball_warm_up_frames(chunk: Chunk, warm_up: str = "track") -> Tuple[Optional[int], int]:
     """The first survey-only frame (None: no survey) and the first tracked frame of a chunk's ball warm-up."""
     if warm_up not in BALL_WARMUPS:
@@ -131,23 +156,7 @@ def _write_json(path: Path, payload: Any) -> None:
         json.dump(payload, f)
 
 
-def run_chunk(
-    args: argparse.Namespace,
-    chunk_index: int,
-    chunks: int,
-    ball_warm_up: str = "track",
-    ball_static_spots: Path | None = None,
-    ball_pitch_guard_m: float | None = None,
-    ball_confirm_frames: int | None = None,
-) -> Dict[str, Any]:
-    """Track one chunk of the match (both cameras) and write it to `args.output_dir`.
-
-    `ball_warm_up` picks the ball tracker's warm-up (BALL_WARMUPS); `ball_static_spots` is a JSON of
-    static spots to hand it (ball_tracking.load_static_spots), "{camera}" in the path standing for
-    left or right. `ball_pitch_guard_m` keeps the survey and the spots handed over to what lies more than
-    that many metres off the pitch (run_ball_tracking_single_camera's warm_up_pitch_guard_m).
-    `ball_confirm_frames` keeps those spots provisional over the first tracked frames until the tracked
-    rule confirms them (run_ball_tracking_single_camera's warm_up_confirm_frames)."""
+def _settings_and_profile(args: argparse.Namespace):
     from .. import run_game
 
     settings = run_game._resolve_settings(args, run_game._load_yaml(args.config))
@@ -155,12 +164,54 @@ def run_chunk(
     compute_profile = resolve_compute_profile(settings["compute_profile"])
     if getattr(args, "sequential_cameras", False):
         compute_profile = replace(compute_profile, parallel_cameras=False)
+    return settings, compute_profile
 
+
+def run_chunk(
+    args: argparse.Namespace, chunk_index: int, chunks: int, warm_up: BallWarmUp = BallWarmUp()
+) -> Dict[str, Any]:
+    """Track one chunk of the match (both cameras) and write it to `args.output_dir`."""
+    settings, compute_profile = _settings_and_profile(args)
     frame_count = max(_frame_count(args.left_video), _frame_count(args.right_video))
     plan = plan_chunks(frame_count, chunks)
     if not 0 <= chunk_index < len(plan):
         raise ValueError(f"Chunk {chunk_index} does not exist: {frame_count} frames make {len(plan)} chunks")
     chunk = plan[chunk_index]
+    meta = {"chunk": asdict(chunk), "chunks": len(plan), "requested_chunks": int(chunks), "frame_count": frame_count}
+    return _track_chunk(args, chunk, settings, compute_profile, meta, warm_up)
+
+
+def run_live_slice(
+    args: argparse.Namespace,
+    chunk: Chunk,
+    first_frames: Dict[str, int],
+    final: bool = False,
+    warm_up: BallWarmUp = BallWarmUp(),
+) -> Dict[str, Any]:
+    """Track one live slice: `chunk`'s frames, from files that start at `first_frames[camera]`."""
+    if chunk.start % CHUNK_ALIGN_FRAMES:
+        raise ValueError(f"A slice must start on a multiple of {CHUNK_ALIGN_FRAMES} frames, not {chunk.start}")
+    survey_from, track_from = ball_warm_up_frames(chunk, warm_up.mode)
+    first_needed = track_from if survey_from is None else survey_from
+    for video, camera in ((args.left_video, "left"), (args.right_video, "right")):
+        if int(first_frames[camera]) > first_needed:
+            raise ValueError(f"The {camera} file starts at frame {first_frames[camera]}, after {chunk.ball_from}")
+        set_first_frame(video, int(first_frames[camera]))
+    settings, compute_profile = _settings_and_profile(args)
+    meta = {"chunk": asdict(chunk), "plan": "live", "final": bool(final), "first_frames": dict(first_frames)}
+    return _track_chunk(args, chunk, settings, compute_profile, meta, warm_up)
+
+
+def _track_chunk(
+    args: argparse.Namespace,
+    chunk: Chunk,
+    settings: Dict[str, Any],
+    compute_profile,
+    meta: Dict[str, Any],
+    warm_up: BallWarmUp = BallWarmUp(),
+) -> Dict[str, Any]:
+    from .. import run_game
+
     args.output_dir.mkdir(parents=True, exist_ok=True)
     videos = [(args.left_video, "left"), (args.right_video, "right")]
     timings: Dict[str, float] = {}
@@ -208,14 +259,14 @@ def run_chunk(
         identity = {"feature": feature, "rows": {camera: len(store) for (_video, camera), store in zip(videos, stores)}}
 
     ball: Dict[str, Any] | None = None
-    survey_from, ball_track_from = ball_warm_up_frames(chunk, ball_warm_up)
-    if ball_warm_up == "seeded" and ball_static_spots is None:
+    survey_from, ball_track_from = ball_warm_up_frames(chunk, warm_up.mode)
+    if warm_up.mode == "seeded" and warm_up.static_spots is None:
         raise ValueError("The seeded ball warm-up needs static spots to start from (--ball-static-spots)")
     if getattr(args, "ball_weights", None):
         seeds = {
-            camera: load_static_spots(Path(str(ball_static_spots).replace("{camera}", camera)), camera)
+            camera: load_static_spots(Path(str(warm_up.static_spots).replace("{camera}", camera)), camera)
             for camera in CAMERAS
-            if ball_static_spots is not None
+            if warm_up.static_spots is not None
         }
         t0 = time.time()
         field_spec = load_field_spec(args.field_spec)
@@ -248,9 +299,9 @@ def run_chunk(
                     end_frame=chunk.end,
                     survey_from=survey_from,
                     seed_static_spots=seeds.get(camera),
-                    survey_global_tiles=ball_warm_up == "survey-global",
-                    warm_up_pitch_guard_m=ball_pitch_guard_m,
-                    warm_up_confirm_frames=ball_confirm_frames,
+                    survey_global_tiles=warm_up.mode == "survey-global",
+                    warm_up_pitch_guard_m=warm_up.pitch_guard_m,
+                    warm_up_confirm_frames=warm_up.confirm_frames,
                 )
                 for video, camera in videos
             ],
@@ -263,26 +314,18 @@ def run_chunk(
             "retroactive_drop": bool(config.static_spot_memory_enabled and config.static_spot_retroactive_drop),
             "static_spot_radius_px": float(config.static_spot_radius_px),
         }
-        if (
-            ball_warm_up != "track"
-            or ball_static_spots is not None
-            or ball_pitch_guard_m is not None
-            or ball_confirm_frames
-        ):
+        if not warm_up.is_default:
             ball["warm_up"] = {
-                "mode": ball_warm_up,
+                "mode": warm_up.mode,
                 "survey_from": survey_from,
                 "tracked_from": ball_track_from,
-                "static_spots": None if ball_static_spots is None else str(ball_static_spots),
-                **({"pitch_guard_m": float(ball_pitch_guard_m)} if ball_pitch_guard_m is not None else {}),
-                **({"confirm_frames": int(ball_confirm_frames)} if ball_confirm_frames else {}),
+                "static_spots": None if warm_up.static_spots is None else str(warm_up.static_spots),
+                **({"pitch_guard_m": float(warm_up.pitch_guard_m)} if warm_up.pitch_guard_m is not None else {}),
+                **({"confirm_frames": int(warm_up.confirm_frames)} if warm_up.confirm_frames else {}),
             }
 
     meta = {
-        "chunk": asdict(chunk),
-        "chunks": len(plan),
-        "requested_chunks": int(chunks),
-        "frame_count": frame_count,
+        **meta,
         "player_from": chunk.player_from,
         "ball_from": (ball_track_from if survey_from is None else survey_from) if ball is not None else None,
         "ball": ball,
@@ -293,6 +336,21 @@ def run_chunk(
     }
     _write_json(args.output_dir / "chunk.json", meta)
     return meta
+
+
+def check_live_slices(chunks: Sequence[Chunk], finals: Sequence[bool]) -> None:
+    """Live slices must cover the match from frame 0 to its end, in order, without gaps."""
+    expected = 0
+    for position, (chunk, final) in enumerate(zip(chunks, finals)):
+        if chunk.index != position or chunk.start != expected or chunk.end <= chunk.start:
+            raise ValueError(f"Live slice {chunk.index} ({chunk.start}-{chunk.end}) does not follow frame {expected}")
+        if chunk.start % CHUNK_ALIGN_FRAMES:
+            raise ValueError(
+                f"Live slice {chunk.index} starts at {chunk.start}, not a multiple of {CHUNK_ALIGN_FRAMES}"
+            )
+        if final != (position == len(chunks) - 1):
+            raise ValueError(f"Live slice {chunk.index} is {'marked' if final else 'not marked'} as the last one")
+        expected = chunk.end
 
 
 def _box_key(row: Dict[str, Any]) -> Tuple[Any, ...]:
@@ -424,14 +482,21 @@ def merge_chunks(chunks_dir: Path, output_dir: Path) -> Dict[str, Any]:
     metas = [json.loads((path / "chunk.json").read_text(encoding="utf-8")) for path in chunk_dirs]
     if not metas:
         raise FileNotFoundError(f"No chunk_* results in {chunks_dir}")
-    plan = plan_chunks(int(metas[0]["frame_count"]), int(metas[0]["requested_chunks"]))
     chunks = [Chunk(**meta["chunk"]) for meta in metas]
-    if chunks != plan:
-        raise ValueError(f"{chunks_dir} holds chunks {[c.index for c in chunks]}, but the plan has {len(plan)}")
+    live = metas[0].get("plan") == "live"
+    if live:
+        check_live_slices(chunks, [bool(meta.get("final")) for meta in metas])
+        frame_count = chunks[-1].end
+    else:
+        plan = plan_chunks(int(metas[0]["frame_count"]), int(metas[0]["requested_chunks"]))
+        if chunks != plan:
+            raise ValueError(f"{chunks_dir} holds chunks {[c.index for c in chunks]}, but the plan has {len(plan)}")
+        frame_count = int(metas[0]["frame_count"])
     output_dir.mkdir(parents=True, exist_ok=True)
 
     report: Dict[str, Any] = {
-        "frame_count": metas[0]["frame_count"],
+        "frame_count": frame_count,
+        "plan": "live" if live else "even",
         "chunks": [asdict(chunk) for chunk in chunks],
         "warmup_frames": {"player": PLAYER_WARMUP_FRAMES, "ball": BALL_WARMUP_FRAMES},
         "chunk_timings_s": [meta["timings_s"] for meta in metas],
@@ -443,6 +508,8 @@ def merge_chunks(chunks_dir: Path, output_dir: Path) -> Dict[str, Any]:
     for camera in CAMERAS:
         payloads = [json.loads((path / f"detections_{camera}.json").read_text(encoding="utf-8")) for path in chunk_dirs]
         stitched, boundaries = stitch_player_tracks(payloads, chunks)
+        if live:  # chunk 0's file held only the first slice's segments
+            stitched["video_meta"] = {**stitched.get("video_meta", {}), "num_frames": len(stitched["frames"])}
         next_id = _renumber_after(stitched, next_id)
         _write_json(output_dir / f"detections_{camera}_tracks.json", stitched)
         report["players"][camera] = {"boundaries": boundaries}
@@ -470,10 +537,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     from .. import run_game
 
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] not in ("chunk", "merge"):
+    if not argv or argv[0] not in ("chunk", "slice", "merge"):
         print(__doc__)
         return 2
     command, rest = argv[0], argv[1:]
+    if command == "slice":
+        own = argparse.ArgumentParser(prog="match_chunks slice", description="Track one live slice of a match.")
+        own.add_argument("--slice-index", type=int, required=True)
+        own.add_argument("--start-frame", type=int, required=True)
+        own.add_argument("--end-frame", type=int, required=True)
+        own.add_argument("--final", action="store_true", help="The last slice of the match.")
+        own.add_argument("--left-first-frame", type=int, default=0, help="Frame of the match the left file starts at.")
+        own.add_argument(
+            "--right-first-frame", type=int, default=0, help="Frame of the match the right file starts at."
+        )
+        slice_args, game_argv = own.parse_known_args(rest)
+        meta = run_live_slice(
+            run_game.build_parser().parse_args(game_argv),
+            Chunk(slice_args.slice_index, slice_args.start_frame, slice_args.end_frame),
+            {"left": slice_args.left_first_frame, "right": slice_args.right_first_frame},
+            final=slice_args.final,
+        )
+        print(json.dumps({key: meta[key] for key in ("chunk", "final", "timings_s")}))
+        return 0
     if command == "chunk":
         own = argparse.ArgumentParser(prog="match_chunks chunk", description="Track one chunk of a match.")
         own.add_argument("--chunk-index", type=int, required=True)
@@ -519,10 +605,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             run_game.build_parser().parse_args(game_argv),
             chunk_args.chunk_index,
             chunk_args.chunks,
-            ball_warm_up=chunk_args.ball_warm_up,
-            ball_static_spots=chunk_args.ball_static_spots,
-            ball_pitch_guard_m=chunk_args.ball_warm_up_pitch_guard_m,
-            ball_confirm_frames=chunk_args.ball_warm_up_confirm_frames,
+            BallWarmUp(
+                mode=chunk_args.ball_warm_up,
+                static_spots=chunk_args.ball_static_spots,
+                pitch_guard_m=chunk_args.ball_warm_up_pitch_guard_m,
+                confirm_frames=chunk_args.ball_warm_up_confirm_frames,
+            ),
         )
         print(json.dumps({key: meta[key] for key in ("chunk", "chunks", "timings_s")}))
         return 0

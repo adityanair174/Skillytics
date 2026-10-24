@@ -60,8 +60,47 @@ the identity appearance features of its player boxes; `merge` stitches the slice
 runs identity, statistics and renders over the whole match. How it works and what it was checked
 against: `product_pipeline/MATCH_CHUNKS_2026_10_13.md`.
 
-A worker job takes `"settings": {"compute_profile": "gpu"}`; the AWS job queue does not yet send
-slices to several workers (below).
+A worker job takes `"settings": {"compute_profile": "gpu"}`.
+
+## Live: a match processed while it is recorded
+
+A ground published with `--processing live` ([../ground/README.md](../ground/README.md), section
+6) is tracked in slices while the match is played (`product_pipeline/gpu/live_slices.py`):
+
+1. The Pi uploads each camera's recording as 60-s segments. Every segment's sidecar sends an S3
+   event; the ingest records the segment and queues a **slice job** as soon as both cameras cover
+   a 2.5-min slice (4,440 frames).
+2. A GPU worker runs the slice: it fetches only the segments the slice and its warm-up need,
+   tracks players and the ball on both cameras (`match_chunks slice`), stores the identity
+   features, and encodes its stretch of both cameras for the app (`gpu/app_replay.py`).
+3. When the manifest lands (the match is over), the rest of the match becomes **tail slices** of
+   40 s, which finish in minutes, and the ingest joins the whole videos meanwhile.
+4. The last slice to finish queues the **finish job** (once: a conditional S3 write): it joins
+   the slices, runs identity, statistics and reports over the whole match
+   (`run_game --reuse-detections-from`), draws no review videos (`--videos none`, the ground
+   default) and joins the app's footage pieces (`replay/left.mp4`, `replay/right.mp4`).
+
+Expected time after the final whistle for a 60-min match, from the QF-1 run (1080p at 30 fps) with
+the 2026-10-15 ball speed-ups, not yet measured live: about 43 min on 10 T4s (P95 48) and about 52
+min on 8 (P95 58), so 8-10 T4s meet a 60-min target (the AWS GPU quota has to allow that many).
+The last full slice sets it, not the 40-s tail slices: `plan_slices` queues a slice only once the
+uploaded frames pass its end, so the slice that ends in the match's last 2.5 min is queued when the
+segment after its end has uploaded (about 1 min), between about 1 min before and 1 min after the
+whistle. It takes 20-30 min (QF-1's slices took 24-37 min before the speed-ups), then the finish
+about 15 min (about 8 for a 24-min match): about 41 min after the whistle (P95 45) however many
+GPUs run. The tail slices take about 8-11 min. During the match a slice arrives every 2.5 min and
+takes about 25, so about 10 run at once; with fewer GPUs the slices wait for one, and the wait
+grows through the match. More than 10 T4s barely help. The medians and P95s come from
+[live_after_whistle.py](live_after_whistle.py) (the real `plan_slices` over match lengths of 57.5-62.5 min, segments
+landing 1 min after they close, GPU workers already running).
+
+Run the GPU workers with `--visibility-timeout-seconds 900`: `job_worker` keeps extending a running
+job's message, so a worker that dies hands its slice to another within 15 min.
+
+Tested on the Mac (`product_pipeline/tests/test_live_slices.py`): a real 48-s two-camera H.264
+recording, cut into Pi-style segments by the uplink's own code, goes through the ingest, slice
+jobs and the finish; the result matches one run over the whole video, and the app's footage has
+every frame. Not yet run on AWS.
 
 ## Measured
 
@@ -72,5 +111,5 @@ slices to several workers (below).
 
 ## Not done yet
 
-See [../README.md](../README.md), "Status": the videos, production orchestration, the ball
-benchmark on the production GPU, and the AWS GPU quota.
+See [../README.md](../README.md), "Status": running live processing on AWS, the ball tracker's
+speed, the ball benchmark on the production GPU, and the AWS GPU quota.

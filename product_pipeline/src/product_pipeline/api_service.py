@@ -133,15 +133,18 @@ def build_queue_payload(
     output_uri: str | None = None,
 ) -> Dict[str, Any]:
     effective_output_uri = str(output_uri or output_s3_uri(settings, job_id))
+    job_input = {
+        "left_video_s3_uri": str(input_payload["left_video_s3_uri"]),
+        "right_video_s3_uri": str(input_payload["right_video_s3_uri"]),
+        "calibration_points_s3_uri": str(input_payload["calibration_points_s3_uri"]),
+        "field_spec_s3_uri": str(input_payload["field_spec_s3_uri"]),
+        "right_offset_frames": int(input_payload.get("right_offset_frames", 0)),
+    }
+    if input_payload.get("camera_intrinsics_s3_uri"):
+        job_input["camera_intrinsics_s3_uri"] = str(input_payload["camera_intrinsics_s3_uri"])
     return {
         "job_id": job_id,
-        "input": {
-            "left_video_s3_uri": str(input_payload["left_video_s3_uri"]),
-            "right_video_s3_uri": str(input_payload["right_video_s3_uri"]),
-            "calibration_points_s3_uri": str(input_payload["calibration_points_s3_uri"]),
-            "field_spec_s3_uri": str(input_payload["field_spec_s3_uri"]),
-            "right_offset_frames": int(input_payload.get("right_offset_frames", 0)),
-        },
+        "input": job_input,
         "output": {"s3_uri": effective_output_uri},
         "settings": dict(run_settings or {}),
     }
