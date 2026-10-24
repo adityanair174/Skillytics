@@ -150,6 +150,40 @@ def test_the_finish_is_queued_once_when_every_slice_is_done() -> None:
     assert [job["job_id"] for job in sent] == ["prokick_m1"]
 
 
+def test_the_finish_pairs_frames_by_time_only_when_given_frame_times(tmp_path: Path, monkeypatch) -> None:
+    import product_pipeline.gpu.app_replay as app_replay_module
+    from product_pipeline.gpu.live_slices import process_live_finish
+
+    seen = []
+
+    def run_pipeline(args):
+        seen.append(args.frame_times.read_text(encoding="utf-8") if args.frame_times else None)
+        return {"counts": {}}
+
+    monkeypatch.setattr(match_chunks_module, "merge_chunks", lambda slices_dir, bundle_dir: {})
+    monkeypatch.setattr(app_replay_module, "join_pieces", lambda pieces, dest: None)
+    monkeypatch.setattr(run_game_module, "run_pipeline", run_pipeline)
+    s3 = FakeS3()
+    names = {"left_video": "cam0.mp4", "right_video": "cam1.mp4", "calibration_points": "calibration_points.yaml"}
+    names.update(field_spec="field_spec.yaml", frame_times="frame_times.json")
+    for name in names.values():
+        s3.put_object(Bucket=BUCKET, Key=f"matches/prokick/m1/{name}", Body=name.encode())
+    inputs = {f"{label}_s3_uri": f"s3://{BUCKET}/matches/prokick/m1/{name}" for label, name in names.items()}
+    job = {
+        "job_id": "prokick_m1",
+        "kind": "live_finish",
+        "match": {"bucket": BUCKET, "base": "matches/prokick/m1"},
+        "slices": 0,
+        "input": dict(inputs, right_offset_frames=0),
+        "settings": {"detection_mode": "mock"},
+        "output": {"s3_uri": f"s3://{BUCKET}/jobs/prokick_m1"},
+    }
+    process_live_finish(job, s3, tmp_path / "work")
+    del job["input"]["frame_times_s3_uri"]  # a ground that pairs frames by the offset
+    process_live_finish(job, s3, tmp_path / "work")
+    assert seen == ["frame_times.json", None]
+
+
 # ---- end to end ----------------------------------------------------------------------------------
 def _encode_h264(path: Path, pattern: str, seconds: int) -> bytes:
     """Like the Pi's stream: a keyframe every 30 frames, the headers repeated before each one."""
@@ -243,6 +277,7 @@ def test_a_match_processed_live_gives_the_whole_video_run(tmp_path: Path, monkey
         },
         "settings": {"detection_mode": "mock", "ball_weights": str(weights)},
         "right_offset_frames": 0,
+        "pair_frames_by": "frame_times",
         "processing": {"mode": "live", "plan": {"slice_frames": 360, "tail_frames": 120, "tail_window_frames": 240}},
     }
     s3.put_object(Bucket=BUCKET, Key="grounds/prokick/ground.json", Body=json.dumps(profile).encode())
@@ -264,6 +299,7 @@ def test_a_match_processed_live_gives_the_whole_video_run(tmp_path: Path, monkey
     status = ground_ingest.process_manifest(s3, sqs, BUCKET, f"ingest/prokick/{match.match_id}/manifest.json", config)
     assert status["status"] == "DISPATCHED" and status["live"]["slices"] == 6
     assert status["live"]["finish_queued"] is False
+    assert status["pair_frames_by"] == "frame_times" and status["warnings"] == []
     tail = [m for m in sqs.messages if m["kind"] == "live_slice"]
     assert [(m["slice"]["start"], m["slice"]["end"], m["slice"]["final"]) for m in tail] == [
         (1080, 1200, False),
@@ -280,6 +316,9 @@ def test_a_match_processed_live_gives_the_whole_video_run(tmp_path: Path, monkey
         sqs.messages.remove(message)
     finish = [m for m in sqs.messages if m["kind"] == "live_finish"]
     assert len(finish) == 1 and finish[0]["slices"] == 6  # queued by the last slice to finish
+    # Slices track each camera alone; only the finish pairs the cameras, by the frames' sensor times.
+    assert finish[0]["input"]["frame_times_s3_uri"] == status["frame_times_s3_uri"]
+    assert all("frame_times_s3_uri" not in m["input"] for m in during + tail)
     process_message(json.dumps(finish[0]), sqs, s3, "https://sqs/jobs", work)
 
     prefix = f"jobs/prokick_{match.match_id}"
@@ -290,6 +329,9 @@ def test_a_match_processed_live_gives_the_whole_video_run(tmp_path: Path, monkey
         dest.parent.mkdir(parents=True, exist_ok=True)
         s3.download_file(BUCKET, key, str(dest))
     assert not list(out.glob("*.mp4"))  # no review videos (ground default)
+    run_manifest = json.loads((out / "run_manifest.json").read_text(encoding="utf-8"))
+    assert run_manifest["inputs"]["frame_times"].endswith("frame_times.json")
+    assert run_manifest["alignment"]["pairing"]["max_shift_from_start_offset_frames"] == 0  # nothing dropped
     from product_pipeline.gpu.app_replay import count_frames
 
     for side in ("left", "right"):

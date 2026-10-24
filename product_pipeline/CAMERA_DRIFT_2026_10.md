@@ -56,10 +56,17 @@ can carry the left camera's frame times into the timeline if a format with many 
   (positions, merge records), `fuse_ball_timelines(right_frame_map=...)`, keeper labels, review overlay.
 - `ground_ingest.assemble` writes `frame_times.json` from the sidecars' `pts_us`.
 
-Not done (follow-up): the cloud path. The uplink's S3 manifest has no `pts_us`, so dispatch must
-fetch the sidecars, upload `frame_times.json` and add `frame_times_s3_uri` to the job input;
-job_worker and the live finish then pass `--frame-times`. The app's right-camera footage should
-be timed by the same map (re-encoded anyway in `app_replay.encode_piece`).
+The cloud path (opt-in per ground, `publish-ground --pair-frames-by frame_times`; default `offset`
+until the recording-format test picks a format): the uplink's S3 manifest has no `pts_us`, so
+`ground_ingest.process_manifest` fetches every segment sidecar, writes
+`matches/<ground>/<match>/video/frame_times.json` and adds `frame_times_s3_uri` to the job input;
+job_worker and the live finish pass `--frame-times` (live slices are per camera and need none).
+A match falls back to the offset, with a warning in `ingest_status.json`, when a segment has no
+encoder timestamps, a sidecar is missing, or a camera's times do not count its video's frames or
+do not increase (run_game would only find either after tracking). Paired by time, the drift warning is dropped.
+
+Not done (follow-up): the app's right-camera footage should be timed by the same map (re-encoded
+anyway in `app_replay.encode_piece`).
 
 With no dropped frames a run with `--frame-times` writes the same results as one without
 (`test_frame_alignment.py`): the review videos and analytics images are byte-identical, and the JSON

@@ -19,6 +19,14 @@ artifact_paths:
 
 This page answers what major infrastructure and operational truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-24] cloud-frame-times | The ingest can hand jobs each frame's sensor time (opt-in per ground)
+
+- change_type: `infra`
+- summary: A ground profile has `pair_frames_by` (`offset` by default, `frame_times` with `publish-ground --pair-frames-by frame_times`). For a `frame_times` ground the ingest reads every segment sidecar under `ingest/<ground>/<match>/` (one GET per segment, about 120 for a 60-min match on two cameras; nothing when the manifest already shows a segment without encoder timestamps), writes `matches/<ground>/<match>/video/frame_times.json` and adds `frame_times_s3_uri` to the job message. The worker and the live finish download it next to the videos and run `run_game --frame-times`. The job message schema only gains an optional field; jobs without it run as before. No new permissions: the ingest already reads `ingest/` and writes `matches/`. Not run on AWS.
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [tests](../../product_pipeline/tests/test_ground_upload.py), [ground README](../../deploy/ground/README.md)
+
 ## [2026-10-24] uplink-sidecar-integrity | The uploaded sidecar describes the bytes actually uploaded
 
 - change_type: `infra`

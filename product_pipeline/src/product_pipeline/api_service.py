@@ -142,6 +142,8 @@ def build_queue_payload(
     }
     if input_payload.get("camera_intrinsics_s3_uri"):
         job_input["camera_intrinsics_s3_uri"] = str(input_payload["camera_intrinsics_s3_uri"])
+    if input_payload.get("frame_times_s3_uri"):
+        job_input["frame_times_s3_uri"] = str(input_payload["frame_times_s3_uri"])
     return {
         "job_id": job_id,
         "input": job_input,
