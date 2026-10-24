@@ -16,7 +16,6 @@ import yaml
 
 from .analytics_visuals import export_analytics_visuals
 from .associate_global import associate_global_tracks, build_alignment_plan
-from .frame_alignment import load_frame_times
 from .associate_global_reid import associate_global_tracks_reid, merge_identity_config
 from .ball_static_object_filter import filter_product_ball_tracks
 from .ball_tracking import (
@@ -49,6 +48,7 @@ from .field_map_export import (
     filter_field_map_timeline,
     smooth_field_map_timeline,
 )
+from .frame_alignment import load_frame_times
 from .game_analytics import compute_game_analytics
 from .goalkeeper_schedule import compute_goalkeeper_schedule, is_keeper_at
 from .gpu.identity_features import FeatureStore

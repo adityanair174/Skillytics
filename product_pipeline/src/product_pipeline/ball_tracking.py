@@ -423,7 +423,9 @@ def fuse_ball_timelines(
 
     for aligned_idx in range(aligned_frames):
         left_idx = alignment_left_start + aligned_idx
-        right_idx = alignment_right_start + aligned_idx if right_frame_map is None else int(right_frame_map[aligned_idx])
+        right_idx = (
+            alignment_right_start + aligned_idx if right_frame_map is None else int(right_frame_map[aligned_idx])
+        )
 
         left_frame = left_by_idx.get(left_idx)
         right_frame = right_by_idx.get(right_idx)

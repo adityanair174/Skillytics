@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import numpy as np
-
 from product_pipeline.research import camera_drift_probe as probe
 
 FPS = 30.0

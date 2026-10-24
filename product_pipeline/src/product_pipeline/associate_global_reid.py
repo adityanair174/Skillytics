@@ -517,6 +517,7 @@ def _records_from_payload(
     Returns (records, leftover_local_ids) where leftovers are person tracks too
     short to carry a reliable embedding; they still need singleton global ids.
     """
+
     def aligned_of(frame_index: int) -> int:
         return to_aligned(frame_index) if to_aligned is not None else frame_index - int(start_frame)
 

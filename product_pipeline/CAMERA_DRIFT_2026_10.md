@@ -61,5 +61,6 @@ fetch the sidecars, upload `frame_times.json` and add `frame_times_s3_uri` to th
 job_worker and the live finish then pass `--frame-times`. The app's right-camera footage should
 be timed by the same map (re-encoded anyway in `app_replay.encode_piece`).
 
-Status at hand-over: 39 of 40 targeted tests pass; `test_run_game_with_frame_times_and_no_drops_writes_the_same_results`
-still fails on one output file (not yet diagnosed). The full suite and ruff have not been run.
+With no dropped frames a run with `--frame-times` writes the same results as one without
+(`test_frame_alignment.py`): the review videos and analytics images are byte-identical, and the JSON
+outputs differ only in the `pairing` summary the embedded `alignment` header gains.

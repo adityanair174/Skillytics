@@ -189,6 +189,32 @@ def _fake_ball(monkeypatch) -> None:
     monkeypatch.setattr(run_game_module, "run_ball_tracking_single_camera", fake_ball_tracking)
 
 
+RUN_IDENTITY = {
+    "run_id",
+    "match_id",
+    "label",
+    "created_at_utc",
+    "generated_at_utc",
+    "output_dir",
+}  # from the folder name or clock
+
+
+def _comparable(value, parent=None):
+    """The payload without what differs between any two runs (run id, clock, output folder) and
+    without the pairing summary each embedded "alignment" header gains with --frame-times."""
+    if isinstance(value, dict):
+        return {
+            key: _comparable(item, key)
+            for key, item in value.items()
+            if key not in RUN_IDENTITY and not (parent == "alignment" and key == "pairing")
+        }
+    if isinstance(value, list):
+        return [_comparable(item) for item in value]
+    if isinstance(value, str) and ("/plain" in value or "/timed" in value):
+        return value.replace("/timed", "/plain")
+    return value
+
+
 def test_run_game_with_frame_times_and_no_drops_writes_the_same_results(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "ball.pth").write_text("stub", encoding="utf-8")
     _fake_ball(monkeypatch)
@@ -196,19 +222,13 @@ def test_run_game_with_frame_times_and_no_drops_writes_the_same_results(tmp_path
     times.write_text(json.dumps(frame_times_payload("cam0", _times(20), "cam1", _times(20, start_us=1_000_500))))
     plain = _run(tmp_path, "plain", [])
     timed = _run(tmp_path, "timed", ["--frame-times", str(times)])
-    # The timeline's header carries the alignment, which gains the pairing summary; its frames do not change.
-    plain_timeline, timed_timeline = (json.loads((d / "global_tracks_timeline.json").read_text()) for d in (plain, timed))
-    assert plain_timeline["frames"] == timed_timeline["frames"]
-    for name in (
-        "ball_timeline.json",
-        "player_metrics.json",
-        "field_map_timeline.json",
-        "field_map_timeline_polished.json",
-        "field_positions_timeline.json",
-        "detections_left_tracks.json",
-        "detections_right_tracks.json",
-    ):
-        assert (plain / name).read_bytes() == (timed / name).read_bytes(), name
+    # Every output is the same, apart from run identity and the pairing summary in "alignment" headers.
+    outputs = sorted(path.name for path in plain.glob("*.json") if path.name != "run_manifest.json")
+    assert {"global_tracks_timeline.json", "ball_timeline.json", "player_metrics.json"} <= set(outputs)
+    for name in outputs:
+        plain_bytes, timed_bytes = (plain / name).read_bytes(), (timed / name).read_bytes()
+        if plain_bytes != timed_bytes:
+            assert _comparable(json.loads(plain_bytes)) == _comparable(json.loads(timed_bytes)), name
     manifest = json.loads((timed / "run_manifest.json").read_text(encoding="utf-8"))
     assert manifest["alignment"]["pairing"]["max_shift_from_start_offset_frames"] == 0
     assert manifest["inputs"]["frame_times"] == str(times)

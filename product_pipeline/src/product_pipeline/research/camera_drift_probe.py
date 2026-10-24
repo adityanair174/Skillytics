@@ -294,9 +294,7 @@ def analyze(
         end = min(n, start + win)
         w = window_lag(left[start:end], right[start:end], pairs, max_lag)
         valid = w.peak >= min_peak and w.margin >= min_margin
-        windows.append(
-            Window(start, end, w.lag if valid else None, w.lag_int if valid else None, w.peak, w.margin)
-        )
+        windows.append(Window(start, end, w.lag if valid else None, w.lag_int if valid else None, w.peak, w.margin))
     return {
         "pairs": pairs,
         "pairs_from_frame": lo,
@@ -382,7 +380,9 @@ def _grab_frame(video: Path, seconds: float) -> Optional[np.ndarray]:
     return np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 3).copy()
 
 
-def plot_pairs(left_video: Path, right_video: Path, pairs: Sequence[Tuple[int, int]], seconds: float, out: Path) -> bool:
+def plot_pairs(
+    left_video: Path, right_video: Path, pairs: Sequence[Tuple[int, int]], seconds: float, out: Path
+) -> bool:
     """The shared-view cell pairs drawn on one frame of each camera, same colour per pair."""
     import cv2
 
@@ -463,7 +463,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         right_fps=round(fps_right, 4),
         injected_drops=injected,
         keyframe_interval_frames=sorted({int(v) for v in np.diff(left_keys)})[:3],
-        keyframes_at_same_frame_numbers=bool(np.array_equal(left_keys[: len(right_keys)], right_keys[: len(left_keys)])),
+        keyframes_at_same_frame_numbers=bool(
+            np.array_equal(left_keys[: len(right_keys)], right_keys[: len(left_keys)])
+        ),
         method={
             "small_size": list(SMALL_SIZE),
             "grid": list(GRID),
