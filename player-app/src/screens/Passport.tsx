@@ -5,20 +5,21 @@ import { Reveal } from "../components/Reveal";
 import { displayName, useIdentity } from "../data/identity";
 import { clearLog, useLog, workSummary } from "../data/log";
 import { useMatch, usePlayer } from "../data/match";
-import { CARD_STYLES, type CardShow, POSITIONS, clearPassport, usePassport } from "../data/passport";
+import { type CardShow, POSITIONS, clearPassport, usePassport } from "../data/passport";
 import { clearPlans, dayLabel, monthLabel } from "../data/plan";
 import { useHistory } from "../data/history";
 import { clearLifecycle } from "../data/lifecycle";
 import { clearLinks } from "../data/links";
 import { clearLocalProgress } from "../data/progress";
-import { clearSaved } from "../data/saved";
+import { clearSaved, useSavedMoments } from "../data/saved";
 import { useTraining } from "../data/training";
 import { clearWatched } from "../data/watched";
 import { saveImage } from "../lib/diagram";
 import { Link, useRouter } from "../router";
 
-// Passport answers: who am I as a player? A card that's yours, a record that travels, and
-// you decide what goes on the copy you send. Your edge, moments and practice stay private.
+// Passport answers: who am I as a player? The card from skillytics.pro, earned match by match,
+// a record that travels, and you decide what goes on the copy you send. The card counts your
+// moments and sessions; what's in them, and your edge, stay private.
 
 export function Passport() {
   const data = useMatch();
@@ -32,16 +33,22 @@ export function Passport() {
   const [editing, setEditing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const matchHistory = useHistory();
+  const kept = useSavedMoments(data.bundle.match.id, view?.report.key);
   if (!view || !claim) return null;
-  const played = Math.max(1, matchHistory.count);
+  // Dev only: ?matches=60 previews the card at a later level, labelled as an illustration.
+  const preview = import.meta.env.DEV ? Number(new URLSearchParams(window.location.search).get("matches")) : Number.NaN;
+  const previewing = Number.isFinite(preview) && preview > 0;
+  const played = previewing ? Math.round(preview) : Math.max(1, matchHistory.count);
 
   const name = displayName(claim) === "you" ? "You" : displayName(claim);
   const team = data.bundle.teams[view.report.team];
   const match = data.bundle.match;
-  const cardProps = { view, name, team, field: match.field, matchLabel: match.title, matchCount: played, details };
   const seen = Math.round(view.report.coverage.observed_s ?? 0);
   const work = workSummary(log.entries, t.blockId, t.player);
   const sessionsDone = t.training.filter((s) => t.progress.done[s.id]).length;
+  // the card's numbers are counts from the player's own record, never what's in it
+  const record = { moments: kept.ids.length, sessions: sessionsDone };
+  const cardProps = { view, name, team, field: match.field, matchLabel: match.title, matchCount: played, details, record };
   const blockEntries = log.entries.filter((e) => e.blockId === t.blockId).map((e) => e.day);
   const since = t.plan.since ?? (blockEntries.length ? blockEntries.sort()[0] : t.today);
   const numbersLine = cardStats(view)
@@ -94,16 +101,8 @@ export function Passport() {
       <div className="passport-grid">
         <div className="passport-card-col">
           <Reveal>
-            <PlayerCard {...cardProps} />
+            <PlayerCard {...cardProps} illustrative={previewing} />
           </Reveal>
-          <div className="pp-styles" role="radiogroup" aria-label="Card style">
-            {CARD_STYLES.map((s) => (
-              <button key={s.id} type="button" role="radio" aria-checked={details.style === s.id} className={`pp-swatch pp-swatch--${s.id} ${details.style === s.id ? "is-on" : ""}`} onClick={() => saveDetails({ style: s.id })}>
-                <i aria-hidden="true" />
-                {s.label}
-              </button>
-            ))}
-          </div>
           <div className="passport-actions">
             <button type="button" className="btn btn-cta" onClick={save}>
               Save or send
@@ -236,7 +235,7 @@ export function Passport() {
                   </button>
                 );
               })}
-              <p className="pp-private">Your edge, your moments and your practice never go on the card.</p>
+              <p className="pp-private">The card counts your matches, the moments you kept and the sessions you did. What's in them, and your edge, never go on it.</p>
             </div>
           </section>
 
