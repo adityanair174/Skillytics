@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-24] live-slice-settings | Every slice of a live match runs with the same settings
+
+- change_type: `pipeline`
+- summary: Review finding on PR #21. Slices queued while a match was being recorded took the ground's settings without the session type, `videos: none` or `skip_team_detection`, while the tail slices queued at the manifest had all three, so one match's slices could run differently. Both now come from one function (`ground_ingest.run_settings`, also behind `job_settings`), and the session type is known from the first segment because the uplink copies it into every sidecar. Sidecars from older uplinks count as `match`, the manifest's own default.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [tests](../../product_pipeline/tests/test_live_slices.py)
+
 ## [2026-10-24] ingest-camera-drift | The ingest measures how far the two cameras drift apart over a match
 
 - change_type: `pipeline`

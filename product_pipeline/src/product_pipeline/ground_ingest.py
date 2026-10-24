@@ -489,12 +489,18 @@ def publish_ground(
 
 # ---- dispatch ---------------------------------------------------------------------------------
 def job_settings(profile: Dict[str, Any], match: GroundMatch) -> Dict[str, Any]:
+    return run_settings(profile, match.session_type)
+
+
+def run_settings(profile: Dict[str, Any], session_type: str) -> Dict[str, Any]:
+    """The run settings for a match of this session type. Every job of a match (the whole-match job,
+    each live slice, the finish) takes its settings from here, so all of them run alike."""
     settings = dict(profile.get("settings") or {})
-    settings["session_type"] = match.session_type
+    settings["session_type"] = session_type
     # The player app draws its own overlays on the original footage, so production draws no review
     # videos (about 80% of the finishing time on a full match) unless the ground's profile asks.
     settings.setdefault("videos", "none")
-    if match.session_type == "match":
+    if session_type == "match":
         # A team-coloured run needs a person to pick seeds from this discovery pass
         # (root README, "Running a match"); practice sessions need none.
         settings["skip_team_detection"] = True
@@ -560,6 +566,13 @@ def process_segment(s3: Any, sqs: Any, bucket: str, sidecar_key: str, config: In
         {"left": str(roles.get("left", "cam0")), "right": str(roles.get("right", "cam1"))},
         _live_plan(profile),
     )
+    if not state.get("session_type"):
+        # The uplink copies the match's session type into every sidecar, so slices queued before the
+        # manifest run with the same settings as the ones queued after it.
+        session = str(sidecar.get("session_type") or "match")
+        if session not in SESSION_TYPES:
+            raise IngestError(f"{sidecar_key}: unknown session_type {session!r}")
+        state["session_type"] = session
     video_key = sidecar_key.rsplit("/", 1)[0] + "/" + str(sidecar.get("file") or "")
     if not live_slices.record_segment(state, camera, sidecar, video_key):
         return state
@@ -574,11 +587,7 @@ def process_segment(s3: Any, sqs: Any, bucket: str, sidecar_key: str, config: In
 
 
 def _live_settings(profile: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any]:
-    session = state.get("session_type")
-    settings = dict(profile.get("settings") or {})
-    if session:
-        settings["session_type"] = session
-    return settings
+    return run_settings(profile, str(state.get("session_type") or "match"))
 
 
 def _sender(sqs: Any, config: IngestConfig) -> Callable[[Dict[str, Any]], str]:
@@ -742,6 +751,7 @@ def process_manifest(s3: Any, sqs: Any, bucket: str, manifest_key: str, config: 
                 cameras=cameras,
                 right_offset_frames=offset,
                 sync=sync_note,
+                camera_alignment=alignment,
                 warnings=warnings,
                 assembly_seconds=round(time.time() - started, 1),
                 live=live,

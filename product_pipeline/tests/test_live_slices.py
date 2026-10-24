@@ -271,6 +271,10 @@ def test_a_match_processed_live_gives_the_whole_video_run(tmp_path: Path, monkey
         (1320, 1440, True),
     ]
     assert [m["segments"]["left"]["first_frame"] for m in tail] == [120, 240, 360]  # only the segments needed
+    # Slices queued during the match run with exactly the settings of the ones queued at its end.
+    assert all(m["settings"] == tail[0]["settings"] for m in during + tail)
+    assert tail[0]["settings"]["session_type"] == "match" and tail[0]["settings"]["skip_team_detection"] is True
+    assert tail[0]["settings"]["videos"] == "none"
     for message in list(tail):
         process_message(json.dumps(message), sqs, s3, "https://sqs/jobs", work)
         sqs.messages.remove(message)
