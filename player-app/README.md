@@ -166,7 +166,9 @@ they face, one lit part), shared by three pictures:
   mast with its two cameras switching on, the strip the edge is about lit on the ground,
   the player standing at their average position, and a dashed run into the strip
   (`runTarget`; none when they're already in it). The spot is real; the run is a
-  suggestion. The saved mission card image is still the flat diagram.
+  suggestion. The saved mission card (`missionImage` in `src/lib/diagram.ts`) draws the
+  same plan, finished, with a steeper camera to fill its tall panel and the player drawn
+  larger than life so they read on a phone.
 `src/components/IsoCanvas.tsx` sizes these canvases from a resize observer and plays
 their arrival once, when first in view (finished straight away without motion).
 
