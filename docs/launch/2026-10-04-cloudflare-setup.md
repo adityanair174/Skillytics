@@ -157,3 +157,24 @@ The homepage was also visually verified in Chrome.
   the card, its back and the saved image were checked at 390×844 at 1, 12, 60 and 120
   matches (the later levels via the dev-only preview, absent from the build).
 - Roll back: Workers & Pages → `skillytics-app` → Deployments → `55b83ef2` → Rollback.
+
+## Update: where you played and the match-day plan on the 3D pitch (app), 25 October
+
+- Deployed `7bf1b24` (PR #31, stacked on #30) from `feature/app-3d-pitch` on a clean
+  tree. Production deployment `79786346` (project `skillytics-app`, branch `main`).
+- My Game's "Where you played" is the player's zones as a contour model (every plate of
+  the match, rising when it comes into view), with the far / middle / near bands and
+  their percentages on the pitch and "Cameras this side" along the near edge.
+- The match-day plan (Today's match-day card, Train's Match day card, the mission sheet)
+  is drawn on the 3D pitch: the cameras switching on, the strip the edge is about lit on
+  the ground, the player at their average position and a dashed run into the strip.
+  The saved mission card image is still the flat diagram.
+- `npm run deploy` ran in the user's terminal and the user typed `deploy` at the consent
+  prompt. 6 files were new; the other 104 were already uploaded.
+- The lock check passed first time: `app.skillytics.pro` and `skillytics-app.pages.dev`
+  (with their data) at the Access sign-in, and `79786346.skillytics-app.pages.dev` (with
+  its data) at the app's locked page.
+- Validation before the deploy: 305 app tests, `tsc` and the production build passed; My
+  Game, Train, Today's match-day card, the mission sheet and the Passport were checked
+  at 390×844 with no console errors.
+- Roll back: Workers & Pages → `skillytics-app` → Deployments → `70347dcb` → Rollback.
