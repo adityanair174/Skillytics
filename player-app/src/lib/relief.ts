@@ -1,5 +1,8 @@
 import type { Field } from "../data/types";
 import type { HeatGrid } from "./heat";
+import { LIME, PAPER, type Point3, type RGB, type View, darker, drawSlab, isoView, mix, rgba, turfOf, TURF_DEPTH } from "./iso";
+
+export { hexRGB } from "./iso";
 
 // The card's picture: where you played, cut as a contour model. One plate per zone (a share
 // of the time at your busiest spot), stacked like a topographic model on a small night pitch
@@ -9,11 +12,6 @@ import type { HeatGrid } from "./heat";
 
 export const LEVELS = [0.08, 0.16, 0.26, 0.38, 0.52, 0.68, 0.84];
 export const RELIEF_HEIGHT = 5.6;
-const TURF_DEPTH = 0.7;
-const MARGIN = 0.8;
-
-type RGB = [number, number, number];
-type Point3 = [number, number, number];
 
 export interface ReliefField {
   nx: number;
@@ -39,7 +37,6 @@ export interface ReliefModel {
   peak: [number, number];
 }
 
-const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 const clamp = (v: number, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 const smooth = (u: number) => {
   const x = clamp(u);
@@ -159,68 +156,9 @@ export function terraces(plates: number, count = LEVELS.length, height = RELIEF_
   });
 }
 
-// ---------- The camera ----------
-
-export interface View {
-  scale: number;
-  tilt: number;
-  at: (x: number, y: number, z?: number) => [number, number];
-  facing: (nx: number, ny: number) => number;
-  side: (nx: number, ny: number) => number;
-}
-
-/** Looking down from a corner (turned about 38°, down about 40°), fitted so every point in `extent` is in the box. */
-export function reliefView(field: Field, box: { x: number; y: number; w: number; h: number }, extent: Point3[], turn: number, tilt: number): View {
-  const cx = field.length_m / 2;
-  const cy = field.width_m / 2;
-  const cosT = Math.cos(turn);
-  const sinT = Math.sin(turn);
-  const sinE = Math.sin(tilt);
-  const cosE = Math.cos(tilt);
-  const plane = (x: number, y: number, z = 0): [number, number] => {
-    const dx = x - cx;
-    const dy = y - cy;
-    return [dx * cosT - dy * sinT, (dx * sinT + dy * cosT) * sinE - z * cosE];
-  };
-  let u0 = Infinity;
-  let u1 = -Infinity;
-  let v0 = Infinity;
-  let v1 = -Infinity;
-  for (const [x, y, z] of extent) {
-    const [u, v] = plane(x, y, z);
-    u0 = Math.min(u0, u);
-    u1 = Math.max(u1, u);
-    v0 = Math.min(v0, v);
-    v1 = Math.max(v1, v);
-  }
-  const scale = Math.min(box.w / (u1 - u0), box.h / (v1 - v0));
-  const ox = box.x + (box.w - (u1 - u0) * scale) / 2 - u0 * scale;
-  const oy = box.y + (box.h - (v1 - v0) * scale) / 2 - v0 * scale;
-  return {
-    scale,
-    tilt,
-    at: (x, y, z = 0) => {
-      const [u, v] = plane(x, y, z);
-      return [ox + u * scale, oy + v * scale];
-    },
-    facing: (nx, ny) => nx * sinT + ny * cosT,
-    side: (nx, ny) => nx * cosT - ny * sinT,
-  };
-}
-
 // ---------- Drawing ----------
 
-const LIME: RGB = [203, 250, 115];
-const PAPER: RGB = [238, 238, 229];
 const DUSK: RGB = [22, 38, 25];
-const TURF = { top: [17, 27, 19] as RGB, lit: [12, 19, 14] as RGB, dark: [7, 11, 8] as RGB };
-const rgba = ([r, g, b]: RGB, a = 1) => `rgba(${r},${g},${b},${a.toFixed(3)})`;
-const mix = (a: RGB, b: RGB, u: number): RGB => [0, 1, 2].map((i) => Math.round(lerp(a[i], b[i], u))) as RGB;
-const darker = (c: RGB, amount: number): RGB => c.map((v) => Math.round(v * (1 - amount))) as RGB;
-export const hexRGB = (hex: string): RGB => {
-  const v = hex.replace("#", "");
-  return [0, 2, 4].map((i) => Number.parseInt(v.slice(i, i + 2), 16)) as RGB;
-};
 
 /** A plate's colour: dusk green where you only passed through, rising to lime at the top,
  *  all leaning a little towards the level's colour (as the website card's tint does). */
@@ -229,30 +167,20 @@ export function plateColour(k: number, count: number, tint: RGB): RGB {
   return mix(base, tint, k === count - 1 ? 0.35 : 0.22);
 }
 
-const turfOf = (field: Field) => ({ x0: -MARGIN, x1: field.length_m + MARGIN, y0: -MARGIN, y1: field.width_m + MARGIN });
-
 export function reliefExtent(model: ReliefModel): Point3[] {
   const t = turfOf(model.field);
   const ground: [number, number][] = [[t.x0, t.y0], [t.x1, t.y0], [t.x1, t.y1], [t.x0, t.y1]];
   return [...ground.map(([x, y]): Point3 => [x, y, 0]), ...ground.map(([x, y]): Point3 => [x, y, -TURF_DEPTH]), [model.peak[0], model.peak[1], RELIEF_HEIGHT + 0.6]];
 }
 
-/** The camera for a card of this size: `pointer` (-0.5..0.5) turns it a little. */
+/** The camera for a picture of this size: looking down about 40° from a corner turned about
+ *  38°; `pointer` (-0.5..0.5) turns it a little. */
 export function cardView(model: ReliefModel, width: number, height: number, pointer = 0): View {
   const pad = Math.max(10, width * 0.05);
-  return reliefView(model.field, { x: pad, y: pad * 1.3, w: width - pad * 2, h: height - pad * 2.3 }, reliefExtent(model), 0.66 + pointer * 0.3, 0.7);
+  return isoView(model.field, { x: pad, y: pad * 1.3, w: width - pad * 2, h: height - pad * 2.3 }, reliefExtent(model), 0.66 + pointer * 0.3, 0.7);
 }
 
-function path(ctx: CanvasRenderingContext2D, view: View, points: [number, number, number?][]) {
-  ctx.beginPath();
-  points.forEach(([x, y, z = 0], i) => {
-    const [sx, sy] = view.at(x, y, z);
-    if (i === 0) ctx.moveTo(sx, sy);
-    else ctx.lineTo(sx, sy);
-  });
-}
-
-/** Paints one zone's area flat at height z, one canvas pixel per sample. */
+/** Paints one zone's area, one canvas pixel per sample, for laying a plate's top flat. */
 function plateTop(grid: ReliefField, level: number, colour: RGB): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = grid.nx;
@@ -281,69 +209,27 @@ function topsFor(model: ReliefModel, tint: RGB): HTMLCanvasElement[] {
 }
 
 export interface ReliefOptions {
-  /** the level's colour, which the plates lean towards */
+  /** the colour the plates lean towards */
   tint: RGB;
   /** -0.5..0.5, from the pointer */
   pointer?: number;
   /** mark the top plate "Most time here" once it's up */
   label?: boolean;
+  /** drawn on the turf, under the plates */
+  ground?: (ctx: CanvasRenderingContext2D, view: View) => void;
+  /** drawn over everything */
+  over?: (ctx: CanvasRenderingContext2D, view: View) => void;
 }
 
+const clamp1 = (v: number) => Math.min(1, Math.max(0, v));
+
 /** Draws the model into a canvas context already scaled to CSS pixels (width x height). */
-export function drawRelief(ctx: CanvasRenderingContext2D, width: number, height: number, model: ReliefModel, plates: number, { tint, pointer = 0, label = true }: ReliefOptions) {
+export function drawRelief(ctx: CanvasRenderingContext2D, width: number, height: number, model: ReliefModel, plates: number, { tint, pointer = 0, label = true, ground, over }: ReliefOptions) {
   const unit = width / 320;
   const view = cardView(model, width, height, pointer);
-  const { field } = model;
   ctx.clearRect(0, 0, width, height);
-  const glow = ctx.createRadialGradient(width * 0.5, height * 0.45, 0, width * 0.5, height * 0.5, Math.max(width, height) * 0.75);
-  glow.addColorStop(0, "#142316");
-  glow.addColorStop(1, "#070c08");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, width, height);
-
-  // the turf: the sides you can see (the left one lighter), its top, then the lines
-  const t = turfOf(field);
-  const sides: { normal: [number, number]; from: [number, number]; to: [number, number] }[] = [
-    { normal: [0, 1], from: [t.x0, t.y1], to: [t.x1, t.y1] },
-    { normal: [1, 0], from: [t.x1, t.y1], to: [t.x1, t.y0] },
-    { normal: [0, -1], from: [t.x1, t.y0], to: [t.x0, t.y0] },
-    { normal: [-1, 0], from: [t.x0, t.y0], to: [t.x0, t.y1] },
-  ];
-  ctx.lineWidth = 0.8;
-  for (const { normal, from, to } of sides) {
-    if (view.facing(...normal) <= 0.001) continue;
-    path(ctx, view, [[...from, 0], [...to, 0], [...to, -TURF_DEPTH], [...from, -TURF_DEPTH]]);
-    ctx.closePath();
-    ctx.fillStyle = rgba(view.side(...normal) < 0 ? TURF.lit : TURF.dark);
-    ctx.fill();
-    ctx.strokeStyle = rgba(PAPER, 0.12);
-    ctx.stroke();
-  }
-  path(ctx, view, [[t.x0, t.y0], [t.x1, t.y0], [t.x1, t.y1], [t.x0, t.y1]]);
-  ctx.closePath();
-  ctx.fillStyle = rgba(TURF.top);
-  ctx.fill();
-  ctx.strokeStyle = rgba(PAPER, 0.12);
-  ctx.stroke();
-  const L = field.length_m;
-  const W = field.width_m;
-  const ring = (cx: number, cy: number, r: number, a0: number, a1: number, steps = 40) =>
-    Array.from({ length: steps + 1 }, (_, i): [number, number] => {
-      const a = lerp(a0, a1, i / steps);
-      return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
-    });
-  ctx.strokeStyle = rgba(PAPER, 0.18);
-  ctx.lineWidth = unit;
-  for (const points of [
-    [[0, 0], [L, 0], [L, W], [0, W], [0, 0]] as [number, number][],
-    [[field.halfway_x_m, 0], [field.halfway_x_m, W]] as [number, number][],
-    ring(field.halfway_x_m, W / 2, 3, 0, Math.PI * 2, 64),
-    ring(0, field.goal_centre_y_m, 4.5, -Math.PI / 2, Math.PI / 2),
-    ring(L, field.goal_centre_y_m, 4.5, Math.PI / 2, Math.PI * 1.5),
-  ]) {
-    path(ctx, view, points);
-    ctx.stroke();
-  }
+  drawSlab(ctx, view, model.field, width, height);
+  ground?.(ctx, view);
 
   // the plates, bottom up: walls in three tones by the way they face, the top, the edge
   const tops = topsFor(model, tint);
@@ -380,7 +266,7 @@ export function drawRelief(ctx: CanvasRenderingContext2D, width: number, height:
     const [ax, ay] = view.at(1, 0, top);
     const [bx, by] = view.at(0, 1, top);
     ctx.save();
-    ctx.globalAlpha = clamp(grow * 1.6);
+    ctx.globalAlpha = clamp1(grow * 1.6);
     ctx.transform(ax - ox, ay - oy, bx - ox, by - oy, ox, oy);
     const step = model.grid.step;
     ctx.drawImage(tops[k], step / 2, step / 2, model.grid.nx * step, model.grid.ny * step);
@@ -398,7 +284,7 @@ export function drawRelief(ctx: CanvasRenderingContext2D, width: number, height:
   });
 
   // the busiest spot, marked on the top plate once it's there
-  const marked = clamp(plates - last);
+  const marked = clamp1(plates - last);
   if (label && marked > 0) {
     const [px, py] = view.at(model.peak[0], model.peak[1], levels[last].top);
     ctx.globalAlpha = marked;
@@ -422,4 +308,5 @@ export function drawRelief(ctx: CanvasRenderingContext2D, width: number, height:
     ctx.fillText(text, lx, ly);
     ctx.globalAlpha = 1;
   }
+  over?.(ctx, view);
 }

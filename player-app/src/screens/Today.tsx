@@ -4,6 +4,7 @@ import { LightBadge } from "../components/LightBadge";
 import { MissionSheet } from "../components/MissionSheet";
 import { Reveal } from "../components/Reveal";
 import { SessionRunner } from "../components/SessionRunner";
+import { MatchDayPitch } from "../components/MatchDayPitch";
 import { StoryDiagram } from "../components/story/StoryDiagram";
 import { type Session, sessionMinutes, sessionNeeds } from "../data/edge";
 import { useHistory } from "../data/history";
@@ -79,7 +80,6 @@ export function Today() {
   const name = displayName(claim);
   const { training, progress, match, plan, primer } = t;
   const edgeFrame = frames.find((f) => f.kind === "edge");
-  const promiseFrame = frames.find((f) => f.kind === "promise");
   const patternAt = frames.findIndex((f) => f.kind === "pattern");
   const whyAt = patternAt >= 0 ? patternAt : frames.findIndex((f) => f.kind === "edge");
   const chapters = frames.filter((f) => f.kind !== "end");
@@ -224,11 +224,9 @@ export function Today() {
               <h2 className="edge-card-title">
                 {edge.cue[0]} <em>{edge.cue[1]}</em>
               </h2>
-              {promiseFrame && (
-                <div className="edge-card-visual">
-                  <StoryDiagram frame={promiseFrame} data={data} view={view} live />
-                </div>
-              )}
+              <div className="edge-card-visual">
+                <MatchDayPitch data={data} view={view} />
+              </div>
               <div className="edge-card-foot">
                 <span className="now-meta">{plan.cue ? `In your words: “${plan.cue}”` : "One thing. That's all."}</span>
                 <span className="edge-links">

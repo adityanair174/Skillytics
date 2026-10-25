@@ -1,11 +1,10 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { type Session, edgeTarget, sessionMinutes } from "../data/edge";
 import type { PlayerView } from "../data/match";
-import { buildStory } from "../data/story";
 import type { MatchData } from "../data/types";
 import { missionImage, saveImage } from "../lib/diagram";
 import { Sheet } from "./Sheet";
-import { StoryDiagram } from "./story/StoryDiagram";
+import { MatchDayPitch } from "./MatchDayPitch";
 
 // Match day in one sheet: the cue, the picture, a five-minute primer, and a card to keep.
 
@@ -27,7 +26,6 @@ export function MissionSheet({
 }) {
   const { edge } = view;
   const [status, setStatus] = useState<string | null>(null);
-  const promise = useMemo(() => buildStory(data, view).find((f) => f.kind === "promise"), [data, view]);
   const primer = edge.sessions.find((s) => s.id === "primer");
   const field = data.bundle.match.field;
 
@@ -46,11 +44,9 @@ export function MissionSheet({
           {edge.cue[0]} <em>{edge.cue[1]}</em>
         </p>
         {cue && <p className="mission-own">In your words: “{cue}”</p>}
-        {promise && (
-          <div className="night night-card mission-visual">
-            <StoryDiagram frame={promise} data={data} view={view} live />
-          </div>
-        )}
+        <div className="night night-card mission-visual">
+          <MatchDayPitch data={data} view={view} />
+        </div>
         <p className="t-small">{edge.missionNote}</p>
         <div className="mission-actions">
           {primer && (
