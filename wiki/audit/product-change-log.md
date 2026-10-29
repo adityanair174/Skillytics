@@ -24,6 +24,38 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-24] live-stalled-matches | A live slice given up on marks its match stalled instead of leaving it waiting silently
+
+- change_type: `pipeline`
+- summary: Review finding on PRs #20/#21. A slice job that failed on every attempt (the jobs queue's `maxReceiveCount`, 3) went to `skillytics-pipeline-jobs-dlq`, and the finish, which waits for every slice's `done.json`, was never queued, with nothing saying so. `job_worker` now asks SQS for each message's receive count and reads the queue's redrive policy at start-up, and a failed live slice's `failed.json` carries `attempt`, `max_attempts` and `gave_up`. That file's S3 event reaches the ingest, which marks the slice `failed` in `live/state.json` and sets `"stalled": true` with `failed_slices` (slice, attempts, error) in `ingest_status.json`, during recording as well as after the manifest; the manifest's own status writes keep the mark. A slice that succeeds after a failed attempt (for example once its message is redriven from the dead-letter queue) rewrites `failed.json` as `RECOVERED`, which clears the mark and lets that slice queue the finish. A worker that dies mid-job writes nothing; the dead-letter alarms in the infra log cover that case.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [live slices](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [tests](../../product_pipeline/tests/test_live_slices.py)
+
+## [2026-10-24] ingest-joins-off-the-event-thread | The ingest joins whole videos off its event thread
+
+- change_type: `pipeline`
+- summary: Review finding on PR #20. The single ingest consumer joined a match's whole videos inline when its manifest landed (download, checksum, remux and upload of both cameras: minutes for a 60-min match), and other grounds' segment events, with the slices they queue, waited behind it. `product-ground-ingest run` now handles a manifest's quick part on its event thread (checks, and for a live match the last slices, queued at once as before) and joins the videos on a pool thread (`--join-workers`, default 2), keeping the manifest's message on the queue with its visibility extended until the join is done, so a crash mid-join still hands the manifest to the next run. Chosen over a second queue or a separate manifest consumer: S3 cannot route manifests and sidecars to different queues (one prefix and suffix per rule, overlapping rules refused), and two processes writing the same `state.json` lose updates (a last sidecar and its manifest arrive seconds apart). One process keeps one writer: its threads take a per-match lock for every rewrite of `state.json` and `ingest_status.json`, and one match's joins run one at a time, so a manifest delivered twice is still joined and queued once (the join re-checks `DISPATCHED` under the lock). `process_manifest` and `dispatch` behave as before (`accept_manifest` then `assemble_manifest`).
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: [[wiki/audit/decisions/ADR-0002-thin-s3-api-sqs-worker-backend]]
+- evidence: [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [tests](../../product_pipeline/tests/test_ground_upload.py), [ground guide](../../deploy/ground/README.md)
+
+## [2026-10-24] live-footage-seek | App footage pieces seek past the warm-up instead of decoding it
+
+- change_type: `pipeline`
+- summary: Review finding on PR #21. `encode_piece` decoded every frame from the start of a slice's file (the ball warm-up of 960 frames and up to a segment more) and dropped them in a `trim` filter. It now reads the file's packet timestamps with ffprobe (nothing decoded) and input-seeks with `-ss` halfway between the frame before the piece and its first frame: an accurate seek, decoding only from the keyframe before. Frame-for-frame identical (framemd5) to the old full decode at 30.000 and 15.012 fps with a piece starting mid-GOP; a file without timestamps falls back to the old `trim`. Not timed on cloud hardware.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [app footage](../../product_pipeline/src/product_pipeline/gpu/app_replay.py), [tests](../../product_pipeline/tests/test_app_replay.py)
+
+## [2026-10-24] live-failed-work-cleanup | Failed slices and finishes no longer fill the worker's disk
+
+- change_type: `pipeline`
+- summary: Review finding on PR #21. `process_live_slice` removed its work directory (fetched segments, tracking results, footage pieces) only on success, and so did `process_live_finish` (both whole videos, gigabytes for a full match). Both now remove it in a `finally` block, so a slice retried on the same worker, or a run of failures, no longer fills its disk.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [live slices](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [tests](../../product_pipeline/tests/test_live_slices.py)
+
 ## [2026-10-24] live-slice-settings | Every slice of a live match runs with the same settings
 
 - change_type: `pipeline`

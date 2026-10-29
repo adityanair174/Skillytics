@@ -9,22 +9,46 @@ again, so the footage costs the finish seconds instead of minutes.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Sequence
+from typing import Optional, Sequence
 
 # player-app/scripts/export_replay.py: 1280 px wide, H.264 CRF 26, a keyframe every half second
 # (scrubbing stays quick), no audio.
 WIDTH = 1280
 CRF = 26
 KEYFRAME_FRAMES = 15
+# Packets read past the first frame wanted, so the frames' times are known in presentation order
+# even if a stream reorders frames (the Pi's has no B-frames).
+REORDER_PACKETS = 16
 
 
 def _run(command: Sequence[str]) -> None:
     result = subprocess.run(list(command), capture_output=True, text=True)
     if result.returncode != 0:
         raise RuntimeError(f"{command[0]} failed: {result.stderr.strip()[-800:]}")
+
+
+def _seek_seconds(source: Path, first: int, ffprobe: str) -> Optional[float]:
+    """Where to seek so that frame `first` (counted from 0, in presentation order) is the first one
+    kept: halfway between it and the frame before, from the file's start. Read from the packets'
+    timestamps, so nothing is decoded. None if the file gives no timestamps."""
+    cmd = [ffprobe, "-v", "error", "-select_streams", "v:0", "-read_intervals", f"%+#{first + REORDER_PACKETS}"]
+    cmd += ["-show_entries", "packet=pts_time:format=start_time", "-of", "json", str(source)]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        return None
+    try:
+        probe = json.loads(result.stdout)
+        times = sorted(float(row["pts_time"]) for row in probe.get("packets", []) if "pts_time" in row)
+        start = float(probe.get("format", {}).get("start_time", 0.0))
+    except (ValueError, TypeError, KeyError):
+        return None
+    if len(times) <= first:
+        return None
+    return (times[first - 1] + times[first]) / 2 - start
 
 
 def encode_piece(
@@ -37,16 +61,29 @@ def encode_piece(
     width: int = WIDTH,
     crf: int = CRF,
     ffmpeg: str = "ffmpeg",
+    ffprobe: str = "ffprobe",
 ) -> None:
     """Frames `start_frame` to `end_frame` (exclusive, the recording's numbers) of `source`, a file
-    that starts at frame `source_first_frame`, encoded for the app."""
+    that starts at frame `source_first_frame`, encoded for the app.
+
+    A slice's file starts a ball warm-up and up to a segment before the slice, so the decoder seeks
+    to just before the first frame wanted (an accurate seek: it decodes from the keyframe before it
+    and drops what comes earlier) instead of decoding the warm-up's thousand-odd frames for nothing."""
     first, last = int(start_frame) - int(source_first_frame), int(end_frame) - int(source_first_frame)
     if first < 0 or last <= first:
         raise ValueError(f"{source} (from frame {source_first_frame}) has no frames {start_frame}-{end_frame}")
     out.parent.mkdir(parents=True, exist_ok=True)
-    video_filter = f"trim=start_frame={first}:end_frame={last},setpts=PTS-STARTPTS,scale={width}:-2"
+    seek = _seek_seconds(source, first, ffprobe) if first else None
+    if seek is None and first:
+        trim = f"trim=start_frame={first}:end_frame={last}"  # no timestamps: count frames from the start
+    else:
+        trim = f"trim=end_frame={last - first}"
+    command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
+    if seek is not None:
+        command += ["-ss", f"{seek:.6f}"]
     _run(
-        [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(source), "-vf", video_filter]
+        command
+        + ["-i", str(source), "-vf", f"{trim},setpts=PTS-STARTPTS,scale={width}:-2"]
         + ["-c:v", "libx264", "-preset", "medium", "-crf", str(crf)]
         + ["-g", str(KEYFRAME_FRAMES), "-keyint_min", str(KEYFRAME_FRAMES), "-sc_threshold", "0"]
         + ["-pix_fmt", "yuv420p", "-an", "-fps_mode", "passthrough", str(out)]

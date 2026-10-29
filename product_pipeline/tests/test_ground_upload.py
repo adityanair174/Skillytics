@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -234,6 +235,18 @@ def test_uplink_waits_for_missing_segments_and_skips_other_grounds(tmp_path: Pat
 
     other = make_uplink(tmp_path, FakeS3(), ground="another-ground")
     assert other.run_once() == 0
+
+
+def test_the_heartbeat_is_written_outside_the_prefix_that_starts_processing(tmp_path: Path) -> None:
+    """S3 sends the ingest an event for every .json under ingest/; the heartbeat, rewritten every minute,
+    must not be one of them (deploy/ground/aws: the event filter and the rig's upload policy)."""
+    s3 = FakeS3()
+    up = make_uplink(tmp_path, s3)
+    up.heartbeat(force=True)
+    assert s3.order == ["rigs/prokick/status.json"] and up.status_key() == "rigs/prokick/status.json"
+    assert s3.json("rigs/prokick/status.json")["ground_id"] == "prokick"
+    env = {"SKILLYTICS_BUCKET": BUCKET, "SKILLYTICS_GROUND_ID": "prokick", "SKILLYTICS_STATUS_PREFIX": "/hb/"}
+    assert uplink.Settings.from_env(env).status_prefix == "hb"
 
 
 def test_uplink_reports_a_segment_changed_on_the_card(tmp_path: Path) -> None:
@@ -527,3 +540,96 @@ def test_ingest_needs_a_published_ground(tmp_path: Path) -> None:
     config = ground_ingest.IngestConfig(pipeline_queue_url="https://sqs/jobs", work_root=tmp_path / "work")
     with pytest.raises(ground_ingest.IngestError, match="no published profile"):
         ground_ingest.process_manifest(s3, FakeSqs(), BUCKET, f"ingest/prokick/{match.match_id}/manifest.json", config)
+
+
+class ConsumerSqs(FakeSqs):
+    def __init__(self) -> None:
+        super().__init__()
+        self.deleted: list[str] = []
+
+    def delete_message(self, QueueUrl, ReceiptHandle):
+        self.deleted.append(ReceiptHandle)
+
+    def change_message_visibility(self, **kwargs):
+        pass
+
+
+def _s3_event(key: str) -> str:
+    record = {"eventSource": "aws:s3", "eventName": "ObjectCreated:Put"}
+    record["s3"] = {"bucket": {"name": BUCKET}, "object": {"key": key}}
+    return json.dumps({"Records": [record]})
+
+
+def test_a_long_join_does_not_hold_up_other_grounds_and_a_match_is_dispatched_once(tmp_path: Path, monkeypatch) -> None:
+    """The ingest joins a match's whole videos off its event thread: another ground's segment is
+    handled meanwhile, and a manifest event delivered twice still joins and queues the match once."""
+    match = new_match(tmp_path)
+    record(match, "cam0", synthetic_frames(10))
+    record(match, "cam1", synthetic_frames(10))
+    spool.finish_match(match)
+    s3 = FakeS3()
+    make_uplink(tmp_path, s3).run_once()
+    _publish_test_ground(s3)
+    other = {
+        "schema": ground_ingest.PROFILE_SCHEMA,
+        "ground_id": "other",
+        "cameras": {"left": "cam0", "right": "cam1"},
+        "inputs": {"calibration_points_s3_uri": "s3://b/c.yaml", "field_spec_s3_uri": "s3://b/f.yaml"},
+        "processing": {"mode": "live"},
+    }
+    s3.put_object(Bucket=BUCKET, Key="grounds/other/ground.json", Body=json.dumps(other).encode())
+    sidecar_key = "ingest/other/m2/cam0/seg_00000.json"
+    sidecar = {"index": 0, "file": "seg_00000.h264", "sha256": "a" * 64, "bytes": 10, "frames": 30}
+    s3.put_object(Bucket=BUCKET, Key=sidecar_key, Body=json.dumps(sidecar).encode())
+
+    release, joined = threading.Event(), []
+
+    def slow_join(camera, fetch, work_dir, out_mp4):
+        assert release.wait(10)
+        joined.append(camera.name)
+        out_mp4.parent.mkdir(parents=True, exist_ok=True)
+        out_mp4.write_bytes(b"mp4")
+        return {"fps": 30.0, "fps_source": "sensor_timestamps", "frames": 10, "frame_gaps": {}, "warnings": []}
+
+    monkeypatch.setattr(ground_ingest, "build_camera_video", slow_join)
+    sqs = ConsumerSqs()
+    config = ground_ingest.IngestConfig(pipeline_queue_url="https://sqs/jobs", work_root=tmp_path / "work")
+    consumer = ground_ingest.IngestConsumer(s3, sqs, "https://sqs/ingest", config)
+    manifest_key = f"ingest/prokick/{match.match_id}/manifest.json"
+    try:
+        consumer.handle({"ReceiptHandle": "manifest", "Body": _s3_event(manifest_key)})
+        consumer.handle({"ReceiptHandle": "manifest-again", "Body": _s3_event(manifest_key)})
+        consumer.handle({"ReceiptHandle": "segment", "Body": _s3_event(sidecar_key)})
+        # Pro Kick's videos are still being joined; the other ground's segment is recorded already.
+        assert sqs.deleted == ["segment"] and joined == []
+        assert s3.json("matches/other/m2/live/state.json")["segments"]["cam0"]["0"]["frames"] == 30
+    finally:
+        release.set()
+    consumer.drain()
+    assert sorted(sqs.deleted) == ["manifest", "manifest-again", "segment"]
+    assert joined == ["cam0", "cam1"]  # the second delivery found the match dispatched
+    assert [message["Body"]["job_id"] for message in sqs.messages] == [f"prokick_{match.match_id}"]
+    assert s3.json(f"matches/prokick/{match.match_id}/ingest_status.json")["status"] == "DISPATCHED"
+
+
+def test_a_join_that_fails_leaves_its_manifest_on_the_queue(tmp_path: Path, monkeypatch) -> None:
+    match = new_match(tmp_path)
+    record(match, "cam0", synthetic_frames(10))
+    record(match, "cam1", synthetic_frames(10))
+    spool.finish_match(match)
+    s3 = FakeS3()
+    make_uplink(tmp_path, s3).run_once()
+    _publish_test_ground(s3)
+
+    def broken_join(camera, fetch, work_dir, out_mp4):
+        raise ground_ingest.IngestError("ffmpeg could not tag it", permanent=False)
+
+    monkeypatch.setattr(ground_ingest, "build_camera_video", broken_join)
+    sqs = ConsumerSqs()
+    config = ground_ingest.IngestConfig(pipeline_queue_url="https://sqs/jobs", work_root=tmp_path / "work")
+    consumer = ground_ingest.IngestConsumer(s3, sqs, "https://sqs/ingest", config)
+    consumer.handle({"ReceiptHandle": "manifest", "Body": _s3_event(f"ingest/prokick/{match.match_id}/manifest.json")})
+    consumer.drain()
+    assert sqs.deleted == [] and sqs.messages == []  # retried after the visibility timeout
+    status = s3.json(f"matches/prokick/{match.match_id}/ingest_status.json")
+    assert status["status"] == "FAILED" and status["permanent"] is False

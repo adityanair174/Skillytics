@@ -11,6 +11,7 @@ Configuration comes from the environment (the systemd unit reads /etc/skillytics
     SKILLYTICS_GROUND_ID   this ground, e.g. prokick (required)
     SKILLYTICS_SPOOL       where the recorder writes matches (default ~/skillytics/spool)
     SKILLYTICS_S3_PREFIX   key prefix (default ingest)
+    SKILLYTICS_STATUS_PREFIX  where the heartbeat goes (default rigs), outside the prefix that starts processing
     AWS_REGION             default ap-south-1
     AWS_PROFILE            credentials profile in ~/.aws/credentials (optional)
 
@@ -19,7 +20,10 @@ S3 layout:
     <prefix>/<ground_id>/<match_id>/cam0/seg_00000.h264   one segment, uploaded once it is closed
     <prefix>/<ground_id>/<match_id>/cam0/seg_00000.json   its sidecar (size, SHA-256, frame times)
     <prefix>/<ground_id>/<match_id>/manifest.json         uploaded last; its arrival starts processing
-    <prefix>/<ground_id>/_rig/status.json                 heartbeat: backlog, last speed, last error
+    rigs/<ground_id>/status.json                          heartbeat: backlog, last speed, last error
+
+The heartbeat is rewritten every minute, so it is kept out of <prefix>/: S3 sends the cloud an event
+for every .json there (sidecars and manifests start processing), and would send one a minute for it.
 
 Nothing on the card is ever deleted: segments stay where the recorder wrote them, and a
 `.uploaded` file next to each one records that S3 has it. A segment whose upload was cut off is
@@ -85,6 +89,7 @@ class Settings:
     ground_id: str
     spool: Path
     prefix: str = "ingest"
+    status_prefix: str = "rigs"
     region: str = "ap-south-1"
     profile: Optional[str] = None
     poll_seconds: float = 3.0
@@ -101,6 +106,7 @@ class Settings:
             ground_id=validate_id(ground, "SKILLYTICS_GROUND_ID"),
             spool=Path(env.get("SKILLYTICS_SPOOL", "~/skillytics/spool")).expanduser(),
             prefix=env.get("SKILLYTICS_S3_PREFIX", "ingest").strip().strip("/") or "ingest",
+            status_prefix=env.get("SKILLYTICS_STATUS_PREFIX", "rigs").strip().strip("/") or "rigs",
             region=env.get("AWS_REGION", env.get("AWS_DEFAULT_REGION", "ap-south-1")).strip() or "ap-south-1",
             profile=env.get("AWS_PROFILE", "").strip() or None,
             poll_seconds=float(env.get("SKILLYTICS_POLL_SECONDS", "3")),
@@ -423,6 +429,9 @@ class Uplink:
             "disk_free_gb": round(disk.free / 1e9, 1) if disk else None,
         }
 
+    def status_key(self) -> str:
+        return f"{self.settings.status_prefix}/{self.settings.ground_id}/status.json"
+
     def heartbeat(self, force: bool = False) -> None:
         now = self.clock()
         if not force and self._last_heartbeat is not None:
@@ -435,7 +444,7 @@ class Uplink:
         except OSError:
             pass
         try:
-            key = f"{self.settings.prefix}/{self.settings.ground_id}/_rig/status.json"
+            key = self.status_key()
             self._put_bytes(json.dumps(status, indent=2).encode("utf-8"), key, "application/json")
         except Exception:  # the heartbeat is best effort; upload errors are reported by the loop
             pass
