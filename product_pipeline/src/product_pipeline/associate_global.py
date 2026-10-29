@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from .frame_alignment import build_frame_map, check_frame_counts
 from .io_models import AlignmentPlan
 
 
@@ -12,7 +13,24 @@ def build_alignment_plan(
     left_frame_count: int,
     right_frame_count: int,
     right_offset_frames: int,
+    frame_times: Optional[Dict[str, np.ndarray]] = None,
 ) -> AlignmentPlan:
+    """One offset for the whole match, or, given each frame's sensor time (`frame_times`, see
+    frame_alignment.py), each left frame paired with the right frame taken nearest to it."""
+    if frame_times is not None:
+        mismatch = check_frame_counts(frame_times, left_frame_count, right_frame_count)
+        if mismatch:
+            raise ValueError(f"frame times do not match the videos: {mismatch}")
+        frame_map = build_frame_map(frame_times["left"], frame_times["right"])
+        return AlignmentPlan(
+            left_start_frame=frame_map.left_start,
+            right_start_frame=frame_map.right_frames[0],
+            aligned_frames=len(frame_map.right_frames),
+            right_offset_frames=frame_map.right_frames[0] - frame_map.left_start,
+            right_frames=frame_map.right_frames,
+            right_aligned=frame_map.right_aligned,
+            pairing=frame_map.summary,
+        )
     left_start = max(0, -int(right_offset_frames))
     right_start = max(0, int(right_offset_frames))
 
@@ -184,8 +202,8 @@ def _build_timeline(
     frames: List[Dict[str, Any]] = []
 
     for i in range(alignment.aligned_frames):
-        left_idx = alignment.left_start_frame + i
-        right_idx = alignment.right_start_frame + i
+        left_idx = alignment.left_frame(i)
+        right_idx = alignment.right_frame(i)
 
         left_frame = left["frames"][left_idx]
         right_frame = right["frames"][right_idx]
@@ -254,8 +272,8 @@ def associate_global_tracks(
     right_track_ids: set[int] = set()
 
     for i in range(alignment.aligned_frames):
-        left_idx = alignment.left_start_frame + i
-        right_idx = alignment.right_start_frame + i
+        left_idx = alignment.left_frame(i)
+        right_idx = alignment.right_frame(i)
 
         left_tracks = _frame_person_tracks(left_detections["frames"][left_idx])
         right_tracks = _frame_person_tracks(right_detections["frames"][right_idx])

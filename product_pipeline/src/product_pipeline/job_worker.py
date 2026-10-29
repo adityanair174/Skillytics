@@ -24,6 +24,8 @@ class JobInputs:
     right_offset_frames: int
     # Optional: needed by calibrations made in undistorted image space (e.g. fisheye grounds).
     camera_intrinsics_s3_uri: str = ""
+    # Optional: each frame's sensor time per camera (ground_ingest), for run_game --frame-times.
+    frame_times_s3_uri: str = ""
 
 
 @dataclass(frozen=True)
@@ -98,6 +100,7 @@ def parse_job_message(body: str) -> PipelineJob:
     intrinsics = str(
         input_payload.get("camera_intrinsics_s3_uri") or input_payload.get("camera_intrinsics", "")
     ).strip()
+    frame_times = str(input_payload.get("frame_times_s3_uri") or input_payload.get("frame_times", "")).strip()
     settings = payload.get("settings") or {}
     if not isinstance(settings, dict):
         raise ValueError("settings must be an object when provided")
@@ -111,6 +114,7 @@ def parse_job_message(body: str) -> PipelineJob:
             field_spec_s3_uri=field_spec,
             right_offset_frames=right_offset,
             camera_intrinsics_s3_uri=intrinsics,
+            frame_times_s3_uri=frame_times,
         ),
         output=_resolve_output(payload),
         settings=settings,
@@ -167,6 +171,7 @@ def build_run_game_argv(
     field_spec_path: Path,
     output_dir: Path,
     camera_intrinsics_path: Path | None = None,
+    frame_times_path: Path | None = None,
 ) -> List[str]:
     argv: List[str] = [
         "--left-video",
@@ -184,6 +189,8 @@ def build_run_game_argv(
     ]
     if camera_intrinsics_path is not None:
         argv.extend(["--camera-intrinsics", str(camera_intrinsics_path)])
+    if frame_times_path is not None:
+        argv.extend(["--frame-times", str(frame_times_path)])
     argv.extend(_settings_to_cli_args(job.settings))
     return argv
 
@@ -267,6 +274,9 @@ def process_job(job: PipelineJob, s3_client: Any, work_root: Path) -> Dict[str, 
             job.inputs.camera_intrinsics_s3_uri,
             input_dir / "camera_intrinsics.json",
         )
+    frame_times_path = None
+    if job.inputs.frame_times_s3_uri:
+        frame_times_path = _download_s3_file(s3_client, job.inputs.frame_times_s3_uri, input_dir / "frame_times.json")
 
     _put_status(
         s3_client,
@@ -283,6 +293,7 @@ def process_job(job: PipelineJob, s3_client: Any, work_root: Path) -> Dict[str, 
         field_spec_path=field_path,
         output_dir=output_dir,
         camera_intrinsics_path=intrinsics_path,
+        frame_times_path=frame_times_path,
     )
     manifest = _run_pipeline_from_argv(argv)
     uploaded = _upload_directory_to_s3(

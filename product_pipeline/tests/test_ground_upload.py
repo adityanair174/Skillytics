@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from product_pipeline.associate_global import build_alignment_plan
+from product_pipeline.frame_alignment import load_frame_times
 from product_pipeline.job_worker import build_run_game_argv, parse_job_message
 
 from product_pipeline import ground_ingest
@@ -46,6 +47,7 @@ class FakeS3:
     def __init__(self) -> None:
         self.objects: dict[str, dict] = {}
         self.order: list[str] = []
+        self.reads: list[str] = []
         self.fail_next_uploads = 0
 
     def _store(self, bucket: str, key: str, body: bytes, **extra) -> None:
@@ -62,6 +64,7 @@ class FakeS3:
         self._store(Bucket, Key, Body, ContentType=ContentType)
 
     def get_object(self, Bucket, Key):
+        self.reads.append(Key)
         if f"{Bucket}/{Key}" not in self.objects:
             raise FakeClientError("NoSuchKey")
         return {"Body": io.BytesIO(self.objects[f"{Bucket}/{Key}"]["Body"])}
@@ -406,14 +409,34 @@ def test_publish_ground_copies_the_registered_calibration_tuple() -> None:
     stored = s3.json("grounds/prokick/ground.json")
     assert stored["source"]["files"]["calibration_points"]["source"].endswith("calibration_prokick_marking3.yaml")
     assert ground_ingest.load_ground_profile(s3, BUCKET, "prokick")["cameras"] == {"left": "cam0", "right": "cam1"}
+    assert stored["pair_frames_by"] == "offset" and ground_ingest.pair_frames_by(stored) == "offset"
 
 
-def _publish_test_ground(s3: FakeS3) -> None:
+def test_pairing_by_frame_times_is_opt_in_per_ground() -> None:
+    s3 = FakeS3()
+    profile = ground_ingest.publish_ground(
+        s3,
+        BUCKET,
+        REPO / "product_pipeline/calibration/grounds/prokick.yaml",
+        REPO / "product_pipeline/calibration/field_37_25x27_75.yaml",
+        REPO,
+        pair_frames_by="frame_times",
+    )
+    assert ground_ingest.pair_frames_by(profile) == "frame_times"
+    assert ground_ingest.pair_frames_by({}) == "offset"  # profiles published before the setting
+    with pytest.raises(ground_ingest.IngestError, match="pair_frames_by"):
+        ground_ingest.pair_frames_by({"pair_frames_by": "nearest"})
+    args = ground_ingest.build_parser().parse_args(["publish-ground", "g.yaml", "--bucket", "b", "--field-spec", "f"])
+    assert args.pair_frames_by == "offset"
+
+
+def _publish_test_ground(s3: FakeS3, **extra) -> None:
     s3.put_object(
         Bucket=BUCKET,
         Key="grounds/prokick/ground.json",
         Body=json.dumps(
             {
+                **extra,
                 "schema": ground_ingest.PROFILE_SCHEMA,
                 "ground_id": "prokick",
                 "cameras": {"left": "cam0", "right": "cam1"},
@@ -478,6 +501,9 @@ def test_recorded_match_becomes_a_pipeline_job_with_identical_video(tmp_path: Pa
 
     assert status["status"] == "DISPATCHED" and status["warnings"] == []
     assert status["right_offset_frames"] == -2  # cam1 (right) started two frames after cam0 (left)
+    # A ground that has not opted in pairs frames by that offset: no frame times are fetched or written.
+    assert status["pair_frames_by"] == "offset" and status["frame_times_s3_uri"] is None
+    assert f"{BUCKET}/matches/prokick/{match.match_id}/video/frame_times.json" not in s3.objects
     assert status["cameras"]["cam0"]["fps"] == pytest.approx(30.0, abs=0.001)
     assert status["cameras"]["cam0"]["frames"] == 90
     for camera in ("cam0", "cam1"):
@@ -492,11 +518,12 @@ def test_recorded_match_becomes_a_pipeline_job_with_identical_video(tmp_path: Pa
     assert job.job_id == f"prokick_{match.match_id}"
     assert job.inputs.left_video_s3_uri.endswith("/video/cam0.mp4")
     assert job.inputs.camera_intrinsics_s3_uri.endswith("camera_intrinsics.json")
-    assert job.inputs.right_offset_frames == -2
+    assert job.inputs.right_offset_frames == -2 and job.inputs.frame_times_s3_uri == ""
     assert job.settings["session_type"] == "practice" and "skip_team_detection" not in job.settings
     argv = build_run_game_argv(
         job, Path("l.mp4"), Path("r.mp4"), Path("c.yaml"), Path("f.yaml"), Path("o"), Path("i.json")
     )
+    assert "--frame-times" not in argv
     assert argv[argv.index("--undistort-mode") + 1] == "fisheye"
     assert argv[argv.index("--camera-intrinsics") + 1] == "i.json"
     assert s3.json(f"jobs/prokick_{match.match_id}/job_status.json")["status"] == "QUEUED"
@@ -509,6 +536,117 @@ def test_recorded_match_becomes_a_pipeline_job_with_identical_video(tmp_path: Pa
     local = ground_ingest.assemble_local(match.path, tmp_path / "local")
     assert local["right_offset_frames"] == -2
     assert (tmp_path / "local" / "cam1.mp4").read_bytes() == (tmp_path / "cam1_old_recorder.mp4").read_bytes()
+
+
+def _record_real_match(tmp_path: Path, right_frames: int = 90, right_lost_at: int = 0):
+    """Both cameras record the same 90 frame slots (3 s) as real H.264, the right camera starting two
+    frames after the left. From frame `right_lost_at` on, the right camera's sensor has lost
+    90 - right_frames slots: its stream stays valid and its timestamps jump, as when frames are
+    dropped before the encoder."""
+    match = new_match(tmp_path)
+    for camera, pattern, origin, count in (
+        ("cam0", "testsrc", 7_000_000, 90),
+        ("cam1", "testsrc2", 7_000_000 + 2 * FRAME_US, right_frames),
+    ):
+        units = _access_units(_encode_h264(tmp_path / f"{camera}_full.h264", pattern))[:count]
+        slots = [i if i < right_lost_at else i + 90 - count for i in range(count)]
+        frames = [(data, key, slot * FRAME_US) for (data, key), slot in zip(units, slots)]
+        record(match, camera, frames, segment_seconds=1.0, origin_us=origin)
+    spool.finish_match(match)
+    return match
+
+
+@pytest.mark.skipif(not HAVE_FFMPEG, reason="needs ffmpeg and ffprobe")
+def test_a_frame_times_ground_pairs_frames_by_sensor_time_after_a_camera_loses_frames(tmp_path: Path) -> None:
+    """The uplink's manifest carries no per-frame times. For a ground that pairs frames by time the
+    ingest fetches every segment's sidecar, writes frame_times.json next to the videos and gives it to
+    the job, so the five frames the right camera lost shift no later pair."""
+    match = _record_real_match(tmp_path, right_frames=85, right_lost_at=40)
+    s3, sqs = FakeS3(), FakeSqs()
+    make_uplink(tmp_path, s3).run_once()
+    manifest_key = f"ingest/prokick/{match.match_id}/manifest.json"
+    rows = [row for camera in s3.json(manifest_key)["cameras"].values() for row in camera["segments"]]
+    assert rows and all("pts_us" not in row and row["sidecar_key"] for row in rows)
+    _publish_test_ground(s3, pair_frames_by="frame_times")
+    config = ground_ingest.IngestConfig(pipeline_queue_url="https://sqs/jobs", work_root=tmp_path / "work")
+    status = ground_ingest.process_manifest(s3, sqs, BUCKET, manifest_key, config)
+
+    times_key = f"matches/prokick/{match.match_id}/video/frame_times.json"
+    assert status["status"] == "DISPATCHED" and status["warnings"] == []  # paired by time: no drift warning
+    assert status["pair_frames_by"] == "frame_times" and status["frame_times_s3_uri"] == f"s3://{BUCKET}/{times_key}"
+    assert status["camera_alignment"]["drift_frames"] == 5 and status["right_offset_frames"] == -2
+    assert status["cameras"]["cam1"]["frames"] == 85
+
+    assert len(sqs.messages) == 1
+    job = parse_job_message(json.dumps(sqs.messages[0]["Body"]))
+    assert job.inputs.frame_times_s3_uri == status["frame_times_s3_uri"]
+    local = tmp_path / "frame_times.json"
+    s3.download_file(BUCKET, times_key, str(local))
+    argv = build_run_game_argv(
+        job, Path("l.mp4"), Path("r.mp4"), Path("c.yaml"), Path("f.yaml"), Path("o"), frame_times_path=local
+    )
+    assert argv[argv.index("--frame-times") + 1] == str(local)
+
+    times = load_frame_times(local)
+    assert times["left"].tolist() == [7_000_000 + i * FRAME_US for i in range(90)]
+    assert times["right"].size == 85 and int(times["right"][40] - times["right"][39]) == 6 * FRAME_US
+    plan = build_alignment_plan(90, 85, job.inputs.right_offset_frames, frame_times=times)
+    # Before the loss the pairs are the start offset's: left frame 20 goes with right frame 18.
+    assert plan.right_frame(plan.aligned_index("left", 20)) == 18
+    # After it the right camera is five frames behind: left frame 60 goes with right frame 53, where
+    # the one offset would pair it with right frame 58, taken a sixth of a second later.
+    assert plan.right_frame(plan.aligned_index("left", 60)) == 53
+    assert plan.pairing["max_shift_from_start_offset_frames"] == 5
+    by_offset = build_alignment_plan(90, 85, job.inputs.right_offset_frames)
+    assert by_offset.right_frame(by_offset.aligned_index("left", 60)) == 58
+
+
+@pytest.mark.skipif(not HAVE_FFMPEG, reason="needs ffmpeg and ffprobe")
+@pytest.mark.parametrize("breakage", ["wall_clock", "missing_sidecar", "repeated_time", "short_video"])
+def test_a_frame_times_ground_falls_back_to_the_offset_with_a_warning(
+    tmp_path: Path, monkeypatch, breakage: str
+) -> None:
+    match = _record_real_match(tmp_path, right_frames=85, right_lost_at=40)
+    s3, sqs = FakeS3(), FakeSqs()
+    make_uplink(tmp_path, s3).run_once()
+    manifest_key = f"ingest/prokick/{match.match_id}/manifest.json"
+    if breakage == "wall_clock":  # no encoder timestamp, so the Pi timed the segment by its own clock
+        manifest = s3.json(manifest_key)
+        manifest["cameras"]["cam1"]["segments"][1]["pts_source"] = "wall_clock"
+        s3.put_object(Bucket=BUCKET, Key=manifest_key, Body=json.dumps(manifest).encode())
+        reason = "cam1 segment 1 is timed by wall_clock, not the encoder"
+    elif breakage == "missing_sidecar":
+        del s3.objects[f"{BUCKET}/ingest/prokick/{match.match_id}/cam1/{spool.sidecar_name(1)}"]
+        reason = "cam1 segment 1 has no per-frame timestamps"
+    elif breakage == "repeated_time":  # run_game refuses times that do not increase, but only after tracking
+        sidecar_key = f"ingest/prokick/{match.match_id}/cam1/{spool.sidecar_name(1)}"
+        sidecar = s3.json(sidecar_key)
+        sidecar["pts_us"][1] = sidecar["pts_us"][0]
+        s3.put_object(Bucket=BUCKET, Key=sidecar_key, Body=json.dumps(sidecar).encode())
+        reason = "cam1's frame times do not increase"
+    else:  # the joined video does not hold the frames the recorder wrote
+        real_count = ground_ingest.count_video_packets
+        monkeypatch.setattr(
+            ground_ingest, "count_video_packets", lambda path: 84 if path.name == "cam1.mp4" else real_count(path)
+        )
+        reason = "cam1 has 85 frame times for the 84 frames in its video"
+    _publish_test_ground(s3, pair_frames_by="frame_times")
+    config = ground_ingest.IngestConfig(pipeline_queue_url="https://sqs/jobs", work_root=tmp_path / "work")
+    s3.reads.clear()
+    status = ground_ingest.process_manifest(s3, sqs, BUCKET, manifest_key, config)
+
+    assert status["status"] == "DISPATCHED"
+    assert status["pair_frames_by"] == "offset" and status["frame_times_s3_uri"] is None
+    assert f"frame times: {reason}; frames are paired by the start offset -2" in status["warnings"]
+    assert any("drift 5 frames" in warning for warning in status["warnings"])  # flagged again
+    assert not any(key.endswith("/frame_times.json") for key in s3.objects)
+    job = parse_job_message(json.dumps(sqs.messages[0]["Body"]))
+    assert job.inputs.frame_times_s3_uri == "" and job.inputs.right_offset_frames == -2
+    sidecar_reads = [key for key in s3.reads if ground_ingest.SEGMENT_SIDECAR_RE.match(key)]
+    if breakage == "wall_clock":
+        assert sidecar_reads == []  # the manifest already shows it: nothing is fetched
+    else:
+        assert sidecar_reads
 
 
 def test_ingest_refuses_a_segment_that_does_not_match_its_checksum(tmp_path: Path) -> None:

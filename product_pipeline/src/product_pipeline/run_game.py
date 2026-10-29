@@ -9,7 +9,7 @@ import time
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Callable, Dict
 
 import numpy as np
 import yaml
@@ -48,6 +48,7 @@ from .field_map_export import (
     filter_field_map_timeline,
     smooth_field_map_timeline,
 )
+from .frame_alignment import load_frame_times
 from .game_analytics import compute_game_analytics
 from .goalkeeper_schedule import compute_goalkeeper_schedule, is_keeper_at
 from .gpu.identity_features import FeatureStore
@@ -285,6 +286,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--undistort-mode", type=str, choices=["none", "pinhole", "fisheye"], default=None)
     parser.add_argument("--fisheye-balance", type=float, default=None)
     parser.add_argument("--right-offset-frames", type=int, default=0)
+    parser.add_argument(
+        "--frame-times",
+        type=Path,
+        default=None,
+        help="each frame's sensor time per camera (frame_alignment.py, written by ground_ingest): pair each "
+        "left frame with the right frame taken nearest to it instead of one --right-offset-frames for the "
+        "whole match, so frames one camera dropped do not shift later pairs",
+    )
     parser.add_argument("--output-dir", type=Path, required=True)
 
     parser.add_argument("--config", type=Path, default=_default_config_path())
@@ -548,6 +557,9 @@ def _validate_inputs(
         raise FileNotFoundError(f"Missing team seeds input: {args.team_seeds}")
     if args.camera_intrinsics is not None and not args.camera_intrinsics.exists():
         raise FileNotFoundError(f"Missing camera intrinsics input: {args.camera_intrinsics}")
+    frame_times = getattr(args, "frame_times", None)
+    if frame_times is not None and not frame_times.is_file():
+        raise FileNotFoundError(f"Missing frame times input: {frame_times}")
     ball_weights = getattr(args, "ball_weights", None)
     if ball_weights is not None and not ball_weights.is_file():
         raise FileNotFoundError(
@@ -791,9 +803,11 @@ def _apply_team_labels_to_detections(
     player_reports: Dict[int, Dict[str, Any]],
     keeper_intervals: Dict[int, list] | None = None,
     start_frame: int = 0,
+    to_aligned: Callable[[int], int] | None = None,
 ) -> None:
     for frame in detections.get("frames", []):
-        aligned = int(frame.get("frame_index", 0)) - int(start_frame)
+        frame_index = int(frame.get("frame_index", 0))
+        aligned = to_aligned(frame_index) if to_aligned is not None else frame_index - int(start_frame)
         _apply_team_labels_to_tracks(frame.get("tracks", []), player_reports, keeper_intervals, aligned)
 
 
@@ -1006,10 +1020,12 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     timings["project_field"] = time.time() - t0
 
     t0 = time.time()
+    frame_times_path = getattr(args, "frame_times", None)
     alignment = build_alignment_plan(
         left_frame_count=len(left_detections.get("frames", [])),
         right_frame_count=len(right_detections.get("frames", [])),
         right_offset_frames=args.right_offset_frames,
+        frame_times=load_frame_times(frame_times_path) if frame_times_path is not None else None,
     )
     if str(getattr(args, "identity_mode", "geometry")) == "reid":
         association = associate_global_tracks_reid(
@@ -1130,6 +1146,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             agree_tol_m=float(ball_fusion_settings["agreement_tolerance_m"]),
             field_spec=field_spec,
             max_projection_clamp_distance_m=float(ball_fusion_settings["max_projection_clamp_distance_m"]),
+            right_frame_map=alignment.right_frames,
         )
         ball_camera_tracks = {"left": left_ball, "right": right_ball}
         ball_camera_tracks_raw = {"left": left_ball_raw, "right": right_ball_raw}
@@ -1189,6 +1206,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             agree_tol_m=float(ball_fusion_settings["agreement_tolerance_m"]),
             field_spec=field_spec,
             max_projection_clamp_distance_m=float(ball_fusion_settings["max_projection_clamp_distance_m"]),
+            right_frame_map=alignment.right_frames,
         )
         ball_camera_tracks = {"left": left_ball, "right": right_ball}
         ball_camera_tracks_raw = {"left": left_ball_raw, "right": right_ball_raw}
@@ -1317,10 +1335,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         }
         if player_reports:
             _apply_team_labels_to_detections(
-                left_detections, player_reports, keeper_intervals, alignment.left_start_frame
+                left_detections, player_reports, keeper_intervals, to_aligned=partial(alignment.aligned_index, "left")
             )
             _apply_team_labels_to_detections(
-                right_detections, player_reports, keeper_intervals, alignment.right_start_frame
+                right_detections, player_reports, keeper_intervals, to_aligned=partial(alignment.aligned_index, "right")
             )
             _apply_team_labels_to_global_timeline(association["timeline"], player_reports, keeper_intervals)
             _apply_team_labels_to_field_map_timeline(field_map_timeline, player_reports, keeper_intervals)
@@ -1525,6 +1543,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             "fisheye_balance": projection_config.get("fisheye_balance"),
             "team_seeds": str(args.team_seeds) if args.team_seeds is not None else None,
             "right_offset_frames": int(args.right_offset_frames),
+            "frame_times": str(frame_times_path) if frame_times_path is not None else None,
             "identity_mode": str(getattr(args, "identity_mode", "geometry")),
             "reuse_detections_from": (
                 str(args.reuse_detections_from) if getattr(args, "reuse_detections_from", None) else None

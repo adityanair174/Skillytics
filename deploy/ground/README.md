@@ -253,7 +253,10 @@ keyframe. `session_type` is `match` or `practice`; it decides how the cloud runs
    tracks each match in slices on several GPUs while it is recorded
    ([../gpu/README.md](../gpu/README.md), "Live"); without it a match runs as one job once its
    manifest lands. Matches from the ground draw no review videos (the app draws its own
-   overlays); add `"videos": "all"` to the settings to get them.
+   overlays); add `"videos": "all"` to the settings to get them. `--pair-frames-by frame_times`
+   pairs the cameras' frames by sensor time instead of one start offset for the whole match
+   ([../../product_pipeline/CAMERA_DRIFT_2026_10.md](../../product_pipeline/CAMERA_DRIFT_2026_10.md));
+   it stays off (`offset`) until the recording-format test picks a format.
 
 4. Run the two workers on the cloud machine (the GPU image has ffmpeg; give the machine's role
    the `skillytics-cloud-worker` policy):
@@ -277,7 +280,12 @@ What the cloud does with a match:
 - **Checks:** every segment's SHA-256 and size against the manifest. A mismatch fails the match
   with a reason in `matches/<ground>/<match>/ingest_status.json`, never a video with a hole.
 - **Syncs:** the cameras from the Pi's sensor clock (`right_offset_frames`, the sign
-  `associate_global` uses). Dropped frames are counted per camera in the status file.
+  `associate_global` uses). Dropped frames are counted per camera in the status file. A ground
+  published with `--pair-frames-by frame_times` also gets each frame's sensor time from the segment
+  sidecars, in `matches/<ground>/<match>/video/frame_times.json`, and the job (or the live finish)
+  runs `run_game --frame-times` with it. If any segment lacks encoder timestamps, or a camera's
+  times do not count its video's frames or do not increase, the match is paired by the offset and
+  the status says why.
 - **Queues:** `practice` sessions run in one step. A `match` runs the identity-discovery pass
   (`skip_team_detection`), because a team-coloured run still needs a person to pick seeds (root
   README, "Running a match").
@@ -299,14 +307,17 @@ What the cloud does with a match:
 
 Tested on the Mac:
 
-- `product_pipeline/tests/test_ground_upload.py` (21 tests). These cover segment splitting,
+- `product_pipeline/tests/test_ground_upload.py` (27 tests). These cover segment splitting,
   sidecars and timestamps, the picamera2 output, and uploading during recording with the manifest
   last. They also cover a lost connection, missing and altered segments, `finalize`, S3 event
   parsing, the sync sign against `build_alignment_plan`, `publish-ground` with Pro Kick's real
   calibration, and checksum refusal. An end-to-end test runs a real H.264 stream from Pi-style
   segments through to a valid worker job, with byte-identical MP4s. Others check that the heartbeat
   stays out of `ingest/`, that a held join does not hold up another ground's segment, and that a
-  manifest delivered twice is joined and queued once.
+  manifest delivered twice is joined and queued once. Two more run a match in which one camera loses
+  five frames through a ground that pairs frames by sensor time: the job gets `frame_times.json` and
+  pairs the frames after the loss correctly, or, when a segment has no encoder timestamps, its
+  sidecar is missing, its times repeat or the video is short, falls back to the offset with a warning.
 - `product_pipeline/tests/test_ground_uplink_template.py` (3 tests) reads the template: which keys
   reach the ingest (not the heartbeat), which old copies expire (not segments, videos or ground
   profiles), and an alarm on every dead-letter queue.

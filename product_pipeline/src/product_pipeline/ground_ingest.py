@@ -8,7 +8,9 @@ ingest queue, and this worker:
 2. downloads each camera's segments, checks each against its SHA-256 and joins them;
 3. tags the joined stream as an MP4 at the frame rate measured from the sensor timestamps, the
    same remux the recorder used to run on the Pi (`ffmpeg -fflags +genpts -r <fps> -c copy`);
-4. syncs the cameras from the Pi's shared sensor clock (`right_offset_frames`);
+4. syncs the cameras from the Pi's shared sensor clock (`right_offset_frames`); a ground published
+   with `--pair-frames-by frame_times` also gets each frame's sensor time from the segment sidecars
+   (video/frame_times.json), so run_game pairs the cameras' frames by time (`--frame-times`);
 5. queues a standard run_game job for job_worker (ADR-0002: run_game stays the only engine).
 
 A ground published with `--processing live` is processed while the match is recorded instead
@@ -43,7 +45,7 @@ import subprocess
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
@@ -60,6 +62,7 @@ from .api_service import (
     status_s3_uri,
     write_queued_status,
 )
+from .frame_alignment import frame_times_payload
 from .job_worker import _keep_message_visible, parse_s3_uri
 
 LOG = logging.getLogger("product_pipeline.ground_ingest")
@@ -298,6 +301,109 @@ def camera_alignment(left: Camera, right: Camera) -> Dict[str, Any]:
     }
 
 
+def _untimed(entry: Dict[str, Any], camera: str) -> Optional[str]:
+    """Why a camera's manifest entry cannot give frame times on the shared sensor clock, or None if
+    it can: wall-clock fallbacks are per camera, not one clock. Reads the manifest only."""
+    if entry.get("sensor_origin_us") is None:
+        return f"{camera} has no sensor clock origin"
+    if not entry.get("segments"):
+        return f"{camera} has no segments"
+    for row in entry["segments"]:
+        source = row.get("pts_source", "encoder")
+        if source != "encoder":
+            return f"{camera} segment {row.get('index')} is timed by {source}, not the encoder"
+    return None
+
+
+def _camera_frame_times(
+    entry: Dict[str, Any], camera: str, load_pts: Optional[Callable[[Dict[str, Any]], Any]] = None
+) -> Tuple[Optional[List[int]], Optional[str]]:
+    """(times, None) or (None, why not). `load_pts` supplies a row's `pts_us` when the row lacks it."""
+    why = _untimed(entry, camera)
+    if why:
+        return None, why
+    origin = int(entry["sensor_origin_us"])
+    times: List[int] = []
+    for row in sorted(entry["segments"], key=lambda r: int(r.get("index", -1))):
+        pts = row.get("pts_us")
+        if pts is None and load_pts is not None:
+            pts = load_pts(row)
+        if not pts:
+            return None, f"{camera} segment {row.get('index')} has no per-frame timestamps"
+        if len(pts) != int(row.get("frames") or -1):
+            return (
+                None,
+                f"{camera} segment {row.get('index')} has {len(pts)} frame times for {row.get('frames')} frames",
+            )
+        times.extend(origin + int(t) for t in pts)
+    return times, None
+
+
+def frame_times_from_manifest(payload: Dict[str, Any], camera: str) -> Optional[List[int]]:
+    """Each recorded frame's time on the Pi's sensor clock, in the joined video's order, from the
+    segment sidecars' per-frame `pts_us` (frame_alignment.py pairs the cameras with them). None unless
+    every segment carries encoder timestamps for all its frames. Manifests built from a match folder
+    (`assemble`) carry the sidecars whole; for the uplink's S3 manifest, see fetch_frame_times."""
+    return _camera_frame_times((payload.get("cameras") or {}).get(camera) or {}, camera)[0]
+
+
+def fetch_frame_times(
+    s3: Any, bucket: str, payload: Dict[str, Any], cameras: Tuple[str, str]
+) -> Tuple[Optional[Dict[str, List[int]]], Optional[str]]:
+    """Each camera's frame times for the uplink's S3 manifest, whose rows name each segment's sidecar
+    (`sidecar_key`) but leave out its per-frame `pts_us`: every sidecar is fetched. (None, why not)
+    when a segment lacks encoder timestamps; nothing is fetched if the manifest already shows that."""
+    entries = {name: (payload.get("cameras") or {}).get(name) or {} for name in cameras}
+    for name, entry in entries.items():
+        why = _untimed(entry, name)
+        if why:
+            return None, why
+
+    def load_pts(row: Dict[str, Any]) -> Any:
+        key = row.get("sidecar_key")
+        sidecar = _read_json_object(s3, bucket, str(key)) if key else None
+        # The uploaded sidecar describes the uploaded bytes (uplink.uploaded_sidecar), as the row does.
+        if sidecar is None or str(sidecar.get("sha256") or "").lower() != str(row.get("sha256") or "").lower():
+            LOG.warning("s3://%s/%s is missing or is not the sidecar of its segment", bucket, key)
+            return None
+        return sidecar.get("pts_us")
+
+    times: Dict[str, List[int]] = {}
+    for name, entry in entries.items():
+        camera_times, why = _camera_frame_times(entry, name, load_pts)
+        if camera_times is None:
+            return None, why
+        times[name] = camera_times
+    return times, None
+
+
+def upload_frame_times(
+    s3: Any,
+    bucket: str,
+    base: str,
+    payload: Dict[str, Any],
+    cameras: Tuple[str, str],
+    video_frames: Dict[str, Optional[int]],
+) -> Tuple[Optional[str], Optional[str]]:
+    """Write video/frame_times.json for `run_game --frame-times` next to the joined videos: (its URI,
+    None), or (None, why not). Refused when a camera's times do not count its video's frames or do
+    not increase, which run_game would only find after tracking the whole match."""
+    times, why = fetch_frame_times(s3, bucket, payload, cameras)
+    if times is None:
+        return None, why
+    for name in cameras:
+        frames = video_frames.get(name)
+        if frames is not None and int(frames) != len(times[name]):
+            return None, f"{name} has {len(times[name])} frame times for the {frames} frames in its video"
+        if any(later <= earlier for earlier, later in zip(times[name], times[name][1:])):
+            return None, f"{name}'s frame times do not increase"
+    left, right = cameras
+    key = f"{base}/video/frame_times.json"
+    body = json.dumps(frame_times_payload(left, times[left], right, times[right])) + "\n"
+    s3.put_object(Bucket=bucket, Key=key, Body=body.encode("utf-8"), ContentType="application/json")
+    return f"s3://{bucket}/{key}", None
+
+
 def alignment_warning(alignment: Dict[str, Any]) -> Optional[str]:
     drift = alignment.get("drift_frames")
     if drift is None:
@@ -432,6 +538,7 @@ def publish_ground(
     right_offset_frames: int = 0,
     prefix: str = "grounds",
     processing: str = "whole",
+    pair_frames_by: str = "offset",
 ) -> Dict[str, Any]:
     """Copy a ground registry entry's calibration (product_pipeline/calibration/grounds/) to S3,
     with the run settings its calibration needs. The repo stays the source of truth; S3 holds the
@@ -482,6 +589,7 @@ def publish_ground(
         "inputs": inputs,
         "settings": run_settings,
         "right_offset_frames": int(right_offset_frames),
+        "pair_frames_by": _pair_frames_by(pair_frames_by),
         "processing": {"mode": _processing_mode(processing)},
         "published_at_utc": _utc_now(),
         "source": {"registry": relative(Path(ground_yaml)), "files": sources, "git_commit": _git_commit(repo_root)},
@@ -536,6 +644,23 @@ def _processing_mode(value: Any) -> str:
 
 def processing_mode(profile: Dict[str, Any]) -> str:
     return _processing_mode((profile.get("processing") or {}).get("mode"))
+
+
+# How a ground's jobs pair the two cameras' frames: one start offset for the whole match, or each
+# frame's sensor time (run_game --frame-times, CAMERA_DRIFT_2026_10.md). Offset by default until the
+# recording-format test picks a format; a ground opts in with publish-ground --pair-frames-by.
+PAIR_FRAMES_BY = ("offset", "frame_times")
+
+
+def _pair_frames_by(value: Any) -> str:
+    how = str(value or "offset")
+    if how not in PAIR_FRAMES_BY:
+        raise IngestError(f"unknown pair_frames_by {how!r} (one of {', '.join(PAIR_FRAMES_BY)})")
+    return how
+
+
+def pair_frames_by(profile: Dict[str, Any]) -> str:
+    return _pair_frames_by(profile.get("pair_frames_by"))
 
 
 def _live_plan(profile: Dict[str, Any]):
@@ -750,6 +875,7 @@ def _record_live_finish(
     videos: Dict[str, str],
     offset: int,
     config: IngestConfig,
+    frame_times_uri: Optional[str] = None,
 ) -> Dict[str, Any]:
     """The whole videos are in S3: record the finish job and queue it if every slice is done."""
     from .gpu import live_slices
@@ -765,6 +891,8 @@ def _record_live_finish(
             right_video_s3_uri=videos[roles["right"]],
             right_offset_frames=offset,
         )
+        if frame_times_uri:
+            inputs["frame_times_s3_uri"] = frame_times_uri
         state["finish_job"] = live_slices.finish_job(
             state, bucket, base, inputs, job_settings(profile, match), config.jobs_prefix
         )
@@ -792,6 +920,7 @@ class ManifestWork:
     base: str
     live_tail: Optional[List[str]]
     rerun: bool = False
+    raw_manifest: Dict[str, Any] = field(default_factory=dict)
 
 
 def _new_status(match: GroundMatch, manifest_uri: str, manifest_sha: str) -> Dict[str, Any]:
@@ -852,13 +981,14 @@ def accept_manifest(
             if name not in match.cameras:
                 raise IngestError(f"the manifest has no {name} (cameras: {sorted(match.cameras)})")
         live_tail = None
+        pair_frames_by(profile)  # an unknown pairing fails the match now, not after the join
         if processing_mode(profile) == "live":
             live = True
             live_tail = _queue_live_tail(s3, sqs, bucket, base, match, profile, config)
     except Exception as exc:
         _fail_status(s3, bucket, base, _new_status(match, manifest_uri, manifest_sha), exc, live)
         raise
-    return ManifestWork(bucket, manifest_key, manifest_sha, match, profile, base, live_tail, rerun)
+    return ManifestWork(bucket, manifest_key, manifest_sha, match, profile, base, live_tail, rerun, raw_manifest)
 
 
 def assemble_manifest(s3: Any, sqs: Any, work: ManifestWork, config: IngestConfig) -> Dict[str, Any]:
@@ -917,12 +1047,30 @@ def _assemble(
         offset = int(profile.get("right_offset_frames", 0))
         warnings.append(f"camera sync: {sync_note}; used the ground's default offset {offset}")
     alignment = camera_alignment(match.cameras[left_name], match.cameras[right_name])
+    frame_times_uri = None
+    if pair_frames_by(profile) == "frame_times":
+        frame_times_uri, why = upload_frame_times(
+            s3,
+            bucket,
+            base,
+            work.raw_manifest,
+            (left_name, right_name),
+            {name: cameras[name]["frames"] for name in (left_name, right_name)},
+        )
+        if why:
+            warnings.append(f"frame times: {why}; frames are paired by the start offset {offset}")
     drift_warning = alignment_warning(alignment)
-    if drift_warning:
+    if drift_warning and frame_times_uri is None:  # paired by time, drift shifts no pair
         warnings.append(drift_warning)
+    paired_by = {
+        "pair_frames_by": "frame_times" if frame_times_uri else "offset",
+        "frame_times_s3_uri": frame_times_uri,
+    }
 
     if live:
-        live_summary = _record_live_finish(s3, sqs, bucket, base, match, profile, videos, offset, config)
+        live_summary = _record_live_finish(
+            s3, sqs, bucket, base, match, profile, videos, offset, config, frame_times_uri=frame_times_uri
+        )
         live_summary["queued_at_manifest"] = work.live_tail
         status.update(
             status="DISPATCHED",
@@ -930,6 +1078,7 @@ def _assemble(
             videos=videos,
             cameras=cameras,
             right_offset_frames=offset,
+            **paired_by,
             sync=sync_note,
             camera_alignment=alignment,
             warnings=warnings,
@@ -954,6 +1103,8 @@ def _assemble(
     inputs.update(
         left_video_s3_uri=videos[left_name], right_video_s3_uri=videos[right_name], right_offset_frames=offset
     )
+    if frame_times_uri:
+        inputs["frame_times_s3_uri"] = frame_times_uri
     payload = build_queue_payload(api, job_id, inputs, job_settings(profile, match))
     payload["source"] = {"ground_manifest_s3_uri": manifest_uri, "camera_alignment": alignment}
 
@@ -973,6 +1124,7 @@ def _assemble(
         videos=videos,
         cameras=cameras,
         right_offset_frames=offset,
+        **paired_by,
         sync=sync_note,
         camera_alignment=alignment,
         warnings=warnings,
@@ -1162,7 +1314,8 @@ def run_ingest_loop(
 
 
 def assemble_local(match_dir: Path, out_dir: Path, cameras: Tuple[str, str] = ("cam0", "cam1")) -> Dict[str, Any]:
-    match = parse_manifest(manifest_from_spool_dir(match_dir))
+    manifest = manifest_from_spool_dir(match_dir)
+    match = parse_manifest(manifest)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     def fetch(seg: Segment, dest: Path) -> None:
@@ -1181,6 +1334,13 @@ def assemble_local(match_dir: Path, out_dir: Path, cameras: Tuple[str, str] = ("
     )
     alignment = camera_alignment(match.cameras[cameras[0]], match.cameras[cameras[1]])
     summary.update(left=cameras[0], right=cameras[1], right_offset_frames=offset, sync=note, camera_alignment=alignment)
+    # For `run_game --frame-times`: pairs the cameras' frames by sensor time instead of one offset.
+    times = [frame_times_from_manifest(manifest, name) for name in cameras]
+    summary["frame_times"] = None
+    if all(times):
+        payload = frame_times_payload(cameras[0], times[0], cameras[1], times[1])
+        (out_dir / "frame_times.json").write_text(json.dumps(payload) + "\n", encoding="utf-8")
+        summary["frame_times"] = "frame_times.json"
     (out_dir / "assembly.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
 
@@ -1225,6 +1385,13 @@ def build_parser() -> argparse.ArgumentParser:
         default="whole",
         help="live: track the match in slices on several GPUs while it is recorded (gpu/live_slices.py)",
     )
+    publish.add_argument(
+        "--pair-frames-by",
+        choices=PAIR_FRAMES_BY,
+        default="offset",
+        help="frame_times: pair the cameras' frames by sensor time (run_game --frame-times), so frames one "
+        "camera drops do not shift later pairs; offset: one start offset for the whole match",
+    )
     publish.add_argument("--region", default=region)
     publish.add_argument("--repo-root", type=Path, default=Path.cwd())
 
@@ -1263,6 +1430,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             cameras=_pair(args.cameras),
             right_offset_frames=args.right_offset_frames,
             processing=args.processing,
+            pair_frames_by=args.pair_frames_by,
         )
         print(json.dumps(profile, indent=2))
         return 0

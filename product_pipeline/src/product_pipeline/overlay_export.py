@@ -114,14 +114,24 @@ def export_global_overlay(
     cap_left.set(cv2.CAP_PROP_POS_FRAMES, alignment.left_start_frame)
     cap_right.set(cv2.CAP_PROP_POS_FRAMES, alignment.right_start_frame)
 
+    # Paired by frame times, a right frame can go with two left frames or with none: read ahead to
+    # the paired frame and draw on a copy, so a frame shown twice is not drawn on twice.
+    mapped = alignment.right_frames is not None
+    right_at = alignment.right_start_frame - 1  # the right frame last read
+    read_right = None
     for i in range(alignment.aligned_frames):
+        left_idx = alignment.left_frame(i)
+        right_idx = alignment.right_frame(i)
         ok_left, frame_left = cap_left.read()
-        ok_right, frame_right = cap_right.read()
+        ok_right = read_right is not None
+        while right_at < right_idx:
+            ok_right, read_right = cap_right.read()
+            right_at += 1
+            if not ok_right:
+                break
         if not ok_left or not ok_right:
             break
-
-        left_idx = alignment.left_start_frame + i
-        right_idx = alignment.right_start_frame + i
+        frame_right = read_right.copy() if mapped else read_right
 
         left_tracks = left_detections["frames"][left_idx].get("tracks", [])
         right_tracks = right_detections["frames"][right_idx].get("tracks", [])
