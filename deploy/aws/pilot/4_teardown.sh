@@ -3,5 +3,5 @@
 # (cents a month); results in S3 stay too.
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
-ID=$(cat "$PILOT/instance_id")
-aws ec2 terminate-instances --instance-ids "$ID" --query 'TerminatingInstances[0].CurrentState.Name' --output text
+IDS=$(cat "$PILOT/instance_ids" 2>/dev/null || cat "$PILOT/instance_id")
+aws ec2 terminate-instances --instance-ids $IDS --query 'TerminatingInstances[].[InstanceId,CurrentState.Name]' --output text
