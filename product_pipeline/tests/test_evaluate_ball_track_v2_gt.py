@@ -195,3 +195,42 @@ def test_evaluate_run_ignores_todo_frames_and_exposes_miss_windows(tmp_path: Pat
     assert report["visible_frame_metrics"]["longest_visible_miss_streak_labeled_frames"] == 2
     assert report["visible_frame_metrics"]["visible_miss_windows_head"][0]["start_frame_index"] == 3
     assert report["visible_frame_metrics"]["visible_miss_windows_head"][0]["end_frame_index"] == 4
+
+
+def test_evaluate_run_reports_centre_distance_in_pixels_and_ball_widths(tmp_path: Path):
+    """A 4-px ball: 3 px off fails IoU >= 0.25 yet is on the ball; 40 px off is another object."""
+    meta_path = tmp_path / "meta.json"
+    coco_path = tmp_path / "coco.json"
+    gt_path = tmp_path / "gt.json"
+    _write_json(meta_path, {"fps": 30.0})
+    offsets = [3, 6, 40]
+    _write_json(
+        coco_path,
+        {
+            "images": [{"id": i + 1, "frame_index": i} for i in range(len(offsets) + 1)],
+            "annotations": [
+                {"image_id": i + 1, "bbox": [100 + dx, 100, 4, 4], "score": 0.8, "source": "detection"}
+                for i, dx in enumerate(offsets)
+            ],
+        },
+    )
+    _write_json(
+        gt_path,
+        {
+            "frames": [
+                {"frame_index": i, "visibility": "visible", "bbox_xyxy": [100, 100, 104, 104]}
+                for i in range(len(offsets) + 1)
+            ]
+        },
+    )
+
+    bbox = evaluate_run(meta_path, coco_path, gt_path)["bbox_metrics"]
+
+    assert bbox["visible_frames_with_gt_bbox"] == 4
+    assert bbox["visible_hits_with_gt_bbox"] == 3
+    assert bbox["iou_at_0_25_count"] == 0
+    assert bbox["centre_errors_ball_widths"] == [0.75, 1.5, 10.0]
+    assert bbox["centre_error_px_stats"]["median"] == 6.0
+    assert bbox["centre_within_1_ball_width_count"] == 1
+    assert bbox["centre_within_2_ball_widths_count"] == 2
+    assert bbox["centre_beyond_5_ball_widths_count"] == 1
