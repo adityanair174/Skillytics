@@ -332,3 +332,24 @@ The homepage was also visually verified in Chrome.
   their data) at the Access sign-in, and `55b83ef2.skillytics-app.pages.dev` (with its
   data) at the app's locked page (403).
 - Roll back: Workers & Pages → `skillytics-app` → Deployments → `d2fa04a0` → Rollback.
+
+## Update: the Passport as the skillytics.pro card (app), 25 October
+
+- Deployed `1328904` (PR #30, stacked on #12) from `feature/passport-card` on a clean
+  tree. Production deployment `70347dcb` (project `skillytics-app`, branch `main`).
+- The Passport is now the website's card filled with the player's own match: a level
+  (Beginner, Amateur at 10, Rising at 50, Advanced at 100) and its colours from matches
+  on camera only, their zones as a contour model that grows with every match, their
+  number or initial, their signature line, and counts from their record (matches,
+  moments kept, sessions). The Blue/Night/Paper picker is gone. Save or send draws the
+  same design. Space Grotesk and DM Mono are bundled for the card's type.
+- `npm run deploy` ran in the user's terminal and the user typed `deploy` at the
+  consent prompt. 17 files were new (the code and fonts); the other 93, the match data
+  and re-encoded clips, were already uploaded.
+- The lock check passed first time: `app.skillytics.pro` and `skillytics-app.pages.dev`
+  (with their data) at the Access sign-in, and `70347dcb.skillytics-app.pages.dev` (with
+  its data) at the app's locked page.
+- Validation before the deploy: 301 app tests, `tsc` and the production build passed;
+  the card, its back and the saved image were checked at 390×844 at 1, 12, 60 and 120
+  matches (the later levels via the dev-only preview, absent from the build).
+- Roll back: Workers & Pages → `skillytics-app` → Deployments → `55b83ef2` → Rollback.
