@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-30] auto-team-seeds | Teams can be identified without a person (`--team-seeds auto`)
+
+- change_type: `pipeline`
+- summary: Cloud match runs skipped team identification (a person had to pick seeds), so no player was "confirmed" and the report withheld every metric for it. `--team-seeds auto` splits the core outfield players' kit features in two (weighted 2-means, keepers left out; refused when the halves are closer than 0.1 or one has under 3 players), seeds each team with its most typical members and runs the seeded method; an inferred player whose kit is further from its team than max(0.04, 3x the team's seed spread) gets no team (a referee in a near-team kit). The ingest keeps team identification on for a ground with `"team_seeds": "auto"` (the pilot's `prokick-qf` now has it). Found on the way: over a whole match the keeper test (elected to a goal slot for 90 frames) marked 20 of QF-1's 23 core identities as goalkeepers; an identity is now a keeper only when elected for at least half the frames it was seen (QF-1 keepers 0.74 and 0.85, outfield 0.10 or less). QF-1 against the labels: 93% of outfield sightings get a team, 97.9% right (red bibs 96.6%, black/white 99.3%), referee none (0 of 142), keepers goalkeeper, 19 confirmed players. QF-2 checked by eye: all 18 team-labelled identities in the right kit, the fluorescent referee none, 18 confirmed players; 4 player identities left without a team. The reports now withhold metrics only for calibration accuracy (and low ball confidence for touches). The QF-1 referee cleared the kit gate narrowly (0.050 against 0.040). Mac only, from the AWS bundles.
+- affected_areas: [[wiki/core/team-identification]], [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [team identification](../../product_pipeline/src/product_pipeline/team_detection.py), [README](../../product_pipeline/README.md)
+
 ## [2026-10-30] ground-auto-halftime | A ground can turn on automatic half-time for its live finishes
 
 - change_type: `pipeline`

@@ -620,9 +620,10 @@ def run_settings(profile: Dict[str, Any], session_type: str) -> Dict[str, Any]:
     # The player app draws its own overlays on the original footage, so production draws no review
     # videos (about 80% of the finishing time on a full match) unless the ground's profile asks.
     settings.setdefault("videos", "none")
-    if session_type == "match":
+    if session_type == "match" and settings.get("team_seeds") != "auto":
         # A team-coloured run needs a person to pick seeds from this discovery pass
-        # (root README, "Running a match"); practice sessions need none.
+        # (root README, "Running a match"), unless the ground lets the kits be split
+        # automatically ("team_seeds": "auto"); practice sessions need none.
         settings["skip_team_detection"] = True
     return settings
 

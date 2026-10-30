@@ -608,7 +608,8 @@ def test_schedule_based_gk_inference_ignores_unelected_loiterer(
     team_seeds_path = tmp_path / "team_seeds.json"
     team_seeds_path.write_text(json.dumps({"team_a_global_ids": [1], "team_b_global_ids": [3]}), encoding="utf-8")
     global_track_map = [{"global_player_id": gid, "left_track_id": gid, "right_track_id": gid} for gid in (1, 3, 7, 9)]
-    player_metrics = [{"global_player_id": gid, "frames_seen": 60} for gid in (1, 3, 7, 9)]
+    # 7 is seen only in these 20 frames, all of them elected to the left goal.
+    player_metrics = [{"global_player_id": gid, "frames_seen": 20 if gid == 7 else 60} for gid in (1, 3, 7, 9)]
     # Both 7 and 9 park in the left goal zone, but the schedule elected only 7.
     full_timeline = {
         "frames": [
@@ -716,3 +717,112 @@ def test_auto_goalkeeper_carries_appearance_base_team(monkeypatch: pytest.Monkey
     assert report["base_team_id"] == TEAM_A
     # Keeper stays out of team analytics regardless.
     assert 9 not in result["analytics_team_map"]
+
+
+def test_keeper_needs_most_of_its_own_frames_elected(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # Over a whole match a defender is elected to a goal slot for some windows; that alone must
+    # not make the identity a goalkeeper (QF-1: keepers 0.74 and 0.85 of their frames, outfield <= 0.10).
+    feature = {1: [1.0, 0.0, 0.0, 0.0], 3: [0.0, 1.0, 0.0, 0.0], 7: [0.9, 0.1, 0.0, 0.0]}
+
+    def _fake_collect(*args, **kwargs):
+        del args, kwargs
+        row = {"weight": 1.0, "bbox_area_px2": 2400.0, "valid_mask_fraction": 0.9, "camera_id": "left"}
+        return {gid: [dict(row, feature=np.asarray(f, dtype=np.float32))] for gid, f in feature.items()}
+
+    monkeypatch.setattr(team_detection_module, "_collect_player_observations", _fake_collect)
+    seeds = tmp_path / "team_seeds.json"
+    seeds.write_text(json.dumps({"team_a_global_ids": [1], "team_b_global_ids": [3]}), encoding="utf-8")
+    timeline = {
+        "frames": [
+            {
+                "aligned_frame_index": i,
+                "players": [{"global_player_id": g, "x_m": 18.0, "y_m": 10.0} for g in (1, 3, 7)],
+            }
+            for i in range(100)
+        ]
+    }
+    schedule = {"segments": {}, "intervals_by_gid": {7: [(0, 150)]}, "elected_frames_by_gid": {7: 150}}
+
+    def run(frames_seen_7: int) -> dict:
+        return detect_teams(
+            left_detections={"camera_id": "left", "frames": []},
+            right_detections={"camera_id": "right", "frames": []},
+            left_video=tmp_path / "left.mp4",
+            right_video=tmp_path / "right.mp4",
+            global_track_map=[{"global_player_id": g, "left_track_id": g, "right_track_id": g} for g in (1, 3, 7)],
+            team_seeds_path=seeds,
+            player_metrics=[
+                {"global_player_id": g, "frames_seen": frames_seen_7 if g == 7 else 1000} for g in (1, 3, 7)
+            ],
+            polished_field_map_timeline=timeline,
+            config={"goal_zone_min_frames": 90},
+            field_length_m=37.25,
+            full_field_map_timeline=timeline,
+            goalkeeper_schedule=schedule,
+        )
+
+    assert run(200)["player_reports"][7]["assignment_source"] == "gk_zone_inferred"  # 0.75 of its frames
+    defender = run(3000)["player_reports"][7]  # 0.05 of its frames
+    assert defender["assignment_source"] != "gk_zone_inferred" and defender["team_id"] == TEAM_A
+
+
+def _kit_profiles(kits: dict, frames: dict) -> tuple:
+    """Profiles and core flags for players whose kit embedding is given (a small random wobble added)."""
+    rng = np.random.default_rng(3)
+    profiles, flags = {}, {}
+    for gid, kit in kits.items():
+        vector = np.asarray(kit, dtype=np.float32) + rng.normal(0.0, 0.02, len(kit)).astype(np.float32)
+        profiles[gid] = {"embedding": vector}
+        flags[gid] = {"is_core_player": True, "frames_seen": frames.get(gid, 1000)}
+    return profiles, flags
+
+
+def test_auto_team_seeds_split_two_kits_and_leave_keepers_out() -> None:
+    from product_pipeline.team_detection import _auto_team_seeds
+
+    red, white, keeper = [1.0, 0.1, 0.0, 0.0], [0.0, 0.1, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]
+    kits = {**{g: red for g in range(1, 7)}, **{g: white for g in range(11, 17)}, 99: keeper}
+    profiles, flags = _kit_profiles(kits, {12: 5000})  # a white player is seen the longest
+    seeds, report = _auto_team_seeds(profiles, flags, {99}, min_separation=0.1, min_team_players=3, max_per_team=6)
+
+    assert report["team_sizes"] == [6, 6] or sorted(report["team_sizes"]) == [6, 6]
+    assert set(seeds[TEAM_A]) <= set(range(11, 17)) and 12 in seeds[TEAM_A]  # team A holds the longest-seen player
+    assert set(seeds[TEAM_B]) <= set(range(1, 7)) and len(seeds[TEAM_B]) == 3  # at most half of each team
+    assert 99 not in seeds[TEAM_A] + seeds[TEAM_B] and not seeds[GOALKEEPER] and not seeds[NON_PLAYER]
+
+
+def test_auto_team_seeds_refuse_look_alike_kits_and_small_teams() -> None:
+    from product_pipeline.team_detection import _auto_team_seeds
+
+    same = [1.0, 0.2, 0.1, 0.0]
+    profiles, flags = _kit_profiles({g: same for g in range(1, 13)}, {})
+    seeds, report = _auto_team_seeds(profiles, flags, set(), min_separation=0.1, min_team_players=3, max_per_team=6)
+    assert seeds is None and report["refused"] == "kits_too_similar"
+
+    profiles, flags = _kit_profiles({1: same, 2: same, 3: [0.0, 0.0, 1.0, 0.0]}, {})
+    seeds, report = _auto_team_seeds(profiles, flags, set(), min_separation=0.1, min_team_players=3, max_per_team=6)
+    assert seeds is None and report["refused"] == "too_few_core_players"
+
+
+def test_run_game_accepts_auto_team_seeds_without_a_file() -> None:
+    from product_pipeline.run_game import build_parser
+
+    args = build_parser().parse_args(
+        ["--left-video", "l.mp4", "--right-video", "r.mp4", "--calibration-points", "c.yaml", "--field-spec", "f.yaml"]
+        + ["--output-dir", "out", "--team-seeds", "auto"]
+    )
+    assert str(args.team_seeds) == "auto"
+
+
+def test_ingest_keeps_team_identification_on_for_auto_seed_grounds() -> None:
+    from product_pipeline.ground_ingest import run_settings
+
+    assert run_settings({"settings": {}}, "match")["skip_team_detection"] is True
+    auto = run_settings({"settings": {"team_seeds": "auto"}}, "match")
+    assert "skip_team_detection" not in auto and auto["team_seeds"] == "auto"
+
+
+def test_job_settings_pass_auto_team_seeds_to_run_game() -> None:
+    from product_pipeline.job_worker import _settings_to_cli_args
+
+    assert _settings_to_cli_args({"team_seeds": "auto"}) == ["--team-seeds", "auto"]
