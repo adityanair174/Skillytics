@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-24
+updated: 2026-10-30
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,38 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-30] finish-memory | The live finish peaks at 6.4 GB instead of 16.2 GB on QF-1, with the same outputs
+
+- change_type: `pipeline`
+- summary: Found by the first AWS run: QF-1's finish job (24.4 min) ran out of memory on a g4dn.xlarge (16 GB) and needed 15.6 GB on the Mac. Profiled on the Mac per stage (`deploy/aws/pilot/profile_finish.py`, physical footprint sampled every 0.2 s): the peak, 16.21 GB, came from writing the outputs with `json.dumps(indent=2)`, which holds every piece of the text before joining (writing the 1.4 GB global timeline took 10.8 to 16.2 GB), on top of 9.3 GB held, of which 2.37 GB were the identity features (a memory-mapped store copied into memory by reordering it to the order it already had) and 1.7 GB four derived timelines kept to the end of the run. Now `report_export` writes each output as it is encoded (the same encoder, so the same bytes) and the field positions as they are derived, `FeatureStore` keeps an already-ordered store memory-mapped, and `run_game` counts the debug view when it is made and frees the metrics' view and the bridged and smoothed render timelines after their last use. QF-1: peak 6.42 GB, joining the slices 3.63 GB (was 6.19), same run time (316 s of run_game on the Mac). 28 of 30 output files byte-identical; `run_manifest.json` and `post_game_report.json` differ only in `created_at_utc`, timings and the code's location; the joined bundle, identity tables included, byte-identical. On QF-1's first 4 and 8 slices the peak is 2.43 and 5.25 GB: about 0.28 GB per minute of match, so about 16 GB for a 60-min match (about 40 GB before). The finish also runs with the standard compute profile now (it runs no model), recorded in its run manifest.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [profiles and comparisons](../../evidence/benchmarks/finish-memory-2026-10-30/), [pilot README, "Finish memory"](../../deploy/aws/pilot/README.md), [writer](../../product_pipeline/src/product_pipeline/report_export.py), [feature store](../../product_pipeline/src/product_pipeline/gpu/identity_features.py), [tests](../../product_pipeline/tests/test_field_positions_export.py)
+
+## [2026-10-30] identity-seeds | Player tags can name the identities (opt-in `--identity-seeds`)
+
+- change_type: `pipeline`
+- summary: Study of the look-alike black/white kit on the QF-1 labels (0.55 against 0.84 for red bibs, with the half-time cut): the tracker's fragments are clean (1 of 187 labelled black/white crops off) and OSNet separates those players nearly as well as the red bibs (nearest true player mean right for 93% of fragments, 96% for red bibs); 197 of 227 mixed black/white crops come from the greedy merge chaining two players' clusters within a half. Tried and rejected: tighter per-link appearance limits (0.2: overall 0.67, black/white 0.49), a cluster-mean gate (0.2: black/white 0.56 but red bibs 0.84 -> 0.72), a long-gap cluster re-join (no black/white change). New: `run_game --identity-seeds TAGS.json` (schema `identity_seeds/1`; the live finish reads `identity_seeds_s3_uri`) names identities after a few tagged boxes per player: tags resolve to person tracks by IoU, a player's appearance is the mean of their tagged tracks, a cluster mostly one player's is named member by member (kept within 0.35, moved to a player 0.06 closer and within 0.2), other fragments only within 0.2, and a player is never on one camera twice at once. QF-1 scored on untagged crops, break at 725 s: 5 tags per player spread over the match 0.68 -> 0.85 (draws 0.82-0.87; black/white 0.55 -> 0.81, red bibs 0.84 -> 0.89), 3 tags 0.78; players with a stats row holding at least 75% of their sightings 6 -> 9-14. Tags from only the first minutes do much worse offline (0.60-0.64). Thresholds chosen on QF-1; one match. Without tags: output identical. Mac only; no app or ground sends tags yet.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [identity](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [README](../../product_pipeline/README.md)
+
+## [2026-10-30] halftime-auto | Half-time can be found from the footage (opt-in `--period-breaks auto`)
+
+- change_type: `pipeline`
+- summary: Follow-up to halftime-identity, which needed the break given by hand. `period_breaks_s: auto` (`run_game --period-breaks auto`; the live finish passes `"auto"` from the job input) scores each moment for an end change: the mean OSNet appearance in each goal area over 4 minutes before and after it, cos(left before, right after) + cos(right before, left after) - cos(left before, left after) - cos(right before, right after). Within a half the score sits near -0.2; above 0 the cut goes to the slowest minute within two minutes of the best moment. QF-1: +0.08 at 11:20, cut at 12:20, inside the real break (about 11:10-13:00); identity accuracy 0.66 (0.52 before, 0.68 with the break given by hand; cuts at 680/725/740 s gave 0.67/0.68/0.66), players with a stats row holding at least 75% of their sightings 3 -> 6. QF-1's first 10 minutes alone (no break): at most -0.22, nothing cut, identical output. About 1 s per match. Checked on one match only, finds at most one break and needs 4 minutes of play on each side, so it is opt-in; no ground or job sets it yet. Mac only, no cloud run.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [identity](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [README](../../product_pipeline/README.md)
+
+## [2026-10-30] halftime-identity | ReID identities are no longer re-dealt at half-time when the break is given
+
+- change_type: `pipeline`
+- summary: The user's QF-1 whole-match identity labels (1,896 of 2,094 crops; local `data_output/player_tracking_gt/qf1_identity_v1`) showed ids re-dealt at the break: id 2 was one player in the first half and another in the second, and the keepers changed ids. Re-running only the identity step from the AWS bundle, goal-zone links (no time limit) made 22 of the 27 unions that first joined a first-half identity to a second-half one: after the teams change ends, the same goal area holds the other team's keeper and defenders. A time limit on goal-zone links is not the fix (300 s: accuracy 0.52 -> 0.43; 12-60 s: 0.44), because the same links join one player's fragments within a half. New identity setting `period_breaks_s` (`run_game --period-breaks`, the live finish reads `period_breaks_s` from the job input): no link crosses a break, then each period's identities are paired one-to-one with the next period's by mean OSNet appearance, most similar first, within `appearance_distance_max`, only for identities with at least `period_relink_min_detections` (600). QF-1 with the break at 725 s: identity accuracy 0.52 -> 0.68, ids per player 5.6 -> 4.8, red bibs 0.68 -> 0.84, black/white kit 0.37 -> 0.52, players with a stats row holding at least 75% of their sightings 3 -> 6 (both keepers now one clean row). A cut 2 min off the real break gave 0.60. Default empty: QF-1 output identical to before. The break is not detected: a job must be told when half-time was. Mac only, from the bundle; no cloud run.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [identity](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [README](../../product_pipeline/README.md)
 
 ## [2026-10-30] ball-proposer | An opt-in motion heatmap tells the ball tracker's broad searches where to look: half the ball model time on the benchmark
 

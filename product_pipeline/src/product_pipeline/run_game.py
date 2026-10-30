@@ -9,14 +9,14 @@ import time
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, List
 
 import numpy as np
 import yaml
 
 from .analytics_visuals import export_analytics_visuals
 from .associate_global import associate_global_tracks, build_alignment_plan
-from .associate_global_reid import associate_global_tracks_reid, merge_identity_config
+from .associate_global_reid import associate_global_tracks_reid, load_identity_seeds, merge_identity_config
 from .ball_static_object_filter import filter_product_ball_tracks
 from .ball_tracking import (
     annotate_ball_projection_metadata,
@@ -275,6 +275,19 @@ def _resolve_projection_config(
     }
 
 
+def _seconds_list(text: str) -> List[float] | str:
+    """'725' or '725,1450' -> [725.0, 1450.0]; an empty string is no breaks; 'auto' stays 'auto'."""
+    if text.strip() == "auto":
+        return "auto"
+    try:
+        values = [float(part) for part in text.split(",") if part.strip()]
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"expected comma-separated seconds, got {text!r}") from exc
+    if any(value < 0 for value in values):
+        raise argparse.ArgumentTypeError(f"seconds must not be negative: {text!r}")
+    return sorted(values)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Canonical two-camera batch pipeline")
 
@@ -399,6 +412,25 @@ def build_parser() -> argparse.ArgumentParser:
             "use --no-identity-handoff-overlap-trim to disable it."
         ),
     )
+    parser.add_argument(
+        "--identity-seeds",
+        type=Path,
+        default=None,
+        help=(
+            "JSON of player tags (schema identity_seeds/1: a few boxes per player, spread over the match) "
+            "that name the ReID identities. Needs --identity-mode reid."
+        ),
+    )
+    parser.add_argument(
+        "--period-breaks",
+        type=_seconds_list,
+        default=None,
+        help=(
+            "Comma-separated seconds from the match start where the teams change ends, such as "
+            "half-time (e.g. 725), or 'auto' to find it from the footage. ReID identities are not "
+            "linked across them, then paired one-to-one."
+        ),
+    )
     parser.add_argument("--team-seeds", type=Path, default=None, help="Seed JSON for Team A / Team B identification.")
     parser.add_argument("--skip-team-detection", action="store_true", help="Skip jersey color team detection.")
     parser.add_argument(
@@ -440,6 +472,9 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
     identity_handoff_trim = getattr(args, "identity_handoff_overlap_trim", None)
     if identity_handoff_trim is not None:
         identity_overrides["handoff_overlap_trim_enabled"] = bool(identity_handoff_trim)
+    period_breaks = getattr(args, "period_breaks", None)
+    if period_breaks is not None:
+        identity_overrides["period_breaks_s"] = period_breaks if isinstance(period_breaks, str) else list(period_breaks)
     identity_cfg = merge_identity_config(identity_overrides)
 
     return {
@@ -922,6 +957,11 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     cfg = _load_yaml(args.config)
     settings = _resolve_settings(args, cfg)
     _validate_inputs(args, identity_config=settings["identity"])
+    identity_seeds = None
+    if getattr(args, "identity_seeds", None) is not None:
+        if str(getattr(args, "identity_mode", "geometry")) != "reid":
+            raise ValueError("--identity-seeds needs --identity-mode reid")
+        identity_seeds = load_identity_seeds(json.loads(Path(args.identity_seeds).read_text(encoding="utf-8")))
     compute_profile = resolve_compute_profile(settings["compute_profile"])
     if getattr(args, "sequential_cameras", False):
         compute_profile = replace(compute_profile, parallel_cameras=False)
@@ -1039,6 +1079,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             featurizer_device=compute_profile.featurizer_device,
             parallel_cameras=compute_profile.parallel_cameras,
             features_from=identity_features,
+            seeds=identity_seeds,
         )
     else:
         association = associate_global_tracks(
@@ -1064,14 +1105,17 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         {PROJECTION_QUALITY_EXACT},
         allowed_trust_states=polished_trust_states,
     )
-    debug_field_map_timeline = filter_field_map_timeline(
-        field_map_timeline,
-        {PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED},
-        allowed_trust_states=debug_trust_states,
+    # The debug view is only counted (team labels change no count): count it now, instead of holding
+    # one more copy of the whole match's field map to the end (deploy/aws/pilot/README.md, "Finish memory").
+    debug_render_stats = compute_render_coverage_stats(
+        filter_field_map_timeline(
+            field_map_timeline,
+            {PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED},
+            allowed_trust_states=debug_trust_states,
+        )
     )
-    exact_track_timeline = field_map_timeline_to_track_timeline(polished_field_map_timeline)
     player_metrics, distance_quality = compute_player_metrics_with_quality(
-        timeline=exact_track_timeline,
+        timeline=field_map_timeline_to_track_timeline(polished_field_map_timeline),
         global_track_map=association["global_track_map"],
         fps=fps,
         min_step_m=settings["min_step_m"],
@@ -1343,7 +1387,6 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             _apply_team_labels_to_global_timeline(association["timeline"], player_reports, keeper_intervals)
             _apply_team_labels_to_field_map_timeline(field_map_timeline, player_reports, keeper_intervals)
             _apply_team_labels_to_field_map_timeline(polished_field_map_timeline, player_reports, keeper_intervals)
-            _apply_team_labels_to_field_map_timeline(debug_field_map_timeline, player_reports, keeper_intervals)
         for row in player_metrics:
             gid = int(row["global_player_id"])
             report = player_reports.get(gid, {})
@@ -1434,6 +1477,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         alpha=float(settings["field_map_display_smoothing_alpha"]),
         zero_lag=bool(settings["field_map_display_smoothing_zero_lag"]),
     )
+    del bridged_render_timeline  # the whole match's timelines are gigabytes: drop each once used
     if player_reports:
         # Bridging copies the anchor observation wholesale. Reapply the
         # time-windowed goalkeeper role so a synthetic row cannot carry a stale
@@ -1520,10 +1564,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
                 minimap_height=int(settings["review_combo_minimap_height"]),
             )
     timings["field_map_export"] = time.time() - t0
+    del render_field_map_timeline
     field_map_fusion_mode = FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED
     fusion_stats = compute_fusion_stats(field_map_timeline)
     polished_render_stats = compute_render_coverage_stats(polished_field_map_timeline)
-    debug_render_stats = compute_render_coverage_stats(debug_field_map_timeline)
 
     manifest = {
         "created_at_utc": now_utc_iso(),

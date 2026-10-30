@@ -1,0 +1,60 @@
+{
+ "identical": [
+  "analytics_visuals/all_players_heatmap.png",
+  "analytics_visuals/analytics_visuals_manifest.json",
+  "analytics_visuals/distance_leaderboard.png",
+  "analytics_visuals/max_speed_leaderboard.png",
+  "analytics_visuals/pass_events.csv",
+  "analytics_visuals/pass_map.png",
+  "analytics_visuals/passing_network.png",
+  "analytics_visuals/possession_summary.png",
+  "analytics_visuals/speed_zone_split.png",
+  "analytics_visuals/touch_events.csv",
+  "analytics_visuals/touch_sequence.png",
+  "analytics_visuals/work_rate_leaderboard.png",
+  "ball_timeline.json",
+  "ball_timeline_display.json",
+  "ball_tracks_left.json",
+  "ball_tracks_left_raw.json",
+  "ball_tracks_right.json",
+  "ball_tracks_right_raw.json",
+  "detections_left_tracks.json",
+  "detections_right_tracks.json",
+  "field_map_timeline.json",
+  "field_map_timeline_polished.json",
+  "field_positions_timeline.json",
+  "game_analytics.json",
+  "global_track_map.csv",
+  "global_tracks_timeline.json",
+  "player_metrics.csv",
+  "player_metrics.json"
+ ],
+ "only_in_a": [],
+ "only_in_b": [],
+ "different": {
+  "post_game_report.json": [
+   "$.match.created_at_utc: '2026-10-30T07:01:15.360137+00:00' != '2026-10-30T07:16:31.552050+00:00'"
+  ],
+  "run_manifest.json": [
+   "$.created_at_utc: '2026-10-30T07:01:15.360137+00:00' != '2026-10-30T07:16:31.552050+00:00'",
+   "$.inputs.config: '/private/tmp/claude-501/-Users-adityanair-Dev-skillytics--claude-worktrees-nifty' != '/Users/adityanair/Dev/skillytics/.claude/worktrees/nifty-pike-9f10e7/product_pip'",
+   "$.runtime.args.config: '/private/tmp/claude-501/-Users-adityanair-Dev-skillytics--claude-worktrees-nifty' != '/Users/adityanair/Dev/skillytics/.claude/worktrees/nifty-pike-9f10e7/product_pip'",
+   "$.runtime.source_revision: keys ['error', 'git_status_entry_count']",
+   "$.runtime.source_revision.repo_root: '/private/tmp/claude-501/-Users-adityanair-Dev-skillytics--claude-worktrees-nifty' != '/Users/adityanair/Dev/skillytics/.claude/worktrees/nifty-pike-9f10e7'",
+   "$.runtime.source_revision.git_commit: NoneType != str",
+   "$.runtime.source_revision.git_dirty: NoneType != bool",
+   "$.timings_s.calibration_solve: '0.019899845123291016' != '0.0237886905670166'",
+   "$.timings_s.detect_track: '6.986980199813843' != '4.432430982589722'",
+   "$.timings_s.project_field: '12.623810052871704' != '12.902606010437012'",
+   "$.timings_s.associate_global: '114.3767991065979' != '120.89702200889587'",
+   "$.timings_s.distance_metrics: '22.511860132217407' != '22.273046016693115'",
+   "$.timings_s.ball_tracking: '1.451303243637085' != '1.444976806640625'",
+   "$.timings_s.ball_display_stabilization: '0.46560215950012207' != '0.4542562961578369'",
+   "$.timings_s.game_analytics: '1.2696008682250977' != '1.309692144393921'",
+   "$.timings_s.analytics_visuals_export: '1.1218042373657227' != '1.092655897140503'",
+   "$.timings_s.overlay_export: '1.71661376953125e-05' != '1.5974044799804688e-05'",
+   "$.timings_s.field_map_export: '8.916261911392212' != '7.54279899597168'",
+   "$.timings_s.post_game_report: '0.0007679462432861328' != '0.000965118408203125'"
+  ]
+ }
+}
