@@ -184,6 +184,11 @@ Once skillytics.pro shows the new site, cancel the Framer plan.
   `public/data/`. A fresh checkout or worktree starts without it: export it, or copy it
   from the checkout that has it, and deploy with `npm run deploy`, which refuses to
   upload without it.
+- **The lock check can run before the new deployment is live.** Straight after an
+  upload its own address (`<id>.skillytics-app.pages.dev`) may answer 404, which the
+  check reports as OPEN although nothing was served. Run
+  `npm run check:lock -- https://<id>.skillytics-app.pages.dev https://skillytics-app.pages.dev`
+  a minute later: it should answer with the app's locked page (403).
 
 ## References
 

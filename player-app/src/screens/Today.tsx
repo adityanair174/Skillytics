@@ -9,7 +9,7 @@ import { type Session, sessionMinutes, sessionNeeds } from "../data/edge";
 import { useHistory } from "../data/history";
 import { displayName, useIdentity } from "../data/identity";
 import { type Stage, stageFor, useLifecycleMarks } from "../data/lifecycle";
-import { useMatch, usePlayer } from "../data/match";
+import { useMatch, useMatchData, usePlayer } from "../data/match";
 import { dayLabel } from "../data/plan";
 import { buildStory } from "../data/story";
 import { replayHref } from "../data/replay";
@@ -54,6 +54,7 @@ const STAGE_LABEL: Record<Stage, string> = {
   edge: "This is what we're working on",
   train: "Next",
   "match-day": "Match day",
+  find: "Your next match",
   proof: "The answer",
   journey: "Journey updated",
 };
@@ -67,6 +68,8 @@ export function Today() {
   const watched = useStoryWatched(matchId, view?.report.key);
   const frames = useMemo(() => (view ? buildStory(data, view) : []), [data, view]);
   const history = useHistory();
+  // the next match, when one's in that you haven't found yourself in: its own frame on the card
+  const nextMatch = useMatchData(history.next?.id ?? null);
   const { marks, markEdgeUnderstood } = useLifecycleMarks(claim ? `${claim.matchId}:${claim.playerKey}` : null);
   const [running, setRunning] = useState<Session | null>(null);
   const [missionOpen, setMissionOpen] = useState(false);
@@ -90,6 +93,7 @@ export function Today() {
     edgeUnderstood: !!marks.edgeUnderstood,
     sessionsLeft: left.length,
     matchToday: !!match && dayLabel(match, t.today) === "Today",
+    nextMatch: history.next?.id ?? null,
     latestTest: latestTest?.id ?? null,
     proofSeen: !!(latestTest && marks.proofSeen?.[latestTest.id]),
   });
@@ -102,7 +106,7 @@ export function Today() {
     ...training.map((s) => ({ id: s.id, title: s.title, meta: `${t.when(s.id)} · ${sessionMinutes(s)} min`, done: !!progress.done[s.id] })),
     { id: "match", title: "Match day", meta: `${match ? `${dayLabel(match, t.today)} · ` : ""}${plan.cue ? `“${plan.cue}”` : edge.short}`, done: false },
   ];
-  const nowStep = { story: "story", edge: "edge", train: nextSession?.id, "match-day": "match", proof: null, journey: null }[stage];
+  const nowStep = { story: "story", edge: "edge", train: nextSession?.id, "match-day": "match", find: null, proof: null, journey: null }[stage];
   const doneCount = steps.filter((s) => s.done).length;
 
   return (
@@ -119,6 +123,7 @@ export function Today() {
               {STAGE_LABEL[stage]}
               {stage === "match-day" && match ? ` · ${dayLabel(match, t.today)}` : ""}
               {stage === "proof" && latestTest ? ` · ${latestTest.title} is in` : ""}
+              {stage === "find" && history.next ? ` · ${history.next.title} is in` : ""}
             </p>
             {stage === "edge" && edge.observation && <LightBadge light={edge.light} label={edge.observation.tag} />}
           </div>
@@ -240,6 +245,30 @@ export function Today() {
             </>
           )}
 
+          {stage === "find" && history.next && (
+            <>
+              <h2 className="edge-card-title">
+                Your next match is in. <em>Find yourself in it.</em>
+              </h2>
+              {nextMatch.data && (
+                <div className="now-photo">
+                  <img src={`${nextMatch.data.base}${nextMatch.data.bundle.claim.image}`} alt="" />
+                </div>
+              )}
+              <div className="edge-card-foot">
+                <span className="now-meta">Then we'll look for your mission in it.</span>
+                <span className="edge-links">
+                  <button type="button" className="btn-text edge-why" onClick={() => history.next && history.markAbsent(history.next.id)}>
+                    I wasn't in this one
+                  </button>
+                  <Link to={`/find/${history.next.id}`} className="btn btn-cta">
+                    Find yourself
+                  </Link>
+                </span>
+              </div>
+            </>
+          )}
+
           {stage === "proof" && (
             <>
               <h2 className="edge-card-title">
@@ -277,7 +306,7 @@ export function Today() {
           )}
         </Reveal>
 
-        {stage !== "proof" && stage !== "journey" && (
+        {stage !== "find" && stage !== "proof" && stage !== "journey" && (
           <Reveal delay={1} className="week card">
             <div className="week-head">
               <p className="t-label">This week</p>

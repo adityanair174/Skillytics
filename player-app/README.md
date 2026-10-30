@@ -57,7 +57,7 @@ Five pillars, each answering one question in one glance:
 |---|---|---|---|
 | **Find yourself** (`/find`) | Which one is you? | MOMENT, roster `player_confirmed` | The opening ritual. "We found your game." The real Game 4 camera frame rises out of black and a floodlight sweeps across it, finding each player as it passes. Then the light is yours: players inside it resolve to full colour. Tap yourself and confirm against three real moments of that player, and everything else falls dark, the camera pushes in, and a lime trail leaves your feet in the real frame. The turf then folds flat into the top-down pitch, the trail still drawing, until your whole game is laid out: "There you are." |
 | **Today** (`/`) | What do I do now? | §8 Today / Your Next Edge | One edge as a headline and a pitch diagram, last match vs next match ("0 of 3 → once"), and the week as four steps: watch your story, two sessions, match day. The next step is lit; each has one button. |
-| **My Game** (`/game`, `/game/game4`) | What happened? | §9 Match Story | The story cover (the real match frame), then **your 90 seconds**: a replay from above with three lanes underneath (who held the ground, your pace, where the ball was) and a playhead you can drag. **Moments worth another look** (the turn, your busiest fifteen seconds, your fastest second, the ball spells behind your edge) play on the replay and can be saved; each shows a real camera crop of you when one was taken nearby. **Where you played** (heat plus shares across and along the pitch, and your nearest teammate) and **your numbers**, each with its light and the plain reason for anything held back. **The full match story** is the night scrollytelling, and **your match film** turns your game into a short video to send. |
+| **My Game** (`/game`, `/game/game4`) | What happened? | §9 Match Story | Three blocks, each fact once. **Watch**: your story (the big tile, the real match frame, new until watched), **your match film** (your real path drawing itself) and **the full match story** (the night scrollytelling, chapter by chapter). **Moments**: a swipeable row of cards (the turn, your busiest fifteen seconds, your fastest second, the ball spells behind your edge); a pattern that came back is one card ("Three times") that plays every instance in the real footage, and each card can be saved. **Your numbers**: one sentence in the story's own words, then where you played (heat with the share written on each band of the pitch) and your pace second by second (busiest stretch and fastest second open the footage), then top speed on the walk / jog / run / sprint scale, work rate, ground covered and strong efforts. Once you've found yourself in an earlier match, every number shows that match too (**you vs you**, never other players); until then the section asks you to find yourself in it. Held-back numbers stay held back, in one line. |
 | **Train** (`/train`) | What do I practise? | §10 Development Block | **Your week**: set the next match day and the sessions spread themselves before it (rest day when there's room), shown as a day strip; move any session to another day. **Sessions** show the kit you need and the drills, each opening an animated demo. The **runner** shows the demo, a big clock, chimes and vibrates when a drill ends and keeps the screen awake; afterwards one tap for how it felt (and an optional line) goes into the **practice log**, alongside team training or kickabouts. **Match day** under the lights: the cue, your own words for it (also on the mission card), a five-minute primer. No streaks. |
 | **Journey** (`/journey`, `/cut`) | Am I getting better? | §11–13 | **Proof of transfer as a loop**: the question your match asked (0 of 3), the work you've logged, the match that tests it (your planned day), the answer; the current step is lit with one button (Train for it, Set match day, Mission card). **Who you're becoming**: a few evidence-gated lines (where you play, what you do when the ball goes wide, your rhythm, when the game turns), each with its evidence; they firm up over three matches, and no role is suggested before then. Your fingerprint, **moments you kept** (saved in My Game), and **your season** (Game 4, your next match, the slots ahead) next to The Cut. |
 | **Passport** (`/passport`) | Who am I as a player? | §15 | Your card in three styles (Blue, Night, Paper) with a big mark you choose (shirt number, or your initial), your real movement as its texture, your signature line; tilt, flip, save or send it. **Your record** (matches on camera, seconds in view, team, self-chosen position, sessions done, practice logged). **On the card you save**: switches for team, where you play, signature and numbers (numbers start off); your edge, moments and practice never go on it. **Your football history**: Game 4, Block 1 and its sessions, your next match. Private by default. |
@@ -109,10 +109,23 @@ opens a frame.
   estimate). Ball moments use ball position only. A moment borrows a camera crop
   only if it was taken within 1.5 s of the moment. Saved moments live in
   `src/data/saved.ts`.
-- **Timeline** (`src/components/game/Timeline.tsx`): the replay (`PitchCanvas`)
-  plus lanes drawn from the same data as the story: team territory, your pace in
-  the pipeline's zones (walk < 2, jog 2–4, run 4–6, sprint > 6 m/s), and ball
-  spells coloured by what you did. It opens on the first second you're in view.
+  `groupMoments` gathers repeats of a ball pattern into one card (your edge first,
+  then time order); saving a card saves every moment in it.
+- **Your numbers** (`src/components/game/Numbers.tsx`, `src/data/numbers.ts`): the
+  read on top reuses the story's where and rhythm lines, so page and story agree. The
+  pace strip is one bar per second in the pipeline's zones (walk < 2, jog 2–4, run
+  4–6, sprint > 6 m/s), a gap where the cameras lost you. Top speed sits on those same
+  boundaries, the one documented yardstick that needs no other player.
+- **You vs you, number by number** (`src/lib/compare.ts`): each figure next to the same
+  figure from your latest match before this one, with Ghost's rules: both matches
+  pass their own gates, a difference counts only at 15% or more and beyond the display
+  rounding, and the words describe two games ("Busier in Game 2"), never progress.
+  Never other players: their numbers mostly measure age, size, position and camera
+  time, estimates are never ranked, and the contract avoids cross-team comparisons of
+  youth players. On each scale the dot travels from the other match to this one.
+- **Timeline** (`src/components/game/Timeline.tsx`): the replay with lanes (team
+  territory, your pace, ball spells) now lives on the Living Replay only; My Game
+  no longer repeats it.
 
 ## Journey in detail
 
@@ -266,9 +279,26 @@ give a chance doesn't hold you forever. The reveal shows the ladder.
 **Today shows one thing** (`src/data/lifecycle.ts`): the single unresolved stage, from what
 you've actually done. Your game is ready (watch its story) → this is what we're working on
 (Show me what you mean, or "I've got it") → next: N minutes (start the session) → match
-day (your cue and mission card) → we looked for it (when a match after your block arrives,
-everything else steps aside) → journey updated. The week underneath is where you are, not
-a menu. In dev builds `?stage=proof` previews a stage you can't reach yet.
+day (your cue and mission card) → your next match is in (find yourself in it, or "I wasn't
+in this one") → we looked for it → journey updated. When a new match arrives everything
+else steps aside. The week underneath is where you are, not a menu. In dev builds
+`?stage=proof` previews a stage you can't reach yet.
+
+**Finding yourself in another match** is `/find/<match>`: the same ritual, inside that
+match, saving a link to who you are there (`src/data/links.ts`) without touching your main
+claim. A later match then goes straight to its answer; an earlier one to You vs you. "I
+wasn't in this match" answers it for good, so the app stops asking and never counts it.
+
+## Adding a match
+
+1. Run the pipeline on its clips and export the bundle and footage into
+   `public/data/<id>/` (see `export:game2` and `export:replay:game2` in `package.json`).
+2. Add one entry to `src/data/matches.json`: `id` (lowercase, as the folder), `title`,
+   `order` (when it was played, relative to the others) and `when` (how it relates to the
+   first match, in words, never a time of day). The app checks the list when it loads and
+   stops with a clear message if two matches share an id or an order.
+3. Deploy. Players whose block began before the new match see "Your next match is in" on
+   Today.
 
 ## Train in detail
 

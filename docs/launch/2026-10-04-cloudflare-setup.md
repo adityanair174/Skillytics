@@ -315,3 +315,20 @@ The homepage was also visually verified in Chrome.
   ending and the header Join, with no console errors.
 - Rollback target: `75ebea7c` (match-day opening and card model release). The consumer app
   was not deployed.
+
+## Update: My Game redesign, 7 October
+
+- Deployed from `feature/my-game-redesign` at `609e104` (PR #12, stacked on #8):
+  deployment `55b83ef2`, replacing `d2fa04a0` (built from `794e672`). It also ships
+  `ed387b1` (find yourself in another match, and a match list), which had been
+  committed on `feature/player-app` but never pushed or deployed, and which the new My
+  Game needs.
+- `npm run deploy` ran in the user's terminal and the user typed `deploy` at the
+  consent prompt. Only 6 files were new (the code); the other 93, the match data and
+  re-encoded clips, were already uploaded unchanged.
+- The lock check ran seconds after the upload, and the deployment's own address
+  answered 404 (not live yet; nothing served). Re-run a few minutes later, all six
+  addresses were locked: `app.skillytics.pro` and `skillytics-app.pages.dev` (with
+  their data) at the Access sign-in, and `55b83ef2.skillytics-app.pages.dev` (with its
+  data) at the app's locked page (403).
+- Roll back: Workers & Pages → `skillytics-app` → Deployments → `d2fa04a0` → Rollback.
