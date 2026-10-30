@@ -9,6 +9,7 @@ again, so the footage costs the finish seconds instead of minutes.
 
 from __future__ import annotations
 
+import functools
 import json
 import subprocess
 import tempfile
@@ -23,6 +24,15 @@ KEYFRAME_FRAMES = 15
 # Packets read past the first frame wanted, so the frames' times are known in presentation order
 # even if a stream reorders frames (the Pi's has no B-frames).
 REORDER_PACKETS = 16
+
+
+@functools.lru_cache(maxsize=None)
+def _passthrough(ffmpeg: str) -> tuple:
+    """Keep every frame's own timestamp: `-fps_mode passthrough` from FFmpeg 5.1 on, `-vsync
+    passthrough` before it. The GPU image's base (Ubuntu 22.04) ships FFmpeg 4.4, which refuses
+    -fps_mode, while a MacBook's Homebrew FFmpeg is newer (first AWS run, 2026-10-30)."""
+    result = subprocess.run([ffmpeg, "-hide_banner", "-h", "full"], capture_output=True, text=True)
+    return ("-fps_mode", "passthrough") if "-fps_mode" in result.stdout else ("-vsync", "passthrough")
 
 
 def _run(command: Sequence[str]) -> None:
@@ -86,7 +96,7 @@ def encode_piece(
         + ["-i", str(source), "-vf", f"{trim},setpts=PTS-STARTPTS,scale={width}:-2"]
         + ["-c:v", "libx264", "-preset", "medium", "-crf", str(crf)]
         + ["-g", str(KEYFRAME_FRAMES), "-keyint_min", str(KEYFRAME_FRAMES), "-sc_threshold", "0"]
-        + ["-pix_fmt", "yuv420p", "-an", "-fps_mode", "passthrough", str(out)]
+        + ["-pix_fmt", "yuv420p", "-an", *_passthrough(ffmpeg), str(out)]
     )
 
 
