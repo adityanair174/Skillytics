@@ -330,3 +330,27 @@ def test_pseudo_labels_keep_confident_moving_tracks_only() -> None:
     labels = pseudo_labels(frames)
     assert set(labels) == set(range(20)) - {3, 7}
     assert labels[10] == (150.0, 50.0, 8.0)
+
+
+def test_gt_pack_labels_become_training_samples(tmp_path: Path) -> None:
+    from product_pipeline.research.ball_proposer_data import _jobs_from_spec
+
+    gt = tmp_path / "clip.gt.json"
+    gt.write_text(
+        json.dumps(
+            {
+                "frames": [
+                    {"frame_index": 10, "visibility": "visible", "bbox_xyxy": [100, 100, 108, 108]},
+                    {"frame_index": 20, "visibility": "visible"},  # no box: skipped
+                    {"frame_index": 30, "visibility": "occluded"},
+                    {"frame_index": 40, "visibility": "out_of_frame"},
+                    {"frame_index": 3, "visibility": "visible", "bbox_xyxy": [0, 0, 8, 8]},  # too early
+                ]
+            }
+        )
+    )
+    spec = {"sources": [{"kind": "gt", "video": "clip.mp4", "group": "g", "gt_json": str(gt), "repeat": 2}]}
+    (job,) = _jobs_from_spec(spec, seed=0)
+    kinds = sorted((s.frame, s.kind) for s in job.samples)
+    assert kinds == [(10, "human"), (10, "human"), (10, "human_neg"), (40, "human_neg"), (40, "human_neg")]
+    assert job.samples[0].ball_xy == (104.0, 104.0)

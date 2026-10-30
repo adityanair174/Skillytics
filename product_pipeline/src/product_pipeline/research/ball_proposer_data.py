@@ -6,6 +6,8 @@ none. Labels come from three places:
 
 - ``human``: the hand-labelled full frames of ``ball_detector_diverse_mining_v1`` (the frames behind
   the RF-DETR fine-tune's diverse crops), with their ``no_ball`` frames as negatives;
+- ``gt``: a ball GT pack's labels (``serve_ball_track_v2_gt_labeler``): boxed frames as balls,
+  ``out_of_frame`` frames as negatives (occluded and unboxed frames are skipped);
 - ``pseudo``: the production tracker's confident detections on a ball timeline (``ball_left.json`` of a
   live slice, ``ball_tracks_left.json`` of a run): a detection, not a prediction, scoring at least
   ``min_score``, on a track that is seen for ``min_track_frames`` frames and moves at least
@@ -221,6 +223,21 @@ def _jobs_from_spec(spec: Dict[str, Any], seed: int) -> List[VideoJob]:
                         job.samples.append(Sample(f, c, "human", side))
                     job.samples.append(Sample(f, None, "human_neg", avoid_xy=c))
                 elif item["status"] == "no_ball":
+                    for _ in range(int(entry.get("negatives_per_no_ball", 2))):
+                        job.samples.append(Sample(f, None, "human_neg"))
+        elif kind == "gt":  # a ball GT pack's labels (serve_ball_track_v2_gt_labeler) on the entry's video
+            for item in json.loads(Path(entry["gt_json"]).read_text())["frames"]:
+                f = int(item["frame_index"])
+                if f < HISTORY or in_windows(f, exclude):
+                    continue
+                b = item.get("bbox_xyxy")
+                if b:
+                    c = (0.5 * (b[0] + b[2]), 0.5 * (b[1] + b[3]))
+                    side = 0.5 * ((b[2] - b[0]) + (b[3] - b[1]))
+                    for _ in range(int(entry.get("repeat", 1))):
+                        job.samples.append(Sample(f, c, "human", side))
+                    job.samples.append(Sample(f, None, "human_neg", avoid_xy=c))
+                elif item.get("visibility") == "out_of_frame":
                     for _ in range(int(entry.get("negatives_per_no_ball", 2))):
                         job.samples.append(Sample(f, None, "human_neg"))
         elif kind == "pseudo":
