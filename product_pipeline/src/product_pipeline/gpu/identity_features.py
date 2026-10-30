@@ -17,9 +17,9 @@ from typing import Any, Callable, Dict, List, Sequence, Tuple
 import cv2
 import numpy as np
 
-from .split_player_impure_tracklets import FeatureBatch
-from .stitch_player_tracklets import _crop_frame
-from .video_frames import frame_reader
+from ..split_player_impure_tracklets import FeatureBatch
+from ..stitch_player_tracklets import _crop_frame
+from ..video_frames import frame_reader
 
 INVALID = np.zeros(1, dtype=np.float32)  # what featurizers return for a crop too small to use
 

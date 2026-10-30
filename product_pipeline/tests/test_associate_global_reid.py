@@ -220,6 +220,29 @@ def test_merge_identity_config_defaults_and_overrides() -> None:
     )
 
 
+def test_null_goal_zone_window_in_a_config_file_means_any_gap(tmp_path) -> None:
+    """A YAML null must reach the identity stage as None (unbounded), not fall back to the default."""
+    assert merge_identity_config({})["goal_zone_link_max_gap_s"] is None  # no window by default
+    assert merge_identity_config({"goal_zone_link_max_gap_s": 300.0})["goal_zone_link_max_gap_s"] == 300.0
+    windowed = merge_identity_config({"goal_zone_link_max_gap_s": 300.0})
+    unbounded = merge_identity_config(dict(windowed, goal_zone_link_max_gap_s=None))
+    assert unbounded["goal_zone_link_max_gap_s"] is None
+    # associate_global_tracks_reid merges the already-merged settings again; the null must survive that too.
+    assert merge_identity_config(unbounded)["goal_zone_link_max_gap_s"] is None
+
+    import product_pipeline.run_game as run_game
+
+    for text, expected in (("300", 300.0), ("null", None)):
+        config = tmp_path / f"pipeline_{text}.yaml"
+        config.write_text(f"identity:\n  goal_zone_link_max_gap_s: {text}\n")
+        args = run_game.build_parser().parse_args(
+            ["--left-video", "l.mp4", "--right-video", "r.mp4", "--calibration-points", "c.yaml"]
+            + ["--field-spec", "f.yaml", "--output-dir", str(tmp_path / "out"), "--config", str(config)]
+        )
+        settings = run_game._resolve_settings(args, run_game._load_yaml(config))
+        assert settings["identity"]["goal_zone_link_max_gap_s"] == expected
+
+
 def test_duplicate_fragment_suppression_removes_contained_short_track() -> None:
     from product_pipeline.associate_global_reid import _suppress_duplicate_person_track_fragments
 
@@ -530,7 +553,7 @@ def test_reid_association_splits_both_cameras_at_once_with_the_same_results(tmp_
 
 
 def _store_for(payload: dict, video: Path, frames: range):
-    from product_pipeline.identity_features import compute_feature_store, person_boxes_by_frame
+    from product_pipeline.gpu.identity_features import compute_feature_store, person_boxes_by_frame
     from product_pipeline.split_player_impure_tracklets import _torso_featurizer
 
     boxes = person_boxes_by_frame(payload, frames.start, frames.stop)
@@ -538,7 +561,7 @@ def _store_for(payload: dict, video: Path, frames: range):
 
 
 def test_feature_store_gives_the_features_the_video_pass_samples(tmp_path: Path) -> None:
-    from product_pipeline.identity_features import FeatureStore
+    from product_pipeline.gpu.identity_features import FeatureStore
     from product_pipeline.split_player_impure_tracklets import _collect_features, _torso_featurizer, _track_boxes
 
     payload, video = _build_left(tmp_path)
@@ -1047,3 +1070,93 @@ def test_teleport_diagnostic_does_not_splice_raw_camera_positions() -> None:
         }
     }
     assert _count_teleport_events(same_camera) == 1
+
+
+def _random_track_records(seed: int, count: int) -> list:
+    """Track records across two cameras: gappy tracks, missing field positions or embeddings, and
+    embeddings scattered around a few players so appearance distances straddle the gate."""
+    from product_pipeline.merge_player_tracklets_reid import TrackRecord
+
+    rng = np.random.default_rng(seed)
+    players = rng.normal(size=(6, 16))
+    records = []
+    for index in range(count):
+        camera = "left" if rng.random() < 0.5 else "right"
+        start = int(rng.integers(0, 4000))
+        frames = set(range(start, start + int(rng.integers(5, 500))))
+        if rng.random() < 0.3:
+            frames = {frame for frame in frames if rng.random() < 0.6} or {start}
+        field = (
+            {}
+            if rng.random() < 0.05
+            else {
+                frame: (float(rng.uniform(0, 37)), float(rng.uniform(0, 27))) for frame in frames if rng.random() < 0.9
+            }
+        )
+        roll = rng.random()
+        if roll < 0.05:
+            embedding = None
+        elif roll < 0.08:
+            embedding = np.zeros(16, np.float32)
+        else:
+            vector = players[int(rng.integers(0, 6))] + rng.normal(scale=float(rng.uniform(0.3, 1.2)), size=16)
+            embedding = (vector / np.linalg.norm(vector)).astype(np.float32)
+        records.append(
+            TrackRecord(
+                key=(camera, index),
+                clip_id=camera,
+                camera=camera,
+                frames=frames,
+                start_frame=min(frames),
+                end_frame=max(frames),
+                embedding=embedding,
+                field_xy_by_frame=field,
+                detection_count=len(frames),
+            )
+        )
+    return records
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize("max_gap_s", [12.0, None])
+def test_fast_candidate_pairs_equal_candidate_pairs_then_physics_filter(seed: int, max_gap_s) -> None:
+    from product_pipeline.associate_global_reid import (
+        _feasible_candidate_pairs,
+        _filter_physically_feasible_pairs,
+    )
+    from product_pipeline.merge_player_tracklets_reid import _candidate_pairs
+
+    records = _random_track_records(seed, 320)
+    gates = dict(
+        appearance_distance_max=0.5, field_distance_max_m=2.5, appearance_weight=0.6, min_cooccurrence_frames=3
+    )
+    physics = dict(max_speed_mps=9.0, slack_m=2.0, fps=30.0, max_gap_s=max_gap_s)
+    expected = _filter_physically_feasible_pairs(_candidate_pairs(records, **gates), records, **physics)
+    assert _feasible_candidate_pairs(records, **gates, **physics) == expected
+    assert expected[0] and (max_gap_s is None or expected[1])  # the case exercises kept and rejected pairs
+
+
+@pytest.mark.parametrize("max_gap_s", [2.0, 10.0, 60.0])
+def test_bounded_goal_zone_links_are_the_unbounded_links_within_the_gap(max_gap_s: float) -> None:
+    from product_pipeline.associate_global_reid import _goal_zone_link_pairs
+
+    records = _random_track_records(7, 260)
+    rng = np.random.default_rng(7)
+    for record in records:  # most records dwell in one of the two goal zones
+        if record.field_xy_by_frame and rng.random() < 0.8:
+            x0 = float(rng.uniform(0.5, 5.0)) if rng.random() < 0.5 else float(rng.uniform(32.5, 36.5))
+            record.field_xy_by_frame = {
+                f: (x0 + float(rng.normal(0, 0.3)), xy[1]) for f, xy in record.field_xy_by_frame.items()
+            }
+    settings = dict(
+        depth_m=6.0, min_dwell=0.5, appearance_distance_max=0.5, relaxed_field_max_m=9.0, min_cooccurrence_frames=3
+    )
+    unbounded = _goal_zone_link_pairs(records, 37.25, **settings)
+
+    def gap_s(i: int, j: int) -> float:
+        a, b = records[i], records[j]
+        return max(a.start_frame - b.end_frame, b.start_frame - a.end_frame, 0) / 30.0
+
+    bounded = _goal_zone_link_pairs(records, 37.25, **settings, max_gap_s=max_gap_s, fps=30.0)
+    assert bounded == [pair for pair in unbounded if gap_s(pair[1], pair[2]) <= max_gap_s]
+    assert unbounded and len(bounded) < len(unbounded)

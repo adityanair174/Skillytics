@@ -1,12 +1,17 @@
-"""The 4.9-min Pro Kick practice, whole on one GPU and split into chunks on several, for comparison.
+"""A match split into chunks on several GPUs (and, for comparison, whole on one).
 
 Every container is a T4 with 4 CPUs capped (an AWS g4dn.xlarge). The whole run and the chunk runs
 start together; when the chunks are done, one more container stitches them (`match_chunks merge`)
 and runs the whole-match stages on the stitched bundle (`run_game --reuse-detections-from`).
-Outputs land in /chunked/<chunks>/{whole,chunks,bundle,game} on the `skillytics-bench` volume.
+Outputs land in /chunked/<tag>/{whole,chunks,bundle,game} on the `skillytics-bench` volume.
 Code: /code_gpu.tar.gz; inputs under /payload.
 
-  modal run --detach product_pipeline/scripts/modal_gpu/chunked_match.py --chunks 4 [--no-whole --tag NAME]
+`--game practice` (default): the 4.9-min Pro Kick practice. `--game qf1`: the 24.4-min QF-1 match
+(2025-07-05), videos read from /qf1_videos on the volume, the QF-era calibration and lenses under
+/payload/output/qf_era_calibration; team detection is skipped (no team seeds).
+
+  modal run --detach deploy/gpu/cloud_tests/chunked_match.py --chunks 4 [--no-whole --tag NAME]
+  modal run --detach deploy/gpu/cloud_tests/chunked_match.py --game qf1 --chunks 10 --no-whole
 """
 
 import json
@@ -42,20 +47,37 @@ image = (
     )
 )
 WORK = "/root/skillytics"
-GAME = [
-    "--left-video", "data/test_clips/prokick_practice_cam0_1710_end.mp4",
-    "--right-video", "data/test_clips/prokick_practice_cam1_1710_end.mp4",
-    "--calibration-points", "output/pose_check_practice_1710_end_v2/game_calibration.yaml",
+COMMON = [
     "--field-spec", "product_pipeline/calibration/field_37_25x27_75.yaml",
-    "--camera-intrinsics", "product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json",
     "--undistort-mode", "fisheye", "--fisheye-balance", "0.0",
     "--ball-weights", "models/ball-rfdetr-base-phase2i.pth",
-    "--identity-mode", "reid", "--session-type", "practice",
-    "--compute-profile", "gpu",
+    "--identity-mode", "reid", "--compute-profile", "gpu",
 ]
-# The finish step must not get --ball-weights: with it, run_game re-runs the ball tracker over the
-# whole match instead of taking the bundle's stitched ball tracks.
-FINISH = [arg for i, arg in enumerate(GAME) if arg != "--ball-weights" and (i == 0 or GAME[i - 1] != "--ball-weights")]
+GAMES = {
+    "practice": [
+        "--left-video", "data/test_clips/prokick_practice_cam0_1710_end.mp4",
+        "--right-video", "data/test_clips/prokick_practice_cam1_1710_end.mp4",
+        "--calibration-points", "output/pose_check_practice_1710_end_v2/game_calibration.yaml",
+        "--camera-intrinsics", "product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json",
+        "--session-type", "practice", *COMMON,
+    ],
+    # QF-era files keep their labels (left = the cam0 file); the QF-era lens file carries the swap.
+    "qf1": [
+        "--left-video", "/bench/qf1_videos/cam0_2025-07-05_16-52-17.mp4",
+        "--right-video", "/bench/qf1_videos/cam1_2025-07-05_16-52-17.mp4",
+        "--calibration-points", "output/qf_era_calibration/calibration_qf_era_camera_model.yaml",
+        "--camera-intrinsics", "output/qf_era_calibration/camera_intrinsics_qf_era.json",
+        "--session-type", "match", "--skip-team-detection", *COMMON,
+    ],
+}
+
+
+def finish_args(game: list) -> list:
+    """The finish step must not get --ball-weights: with it, run_game re-runs the ball tracker over the
+    whole match instead of taking the bundle's stitched ball tracks."""
+    return [arg for i, arg in enumerate(game) if arg != "--ball-weights" and (i == 0 or game[i - 1] != "--ball-weights")]
+
+
 GPU = dict(image=image, gpu="T4", cpu=(4.0, 4.0), memory=16384, timeout=4 * 3600, volumes={"/bench": volume})
 
 
@@ -85,19 +107,19 @@ def _keep(local: str, remote: str) -> None:
 
 
 @app.function(**GPU)
-def whole_run(tag: str) -> dict:
+def whole_run(tag: str, game: str) -> dict:
     _setup()
-    result = _python(["product_pipeline.run_game", *GAME, "--output-dir", "output/whole"])
+    result = _python(["product_pipeline.run_game", *GAMES[game], "--output-dir", "output/whole"])
     _keep("output/whole", f"chunked/{tag}/whole")
     return {"step": "whole", **result}
 
 
-@app.function(**GPU, max_containers=8)
-def chunk_run(index: int, chunks: int, tag: str) -> dict:
+@app.function(**GPU, max_containers=10)  # the starter plan runs at most 10 GPUs at a time
+def chunk_run(index: int, chunks: int, tag: str, game: str) -> dict:
     _setup()
     out = f"output/chunks/chunk_{index}"
     result = _python(
-        ["product_pipeline.match_chunks", "chunk", "--chunk-index", str(index), "--chunks", str(chunks), *GAME,
+        ["product_pipeline.gpu.match_chunks", "chunk", "--chunk-index", str(index), "--chunks", str(chunks), *GAMES[game],
          "--output-dir", out]
     )
     _keep(out, f"chunked/{tag}/chunks/chunk_{index}")
@@ -105,13 +127,14 @@ def chunk_run(index: int, chunks: int, tag: str) -> dict:
 
 
 @app.function(**GPU)
-def merge_and_finish(tag: str) -> dict:
+def merge_and_finish(tag: str, game: str) -> dict:
     _setup()
     volume.reload()
     shutil.copytree(f"/bench/chunked/{tag}/chunks", f"{WORK}/output/chunks", dirs_exist_ok=True)
-    merge = _python(["product_pipeline.match_chunks", "merge", "--chunks-dir", "output/chunks", "--output-dir", "output/bundle"])
+    merge = _python(["product_pipeline.gpu.match_chunks", "merge", "--chunks-dir", "output/chunks", "--output-dir", "output/bundle"])
     game = _python(
-        ["product_pipeline.run_game", *FINISH, "--reuse-detections-from", "output/bundle", "--output-dir", "output/game"]
+        ["product_pipeline.run_game", *finish_args(GAMES[game]), "--reuse-detections-from", "output/bundle",
+         "--output-dir", "output/game"]
     )
     _keep("output/bundle", f"chunked/{tag}/bundle")
     _keep("output/game", f"chunked/{tag}/game")
@@ -119,14 +142,16 @@ def merge_and_finish(tag: str) -> dict:
 
 
 @app.local_entrypoint()
-def main(chunks: int = 4, whole: bool = True, tag: str = ""):
-    tag = tag or f"{chunks}chunks"
+def main(chunks: int = 4, whole: bool = True, tag: str = "", game: str = "practice"):
+    if game not in GAMES:
+        raise SystemExit(f"--game must be one of {sorted(GAMES)}")
+    tag = tag or (f"{chunks}chunks" if game == "practice" else f"{game}_{chunks}chunks")
     started = time.time()
-    whole_call = whole_run.spawn(tag) if whole else None
-    for row in chunk_run.map(range(chunks), kwargs={"chunks": chunks, "tag": tag}):
+    whole_call = whole_run.spawn(tag, game) if whole else None
+    for row in chunk_run.map(range(chunks), kwargs={"chunks": chunks, "tag": tag, "game": game}):
         print(json.dumps(row), flush=True)
     print(json.dumps({"chunks_done_s": round(time.time() - started, 1)}), flush=True)
-    print(json.dumps(merge_and_finish.remote(tag)), flush=True)
+    print(json.dumps(merge_and_finish.remote(tag, game)), flush=True)
     print(json.dumps({"chunked_total_s": round(time.time() - started, 1)}), flush=True)
     if whole_call is not None:
         print(json.dumps(whole_call.get()), flush=True)

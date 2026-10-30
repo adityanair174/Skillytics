@@ -22,10 +22,11 @@ tools assumed pre-aligned clips; product videos are aligned via
 
 from __future__ import annotations
 
+import bisect
 from collections import defaultdict
 from functools import partial
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -37,7 +38,6 @@ from .associate_global import (
 from .io_models import AlignmentPlan
 from .merge_player_tracklets_reid import (
     TrackRecord,
-    _candidate_pairs,
     _field_xy_by_track,
     _median_field_distance,
     _merge_clusters,
@@ -118,6 +118,12 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     "goal_zone_depth_m": 6.0,
     "goal_zone_link_min_dwell_ratio": 0.5,
     "goal_zone_link_field_distance_max_m": 9.0,
+    # Goal-zone links only between records at most this many seconds apart; None (default): any
+    # gap. A 300-s window regrouped a third of the player boxes on the 24-min QF-1 match for 7 s
+    # saved, unvalidated, so it is off (decision 2026-10-14). Its links grow with the square of the
+    # match length: worth setting for long sessions where people stand in the goal areas
+    # (synthetic 60-min practice: identity 11.7 -> 6.3 min, peak memory 10.5 -> 9.7 GB).
+    "goal_zone_link_max_gap_s": None,
     # Greedy pair unions are transitive. Recheck every co-observed cross-camera
     # member pair before accepting a cluster union so a valid A-B edge cannot
     # pull a simultaneous, physically distant C track into the same identity.
@@ -138,11 +144,15 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
 }
 
 
+# Settings where an explicit null is a value, not "unset": a null goal-zone window means any gap.
+NULLABLE_IDENTITY_KEYS = frozenset({"goal_zone_link_max_gap_s"})
+
+
 def merge_identity_config(config: Dict[str, Any] | None) -> Dict[str, Any]:
     merged = dict(DEFAULT_IDENTITY_CONFIG)
     overrides = config or {}
     for key, value in overrides.items():
-        if value is not None:
+        if value is not None or key in NULLABLE_IDENTITY_KEYS:
             merged[key] = value
     if overrides.get("split_feature") is not None and overrides.get("split_change_threshold") is None:
         feature = str(merged["split_feature"])
@@ -356,26 +366,32 @@ def _trim_overlap_handoffs(
 
     candidate_rows: List[Dict[str, Any]] = []
     close_frame_count = max(int(min_start_close_frames), 1)
+    frames_by_track = {track_id: sorted(rows) for track_id, rows in rows_by_track.items() if rows}
+    # An outgoing track qualifies only if it ends close_frame_count..max_old_tail_frames frames
+    # into the incoming one: look those up by end frame instead of trying every track.
+    ends = sorted((frames[-1], track_id) for track_id, frames in frames_by_track.items())
+    end_frames = [end for end, _track_id in ends]
     for new_id, new_rows in sorted(rows_by_track.items()):
-        new_frames = sorted(new_rows)
+        new_frames = frames_by_track.get(new_id)
         if not new_frames:
             continue
         new_start = int(new_frames[0])
-        for old_id, old_rows in sorted(rows_by_track.items()):
+        low = bisect.bisect_left(end_frames, new_start + close_frame_count - 1)
+        high = bisect.bisect_right(end_frames, new_start + int(max_old_tail_frames) - 1)
+        for old_id in sorted(track_id for _end, track_id in ends[low:high]):
             if old_id == new_id:
                 continue
-            old_frames = sorted(old_rows)
-            if not old_frames or int(old_frames[0]) >= new_start:
+            old_rows = rows_by_track[old_id]
+            old_frames = frames_by_track[old_id]
+            if int(old_frames[0]) >= new_start:
                 continue
             old_end = int(old_frames[-1])
             old_tail_span = old_end - new_start + 1
-            if old_tail_span < close_frame_count or old_tail_span > int(max_old_tail_frames):
-                continue
 
-            old_history_frames = sum(frame_index < new_start for frame_index in old_frames)
+            old_history_frames = bisect.bisect_left(old_frames, new_start)
             if old_history_frames < int(min_old_history_frames):
                 continue
-            new_continuation_frames = sum(frame_index > old_end for frame_index in new_frames)
+            new_continuation_frames = len(new_frames) - bisect.bisect_right(new_frames, old_end)
             if new_continuation_frames < int(min_new_continuation_frames):
                 continue
 
@@ -600,6 +616,205 @@ def _filter_physically_feasible_pairs(
     return kept, rejected
 
 
+# Pairs within this appearance distance of the threshold are re-decided with the exact per-pair
+# distance when counting far-apart pairs (the matrix product rounds differently; its error is far
+# below this).
+_APPEARANCE_BAND = 1e-3
+
+
+def _feasible_candidate_pairs(
+    records: List[TrackRecord],
+    *,
+    appearance_distance_max: float,
+    field_distance_max_m: float,
+    appearance_weight: float,
+    min_cooccurrence_frames: int,
+    max_speed_mps: float,
+    slack_m: float,
+    fps: float,
+    max_gap_s: float | None,
+) -> Tuple[List[Tuple[float, int, int]], int]:
+    """`_filter_physically_feasible_pairs(_candidate_pairs(records, ...), records, ...)`, without
+    comparing every pair of records one by one: the same kept pairs, in the same order, and the
+    same rejected count.
+
+    The physics filter rejects every same-camera pair further apart in time than `max_gap_s`, so
+    for those only the number that pass the appearance gate is needed. It is counted with one
+    matrix product of the embeddings per camera, and pairs within `_APPEARANCE_BAND` of the
+    threshold are re-decided with the exact per-pair distance. Every other same-camera pair goes
+    through the original per-pair checks. Cross-camera pairs must share field frames, so only
+    records whose field-frame spans overlap are compared.
+    """
+    fps_eff = max(float(fps), 1e-6)
+    app_max = float(appearance_distance_max)
+    # Same-camera pairs starting more than this many frames after the earlier record ends are
+    # certainly beyond max_gap_s (boundary positions lie inside the records); a frame of margin
+    # keeps float rounding out of it. Without a gap limit every pair is checked one by one.
+    window = (
+        int(np.ceil(float(max_gap_s) * fps_eff)) + 2
+        if max_gap_s is not None
+        else max((record.end_frame for record in records), default=0) + 1
+    )
+    embeddings = [record.embedding for record in records]
+    norms = [np.linalg.norm(e) if e is not None and e.size else None for e in embeddings]
+    first_pos = [_boundary_position(record, first=True) for record in records]
+    last_pos = [_boundary_position(record, first=False) for record in records]
+
+    def appearance(i: int, j: int) -> float:
+        # _feature_distance with each record's norm computed once: the same value, bit for bit.
+        a, b = embeddings[i], embeddings[j]
+        if a.size == 0 or b.size == 0 or a.shape != b.shape:
+            return 1.0
+        an, bn = norms[i], norms[j]
+        if an <= 1e-8 or bn <= 1e-8:
+            return 1.0
+        cosine = float(np.dot(a, b) / (an * bn))
+        return float(max(0.0, min(2.0, 1.0 - cosine)))
+
+    kept: List[Tuple[float, int, int]] = []
+    rejected = 0
+
+    def same_camera(i: int, j: int) -> None:
+        nonlocal rejected
+        a, b = records[i], records[j]
+        if a.frames & b.frames or a.embedding is None or b.embedding is None:
+            return
+        cost = appearance(i, j)
+        if cost > app_max:
+            return
+        earlier, later = (i, j) if a.end_frame <= b.start_frame else (j, i)
+        end, start = last_pos[earlier], first_pos[later]
+        if end is not None and start is not None and start[0] > end[0]:
+            dt_s = (start[0] - end[0]) / fps_eff
+            if max_gap_s is not None and dt_s > float(max_gap_s):
+                rejected += 1
+                return
+            if float(np.hypot(start[1] - end[1], start[2] - end[2])) > float(max_speed_mps) * dt_s + float(slack_m):
+                rejected += 1
+                return
+        kept.append((float(cost), i, j))
+
+    def cross_camera(i: int, j: int) -> None:
+        a, b = records[i], records[j]
+        app = appearance(i, j) if a.embedding is not None and b.embedding is not None else None
+        field_distance = _median_field_distance(a, b)
+        shared = len(set(a.field_xy_by_frame) & set(b.field_xy_by_frame))
+        if field_distance is None or shared < int(min_cooccurrence_frames):
+            return
+        if field_distance > float(field_distance_max_m):
+            return
+        if app is not None and app > app_max:
+            return
+        field_term = field_distance / max(float(field_distance_max_m), 1e-6)
+        app_term = app if app is not None else 0.5
+        cost = float(appearance_weight) * app_term + (1.0 - float(appearance_weight)) * field_term
+        kept.append((float(cost), i, j))
+
+    for camera in sorted({record.camera for record in records}):
+        members = sorted(
+            (index for index, record in enumerate(records) if record.camera == camera),
+            key=lambda index: (records[index].start_frame, index),
+        )
+        starts = np.asarray([records[index].start_frame for index in members], dtype=np.int64)
+        exact: set = set()
+        far: List[Tuple[int, int]] = []  # (position in members, first later position that is far)
+        for position, index in enumerate(members):
+            record = records[index]
+            if first_pos[index] is None or last_pos[index] is None:
+                # No field positions: the physics filter cannot reject its pairs; check them all.
+                exact.update((min(index, other), max(index, other)) for other in members if other != index)
+                continue
+            limit = int(np.searchsorted(starts, record.end_frame + window, side="right"))
+            exact.update(
+                (min(index, members[other]), max(index, members[other])) for other in range(position + 1, limit)
+            )
+            far.append((position, limit))
+        for i, j in sorted(exact):
+            same_camera(i, j)
+        rejected += _count_far_same_camera_matches(
+            members, far, embeddings, norms, first_pos, last_pos, app_max, appearance, exact
+        )
+
+    spans = sorted(
+        (min(record.field_xy_by_frame), max(record.field_xy_by_frame), index)
+        for index, record in enumerate(records)
+        if record.field_xy_by_frame
+    )
+    cross: set = set()
+    for position, (first, last, index) in enumerate(spans):
+        for later in range(position + 1, len(spans)):
+            other_first, _other_last, other = spans[later]
+            if other_first > last:
+                break
+            if records[other].camera != records[index].camera:
+                cross.add((min(index, other), max(index, other)))
+    for i, j in sorted(cross):
+        cross_camera(i, j)
+
+    kept.sort()
+    return kept, rejected
+
+
+def _count_far_same_camera_matches(
+    members: List[int],
+    far: List[Tuple[int, int]],
+    embeddings: List[Optional[np.ndarray]],
+    norms: List[Optional[Any]],
+    first_pos: List[Optional[Tuple[int, float, float]]],
+    last_pos: List[Optional[Tuple[int, float, float]]],
+    app_max: float,
+    appearance: Callable[[int, int], float],
+    already_checked: set,
+) -> int:
+    """How many same-camera pairs beyond the time window pass the appearance gate (each one is a
+    physics-filter rejection). `far` holds (position, first far position) per record in `members`
+    (sorted by start); only partners with field positions and an embedding count."""
+    usable = [
+        index
+        for index in members
+        if embeddings[index] is not None
+        and embeddings[index].size
+        and norms[index] is not None
+        and norms[index] > 1e-8
+        and first_pos[index] is not None
+    ]
+    if not far or not usable:
+        return 0
+    dims = {embeddings[index].shape for index in usable}
+    position_of = {index: position for position, index in enumerate(members)}
+    if len(dims) != 1:  # mixed widths: _feature_distance gives 1.0 across widths; decide each pair exactly
+        count = 0
+        for position, limit in far:
+            i = members[position]
+            for other in members[limit:]:
+                pair = (min(i, other), max(i, other))
+                if other in usable and i in usable and pair not in already_checked and appearance(*pair) <= app_max:
+                    count += 1
+        return count
+    table = np.stack([np.asarray(embeddings[index], dtype=np.float64) for index in usable])
+    table /= np.asarray([float(norms[index]) for index in usable])[:, None]
+    usable_positions = np.asarray([position_of[index] for index in usable], dtype=np.int64)
+    row_of = {index: row for row, index in enumerate(usable)}
+    count = 0
+    block = 1024
+    rows = [(row_of[members[position]], limit) for position, limit in far if members[position] in row_of]
+    for begin in range(0, len(rows), block):
+        chunk = rows[begin : begin + block]
+        with np.errstate(all="ignore"):  # some BLAS builds raise spurious flags; non-finite values are re-checked
+            distance = 1.0 - table[[row for row, _ in chunk]] @ table.T
+        for (row, limit), values in zip(chunk, distance):
+            later = usable_positions >= limit
+            finite = np.isfinite(values)
+            near_threshold = later & (~finite | (np.abs(values - app_max) <= _APPEARANCE_BAND))
+            count += int(np.count_nonzero(later & finite & (values < app_max - _APPEARANCE_BAND)))
+            i = usable[row]
+            for other_row in np.flatnonzero(near_threshold):
+                j = usable[int(other_row)]
+                if appearance(min(i, j), max(i, j)) <= app_max:
+                    count += 1
+    return count
+
+
 def _record_goal_zone(record: TrackRecord, field_length_m: float, depth_m: float, min_dwell: float) -> Optional[str]:
     if not record.field_xy_by_frame:
         return None
@@ -622,6 +837,8 @@ def _goal_zone_link_pairs(
     appearance_distance_max: float,
     relaxed_field_max_m: float,
     min_cooccurrence_frames: int,
+    max_gap_s: float | None = None,
+    fps: float = 30.0,
 ) -> List[Tuple[float, int, int]]:
     """Supplemental cross-camera pairs for keepers the standard gate refuses.
 
@@ -630,35 +847,51 @@ def _goal_zone_link_pairs(
     evidence, so the field gate is relaxed (not removed — a keeper and a
     lurking defender can share a zone, so co-occurring records must still
     roughly agree, and non-co-occurring ones need stronger appearance).
+
+    With ``max_gap_s`` only records at most that many seconds apart are paired. Unbounded, every
+    two same-zone records across the whole match are compared, and the pairs grow with the square
+    of match length (21.5 million on a synthetic 60-min match).
     """
     if field_length_m is None or field_length_m <= 2 * depth_m:
         return []
     from .stitch_player_tracklets import _feature_distance
 
     zones = [_record_goal_zone(r, float(field_length_m), depth_m, min_dwell) for r in records]
+    if max_gap_s is None:
+        candidates: Any = (
+            (i, j) for i in range(len(records)) if zones[i] is not None for j in range(i + 1, len(records))
+        )
+    else:
+        # Each pair once, from its earlier-starting record: partners start at most max_gap_s after
+        # it ends, which is exactly a time gap of at most max_gap_s.
+        window = float(max_gap_s) * max(float(fps), 1e-6)
+        zoned = sorted((records[k].start_frame, k) for k in range(len(records)) if zones[k] is not None)
+        starts = [start for start, _k in zoned]
+        found = set()
+        for position, (_start, x) in enumerate(zoned):
+            limit = bisect.bisect_right(starts, records[x].end_frame + window)
+            found.update((min(x, y), max(x, y)) for _s, y in zoned[position + 1 : limit])
+        candidates = sorted(found)
     pairs: List[Tuple[float, int, int]] = []
-    for i in range(len(records)):
-        if zones[i] is None:
+    for i, j in candidates:
+        if zones[j] != zones[i]:
             continue
-        for j in range(i + 1, len(records)):
-            if zones[j] != zones[i]:
+        a, b = records[i], records[j]
+        if a.camera == b.camera:
+            continue
+        if a.embedding is None or b.embedding is None:
+            continue
+        app = _feature_distance(a.embedding, b.embedding)
+        shared = set(a.field_xy_by_frame) & set(b.field_xy_by_frame)
+        if len(shared) >= int(min_cooccurrence_frames):
+            distance = _median_field_distance(a, b)
+            if distance is None or distance > relaxed_field_max_m:
                 continue
-            a, b = records[i], records[j]
-            if a.camera == b.camera:
+            if app > appearance_distance_max:
                 continue
-            if a.embedding is None or b.embedding is None:
-                continue
-            app = _feature_distance(a.embedding, b.embedding)
-            shared = set(a.field_xy_by_frame) & set(b.field_xy_by_frame)
-            if len(shared) >= int(min_cooccurrence_frames):
-                distance = _median_field_distance(a, b)
-                if distance is None or distance > relaxed_field_max_m:
-                    continue
-                if app > appearance_distance_max:
-                    continue
-            elif app > 0.8 * appearance_distance_max:
-                continue
-            pairs.append((float(app), i, j))
+        elif app > 0.8 * appearance_distance_max:
+            continue
+        pairs.append((float(app), i, j))
     return pairs
 
 
@@ -685,11 +918,28 @@ def _geometry_strong_pairs(
     """
     from .stitch_player_tracklets import _feature_distance
 
+    # Only records whose field-frame spans overlap by min_cooccurrence_frames can share that many
+    # frames; visit those partners in the original order (i ascending, then j ascending).
+    need = max(int(min_cooccurrence_frames), 1)
+    spans = sorted(
+        (min(record.field_xy_by_frame), max(record.field_xy_by_frame), index)
+        for index, record in enumerate(records)
+        if record.field_xy_by_frame
+    )
+    partners: Dict[int, List[int]] = defaultdict(list)
+    for position, (first, last, index) in enumerate(spans):
+        for later in range(position + 1, len(spans)):
+            other_first, other_last, other = spans[later]
+            if other_first > last:
+                break
+            if records[other].camera == records[index].camera:
+                continue
+            if min(last, other_last) - max(first, other_first) + 1 >= need:
+                partners[index].append(other)
+                partners[other].append(index)
     cross: Dict[int, List[Tuple[float, int]]] = {}
     for i in range(len(records)):
-        for j in range(len(records)):
-            if i == j or records[i].camera == records[j].camera:
-                continue
+        for j in sorted(partners.get(i, ())):
             a, b = records[i], records[j]
             shared = set(a.field_xy_by_frame) & set(b.field_xy_by_frame)
             if len(shared) < int(min_cooccurrence_frames):
@@ -1048,16 +1298,14 @@ def associate_global_tracks_reid(
         records.extend(camera_records)
         leftovers_by_camera[camera] = leftovers
 
-    pairs = _candidate_pairs(
+    # _filter_physically_feasible_pairs(_candidate_pairs(...)) without comparing every pair one by
+    # one: the comparisons grow with the square of the match length.
+    pairs, physics_rejected_pairs = _feasible_candidate_pairs(
         records,
         appearance_distance_max=float(cfg["appearance_distance_max"]),
         field_distance_max_m=float(cfg["field_distance_max_m"]),
         appearance_weight=float(cfg["appearance_weight"]),
         min_cooccurrence_frames=int(cfg["min_cooccurrence_frames"]),
-    )
-    pairs, physics_rejected_pairs = _filter_physically_feasible_pairs(
-        pairs,
-        records,
         max_speed_mps=float(cfg["temporal_merge_max_speed_mps"]),
         slack_m=float(cfg["temporal_merge_slack_m"]),
         fps=float(cfg["fps"]),
@@ -1071,6 +1319,8 @@ def associate_global_tracks_reid(
         appearance_distance_max=float(cfg["appearance_distance_max"]),
         relaxed_field_max_m=float(cfg["goal_zone_link_field_distance_max_m"]),
         min_cooccurrence_frames=int(cfg["min_cooccurrence_frames"]),
+        max_gap_s=None if cfg["goal_zone_link_max_gap_s"] is None else float(cfg["goal_zone_link_max_gap_s"]),
+        fps=float(cfg["fps"]),
     )
     geometry_pairs = _geometry_strong_pairs(
         records,

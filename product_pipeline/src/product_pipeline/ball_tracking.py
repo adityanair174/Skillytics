@@ -56,6 +56,7 @@ def make_ball_detector(model_name: str, weights_path: Path, compute_profile: Com
         gpu_inference=compute_profile.gpu_inference,
         half_precision=compute_profile.half_precision,
         batch_size=compute_profile.ball_tile_batch,
+        engine=compute_profile.ball_engine,
     )
 
 

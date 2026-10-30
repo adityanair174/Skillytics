@@ -50,7 +50,7 @@ from .field_map_export import (
 )
 from .game_analytics import compute_game_analytics
 from .goalkeeper_schedule import compute_goalkeeper_schedule, is_keeper_at
-from .identity_features import FeatureStore
+from .gpu.identity_features import FeatureStore
 from .io_models import now_utc_iso
 from .merge_player_tracklets_reid import resolve_osnet_checkpoint
 from .metric_projection import (
@@ -352,7 +352,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "standard (default): runs anywhere, one image per model call, the validated path. gpu: for an "
             "NVIDIA GPU; batches frames and ball search tiles into traced detectors, identity model on the "
-            "GPU. It changes how the models run, not what the pipeline decides."
+            "GPU. It changes how the models run, not what the pipeline decides. gpu-tensorrt: gpu with the ball "
+            "model as TensorRT engines (needs TensorRT 10; slightly different numbers, on trial)."
         ),
     )
     parser.add_argument(

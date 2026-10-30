@@ -248,7 +248,12 @@ of shared samples exceed that ceiling in a run of 15 consecutive aligned frames.
 catches sustained track-tail identity swaps whose overall median still looks safe. Only link
 candidates that pass the goal-zone dwell, appearance, and geometry checks may use the relaxed
 9 m keeper ceiling. This prevents a valid cross-camera edge from transitively pulling a
-different same-kit fragment into the identity.
+different same-kit fragment into the identity. Goal-zone links have no time
+limit by default (`goal_zone_link_max_gap_s: null`). A window in seconds is optional: 300 s
+regrouped a third of the player boxes on the 24-min QF-1 match for 7 s saved, with no ground truth
+to say which grouping is right, so it is off (`MATCH_CHUNKS_2026_10_13.md`). Consider it only for
+long sessions where people stand in the goal areas, whose goal-zone links grow with the square of
+their length.
 Candidate-union rejection count, tail-only rejection count, distinct tail-member-pair count,
 and rejected-distance/run diagnostics are recorded under `run_manifest.json -> identity`.
 
@@ -923,20 +928,21 @@ manifest records the effective profile and the GPU's peak memory (`runtime.compu
 `"settings": {"compute_profile": "gpu"}`. The default stays `standard` everywhere, so the Mac path
 is unchanged.
 
-GPU image: `docker build -f Dockerfile.gpu -t skillytics-gpu .` (PyTorch 2.8 + CUDA 12.8, defaults
+GPU image, from the repo root: `docker build -f deploy/gpu/Dockerfile -t skillytics-gpu product_pipeline`
+(PyTorch 2.8 + CUDA 12.8, defaults
 to the gpu profile; cv2 pinned to 4.10 like the Mac). Weights are not baked in: mount them,
 e.g. `-v ~/skillytics/models:/models`.
 
 ### Splitting a match across GPUs
 
 One GPU is held back by per-frame tracking logic, not by its own speed, so a long match finishes
-sooner on several GPUs, each tracking a stretch of it (`match_chunks.py`):
+sooner on several GPUs, each tracking a stretch of it (`gpu/match_chunks.py`):
 
 ```bash
 # one per chunk, each on its own GPU machine (same run_game inputs everywhere)
-python -m product_pipeline.match_chunks chunk --chunk-index 0 --chunks 4 <run_game inputs> --output-dir chunks/chunk_0
+python -m product_pipeline.gpu.match_chunks chunk --chunk-index 0 --chunks 4 <run_game inputs> --output-dir chunks/chunk_0
 # when all chunks are done, anywhere (CPU only)
-python -m product_pipeline.match_chunks merge --chunks-dir chunks --output-dir bundle
+python -m product_pipeline.gpu.match_chunks merge --chunks-dir chunks --output-dir bundle
 # the whole-match stages (identity, statistics, renders) on the stitched bundle, without --ball-weights
 python -m product_pipeline.run_game <run_game inputs> --reuse-detections-from bundle --output-dir game
 ```
@@ -948,7 +954,7 @@ player batches, so the detections two chunks share in a warm-up are identical: `
 player tracks across each boundary through them and numbers ids as one whole run does, joins the
 ball frames, and drops positions on spots any chunk learned to be static across the whole match.
 With ReID identity a chunk also stores an appearance feature for every tracked person box
-(`identity_features.py`); the finish's identity stage samples them from the bundle instead of
+(`gpu/identity_features.py`); the finish's identity stage samples them from the bundle instead of
 reading the video. `match_chunks.json` in the bundle reports how many tracks each boundary linked.
 
 ### S3 + SQS Worker

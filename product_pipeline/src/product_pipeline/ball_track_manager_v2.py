@@ -228,6 +228,10 @@ class RoiBallDetector(Protocol):
     ) -> List[RoiDetection]: ...
 
 
+# GPU compute profile: broad-search traces at every TILE_BATCH_STEP tiles up to the profile's batch.
+TILE_BATCH_STEP = 8
+
+
 class RFDETRRoiBallDetector:
     """ROI detector adapter for RF-DETR checkpoints."""
 
@@ -238,6 +242,7 @@ class RFDETRRoiBallDetector:
         gpu_inference: bool = False,
         half_precision: bool = False,
         batch_size: int = 1,
+        engine: str = "torchscript",
     ):
         import supervision as sv
         from rfdetr import RFDETRBase, RFDETRLarge, RFDETRNano
@@ -264,53 +269,140 @@ class RFDETRRoiBallDetector:
         self._on_gpu = bool(gpu_inference)
         self._batch_size = max(1, int(batch_size))
         self._batch_model = None
+        self._tile_models: Dict[int, Any] = {}  # broad-search traces by batch size (GPU)
+        self._engines: Dict[int, Any] = {}  # TensorRT engines by batch size (gpu-tensorrt)
         # One model call at a time, so cameras tracked at the same time can share the detector.
         self._predict_lock = threading.Lock()
         if gpu_inference:
             import torch
 
             # GPU compute profile: TorchScript traces of a fixed batch size on CUDA, one for the
-            # single local ROI and one for broad-search tiles (short batches are padded).
-            dtype = torch.float16 if half_precision else torch.float32
-            self._model.optimize_for_inference(compile=True, batch_size=1, dtype=dtype)
-            if self._batch_size > 1:
-                self._batch_model = cls(num_classes=1, **kwargs)
-                self._batch_model.optimize_for_inference(compile=True, batch_size=self._batch_size, dtype=dtype)
+            # single local ROI and some for broad-search tiles. A broad search skips the tiles off
+            # the pitch (on QF-1 a call had 15, 23 or 28 real tiles of 32), and a trace's time grows
+            # with its batch size, so there is a trace for every TILE_BATCH_STEP tiles up to
+            # batch_size and a search uses the smallest that holds its tiles (padded up to it).
+            sizes = sorted({*range(TILE_BATCH_STEP, self._batch_size, TILE_BATCH_STEP), self._batch_size} - {1})
+            if engine == "tensorrt":
+                # gpu-tensorrt profile: TensorRT half-precision engines of the same batch sizes in
+                # place of the traces (gpu/ball_tensorrt.py); the rfdetr model stays for its input
+                # size and postprocess.
+                from .gpu.ball_tensorrt import load_ball_engines
+
+                if pretrain_weights is None:
+                    raise ValueError("TensorRT ball engines are built from a weights file")
+                self._engines = load_ball_engines(self._model, Path(pretrain_weights), [1, *sizes])
+                self._tile_models = {size: self._model for size in sizes}
+            else:
+                dtype = torch.float16 if half_precision else torch.float32
+                self._model.optimize_for_inference(compile=True, batch_size=1, dtype=dtype)
+                for size in sizes:
+                    self._tile_models[size] = cls(num_classes=1, **kwargs)
+                    self._tile_models[size].optimize_for_inference(compile=True, batch_size=size, dtype=dtype)
+            if sizes:
+                self._batch_model = self._tile_models[self._batch_size]
+            self._use_device("cuda")
             # TorchScript profiles a trace's first calls before optimising it, and the optimised
-            # trace may round differently: warm both up so that every search uses the optimised
-            # ones, whichever camera reaches the detector first.
+            # trace may round differently: warm every trace up so that every search uses the
+            # optimised ones, whichever camera reaches the detector first.
             blank = self._model_input(np.zeros((64, 64, 3), np.uint8))
             for _ in range(3):
-                self._model.predict(blank, threshold=0.5)
-                if self._batch_model is not None:
-                    self._batch_model.predict([blank] * self._batch_size, threshold=0.5)
+                self._gpu_predict(self._model, [blank], 0.5)
+                for size, model in self._tile_models.items():
+                    self._gpu_predict(model, [blank] * size, 0.5)
         elif hasattr(self._model, "optimize_for_inference"):
             try:
                 self._model.optimize_for_inference()
             except Exception:
                 pass
 
-    def _model_input(self, crop_rgb: np.ndarray):
-        if not self._on_gpu:
-            return crop_rgb
+    def _use_device(self, device: str) -> None:
         import torch
 
-        # Convert on the GPU: the same [0, 1] CHW tensor F.to_tensor builds on the CPU.
-        return torch.from_numpy(crop_rgb).to("cuda", non_blocking=True).permute(2, 0, 1).float().div_(255.0)
+        self._device = device
+        # rfdetr's normalisation constants, made once: F.normalize makes them, and waits for the GPU,
+        # on every call.
+        self._mean = torch.as_tensor(self._model.means, dtype=torch.float32, device=device).view(-1, 1, 1)
+        self._std = torch.as_tensor(self._model.stds, dtype=torch.float32, device=device).view(-1, 1, 1)
+
+    def _model_input(self, crop_bgr: np.ndarray):
+        """An upscaled BGR crop as the model takes it: RGB pixels, or on the GPU the [0, 1] CHW tensor
+        F.to_tensor would build from them."""
+        if not self._on_gpu:
+            return crop_bgr[:, :, ::-1].copy()
+        import torch
+
+        # Upload the BGR pixels and swap the channels on the GPU: the same tensor as uploading a
+        # swapped copy, without the copy, which took a fifth of the ball tracker's time on a T4
+        # with 4 CPUs (profile, 2026-10-14).
+        return (
+            torch.from_numpy(crop_bgr).to(self._device, non_blocking=True).flip(2).permute(2, 0, 1).float().div_(255.0)
+        )
+
+    def _gpu_predict(self, model, images: List[Any], threshold: float) -> List[Tuple[np.ndarray, np.ndarray]]:
+        """rfdetr's `predict` on tensors from `_model_input`, without waiting for the GPU per image.
+
+        `predict` waits for the GPU about seven times per image: its pixel-range check, the
+        normalisation's constants and zero-std check, three copies back. Here the same steps run in
+        the same order on the same tensors (normalise, resize to the model's resolution, the trace,
+        postprocess, the score threshold), so the boxes and scores are the same, with one wait per
+        call. The checks are dropped because `_model_input` makes every image. The lock is held
+        only while the work is queued, the copy back included, and the wait is for this call's copy
+        alone: the other camera's call queues right behind this one and is not waited for.
+        Returns each image's boxes (in its own pixels) and scores.
+        """
+        import torch
+        import torchvision.transforms.functional as F
+
+        inner = model.model
+        size = (inner.resolution, inner.resolution)
+        prepared: Dict[int, Any] = {}
+        for image in images:  # a padded batch repeats its last image: prepare it once
+            if id(image) not in prepared:
+                prepared[id(image)] = F.resize(image.sub(self._mean).div_(self._std), size)
+        batch = torch.stack([prepared[id(image)] for image in images])
+        target_sizes = torch.tensor([tuple(image.shape[1:]) for image in images]).to(inner.device, non_blocking=True)
+        copied = None
+        with self._predict_lock, torch.no_grad():
+            engine = self._engines.get(len(images))
+            if engine is not None:  # gpu-tensorrt: full-precision input, the engine casts inside
+                outputs = engine(batch)
+            else:
+                outputs = inner.inference_model(batch.to(dtype=model._optimized_dtype))
+            results = inner.postprocess(
+                {"pred_logits": outputs[1], "pred_boxes": outputs[0]}, target_sizes=target_sizes
+            )
+            scores = torch.stack([result["scores"] for result in results])
+            boxes = torch.stack([result["boxes"] for result in results])
+            keep = scores > threshold
+            # boxes, score, kept: one block, one copy back
+            found = torch.cat([boxes.float(), scores.float()[..., None], keep.float()[..., None]], dim=2)
+            host = torch.empty(found.shape, dtype=found.dtype, pin_memory=found.is_cuda)
+            host.copy_(found, non_blocking=True)
+            if found.is_cuda:
+                copied = torch.cuda.Event()
+                copied.record()
+        if copied is not None:
+            copied.synchronize()
+        found = host.numpy()
+        return [(f[k, :4], f[k, 4]) for f, k in zip(found, found[..., 5] > 0.5)]
 
     def _roi_detections(self, detections, x1: int, y1: int, upscale: float) -> List[RoiDetection]:
         if detections is None:
             return []
         if not isinstance(detections, self._sv.Detections):
             detections = self._sv.Detections.from_transformers(detections)
-        if len(detections) == 0:
-            return []
+        return self._roi_boxes(detections.xyxy, detections.confidence, x1, y1, upscale)
 
-        xyxy = np.asarray(detections.xyxy, dtype=np.float32)
+    @staticmethod
+    def _roi_boxes(xyxy, confidence, x1: int, y1: int, upscale: float) -> List[RoiDetection]:
+        """Boxes and scores found in an upscaled crop, as frame detections."""
+        if len(xyxy) == 0:
+            return []
+        xyxy = np.asarray(xyxy, dtype=np.float32)
         xyxy /= float(upscale)
         xyxy[:, [0, 2]] += float(x1)
         xyxy[:, [1, 3]] += float(y1)
-        conf = np.asarray(detections.confidence, dtype=np.float32)
+        conf = np.asarray(confidence, dtype=np.float32)
         return [RoiDetection(bbox_xyxy=box, score=float(score)) for box, score in zip(xyxy, conf)]
 
     def detect(
@@ -328,10 +420,22 @@ class RFDETRRoiBallDetector:
             return []
 
         crop_up = cv2.resize(crop, None, fx=float(upscale), fy=float(upscale), interpolation=cv2.INTER_CUBIC)
-        image = self._model_input(crop_up[:, :, ::-1].copy())
+        image = self._model_input(crop_up)
+        if self._on_gpu:
+            xyxy, confidence = self._gpu_predict(self._model, [image], float(raw_threshold))[0]
+            return self._roi_boxes(xyxy, confidence, x1, y1, upscale)
         with self._predict_lock:
             detections = self._model.predict(image, threshold=float(raw_threshold))
         return self._roi_detections(detections, x1, y1, upscale)
+
+    def _tile_model(self, count: int) -> Tuple[Any, int]:
+        """The model for `count` broad-search tiles and the batch size it takes."""
+        if self._tile_models:
+            size = min((s for s in self._tile_models if s >= count), default=max(self._tile_models))
+            return self._tile_models[size], size
+        if self._batch_model is not None:
+            return self._batch_model, self._batch_size
+        return self._model, 1
 
     def detect_batch(
         self,
@@ -350,21 +454,29 @@ class RFDETRRoiBallDetector:
             if crop.size == 0:
                 continue
             crop_up = cv2.resize(crop, None, fx=float(upscale), fy=float(upscale), interpolation=cv2.INTER_CUBIC)
-            crops.append(self._model_input(crop_up[:, :, ::-1].copy()))
+            crops.append(self._model_input(crop_up))
             origins.append((x1, y1))
             slots.append(slot)
-        model = self._batch_model or self._model
-        size = self._batch_size if self._batch_model is not None else 1
-        for start in range(0, len(crops), size):
-            chunk = crops[start : start + size]
+        step = self._batch_size if self._batch_model is not None else 1
+        for start in range(0, len(crops), step):
+            chunk = crops[start : start + step]
             real = len(chunk)
-            chunk = chunk + [chunk[-1]] * (size - real)  # the trace takes exactly `size` images
-            with self._predict_lock:
-                batch = model.predict(chunk if size > 1 else chunk[0], threshold=float(raw_threshold))
-            if not isinstance(batch, list):
-                batch = [batch]
-            for detections, (x1, y1), slot in zip(batch[:real], origins[start:], slots[start:]):
-                results[slot] = self._roi_detections(detections, x1, y1, upscale)
+            model, size = self._tile_model(real)
+            chunk = chunk + [chunk[-1]] * (size - real)  # a trace takes exactly `size` images
+            if self._on_gpu:
+                boxes_and_scores = self._gpu_predict(model, chunk, float(raw_threshold))[:real]
+                found = [
+                    self._roi_boxes(xyxy, conf, x1, y1, upscale)
+                    for (xyxy, conf), (x1, y1) in zip(boxes_and_scores, origins[start:])
+                ]
+            else:
+                with self._predict_lock:
+                    batch = model.predict(chunk if size > 1 else chunk[0], threshold=float(raw_threshold))
+                if not isinstance(batch, list):
+                    batch = [batch]
+                found = [self._roi_detections(d, x1, y1, upscale) for d, (x1, y1) in zip(batch[:real], origins[start:])]
+            for detections, slot in zip(found, slots[start:]):
+                results[slot] = detections
         return results
 
 

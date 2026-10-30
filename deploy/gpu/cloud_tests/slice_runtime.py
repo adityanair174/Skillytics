@@ -9,7 +9,7 @@ memory come from the run manifest; every output JSON is fingerprinted and each p
 compared byte for byte (list a variant twice to see whether a run repeats itself exactly).
 Code: /code_gpu.tar.gz; inputs under /payload on the `skillytics-bench` volume.
 
-  modal run product_pipeline/scripts/modal_gpu/slice_runtime.py --variants "gpu,gpu --sequential-cameras" --cpus 4,8
+  modal run deploy/gpu/cloud_tests/slice_runtime.py --variants "gpu,gpu --sequential-cameras" --cpus 4,8
 """
 
 import hashlib

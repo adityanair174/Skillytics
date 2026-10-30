@@ -49,6 +49,15 @@ embed commit SHAs, and `wiki/audit/product-change-log.md` cites them in prose.
 Merge pull requests with a **merge commit** — squashing or rebasing rewrites
 those SHAs and orphans the drafts that name them.
 
+## Mac or GPU machine
+
+Two folders say what to run where: [deploy/mac/](deploy/mac/README.md) for your MacBook (the
+validated reference path) and [deploy/gpu/](deploy/gpu/README.md) for the NVIDIA GPU machines in
+production. Both run the same pipeline, `product_pipeline/`; one setting, the compute profile,
+picks how its models run, and code only GPU production uses is in
+`product_pipeline/src/product_pipeline/gpu/`. Status and what is still open:
+[deploy/README.md](deploy/README.md).
+
 ## Setup
 
 Python 3.11 (3.14 is not supported by the pinned NumPy wheel set):
@@ -129,8 +138,12 @@ whitespace validation. It does not run model inference or overwrite outputs.
 
 - `product_pipeline/` — the canonical workspace. `run_game` is the system of
   record; `./scripts/run_skillytics.sh` is the human-facing launcher.
-- `product_pipeline/Dockerfile` — worker image. Note it does **not** copy
+- `product_pipeline/Dockerfile` — CPU worker image. Note it does **not** copy
   `models/`, so the built container cannot ball-track or run ReID as-is.
+- `deploy/` — what to run where: `deploy/mac/` (the MacBook) and `deploy/gpu/`
+  (NVIDIA GPU machines in production: the GPU image, splitting a match across
+  GPUs, and the cloud test scripts). Code only GPU production uses is in
+  `product_pipeline/src/product_pipeline/gpu/`.
 - `website/` — marketing site. Every homepage direction lives in its own folder
   under [website/versions/](website/versions/README.md).
 - `hardware/touchline-cam/` — the printable two-camera head (Pi 5, 2 × IMX708)

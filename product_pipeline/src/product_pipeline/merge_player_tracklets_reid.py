@@ -20,6 +20,7 @@ evaluator.
 from __future__ import annotations
 
 import argparse
+import bisect
 import hashlib
 import json
 import threading
@@ -224,9 +225,55 @@ class TrackRecord:
 
 
 @dataclass
+class _FrameRuns:
+    """A set of frame indices as sorted, disjoint, non-adjacent runs of frames [start, end]."""
+
+    starts: List[int]
+    ends: List[int]
+
+    @classmethod
+    def of(cls, frames: Any) -> "_FrameRuns":
+        starts: List[int] = []
+        ends: List[int] = []
+        for frame in sorted(int(f) for f in frames):
+            if ends and frame == ends[-1] + 1:
+                ends[-1] = frame
+            elif not ends or frame > ends[-1]:
+                starts.append(frame)
+                ends.append(frame)
+        return cls(starts, ends)
+
+    def shares_more_than(self, other: "_FrameRuns", limit: int) -> bool:
+        """Whether the two sets have more than `limit` frames in common; stops counting there."""
+        small, large = (self, other) if len(self.starts) <= len(other.starts) else (other, self)
+        shared = 0
+        for start, end in zip(small.starts, small.ends):
+            k = bisect.bisect_left(large.ends, start)
+            while k < len(large.starts) and large.starts[k] <= end:
+                shared += min(end, large.ends[k]) - max(start, large.starts[k]) + 1
+                if shared > limit:
+                    return True
+                k += 1
+        return False
+
+    def union(self, other: "_FrameRuns") -> "_FrameRuns":
+        starts: List[int] = []
+        ends: List[int] = []
+        for start, end in sorted(zip(self.starts + other.starts, self.ends + other.ends)):
+            if ends and start <= ends[-1] + 1:
+                ends[-1] = max(ends[-1], end)
+            else:
+                starts.append(start)
+                ends.append(end)
+        return _FrameRuns(starts, ends)
+
+
+@dataclass
 class _Cluster:
     members: List[int] = field(default_factory=list)
-    frames_by_camera: Dict[str, set] = field(default_factory=dict)
+    # Frames as runs: a cluster holds a player's frames over the whole match, and merge attempts
+    # between two players present at once must find their 2nd shared frame fast, not count them all.
+    frames_by_camera: Dict[str, _FrameRuns] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -421,7 +468,7 @@ def _merge_clusters(
     parent = list(range(len(records)))
     clusters: Dict[int, _Cluster] = {}
     for idx, rec in enumerate(records):
-        clusters[idx] = _Cluster(members=[idx], frames_by_camera={rec.camera: set(rec.frames)})
+        clusters[idx] = _Cluster(members=[idx], frames_by_camera={rec.camera: _FrameRuns.of(rec.frames)})
 
     def find(x: int) -> int:
         while parent[x] != x:
@@ -545,8 +592,8 @@ def _merge_clusters(
         # for one boundary frame, while sustained overlaps remain a hard contradiction.
         conflict = False
         for camera, frames in cj.frames_by_camera.items():
-            overlap = ci.frames_by_camera.get(camera, set()) & frames
-            if len(overlap) > int(same_camera_overlap_tolerance_frames):
+            mine = ci.frames_by_camera.get(camera)
+            if mine is not None and mine.shares_more_than(frames, int(same_camera_overlap_tolerance_frames)):
                 conflict = True
                 break
         if conflict:
@@ -593,7 +640,8 @@ def _merge_clusters(
         parent[rj] = ri
         ci.members.extend(cj.members)
         for camera, frames in cj.frames_by_camera.items():
-            ci.frames_by_camera.setdefault(camera, set()).update(frames)
+            mine = ci.frames_by_camera.get(camera)
+            ci.frames_by_camera[camera] = mine.union(frames) if mine is not None else frames
         del clusters[rj]
 
     labels = [0] * len(records)

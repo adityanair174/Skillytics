@@ -1,6 +1,6 @@
 # GPU worker image: the same pipeline as Dockerfile, on the CUDA build of PyTorch, defaulting to the
 # GPU compute profile (traced, batched detectors and the identity model on the GPU).
-# Build from product_pipeline/:  docker build -f Dockerfile.gpu -t skillytics-gpu .
+# Build from the repo root:  docker build -f deploy/gpu/Dockerfile -t skillytics-gpu product_pipeline
 # Run:  docker run --gpus all -v <data>:/data skillytics-gpu --left-video /data/left.mp4 ...
 # Pass --compute-profile standard to get the validated default path on the same image.
 FROM pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime
