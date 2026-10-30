@@ -1,0 +1,16 @@
+{
+  "name": "touchline-cam-render",
+  "private": true,
+  "type": "module",
+  "description": "Shaded renders of the Touchline Cam parts and rig (three.js in headless Chromium).",
+  "scripts": {
+    "scene": "python3 export_scene.py",
+    "shoot": "node shoot.mjs ../renders hero rear front section exploded pole"
+  },
+  "dependencies": {
+    "three": "0.169.0"
+  },
+  "devDependencies": {
+    "playwright": "1.56.1"
+  }
+}

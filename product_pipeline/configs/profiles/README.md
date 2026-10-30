@@ -14,8 +14,10 @@ Coordinate-space contract
   [default A](../../calibration/calibration_undistorted_8pt.yaml) +
   [pinhole intrinsics](../../calibration/camera_intrinsics.json) +
   `undistort_mode: pinhole`.
-- `qf1-fisheye.yaml` pairs the QF-1 calibration with checkerboard fisheye
-  intrinsics, `undistort_mode: fisheye`, and `fisheye_balance: 0.0`.
+- `qf1-fisheye.yaml` pairs the QF-era calibration (QF-1, QF-2, Game 2) with the
+  QF-era lens file, `undistort_mode: fisheye`, and `fisheye_balance: 0.0`. Those
+  recordings label the cameras the other way round from the bodies; keep
+  `left_video` = the `cam0` file.
 - `calibration-b.yaml` pairs candidate B with its own fisheye intrinsics and
   the same fisheye transform settings.
 
@@ -31,8 +33,8 @@ camera transform.
 
 Current tracked profiles
 
-- [qf1-fisheye.yaml](qf1-fisheye.yaml): QF-1 runtime wiring. Its declared
-  evidence is `in_sample_only`; `validated` is false.
+- [qf1-fisheye.yaml](qf1-fisheye.yaml): QF-era runtime wiring (QF-1, QF-2,
+  Game 2). Its declared evidence is `in_sample_only`; `validated` is false.
 - [calibration-b.yaml](calibration-b.yaml): opt-in runtime wiring for manual
   candidate B. Its earlier solve/audit evidence is candidate-screening
   evidence, not accepted held-out truth.
