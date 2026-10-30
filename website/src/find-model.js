@@ -11,20 +11,32 @@ export const SUGGESTED = 9;
 // Past this point, with nobody picked, the story continues with the example player.
 export const AUTO_PICK_AT = 0.59;
 // Where each step starts; before the first is the opening line.
-export const STEPS = [0.17, 0.29, 0.39, 0.59, 0.75, 0.88];
+export const STEPS = [0.17, 0.27, 0.39, 0.59, 0.75, 0.88];
 // From here on the scene shows an illustration, not the real match.
 export const ILLUSTRATED_FROM = STEPS[4];
+// The camera has risen to the match view by here, before anyone can be picked.
+export const RISEN_AT = 0.36;
+
+// Under the opening line the match plays on its own, in real time; from here scroll
+// takes over the match clock, carrying on from wherever it had got to.
+export const PLAYS_ON_ITS_OWN_UNTIL = 0.04;
 
 // What the scene shows at progress p (0..1). `start` and `freeze` are keyframes: the
-// match plays from one to the other, then holds while you find yourself.
-export function findFrame(p, { start, freeze }) {
+// match plays from one to the other, then holds while you find yourself. `idle` is how
+// many keyframes it played on its own under the opening line.
+export function findFrame(p, { start, freeze, idle = 0 }) {
   return {
-    // Desktop starts on the question alone. The pitch then arrives from the right
-    // as that question leaves, and is fully settled for the first numbered beat.
-    pitchReveal: ramp(p, 0.1, 0.18),
-    lines: ramp(p, 0.1, 0.18),
-    crowd: ramp(p, 0.15, 0.21),
-    kf: lerp(start, freeze, ramp(p, 0.17, 0.29)),
+    // The opening line sits over a drawing of the pitch on match day, players and all.
+    // As the line leaves, the drawing moves across to make room for the words.
+    stage: ramp(p, 0.1, 0.2),
+    lines: 1,
+    crowd: 1,
+    // 01 Play: the two cameras switch on, and each shows the half it films
+    lit: ramp(p, 0.12, 0.17),
+    cover: ramp(p, 0.17, 0.25),
+    // 02 Your match: the camera rises until it looks straight down, the match view
+    rise: ramp(p, 0.27, RISEN_AT),
+    kf: lerp(start + idle, freeze, ramp(p, PLAYS_ON_ITS_OWN_UNTIL, RISEN_AT)),
     // rings round every player while you look for yourself
     hint: ramp(p, 0.39, 0.43) * (1 - ramp(p, 0.57, 0.61)),
     // everyone else steps back once you're picked
@@ -46,6 +58,15 @@ export function findFrame(p, { start, freeze }) {
     step: STEPS.filter((at) => p >= at).length,
     illustrated: p >= ILLUSTRATED_FROM,
   };
+}
+
+// How far the match has played on its own after another `dt` seconds: real time, easing
+// to a stop at `limit` keyframes if nobody scrolls (a held frame, not a jolt).
+export function playOn(idle, dt, kfHz, limit) {
+  const left = limit - idle;
+  if (left <= 0.01) return limit;
+  const pace = Math.max(0.1, Math.min(1, left / (kfHz * 2.5)));
+  return Math.min(limit, idle + dt * kfHz * pace);
 }
 
 // The moment to freeze on: the busiest keyframe between `from` and `to` (most players

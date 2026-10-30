@@ -5,7 +5,8 @@ import test from 'node:test';
 import { cardPaletteAt } from '../src/modules/card.js';
 import { tracksFrom } from '../src/modules/replay.js';
 import { V8_CARD_STAGES } from '../src/card-stages.js';
-import { AUTO_PICK_AT, ILLUSTRATED_FROM, STEPS, SUGGESTED, findFrame, freezeFrame, nearestPlayer, pathPieces } from '../src/find-model.js';
+import { AUTO_PICK_AT, ILLUSTRATED_FROM, RISEN_AT, STEPS, SUGGESTED, findFrame, freezeFrame, nearestPlayer, pathPieces } from '../src/find-model.js';
+import { storyBox } from '../src/pitch-view.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const data = JSON.parse(read('../public/data/territory_hero.json'));
@@ -15,13 +16,25 @@ test('the story runs in order: the question, play, open the app, choose a player
   const window = { start: 1, freeze: 90 };
   assert.equal(findFrame(0, window).step, 0);
   STEPS.forEach((at, index) => assert.equal(findFrame(at + 0.001, window).step, index + 1));
-  // the match plays, then holds while you find yourself
-  assert.equal(findFrame(0.1, window).kf, 1);
+  // the opening line sits over the pitch as it is on match day, players already on it
+  const opening = findFrame(0, window);
+  assert.deepEqual([opening.stage, opening.rise, opening.lit, opening.cover, opening.crowd], [0, 0, 0, 0, 1]);
+  // the drawing makes room for the words before the play copy has faded in
+  assert.equal(STEPS[0], 0.17);
+  assert.equal(findFrame(STEPS[0] + 0.05, window).stage, 1);
+  // 01 Play: the cameras switch on and show what they film, all before the camera rises
+  assert.equal(findFrame(STEPS[0], window).lit, 1);
+  assert.equal(findFrame(STEPS[1], window).cover, 1);
+  // 02 Your match: the camera rises to the match view, and is there before anyone is picked
+  assert.equal(findFrame(STEPS[1], window).rise, 0);
+  assert.equal(findFrame(RISEN_AT, window).rise, 1);
+  assert.ok(RISEN_AT < STEPS[2]);
+  assert.equal(findFrame(RISEN_AT, window).hint, 0, 'no rings until the pitch is seen from above');
+  // the match plays under the opening and while the camera rises, then holds
+  assert.equal(findFrame(0, window).kf, 1);
+  assert.ok(findFrame(0.2, window).kf > 1);
+  assert.equal(findFrame(RISEN_AT, window).kf, 90);
   assert.equal(findFrame(0.4, window).kf, 90);
-  assert.equal(STEPS[0], 0.17, 'the play copy waits until the pitch has arrived');
-  assert.equal(findFrame(0.1, window).pitchReveal, 0, 'the opening line owns the full screen');
-  assert.ok(findFrame(0.14, window).pitchReveal > 0 && findFrame(0.14, window).pitchReveal < 1, 'the pitch enters as the opening fades');
-  assert.equal(findFrame(0.18, window).pitchReveal, 1, 'the pitch is in place for the play beat');
   assert.ok(findFrame(0.45, window).hint > 0.9, 'rings round the players while you look');
   // the example player appears only after the interactive beat has finished
   assert.ok(AUTO_PICK_AT >= STEPS[3]);
@@ -123,7 +136,11 @@ test('desktop gives the story a quarter-width copy rail and the pitch the remain
   const css = read('../src/styles/v8.css');
   const desktop = css.slice(css.indexOf('@media (min-width: 900px)'));
   assert.match(desktop, /\.find__hud\.shell\s*{[^}]*width:\s*100%/s);
-  assert.match(desktop, /\.find canvas\s*{[^}]*left:\s*29%;[^}]*width:\s*71%;[^}]*opacity:\s*var\(--pitch-opacity/s);
+  // the canvas spans the screen (the opening drawing sits under the full-width line);
+  // find.js keeps the story's pitch to the right of the copy rail
+  assert.doesNotMatch(desktop.slice(0, desktop.indexOf('\n}\n')), /\.find canvas/);
+  const box = storyBox(1440, 900, true);
+  assert.ok(box.x >= 1440 * 0.29 && box.x + box.w <= 1440);
   assert.match(desktop, /\.scenes-live \.find__steps\s*{[^}]*left:\s*var\(--find-gutter\);[^}]*width:\s*calc\(25% - var\(--find-gutter\)\)/s);
   assert.match(desktop, /\.scenes-live \.find__steps li\s*{[^}]*transform:\s*translateY\(calc\(-50%/s);
   assert.match(desktop, /\.find__intro\s*{[^}]*width:\s*100%;[^}]*text-align:\s*center/s);
@@ -157,4 +174,18 @@ test('the next match is drawn on the same pitch, carrying on from where your pat
   const line = [[0, 0], [10, 0]];
   assert.deepEqual(partOf(line, 0.3).at(-1), [3, 0]);
   assert.deepEqual(partOf(line, 0), []);
+});
+
+test('under the opening line the match plays on its own, and scroll carries on from there', async () => {
+  const { PLAYS_ON_ITS_OWN_UNTIL, playOn } = await import('../src/find-model.js');
+  const window = { start: 1, freeze: 90, idle: 12 };
+  assert.equal(findFrame(0, window).kf, 13);
+  assert.equal(findFrame(PLAYS_ON_ITS_OWN_UNTIL, window).kf, 13, 'no jump when scroll takes over');
+  assert.equal(findFrame(RISEN_AT, window).kf, 90);
+  // real time at first, then it eases to a stop at the limit instead of halting mid-run
+  assert.equal(playOn(0, 1, 3, 40), 3);
+  assert.ok(playOn(39, 1, 3, 40) - 39 < 1, 'slows down near the end');
+  let idle = 0;
+  for (let i = 0; i < 600; i += 1) idle = playOn(idle, 1 / 30, 3, 40);
+  assert.equal(idle, 40);
 });

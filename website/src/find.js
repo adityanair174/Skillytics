@@ -1,20 +1,31 @@
 // The match story: one pitch that changes as you scroll.
-// 01 Play: a real pilot match, players as dots. 02 Your match: the match is ready.
+// The opening line sits over a drawing of the pitch on match day: the turf, the goals, the
+// mast with the two cameras, and the players of a real pilot match standing on it.
+// 01 Play: the cameras switch on and show the half each one films. 02 Your match: the
+// camera rises until it looks straight down, and the players become dots.
 // 03 Find yourself: the match holds and you pick a dot (or follow an example).
 // 04 Your movement: everyone else steps back and the selected player's path draws.
 // 05 One thing to try and 06 Next game: an illustrated run, pass and return
 // ball drawn on the same pitch, carrying on from where the real path ended.
 
 import { applyBeats } from './modules/scenes.js';
-import { clock, fitPitch, pathUntil, playBounds, positionAt, tracksFrom } from './modules/replay.js';
-import { lerp, ramp } from './modules/timeline.js';
-import { AUTO_PICK_AT, STEPS, SUGGESTED, findFrame, freezeFrame, lessonGeometry, nearestPlayer, partOf, pathPieces } from './find-model.js';
+import { clock, pathUntil, playBounds, positionAt, tracksFrom } from './modules/replay.js';
+import { lerp, ramp, smoothstep } from './modules/timeline.js';
+import { AUTO_PICK_AT, PLAYS_ON_ITS_OWN_UNTIL, RISEN_AT, STEPS, SUGGESTED, findFrame, freezeFrame, lessonGeometry, nearestPlayer, partOf, pathPieces, playOn } from './find-model.js';
+import { matchDay, matchDayExtent, mixBox, openingBox, pitchView, storyBox } from './pitch-view.js';
 
 const LIME = [203, 250, 115];
 const PAPER = [238, 238, 229];
 const RIVAL = [124, 138, 118];
 const KEEPER = [176, 186, 170];
 const TAIL_STEPS = 5;
+// The match-day drawing: solids shaded by the way they face the light (from the left),
+// with a lighter top. The cameras are the one lit part while they film.
+const TURF = { top: [15, 24, 17], lit: [12, 19, 14], dark: [7, 11, 8] };
+const METAL = { top: [66, 74, 67], lit: [44, 51, 46], dark: [25, 30, 27] };
+const LENS = { top: LIME, lit: [166, 210, 92], dark: [104, 138, 58] };
+const SHADOW = [0, 0, 0];
+const mixRGB = (a, b, u) => a.map((value, i) => Math.round(lerp(value, b[i], u)));
 
 const rgba = ([r, g, b], a) => `rgba(${r},${g},${b},${a.toFixed(3)})`;
 
@@ -26,6 +37,7 @@ export function mountFind(section) {
   const clockOut = section.querySelector('[data-find-clock]');
   const status = section.querySelector('[data-find-status]');
   const coarse = window.matchMedia('(pointer: coarse)').matches;
+  const wide = window.matchMedia('(min-width: 900px)');
   // phones redraw this on every scroll frame: a little less resolution keeps it smooth
   const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2);
   const reach = coarse ? 30 : 22;
@@ -36,6 +48,8 @@ export function mountFind(section) {
   let pickedByYou = false;
   let hovered = null;
   let dots = [];
+  // how far the pointer has turned the match-day drawing (radians, desktop only)
+  let nudge = 0;
   const pieces = new Map();
   const lessons = new Map();
 
@@ -61,14 +75,25 @@ export function mountFind(section) {
     ctx.textAlign = 'left';
   }
 
-  // On desktop the copy sits beside the canvas, so the pitch can use the full height.
-  // On phones the words remain below the pitch and keep their existing breathing room.
-  function stage() {
-    const phone = size.width < 680;
-    const side = phone ? 16 : Math.max(48, size.width * 0.07);
-    const top = phone ? 104 : 88;
-    const bottom = phone ? 236 : 72;
-    return { x: side, y: top, w: size.width - side * 2, h: Math.max(80, size.height - top - bottom) };
+  // The camera for this frame. Under the opening line the drawing sits centred below it,
+  // then moves to where the story keeps the pitch (beside the words on desktop, above them
+  // on phones) and rises to the match view.
+  function viewFor(f) {
+    const desktop = wide.matches;
+    const story = storyBox(size.width, size.height, desktop);
+    let box = f.stage >= 1 ? story : mixBox(openingBox(size.width, size.height, desktop), story, smoothstep(f.stage));
+    // On a narrower screen the low drawing runs a little past the edges (only the corners
+    // of the turf), so the pitch is bigger. It's back inside by the time the camera is up.
+    if (!desktop && f.rise < 1) {
+      const bleed = size.width * 0.13 * (1 - smoothstep(f.rise));
+      box = { ...box, x: box.x - bleed, w: box.w + bleed * 2 };
+    }
+    return pitchView(model.bounds, box, {
+      rise: f.rise,
+      upright: story.h > story.w * 1.05,
+      extra: model.extent,
+      nudge: f.rise < 1 ? nudge : 0,
+    });
   }
 
   function line(points, fit) {
@@ -112,6 +137,265 @@ export function mountFind(section) {
       line(points, fit);
       ctx.stroke();
     }
+  }
+
+  // ---------- The pitch on match day, while the camera is low ----------
+
+  function shape(points, fit) {
+    ctx.beginPath();
+    points.forEach(([x, y, z = 0], index) => {
+      const [sx, sy] = fit.at(x, y, z);
+      if (index === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    });
+  }
+
+  // One face of a solid, filled in its tone and edged with a fine line.
+  function face(points, fit, colour, alpha, edge) {
+    shape(points, fit);
+    ctx.closePath();
+    ctx.fillStyle = rgba(colour, alpha);
+    ctx.fill();
+    ctx.strokeStyle = rgba(PAPER, edge * alpha);
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  }
+
+  // A side turned towards the light (the left) takes the lighter tone.
+  const toneOf = (fit, normal, tones) => (fit.side(...normal) < 0 ? tones.lit : tones.dark);
+
+  // The turf the pitch is marked on: the sides you can see, then its top.
+  function drawTurf(fit, alpha) {
+    const { x0, x1, y0, y1, depth } = model.day.turf;
+    const sides = [
+      { normal: [0, 1], from: [x0, y1], to: [x1, y1] },
+      { normal: [1, 0], from: [x1, y1], to: [x1, y0] },
+      { normal: [0, -1], from: [x1, y0], to: [x0, y0] },
+      { normal: [-1, 0], from: [x0, y0], to: [x0, y1] },
+    ];
+    for (const { normal, from, to } of sides) {
+      if (fit.facing(...normal) <= 0.001) continue;
+      face([[...from, 0], [...to, 0], [...to, -depth], [...from, -depth]], fit, toneOf(fit, normal, TURF), alpha, 0.14);
+    }
+    face([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], fit, TURF.top, alpha, 0.14);
+  }
+
+  // What each camera films: its half of the pitch, lit faintly, filling from the near
+  // touchline to the far one as the cameras switch on.
+  function coverOf({ covers: { x0, x1, y0, y1 } }, sweep) {
+    const far = lerp(y1, y0, sweep);
+    return [[x0, y1], [x1, y1], [x1, far], [x0, far]];
+  }
+
+  function drawCover(fit, sweep, alpha) {
+    for (const camera of model.day.cameras) {
+      shape(coverOf(camera, sweep), fit);
+      ctx.closePath();
+      ctx.fillStyle = rgba(LIME, 0.07 * alpha);
+      ctx.fill();
+      ctx.setLineDash([3, 5]);
+      ctx.strokeStyle = rgba(LIME, 0.34 * alpha);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // The edges of each camera's view, from the camera to the corners of what it films.
+  function drawRays(fit, sweep, alpha) {
+    ctx.strokeStyle = rgba(LIME, 0.17 * alpha);
+    ctx.lineWidth = 1;
+    for (const camera of model.day.cameras) {
+      const [cx, cy] = fit.at(...camera.at);
+      for (const [x, y] of coverOf(camera, sweep)) {
+        const [sx, sy] = fit.at(x, y, 0);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(sx, sy);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // A goal on its line: posts and crossbar, a frame sloping back to the ground, a net.
+  function drawGoal(fit, end, alpha) {
+    const { left, right, midY, goal } = model.day;
+    const x = end < 0 ? left : right;
+    const back = x + end * goal.depth;
+    const a = midY - goal.width / 2;
+    const b = midY + goal.width / 2;
+    const stroke = (points) => {
+      shape(points, fit);
+      ctx.stroke();
+    };
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    // the net: over the top and down the back, then across, and along each side
+    ctx.strokeStyle = rgba(PAPER, 0.12 * alpha);
+    ctx.lineWidth = 0.8;
+    for (let i = 1; i < 8; i += 1) {
+      const y = lerp(a, b, i / 8);
+      stroke([[x, y, goal.height], [back, y, goal.back], [back, y, 0]]);
+    }
+    for (const t of [1 / 3, 2 / 3]) {
+      const over = [lerp(x, back, t), lerp(goal.height, goal.back, t)];
+      stroke([[over[0], a, over[1]], [over[0], b, over[1]]]);
+      stroke([[back, a, goal.back * t], [back, b, goal.back * t]]);
+      for (const y of [a, b]) stroke([[over[0], y, 0], [over[0], y, over[1]]]);
+    }
+    // the frame
+    ctx.strokeStyle = rgba(PAPER, 0.5 * alpha);
+    ctx.lineWidth = Math.max(1.2, fit.scale * 0.08);
+    for (const y of [a, b]) stroke([[x, y, 0], [x, y, goal.height], [back, y, goal.back], [back, y, 0], [x, y, 0]]);
+    stroke([[x, a, goal.height], [x, b, goal.height]]);
+    stroke([[back, a, goal.back], [back, b, goal.back]]);
+    stroke([[back, a, 0], [back, b, 0]]);
+    ctx.restore();
+  }
+
+  // A solid box (centre and half sizes in metres, turned `yaw` about the upright): the
+  // sides you can see, then its top, each in the tone of the way it faces.
+  function block(fit, [cx, cy, cz], [hx, hy, hz], yaw, tones, alpha) {
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    const at = ([f, w, z]) => [cx + f * c - w * s, cy + f * s + w * c, cz + z];
+    const sides = [
+      { normal: [c, s], from: [hx, -hy], to: [hx, hy] },
+      { normal: [-s, c], from: [hx, hy], to: [-hx, hy] },
+      { normal: [-c, -s], from: [-hx, hy], to: [-hx, -hy] },
+      { normal: [s, -c], from: [-hx, -hy], to: [hx, -hy] },
+    ];
+    for (const { normal, from, to } of sides) {
+      if (fit.facing(...normal) <= 0.001) continue;
+      face([at([...from, hz]), at([...to, hz]), at([...to, -hz]), at([...from, -hz])], fit, toneOf(fit, normal, tones), alpha, 0.24);
+    }
+    face([at([-hx, -hy, hz]), at([hx, -hy, hz]), at([hx, hy, hz]), at([-hx, hy, hz])], fit, tones.top, alpha, 0.24);
+  }
+
+  // The mast at the halfway line: a base plate, the small recorder box on the pitch side,
+  // the pole, and an arm carrying the two cameras, lit while they film.
+  function drawMast(fit, lit, alpha) {
+    const { x, y, height, arm } = model.day.mast;
+    block(fit, [x, y, 0.08], [0.5, 0.5, 0.08], 0, METAL, alpha);
+    block(fit, [x, y - 0.24, 1.55], [0.2, 0.11, 0.28], 0, METAL, alpha);
+    const [px, base] = fit.at(x, y, 0.16);
+    const [, tip] = fit.at(x, y, height);
+    const half = Math.max(1.6, fit.scale * 0.11);
+    ctx.fillStyle = rgba(METAL.lit, alpha);
+    ctx.fillRect(px - half, tip, half, base - tip);
+    ctx.fillStyle = rgba(METAL.dark, alpha);
+    ctx.fillRect(px, tip, half, base - tip);
+    ctx.strokeStyle = rgba(PAPER, 0.24 * alpha);
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(px - half, tip, half * 2, base - tip);
+    const tones = {
+      top: mixRGB(METAL.top, LENS.top, lit),
+      lit: mixRGB(METAL.lit, LENS.lit, lit),
+      dark: mixRGB(METAL.dark, LENS.dark, lit),
+    };
+    const camera = ({ at, aim }) => {
+      // while they film, a soft light round each camera
+      if (lit > 0) {
+        const [cx, cy] = fit.at(...at);
+        ctx.fillStyle = rgba(LIME, 0.14 * lit * alpha);
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(10, fit.scale * 0.9), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      block(fit, at, [0.42, 0.19, 0.19], Math.atan2(aim[1] - at[1], aim[0] - at[0]), tones, alpha);
+    };
+    const [far, near] = [...model.day.cameras].sort((a, b) => fit.depth(a.at[0], a.at[1]) - fit.depth(b.at[0], b.at[1]));
+    camera(far);
+    block(fit, [x, y, height], [arm, 0.09, 0.09], 0, METAL, alpha);
+    camera(near);
+  }
+
+  // A player standing on the pitch: a shadow, a body and a head. As the camera rises the
+  // body shortens to nothing and the player becomes the dot they are in the match view.
+  function drawPlayer(fit, { x, y }, colour, radius, low, lit) {
+    const [fx, fy] = fit.at(x, y, 0);
+    const r = lerp(lit ? radius * 1.4 : radius, Math.max(2.4, fit.scale * 0.27), low);
+    const [, hips] = fit.at(x, y, 0.28);
+    const [, shoulders] = fit.at(x, y, 1.12);
+    if (low > 0) {
+      ctx.fillStyle = rgba(SHADOW, 0.5 * low);
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, r * 1.6, r * 1.6 * Math.sin(fit.tilt), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (lit) {
+      ctx.fillStyle = rgba(LIME, 0.2);
+      ctx.beginPath();
+      ctx.arc(fx, hips, r * 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const alpha = lerp(0.9, 1, low);
+    // the body: a round-ended column, with a dark rim so players in front read apart
+    ctx.lineCap = 'round';
+    for (const [colourOfPart, width, opacity] of [[SHADOW, r * 2 + 2, 0.55 * low], [colour, r * 2, alpha]]) {
+      if (opacity <= 0) continue;
+      if (hips - shoulders < 0.5) {
+        ctx.fillStyle = rgba(colourOfPart, opacity);
+        ctx.beginPath();
+        ctx.arc(fx, hips, width / 2, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+      ctx.strokeStyle = rgba(colourOfPart, opacity);
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(fx, hips);
+      ctx.lineTo(fx, shoulders);
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+    if (low > 0) {
+      const [, head] = fit.at(x, y, 1.6);
+      dot(fx, head, r * 0.82 + 1, SHADOW, 0.55 * low);
+      dot(fx, head, r * 0.82, colour, low);
+    }
+  }
+
+  const colourOf = (track) => (track.team === 2 ? KEEPER : track.team === model.homeTeam ? PAPER : RIVAL);
+
+  // Where a player has just been: a short fading trail on the ground behind them.
+  function drawTail(fit, track, kf, colour, alpha, from) {
+    let previous = from;
+    for (let step = 1; step <= TAIL_STEPS; step += 1) {
+      const back = positionAt(track, kf - step * 0.5);
+      if (!back) break;
+      const point = fit.at(back.x, back.y);
+      ctx.strokeStyle = rgba(colour, 0.3 * alpha * (1 - step / (TAIL_STEPS + 1)));
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(previous[0], previous[1]);
+      ctx.lineTo(point[0], point[1]);
+      ctx.stroke();
+      previous = point;
+    }
+  }
+
+  // While the camera is low, everything standing on the turf is painted back to front:
+  // the players, the goals and the mast (`rig`: how much of the goals and mast is left).
+  function drawStanding(fit, f, radius, low, rig) {
+    const { day } = model;
+    const standing = [];
+    for (const track of model.tracks) {
+      const now = positionAt(track, f.kf);
+      if (!now) continue;
+      const lit = track.gid === chosen;
+      const colour = lit ? LIME : colourOf(track);
+      drawTail(fit, track, f.kf, colour, f.crowd, fit.at(now.x, now.y));
+      standing.push({ depth: fit.depth(now.x, now.y), draw: () => drawPlayer(fit, now, colour, radius, low, lit) });
+    }
+    if (rig > 0) {
+      for (const end of [-1, 1]) {
+        standing.push({ depth: fit.depth(end < 0 ? day.left : day.right, day.midY), draw: () => drawGoal(fit, end, rig) });
+      }
+      standing.push({ depth: fit.depth(day.mast.x, day.mast.y), draw: () => drawMast(fit, f.lit, rig) });
+    }
+    standing.sort((a, b) => a.depth - b.depth).forEach(({ draw }) => draw());
   }
 
   function dot(x, y, radius, colour, alpha, halo = 0) {
@@ -269,9 +553,8 @@ export function mountFind(section) {
   function render() {
     if (!model || !size.width) return;
     const f = findFrame(progress, model.window);
-    section.style.setProperty('--pitch-reveal', f.pitchReveal.toFixed(3));
-    section.style.setProperty('--pitch-opacity', f.pitchReveal.toFixed(3));
-    section.style.setProperty('--pitch-shift', `${((1 - f.pitchReveal) * 18).toFixed(2)}vw`);
+    // the line between the words and the pitch appears once the drawing has moved across
+    section.style.setProperty('--pitch-reveal', ramp(f.stage, 0.5, 1).toFixed(3));
     if (!pickedByYou && progress < STEPS[2]) {
       chosen = null;
       status.textContent = '';
@@ -281,9 +564,15 @@ export function mountFind(section) {
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size.width, size.height);
-    const fit = fitPitch(model.bounds, stage());
+    const fit = viewFor(f);
     const radius = Math.max(3.2, Math.min(5.5, fit.scale * 0.3));
+    // how much of the match-day drawing is left: all of it until the camera rises. The
+    // goals, the mast and what the cameras film leave in the first half of the rise.
+    const low = 1 - smoothstep(f.rise);
+    const rig = 1 - smoothstep(ramp(f.rise, 0, 0.55));
+    if (low > 0) drawTurf(fit, low);
     drawPitch(fit, f.lines);
+    if (rig > 0 && f.cover > 0) drawCover(fit, f.cover, rig);
 
     const chosenTrack = chosen === null ? null : model.byGid.get(chosen);
     const first = chosenTrack ? chosenTrack.points[0].kf : 0;
@@ -292,27 +581,20 @@ export function mountFind(section) {
     if (clockOut) clockOut.textContent = clock((f.path > 0 ? kfPath : f.kf) / model.kfHz);
 
     dots = [];
+    if (f.rise < 1) {
+      drawStanding(fit, f, radius, low, rig);
+      if (rig > 0 && f.cover > 0) drawRays(fit, f.cover, rig);
+      return;
+    }
     for (const track of model.tracks) {
       if (track.gid === chosen) continue;
       const now = positionAt(track, f.kf);
       if (!now) continue;
       const alpha = f.crowd * f.others;
       if (alpha <= 0.01) continue;
-      const colour = track.team === 2 ? KEEPER : track.team === model.homeTeam ? PAPER : RIVAL;
+      const colour = colourOf(track);
       const [x, y] = fit.at(now.x, now.y);
-      let previous = [x, y];
-      for (let step = 1; step <= TAIL_STEPS; step += 1) {
-        const back = positionAt(track, f.kf - step * 0.5);
-        if (!back) break;
-        const point = fit.at(back.x, back.y);
-        ctx.strokeStyle = rgba(colour, 0.3 * alpha * (1 - step / (TAIL_STEPS + 1)));
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(previous[0], previous[1]);
-        ctx.lineTo(point[0], point[1]);
-        ctx.stroke();
-        previous = point;
-      }
+      drawTail(fit, track, f.kf, colour, alpha, [x, y]);
       if (f.hint > 0) ring(x, y, radius + 7, track.gid === hovered ? LIME : PAPER, (track.gid === hovered ? 0.9 : 0.4) * f.hint * alpha);
       dot(x, y, radius, colour, 0.9 * alpha);
       if (track.gid === hovered && chosen === null) drawTag(x, y, radius, 'THIS PLAYER?', f.hint * alpha);
@@ -346,21 +628,61 @@ export function mountFind(section) {
       const suggested = tracks.get(SUGGESTED);
       if (!suggested) return;
       const freeze = freezeFrame(tracking.players, 45, 140);
+      const bounds = playBounds(tracking, 1.2);
+      const day = matchDay(bounds);
       model = {
         tracks: [...tracks.values()],
         byGid: tracks,
         homeTeam: suggested.team,
-        bounds: playBounds(tracking, 1.2),
+        bounds,
+        day,
+        extent: matchDayExtent(day),
         kfHz: tracking.meta.kf_hz,
-        window: { start: 1, freeze },
+        window: { start: 1, freeze, idle: 0 },
       };
       resize();
+      wake();
     },
     update(p) {
       progress = p;
       render();
+      wake();
     },
   };
+
+  // While the opening line is up and the scene is on screen, the match plays on its own in
+  // real time, like a film of match day. Scroll takes over from wherever it got to.
+  let onScreen = false;
+  let idleFrame = null;
+  let idleLast = 0;
+  let idleDrawn = 0;
+  function playIdle(now) {
+    idleFrame = null;
+    if (!model || !onScreen || progress >= PLAYS_ON_ITS_OWN_UNTIL) {
+      idleLast = 0;
+      return;
+    }
+    const dt = idleLast ? Math.min(0.1, (now - idleLast) / 1000) : 0;
+    idleLast = now;
+    const limit = (model.window.freeze - model.window.start) * 0.5;
+    model.window.idle = playOn(model.window.idle, dt, model.kfHz, limit);
+    // phones draw it at most 30 times a second
+    if (!coarse || now - idleDrawn > 32) {
+      idleDrawn = now;
+      render();
+    }
+    if (model.window.idle < limit) idleFrame = requestAnimationFrame(playIdle);
+    else idleLast = 0;
+  }
+  function wake() {
+    if (idleFrame === null && model && onScreen && progress < PLAYS_ON_ITS_OWN_UNTIL) idleFrame = requestAnimationFrame(playIdle);
+  }
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([entry]) => {
+      onScreen = entry.isIntersecting;
+      wake();
+    }).observe(section);
+  }
 
   function resize() {
     const rect = canvas.getBoundingClientRect();
@@ -385,6 +707,12 @@ export function mountFind(section) {
   });
   if (!coarse) {
     canvas.addEventListener('pointermove', (event) => {
+      // While the camera is low, the drawing turns a little with the pointer.
+      if (model && progress < RISEN_AT) {
+        nudge = (event.clientX / window.innerWidth - 0.5) * 0.24;
+        render();
+        return;
+      }
       const next = canTap() ? nearestPlayer(dots, ...local(event), reach) : null;
       canvas.style.cursor = next === null ? '' : 'pointer';
       if (next !== hovered) {

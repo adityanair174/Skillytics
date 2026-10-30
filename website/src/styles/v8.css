@@ -65,13 +65,14 @@
   padding-top: clamp(84px, 11vh, 110px);
   pointer-events: none;
 }
+/* the opening line sits above the drawing of the pitch on match day */
 .find__intro {
   position: absolute;
   inset: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 0 6vw;
+  padding: clamp(118px, 19vh, 210px) 6vw 0;
   text-align: center;
   font-size: clamp(52px, 8.4vw, 124px);
   line-height: .95;
@@ -428,7 +429,8 @@ html:not(.scenes-live) .card-v8 {
   .find__mouse { display: none; }
 }
 
-/* Desktop opens on one full-width thought, then reveals a 25/75 story composition. */
+/* Desktop opens on one full-width thought over the drawing, then reveals a 25/75 story
+   composition: the canvas spans the screen and find.js keeps the pitch in the right 71%. */
 @media (min-width: 900px) {
   .find {
     --find-gutter: clamp(32px, 5vw, 96px);
@@ -437,14 +439,6 @@ html:not(.scenes-live) .card-v8 {
     width: 100%;
     max-width: none;
     margin-inline: 0;
-  }
-  .find canvas {
-    inset: 0 0 0 auto;
-    left: 29%;
-    width: 71%;
-    opacity: var(--pitch-opacity, 0);
-    transform: translateX(var(--pitch-shift, 18vw));
-    will-change: opacity, transform;
   }
   .find__hud::after {
     position: absolute;
@@ -460,7 +454,7 @@ html:not(.scenes-live) .card-v8 {
     inset: 0;
     width: 100%;
     justify-content: center;
-    padding: 0 var(--find-gutter);
+    padding: clamp(118px, 19vh, 210px) var(--find-gutter) 0;
     text-align: center;
     white-space: nowrap;
     font-size: clamp(54px, 6vw, 116px);
@@ -493,7 +487,7 @@ html:not(.scenes-live) .card-v8 {
 
 @media (max-width: 680px) {
   .find__hud { padding-top: 86px; }
-  .find__intro { font-size: 13vw; }
+  .find__intro { padding-top: 17vh; font-size: 13vw; }
   .find__rec { top: 118px; font-size: 11px; }
   .find__choose-cue { top: 118px; }
   .find__ready-card { top: 42%; }
