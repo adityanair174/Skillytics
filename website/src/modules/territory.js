@@ -3,6 +3,8 @@
 // exported by product_pipeline/scripts/export_territory_portrait.py.
 // Same visual language as the site minimap: lime/cyan on deep glass.
 
+import { lerp, smoothstep } from './timeline.js';
+
 const COL_A = [77, 232, 255]; // cyan — team A
 const COL_B = [200, 255, 77]; // lime — team B
 const COL_GK = [233, 255, 244];
@@ -10,8 +12,16 @@ const TEAM_RGB = { 0: COL_A, 1: COL_B, 2: COL_GK };
 const LINE_COLOR = 'rgba(233, 255, 244, 0.16)';
 const TRAIL_LEN = 16;
 
-const smoothstep = (u) => u * u * (3 - 2 * u);
-const lerp = (a, b, u) => a + (b - a) * u;
+// The hero is atmospheric rather than a precision view. Keeping its backing canvas
+// below full Retina resolution saves a large amount of fill work without changing
+// its displayed size.
+export function territoryPixelRatio(devicePixelRatio = 1, lite = false) {
+  return lite ? 1 : Math.min(devicePixelRatio || 1, 1.5);
+}
+
+export function shouldDrawTerritoryFrame({ lite, now, lastDraw }) {
+  return !lite || now - lastDraw >= 33;
+}
 
 function decodeGrids(list) {
   return list.map((b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
@@ -52,7 +62,11 @@ export class TerritoryScene {
     this.raf = null;
     this.lastKf = -1;
     this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Phones get a lighter hero. It remains fluid while scrolling, but the soft
+    // background only needs to draw at 1x and at most 30 times a second.
+    this.lite = window.matchMedia('(pointer: coarse)').matches;
+    this.dpr = territoryPixelRatio(window.devicePixelRatio, this.lite);
+    this.lastDraw = 0;
     if (this.reduced) this.t = this.dur / 3;
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -83,9 +97,12 @@ export class TerritoryScene {
     this.lastTime = performance.now();
     const tick = (now) => {
       this.raf = requestAnimationFrame(tick);
-      const dt = Math.min((now - this.lastTime) / 1000, 0.1);
+      // a frame's timestamp can be a hair earlier than the moment play() began: never step backwards
+      const dt = Math.max(0, Math.min((now - this.lastTime) / 1000, 0.1));
       this.lastTime = now;
       this.t = (this.t + dt) % this.dur;
+      if (!shouldDrawTerritoryFrame({ lite: this.lite, now, lastDraw: this.lastDraw })) return;
+      this.lastDraw = now;
       this.render();
     };
     this.raf = requestAnimationFrame(tick);
@@ -99,7 +116,7 @@ export class TerritoryScene {
   /* ------------------------------- sampling ------------------------------- */
 
   kfAt(t) {
-    const f = Math.min(t * this.kfHz, this.nkf - 1.001);
+    const f = Math.max(0, Math.min(t * this.kfHz, this.nkf - 1.001));
     const i0 = Math.floor(f);
     return { i0, i1: Math.min(i0 + 1, this.nkf - 1), u: smoothstep(f - i0) };
   }
@@ -173,9 +190,6 @@ export class TerritoryScene {
     const blur = Math.max(8, w / 46);
     ctx.filter = `blur(${blur}px)`;
     ctx.globalAlpha = 0.85;
-    ctx.drawImage(this.gridCanvas, x0, y0, w, h);
-    ctx.filter = `blur(${blur / 3.2}px)`;
-    ctx.globalAlpha = 0.7;
     ctx.drawImage(this.gridCanvas, x0, y0, w, h);
     ctx.filter = 'none';
     ctx.globalAlpha = 1;

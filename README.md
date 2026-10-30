@@ -36,13 +36,18 @@ reproduce it with:
 
 ## Which branch
 
-`feature/pilot-release-candidate` is authoritative. `main` is well behind it and
-does not contain the calibration trust contract, the ball idle-throttle revert,
-or artifact access gating.
+`main` is current. PR #4 merged the pilot release candidate on 2026-09-05, so
+`main` now carries the calibration trust contract, the ball idle-throttle
+revert, artifact access gating, and the repository restructure.
 
 ```bash
-git checkout feature/pilot-release-candidate && git pull
+git checkout main && git pull
 ```
+
+Note for anyone maintaining the audit layer: `wiki/audit/drafts/` filenames
+embed commit SHAs, and `wiki/audit/product-change-log.md` cites them in prose.
+Merge pull requests with a **merge commit** — squashing or rebasing rewrites
+those SHAs and orphans the drafts that name them.
 
 ## Setup
 
@@ -120,6 +125,11 @@ whitespace validation. It does not run model inference or overwrite outputs.
   `models/`, so the built container cannot ball-track or run ReID as-is.
 - `website/` — marketing site. Every homepage direction lives in its own folder
   under [website/versions/](website/versions/README.md).
+- `hardware/touchline-cam/` — the printable two-camera head (Pi 5, 2 × IMX708)
+  and its rectangular-pole clamp: one spec, a CAD build that checks every fit,
+  print-ready STL/STEP, print and assembly guide, and the design extrinsics
+  (`rig_geometry.yaml`) as a calibration prior. See
+  [hardware/touchline-cam/README.md](hardware/touchline-cam/README.md).
 
 **Knowledge**
 
@@ -182,7 +192,6 @@ Recorded so they are not rediscovered from scratch:
 - **Cloud API is scaffolding.** `api_server` + `job_worker` need an S3 bucket,
   an SQS queue and AWS credentials. `product_pipeline/README.md` lists
   multi-tenant auth hardening as out of scope.
-- **`main` is behind.** Use `feature/pilot-release-candidate`.
 - **Ball training notebooks are unbacked-up** (see above).
 
 ## Decision history
