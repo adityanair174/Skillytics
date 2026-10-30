@@ -18,7 +18,7 @@ from product_pipeline.ball_proposer import (
     peaks,
     working_size,
 )
-from product_pipeline.ball_track_manager_v2 import BallTrackConfig, BallTrackManagerV2
+from product_pipeline.ball_track_manager_v2 import BallTrackConfig, BallTrackManagerV2, RoiDetection
 from test_ball_sweep_log import CONFIG, _jsonable, _objects, _ScriptedDetector, _track
 
 torch = pytest.importorskip("torch")
@@ -171,12 +171,11 @@ def _track_recording():
 
 def test_a_frame_searches_each_proposal_crop_once() -> None:
     manager, detector = _track_recording()
-    tw, th = manager._global_tile_size()
-    crops = [
-        (f, roi)
-        for f, roi in detector.rois
-        if (round(roi[2] - roi[0], 1), round(roi[3] - roi[1], 1)) == (round(tw, 1), round(th, 1))
-    ]
+    sizes = {
+        (round(float(t[2] - t[0]), 1), round(float(t[3] - t[1]), 1))
+        for t in (manager._build_tiles()[0][1], manager._build_full_frame_tiles()[0][1])
+    }
+    crops = [(f, roi) for f, roi in detector.rois if (round(roi[2] - roi[0], 1), round(roi[3] - roi[1], 1)) in sizes]
     proposal_frames = {r["frame"] for r in manager.sweep_log if r.get("proposals")}
     crops = [c for c in crops if c[0] in proposal_frames]
     assert crops and len(crops) == len(set(crops))
@@ -257,3 +256,35 @@ def test_a_crop_off_the_pitch_gives_its_place_to_the_next_proposal() -> None:
     searched = [roi for f, roi in detector.rois if f > 100 and roi[1] < 60.0]
     assert searched and all(roi[0] <= 60.0 <= roi[2] for roi in searched)  # the second proposal's crop
     assert all(roi[1] < 60.0 for f, roi in detector.rois if f > 100)  # never the first, off the pitch
+
+
+def test_a_still_ball_found_by_a_full_sweep_is_confirmed_by_the_last_seen_crop() -> None:
+    class _StillBall(_ScriptedDetector):
+        def detect(self, frame_bgr, roi_xyxy, upscale, raw_threshold):
+            self.calls += 1
+            x0, y0, x1, y1 = [float(v) for v in roi_xyxy]
+            cx, cy = 200.0, 60.0
+            if x0 <= cx <= x1 and y0 <= cy <= y1:
+                return [RoiDetection(bbox_xyxy=np.asarray([cx - 4, cy - 4, cx + 4, cy + 4], np.float32), score=0.7)]
+            return []
+
+    class _MotionOnly:  # a still ball never makes a proposal
+        def push(self, frame_bgr, frame_index) -> None:
+            pass
+
+        def propose(self, top_k, min_score):
+            return []
+
+    def seen(track_tile: bool) -> int:
+        config = dataclasses.replace(PROPOSER_CONFIG, static_spot_memory_enabled=False, proposer_track_tile=track_tile)
+        detector = _StillBall()
+        manager = BallTrackManagerV2(detector, 300, 200, config=config, proposer=_MotionOnly())
+        frame = np.zeros((200, 300, 3), np.uint8)
+        found = 0
+        for frame_index in range(60):
+            observation, _debug = manager.step(frame, frame_index)
+            found += int(observation is not None and observation.source == "detection")
+        return found
+
+    assert seen(track_tile=True) >= 50
+    assert seen(track_tile=False) < 20

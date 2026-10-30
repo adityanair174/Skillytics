@@ -15,6 +15,7 @@ none. Labels come from three places:
 ``exclude`` windows (source frames) keep the paired benchmark's clips out of training.
 
   python -m product_pipeline.research.ball_proposer_data build --spec spec.json --out DIR
+  python -m product_pipeline.research.ball_proposer_data locate --clip CLIP.mp4 --source MATCH.mp4
 """
 
 from __future__ import annotations
@@ -292,6 +293,41 @@ def build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _tiny_gray_frames(video: str) -> np.ndarray:
+    """Every frame of a video as 64x36 grey, decoded by FFmpeg."""
+    import subprocess
+
+    cmd = ["ffmpeg", "-v", "error", "-i", video, "-vf", "scale=64:36,format=gray", "-f", "rawvideo", "-"]
+    raw = subprocess.run(cmd, capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(-1, 36, 64).astype(np.float32)
+
+
+def locate(args: argparse.Namespace) -> int:
+    """Where a benchmark clip was cut from its source video: the source frame whose 64x36 grey copy is
+    closest to the clip's first frame, checked at 400-frame steps (exclusion windows for build)."""
+    clip = _tiny_gray_frames(args.clip)
+    source = _tiny_gray_frames(args.source)
+    first = ((source - clip[0]) ** 2).mean(axis=(1, 2))
+    best = int(np.argmin(first))
+    far = np.abs(np.arange(len(first)) - best) > 60
+    checks = [
+        round(float(((source[best + k] - clip[k]) ** 2).mean()), 2)
+        for k in range(0, len(clip), 400)
+        if best + k < len(source)
+    ]
+    out = {
+        "clip": args.clip,
+        "source": args.source,
+        "clip_frames": len(clip),
+        "start_frame": best,
+        "mse_at_start": round(float(first[best]), 2),
+        "next_best_mse_60_frames_away": round(float(first[far].min()), 2) if far.any() else None,
+        "mse_every_400_frames": checks,
+    }
+    print(json.dumps(out))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -300,8 +336,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     b.add_argument("--out", required=True)
     b.add_argument("--workers", type=int, default=4)
     b.add_argument("--seed", type=int, default=0)
+    loc = sub.add_parser("locate", help="find where a benchmark clip was cut from its source video")
+    loc.add_argument("--clip", required=True)
+    loc.add_argument("--source", required=True)
     args = parser.parse_args(argv)
-    return build(args)
+    return build(args) if args.cmd == "build" else locate(args)
 
 
 if __name__ == "__main__":

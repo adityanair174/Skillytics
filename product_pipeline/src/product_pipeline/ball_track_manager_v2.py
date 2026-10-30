@@ -205,11 +205,11 @@ class BallTrackConfig:
     # Optional ball proposer (disabled by default; BALL_PROPOSER_2026_11.md). It needs a trained
     # proposer network, so the caller builds a BallProposer and hands it to the manager. When enabled,
     # the broad searches (global, full-frame and their probation checks; not the static-spot survey,
-    # which looks for objects that do not move) run the ball model only on global-tile-sized crops
-    # around the proposer's top proposer_top_k peaks scoring proposer_min_score or more, plus, for a
-    # held track, one crop on its predicted position. Once proposer_full_sweep_interval frames have
-    # passed since the last ordinary broad search, the next one runs on every tile as before. The local
-    # search is unchanged.
+    # which looks for objects that do not move) run the ball model only on crops of their own tile
+    # size around the proposer's top proposer_top_k peaks scoring proposer_min_score or more, plus,
+    # with proposer_track_tile, one crop where the camera last had the ball. Once
+    # proposer_full_sweep_interval frames have passed since the last ordinary broad search, the next
+    # one runs on every tile as before. The local search is unchanged.
     proposer_enabled: bool = False
     proposer_top_k: int = 4
     proposer_min_score: float = 0.05
@@ -890,7 +890,7 @@ class BallTrackManagerV2:
     def _global_candidates(self, frame_bgr: np.ndarray, trigger: str = "global") -> List[BallCandidate]:
         self.stats["global_sweeps"] += 1
         started = self._search_started()
-        tiles = self._proposal_tiles(trigger, self._base_roi_xyxy())
+        tiles = self._proposal_tiles(trigger, self._base_roi_xyxy(), self._build_tiles()[0][1])
         candidates = self._static_spot_filter(
             self._tiled_candidates(
                 frame_bgr,
@@ -904,7 +904,7 @@ class BallTrackManagerV2:
 
     def _full_frame_candidates(self, frame_bgr: np.ndarray, trigger: str = "full_frame") -> List[BallCandidate]:
         searched_before = self.proposer is not None and self._proposal_tiles_frame == self.current_frame_index
-        tiles = self._proposal_tiles(trigger, self._full_frame_roi_xyxy())
+        tiles = self._proposal_tiles(trigger, self._full_frame_roi_xyxy(), self._build_full_frame_tiles()[0][1])
         if tiles == [] and searched_before:
             # Every proposal was searched already this frame (by the global search, at a lower score floor).
             return []
@@ -915,7 +915,7 @@ class BallTrackManagerV2:
             self._tiled_candidates(
                 frame_bgr,
                 self._build_full_frame_tiles() if tiles is None else tiles,
-                self.config.global_tile_upscale if tiles is not None else self.config.full_frame_tile_upscale,
+                self.config.full_frame_tile_upscale,
                 self.config.full_frame_score_min,
             )
         )
@@ -924,13 +924,19 @@ class BallTrackManagerV2:
 
     # --- opt-in ball proposer (config.proposer_enabled) ---
 
-    def _proposal_tiles(self, trigger: str, roi_xyxy: np.ndarray) -> Optional[List[Tuple[str, np.ndarray]]]:
+    def _proposal_tiles(
+        self, trigger: str, roi_xyxy: np.ndarray, tile_xyxy: np.ndarray
+    ) -> Optional[List[Tuple[str, np.ndarray]]]:
         """The crops a broad search runs in place of its tiles, or None for an ordinary search.
 
-        Only proposals inside the replaced search's region count (the global sweep's region for a
-        global search, the frame for a full-frame one), a proposal whose crop this frame has searched
-        already is not searched again, and with the field-of-play filter a crop wholly off the pitch
-        gives its place to the next proposal.
+        Each crop has the size of the replaced search's tiles, so the ball model sees the scale it
+        would have seen. Only proposals inside the replaced search's region count (the global sweep's
+        region for a global search, the frame for a full-frame one), a proposal whose crop this frame
+        has searched already is not searched again, and with the field-of-play filter a crop wholly
+        off the pitch gives its place to the next proposal. With proposer_track_tile the first crop
+        is where the camera last had the ball (a candidate on probation, or a held, new or unsure
+        track): a ball that has stopped moving is not proposed, but a sweep that found it must find
+        it again to confirm it.
         """
         if self.proposer is None:
             return None
@@ -954,12 +960,17 @@ class BallTrackManagerV2:
             self._proposal_tiles_frame = frame_index
             self._proposal_tiles_searched = []
         x0, y0, x1, y1 = [float(v) for v in roi_xyxy]
-        tw, th = self._global_tile_size()
+        tw, th = float(tile_xyxy[2] - tile_xyxy[0]), float(tile_xyxy[3] - tile_xyxy[1])
         centres: List[Tuple[str, float, float]] = []
-        if self.config.proposer_track_tile and self.state is not None and trigger.startswith("held_"):
-            predicted = self._predict_center()
-            if predicted is not None:
-                centres.append(("track", float(predicted[0]), float(predicted[1])))
+        if self.config.proposer_track_tile:
+            if self.pending_fallback is not None:
+                last_seen = self.pending_fallback.candidate.center_xy
+            elif self.state is not None:
+                last_seen = self._predict_center()
+            else:
+                last_seen = None
+            if last_seen is not None:
+                centres.append(("track", float(last_seen[0]), float(last_seen[1])))
         centres += [(f"p{rank}", float(p.x_px), float(p.y_px)) for rank, p in enumerate(proposals)]
         tiles: List[Tuple[str, np.ndarray]] = []
         kept_proposals = 0
@@ -981,10 +992,6 @@ class BallTrackManagerV2:
         self.stats["proposal_searches"] += 1
         self.stats["proposal_tiles"] += len(tiles)
         return tiles
-
-    def _global_tile_size(self) -> Tuple[float, float]:
-        x1, y1, x2, y2 = self._build_tiles()[0][1]
-        return float(x2 - x1), float(y2 - y1)
 
     # --- opt-in search log (log_sweeps) ---
 
