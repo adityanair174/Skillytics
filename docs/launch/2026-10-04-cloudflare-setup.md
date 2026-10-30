@@ -131,3 +131,32 @@ The homepage was also visually verified in Chrome.
   page opens straight on an email box with the Skillytics logo, header, footer and ink
   background, and no "Cloudflare" provider. `app.skillytics.pro`, its data and
   `skillytics-app.pages.dev` still redirect to the sign-in.
+
+## Update: V7 becomes the homepage, 4 October night
+
+- Deployed V7 "Your game stays" from `feature/website-v7` (commit 7a665b8):
+  deployment `82ed45cb`. V6 is kept on the shelf as
+  `website/versions/v6-your-next-chapter/`.
+- Live checks: `/`, `/privacy`, `/data/territory_hero.json`,
+  `/data/player_portrait.json`, `/og-image.png` and `/brand/skillytics-mark.png` return
+  200; `www` returns 301; `/login` returns 302 to the app. The page title is "Skillytics
+  — How good can you still become?" and there is no noindex. In the browser the replay
+  and the player card draw, with no console errors.
+- To roll back: in Workers & Pages → skillytics-site → Deployments, roll back to the
+  previous production deployment (`022ae07d`, V6 with the polish pass), or redeploy from
+  `feature/website-polish`.
+
+## Update: iPhone fixes, 4 October night
+
+- Deployed `efbb220` (with `cc15e37`): deployment `0adf4dd8`. It came from testing V7 on an
+  iPhone:
+  - Arrows are drawn, because ↗, ↘ and ✳ showed as emoji.
+  - The join section leads with its line in bold.
+  - The card shows the player's zones filling in as you scroll, with no track and a
+    single 7.
+  - Phone scrolling is lighter: no frosted header, hero text blur, blend layers or
+    canvas glows on touch screens. The hero background is 1x and capped at 30 fps.
+  - The hero's plain line and the note under the join button are gone.
+- Live checks: `/`, `/privacy` and both data files return 200. The new markup is
+  served with no emoji-prone characters, and there are no console errors.
+- Rollback targets: `82ed45cb` (first V7) and `022ae07d` (V6 with the polish pass).

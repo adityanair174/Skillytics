@@ -6,31 +6,32 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const page = read('../index.html');
 const privacy = read('../privacy.html');
 const css = read('../src/styles/main.css');
-const script = read('../src/main.js');
+const script = read('../src/modules/enquiry.js');
 
 test('one primary action, in the same words everywhere', () => {
-  assert.equal(page.match(/>Join the early pilot <span>↗<\/span>/g)?.length, 3, 'nav, hero and closing invitation');
+  assert.equal(page.match(/>Join the early pilot <span><svg class="arrow"/g)?.length, 3, 'nav, hero and closing invitation');
   assert.doesNotMatch(page, /Be part of the beginning/);
   assert.equal(page.match(/data-open-access/g)?.length, 3);
 });
 
-test('the first screen says plainly what Skillytics is', () => {
-  const hero = page.slice(page.indexOf('data-hero-story'), page.indexOf('</section>'));
-  assert.match(hero, /Camera-based match analysis for everyday 5-, 6- and 7-a-side football\./);
-  assert.match(page, /<meta name="description" content="Camera-based match analysis/);
+test('search results and shared links say plainly what Skillytics is', () => {
+  // the hero itself stays a question; the description carries the plain line
+  assert.match(page, /<meta name="description" content="Camera-based match analysis for everyday 5-, 6- and 7-a-side football\./);
+  assert.match(page, /<meta property="og:description" content="Camera-based match analysis for everyday 5-, 6- and 7-a-side football\./);
 });
 
-test('the real footage comes straight after the opening belief', () => {
+test('the real match comes straight after the opening, before anything illustrated', () => {
   const at = (id) => page.indexOf(`id="${id}"`);
-  assert.ok(at('belief') < at('reveal') && at('reveal') < at('the-game') && at('the-game') < at('identity'));
+  assert.ok(at('top') < at('every-week') && at('every-week') < at('real-match') && at('real-match') < at('next-step') && at('next-step') < at('your-card'));
 });
 
-test('illustrative and generated things say so, at a size people can read', () => {
-  for (const label of ['AI-generated campaign image', 'Illustrative player & metrics · AI-generated image', 'Calibration validation is in progress', 'Illustrative progression, not a measured player result', 'discovery features are not live']) {
-    assert.ok(page.includes(label), `missing honesty label: ${label}`);
+test('real things say where they come from, illustrated things say so, at a size people can read', () => {
+  for (const label of ['Real tracking from a pilot match, shown as dots', 'Illustrative example. In the pilot, it comes from your own match.', 'Illustrative card, drawn from a real pilot player’s movement.']) {
+    assert.ok(page.includes(label), `missing label: ${label}`);
   }
+  assert.doesNotMatch(page, /AI-generated|Development footage/);
   // the selectors that carry those labels, desktop and phone
-  for (const selector of ['.image-caption', '.card-caption', '.compare-control p', '.journey-controls > .fineprint', '.recognition-list small']) {
+  for (const selector of ['.match-ending p', '.truth-label', '.pc-caption']) {
     const sizes = [...css.matchAll(new RegExp(`${selector.replace(/[.>]/g, (c) => `\\${c}`)}\\s*\\{[^}]*?font(?:-size)?:\\s*(?:\\d{3}\\s+)?([\\d.]+)px`, 'g'))].map((m) => Number(m[1]));
     assert.ok(sizes.length > 0, `no size found for ${selector}`);
     sizes.forEach((px) => assert.ok(px >= 12, `${selector} is ${px}px`));
@@ -62,7 +63,7 @@ test('the app sign-in page has a hosted logo to point at', () => {
 
 test('the privacy page is linked and gives the same contact as the enquiry', () => {
   assert.match(page, /<a href="\/privacy">Privacy<\/a>/);
-  const contact = script.match(/const CONTACT_EMAIL = "([^"]+)"/)[1];
+  const contact = script.match(/const CONTACT_EMAIL = ['"]([^'"]+)['"]/)[1];
   assert.ok(page.includes(`mailto:${contact}`));
   assert.ok(privacy.includes(`mailto:${contact}`));
 });
@@ -76,4 +77,11 @@ test('the enquiry works without an email app', () => {
 test('the concept player is Aditya, number 7', () => {
   assert.match(page, /aria-label="Illustrative player card for Aditya, number 7"/);
   assert.match(page, /<span class="card-name">Aditya · No\. 7<\/span>/);
+});
+
+test('no character that an iPhone turns into an emoji', () => {
+  // ↗ ↘ ✳ and friends show as coloured emoji on iOS; the page draws its arrows instead
+  for (const [name, text] of [['index.html', page], ['privacy.html', privacy], ['enquiry.js', script]]) {
+    assert.doesNotMatch(text, /[\u2194-\u2199\u2733\u2734\u2747]/u, `${name} has an emoji-prone character`);
+  }
 });

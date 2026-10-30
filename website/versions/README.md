@@ -5,13 +5,17 @@ Each direction lives in its own folder so the visual language can evolve without
 Run the dev server from `website/`, then open:
 
 - `/versions/` — visual version shelf
-- `/` — current working Matchbook page
+- `/` — the live homepage (V7, "Your game stays")
 
 ## Live directions
 
 - `/versions/v1-matchbook/` — preserved snapshot of the Matchbook direction ("Your last game is a clue")
 - `/versions/v2-field-report/` — the physical-to-digital Field Report direction
 - `/versions/v3-floodlight/` — the FLOODLIGHT story-first direction ("See the player you're becoming"), including its full creative spec in `FLOODLIGHT.md` and 3 passing tests
+
+## Past homepages
+
+- `/versions/v6-your-next-chapter/` — the V6 homepage, live at skillytics.pro from 4 October 2026 until V7 (the root page, "Your game stays") replaced it
 
 ## Archive
 
