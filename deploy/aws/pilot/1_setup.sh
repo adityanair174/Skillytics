@@ -40,6 +40,6 @@ PYTHONPATH="$REPO/product_pipeline/src" "${PYTHON:-/Users/adityanair/Dev/skillyt
   publish-ground "$PILOT/ground_$GROUND_ID.yaml" --bucket "$BUCKET" \
   --field-spec "$REPO/product_pipeline/calibration/field_37_25x27_75.yaml" \
   --processing live --repo-root "$REPO" --region "$AWS_REGION" \
-  --settings-json '{"compute_profile": "gpu", "identity_mode": "reid", "ball_weights": "/models/ball-rfdetr-base-phase2i.pth", "undistort_mode": "fisheye", "fisheye_balance": 0.0}' \
+  --settings-json '{"compute_profile": "gpu", "identity_mode": "reid", "ball_weights": "/models/ball-rfdetr-base-phase2i.pth", "undistort_mode": "fisheye", "fisheye_balance": 0.0, "period_breaks_s": "auto"}' \
   > "$PILOT/ground_profile.json"
 echo "   published; next: bash $(dirname "$0")/2_launch.sh"

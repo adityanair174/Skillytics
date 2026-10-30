@@ -8,7 +8,7 @@ identity labelling needs. Branch `release/aws-pilot` = #21 + #26 + #27 + #29 (69
 
 | Step | Who | What | Cost |
 |---|---|---|---|
-| `1_setup.sh` | Aditya | Creates or updates the CloudFormation stack (bucket, queues, alarms, policies), the machines' role, code, models and `autostop.sh` to S3, the `prokick-qf` ground profile | ~$0.30/month for the three alarms |
+| `1_setup.sh` | Aditya | Creates or updates the CloudFormation stack (bucket, queues, alarms, policies), the machines' role, code, models and `autostop.sh` to S3, the `prokick-qf` ground profile (its settings include `"period_breaks_s": "auto"`: the finish finds half-time from the footage) | ~$0.30/month for the three alarms |
 | `2_launch.sh` | Aditya | Starts one g4dn.xlarge; it builds the image and runs the ingest and one GPU worker (`2_launch.sh worker`: a second T4 for slices) | ~$0.58/hour on demand each; switches itself off once every slice is done (or after 9 h) |
 | `2_launch.sh finish` | Aditya | Starts the finish machine, an r7i.xlarge (4 vCPUs, 32 GiB, no GPU): one worker on the finish queue. Start it when the last slices are running; it needs ~15 min to build | ~$0.27/hour on demand; switches itself off when the finish has succeeded (or failed for the last time) |
 | `make_spool.py`, `3_upload.sh` | Claude | Cuts QF-1 into Pi segments (no re-encode, right camera 1 frame later as measured), uploads them with the uplink | S3 storage, cents |

@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-30] ground-auto-halftime | A ground can turn on automatic half-time for its live finishes
+
+- change_type: `pipeline`
+- summary: The live finish took half-time only from a match's job input, which nothing fills. It now also reads `period_breaks_s` from the job's settings, which come from the ground profile (`publish-ground --settings-json`), so a ground where teams change ends can set `"period_breaks_s": "auto"` once. The pilot's `prokick-qf` profile does (`deploy/aws/pilot/1_setup.sh`), for the QF-2 run. Slices ignore the setting (job_worker maps only known settings to run_game). A match's own `period_breaks_s` input still wins. Tested with fakes on the Mac; not run on AWS yet.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [live finish](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [pilot setup](../../deploy/aws/pilot/1_setup.sh)
+
 ## [2026-10-30] finish-memory | The live finish peaks at 6.4 GB instead of 16.2 GB on QF-1, with the same outputs
 
 - change_type: `pipeline`
