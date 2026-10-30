@@ -11,6 +11,11 @@ ingest queue, and this worker:
 4. syncs the cameras from the Pi's shared sensor clock (`right_offset_frames`);
 5. queues a standard run_game job for job_worker (ADR-0002: run_game stays the only engine).
 
+A ground published with `--processing live` is processed while the match is recorded instead
+(gpu/live_slices.py): every segment sidecar's event records the segment and queues the slices it
+completes; the manifest queues the last slices and the finish, which joins the slices and runs the
+whole-match stages. The S3 event rule then sends every .json under ingest/, not only manifests.
+
     product-ground-ingest run --queue-url <ingest queue> --pipeline-queue-url <jobs queue>
     product-ground-ingest dispatch s3://<bucket>/ingest/<ground>/<match>/manifest.json --pipeline-queue-url <q>
     product-ground-ingest publish-ground product_pipeline/calibration/grounds/prokick.yaml \\
@@ -420,6 +425,7 @@ def publish_ground(
     cameras: Tuple[str, str] = ("cam0", "cam1"),
     right_offset_frames: int = 0,
     prefix: str = "grounds",
+    processing: str = "whole",
 ) -> Dict[str, Any]:
     """Copy a ground registry entry's calibration (product_pipeline/calibration/grounds/) to S3,
     with the run settings its calibration needs. The repo stays the source of truth; S3 holds the
@@ -470,6 +476,7 @@ def publish_ground(
         "inputs": inputs,
         "settings": run_settings,
         "right_offset_frames": int(right_offset_frames),
+        "processing": {"mode": _processing_mode(processing)},
         "published_at_utc": _utc_now(),
         "source": {"registry": relative(Path(ground_yaml)), "files": sources, "git_commit": _git_commit(repo_root)},
     }
@@ -484,9 +491,18 @@ def publish_ground(
 
 # ---- dispatch ---------------------------------------------------------------------------------
 def job_settings(profile: Dict[str, Any], match: GroundMatch) -> Dict[str, Any]:
+    return run_settings(profile, match.session_type)
+
+
+def run_settings(profile: Dict[str, Any], session_type: str) -> Dict[str, Any]:
+    """The run settings for a match of this session type. Every job of a match (the whole-match job,
+    each live slice, the finish) takes its settings from here, so all of them run alike."""
     settings = dict(profile.get("settings") or {})
-    settings["session_type"] = match.session_type
-    if match.session_type == "match":
+    settings["session_type"] = session_type
+    # The player app draws its own overlays on the original footage, so production draws no review
+    # videos (about 80% of the finishing time on a full match) unless the ground's profile asks.
+    settings.setdefault("videos", "none")
+    if session_type == "match":
         # A team-coloured run needs a person to pick seeds from this discovery pass
         # (root README, "Running a match"); practice sessions need none.
         settings["skip_team_detection"] = True
@@ -500,6 +516,161 @@ def _put_json(s3: Any, bucket: str, key: str, payload: Dict[str, Any]) -> None:
         Body=json.dumps(payload, indent=2, sort_keys=True).encode("utf-8"),
         ContentType="application/json",
     )
+
+
+PROCESSING_MODES = ("whole", "live")
+
+
+def _processing_mode(value: Any) -> str:
+    mode = str(value or "whole")
+    if mode not in PROCESSING_MODES:
+        raise IngestError(f"unknown processing mode {mode!r} (one of {', '.join(PROCESSING_MODES)})")
+    return mode
+
+
+def processing_mode(profile: Dict[str, Any]) -> str:
+    return _processing_mode((profile.get("processing") or {}).get("mode"))
+
+
+def _live_plan(profile: Dict[str, Any]):
+    from .gpu.live_slices import LivePlan
+
+    return LivePlan(**((profile.get("processing") or {}).get("plan") or {}))
+
+
+SEGMENT_SIDECAR_RE = re.compile(
+    r"^(?P<prefix>.+)/(?P<ground>[^/]+)/(?P<match>[^/]+)/(?P<camera>[^/]+)/seg_\d{5}\.json$"
+)
+
+
+def process_segment(s3: Any, sqs: Any, bucket: str, sidecar_key: str, config: IngestConfig) -> Optional[Dict[str, Any]]:
+    """A segment's sidecar landed: record it and queue the live slices it completes. Grounds not
+    published for live processing are left to the manifest."""
+    from .gpu import live_slices
+
+    found = SEGMENT_SIDECAR_RE.match(sidecar_key)
+    if not found:
+        raise IngestError(f"{sidecar_key} is not a segment sidecar")
+    ground_id = _valid_id(found["ground"], "ground_id")
+    match_id = _valid_id(found["match"], "match_id")
+    camera = _valid_id(found["camera"], "camera")
+    profile = load_ground_profile(s3, bucket, ground_id, config.grounds_prefix)
+    if processing_mode(profile) != "live":
+        return None
+    base = f"{config.matches_prefix.rstrip('/')}/{ground_id}/{match_id}"
+    sidecar = _read_json_object(s3, bucket, sidecar_key)
+    if sidecar is None:
+        raise IngestError(f"s3://{bucket}/{sidecar_key} does not exist", permanent=False)
+    roles = profile.get("cameras") or {}
+    state = _read_json_object(s3, bucket, live_slices.state_key(base)) or live_slices.new_state(
+        ground_id,
+        match_id,
+        {"left": str(roles.get("left", "cam0")), "right": str(roles.get("right", "cam1"))},
+        _live_plan(profile),
+    )
+    if not state.get("session_type"):
+        # The uplink copies the match's session type into every sidecar, so slices queued before the
+        # manifest run with the same settings as the ones queued after it.
+        session = str(sidecar.get("session_type") or "match")
+        if session not in SESSION_TYPES:
+            raise IngestError(f"{sidecar_key}: unknown session_type {session!r}")
+        state["session_type"] = session
+    video_key = sidecar_key.rsplit("/", 1)[0] + "/" + str(sidecar.get("file") or "")
+    if not live_slices.record_segment(state, camera, sidecar, video_key):
+        return state
+    queued = live_slices.queue_ready_slices(
+        state, bucket, base, profile["inputs"], _live_settings(profile, state), _sender(sqs, config)
+    )
+    state["updated_at_utc"] = _utc_now()
+    _put_json(s3, bucket, live_slices.state_key(base), state)
+    for job in queued:
+        LOG.info("%s: queued %s (frames %s-%s)", match_id, job["job_id"], job["slice"]["start"], job["slice"]["end"])
+    return state
+
+
+def _live_settings(profile: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, Any]:
+    return run_settings(profile, str(state.get("session_type") or "match"))
+
+
+def _sender(sqs: Any, config: IngestConfig) -> Callable[[Dict[str, Any]], str]:
+    def send(job: Dict[str, Any]) -> str:
+        return str(enqueue_job(sqs, config.pipeline_queue_url, job))
+
+    return send
+
+
+def _queue_live_tail(
+    s3: Any, sqs: Any, bucket: str, base: str, match: GroundMatch, profile: Dict[str, Any], config: IngestConfig
+) -> List[str]:
+    """The manifest landed for a live match: record every segment it lists (an event can be lost)
+    and queue the rest of the match as its last slices. Runs before the whole videos are joined,
+    so the last slices start right away."""
+    from .gpu import live_slices
+
+    roles = profile.get("cameras") or {}
+    left, right = str(roles.get("left", "cam0")), str(roles.get("right", "cam1"))
+    state = _read_json_object(s3, bucket, live_slices.state_key(base)) or live_slices.new_state(
+        match.ground_id, match.match_id, {"left": left, "right": right}, _live_plan(profile)
+    )
+    state["session_type"] = match.session_type
+    for name in (left, right):
+        for seg in match.cameras[name].segments:
+            if seg.frames is None:
+                raise IngestError(f"{name} segment {seg.index} has no frame count; live slicing needs one")
+            sidecar = {
+                "index": seg.index,
+                "sha256": seg.sha256,
+                "bytes": seg.bytes,
+                "frames": seg.frames,
+                "first_pts_us": seg.first_pts_us,
+                "last_pts_us": seg.last_pts_us,
+            }
+            live_slices.record_segment(state, name, sidecar, seg.key)
+    state["final_total"] = max(
+        live_slices.available_frames(state["segments"][left]), live_slices.available_frames(state["segments"][right])
+    )
+    queued = live_slices.queue_ready_slices(
+        state, bucket, base, profile["inputs"], job_settings(profile, match), _sender(sqs, config)
+    )
+    state["updated_at_utc"] = _utc_now()
+    _put_json(s3, bucket, live_slices.state_key(base), state)
+    return [job["job_id"] for job in queued]
+
+
+def _record_live_finish(
+    s3: Any,
+    sqs: Any,
+    bucket: str,
+    base: str,
+    match: GroundMatch,
+    profile: Dict[str, Any],
+    videos: Dict[str, str],
+    offset: int,
+    config: IngestConfig,
+) -> Dict[str, Any]:
+    """The whole videos are in S3: record the finish job and queue it if every slice is done."""
+    from .gpu import live_slices
+
+    state = _read_json_object(s3, bucket, live_slices.state_key(base))
+    if state is None:
+        raise IngestError(f"{base}: no live state to finish", permanent=False)
+    roles = state["roles"]
+    inputs = dict(profile["inputs"])
+    inputs.update(
+        left_video_s3_uri=videos[roles["left"]], right_video_s3_uri=videos[roles["right"]], right_offset_frames=offset
+    )
+    state["finish_job"] = live_slices.finish_job(
+        state, bucket, base, inputs, job_settings(profile, match), config.jobs_prefix
+    )
+    state["updated_at_utc"] = _utc_now()
+    _put_json(s3, bucket, live_slices.state_key(base), state)
+    finish_message = live_slices.maybe_queue_finish(s3, bucket, base, _sender(sqs, config))
+    return {
+        "mode": "live",
+        "slices": len(state["slices"]),
+        "finish_job_id": state["finish_job"]["job_id"],
+        "finish_queued": finish_message is not None,
+    }
 
 
 def process_manifest(s3: Any, sqs: Any, bucket: str, manifest_key: str, config: IngestConfig, rerun: bool = False):
@@ -539,6 +710,9 @@ def process_manifest(s3: Any, sqs: Any, bucket: str, manifest_key: str, config: 
                 raise IngestError(f"the manifest has no {name} (cameras: {sorted(match.cameras)})")
         _put_json(s3, bucket, status_key, status)
         shutil.rmtree(work, ignore_errors=True)
+        live_tail = None
+        if processing_mode(profile) == "live":
+            live_tail = _queue_live_tail(s3, sqs, bucket, base, match, profile, config)
 
         def fetch(seg: Segment, dest: Path) -> None:
             s3.download_file(bucket, seg.key, str(dest))
@@ -568,6 +742,27 @@ def process_manifest(s3: Any, sqs: Any, bucket: str, manifest_key: str, config: 
         drift_warning = alignment_warning(alignment)
         if drift_warning:
             warnings.append(drift_warning)
+
+        if live_tail is not None:
+            live = _record_live_finish(s3, sqs, bucket, base, match, profile, videos, offset, config)
+            live["queued_at_manifest"] = live_tail
+            status.update(
+                status="DISPATCHED",
+                job_id=live["finish_job_id"],
+                videos=videos,
+                cameras=cameras,
+                right_offset_frames=offset,
+                sync=sync_note,
+                camera_alignment=alignment,
+                warnings=warnings,
+                assembly_seconds=round(time.time() - started, 1),
+                live=live,
+                updated_at_utc=_utc_now(),
+            )
+            _put_json(s3, bucket, status_key, status)
+            shutil.rmtree(work, ignore_errors=True)
+            LOG.info("%s -> live finish %s (%s slices)", manifest_uri, live["finish_job_id"], live["slices"])
+            return status
 
         job_id = f"{match.ground_id}_{match.match_id}"
         if rerun:
@@ -652,6 +847,33 @@ def manifest_locations(body: str) -> List[Tuple[str, str]]:
     return out
 
 
+def event_locations(body: str) -> List[Tuple[str, str, str]]:
+    """(bucket, key, kind) for every manifest or segment sidecar an event announces; kind is
+    "manifest" or "segment". Other files (the rig's heartbeat) are ignored."""
+    try:
+        payload = json.loads(body)
+    except ValueError as exc:
+        raise IngestError("the message is not JSON") from exc
+    if isinstance(payload, dict) and isinstance(payload.get("Records"), list):
+        out = []
+        for record in payload["Records"]:
+            if record.get("eventSource") != "aws:s3" or not str(record.get("eventName", "")).startswith(
+                "ObjectCreated"
+            ):
+                continue
+            s3_info = record.get("s3") or {}
+            bucket = str((s3_info.get("bucket") or {}).get("name") or "")
+            key = unquote_plus(str((s3_info.get("object") or {}).get("key") or ""))
+            if not bucket:
+                continue
+            if key.endswith("/" + MANIFEST_NAME):
+                out.append((bucket, key, "manifest"))
+            elif SEGMENT_SIDECAR_RE.match(key):
+                out.append((bucket, key, "segment"))
+        return out
+    return [(bucket, key, "manifest") for bucket, key in manifest_locations(body)]
+
+
 def run_ingest_loop(
     queue_url: str,
     config: IngestConfig,
@@ -673,8 +895,11 @@ def run_ingest_loop(
         )
         for message in response.get("Messages", []):
             try:
-                for bucket, key in manifest_locations(message.get("Body", "")):
-                    process_manifest(s3, sqs, bucket, key, config)
+                for bucket, key, kind in event_locations(message.get("Body", "")):
+                    if kind == "segment":
+                        process_segment(s3, sqs, bucket, key, config)
+                    else:
+                        process_manifest(s3, sqs, bucket, key, config)
             except IngestError as exc:
                 if not exc.permanent:
                     LOG.warning("will retry: %s", exc)
@@ -740,6 +965,12 @@ def build_parser() -> argparse.ArgumentParser:
     publish.add_argument("--settings-json", default="{}", help='run settings, e.g. {"compute_profile": "gpu"}')
     publish.add_argument("--cameras", default="cam0,cam1", help="left,right camera names")
     publish.add_argument("--right-offset-frames", type=int, default=0, help="used only without sensor sync")
+    publish.add_argument(
+        "--processing",
+        choices=PROCESSING_MODES,
+        default="whole",
+        help="live: track the match in slices on several GPUs while it is recorded (gpu/live_slices.py)",
+    )
     publish.add_argument("--region", default=region)
     publish.add_argument("--repo-root", type=Path, default=Path.cwd())
 
@@ -777,6 +1008,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             settings=json.loads(args.settings_json),
             cameras=_pair(args.cameras),
             right_offset_frames=args.right_offset_frames,
+            processing=args.processing,
         )
         print(json.dumps(profile, indent=2))
         return 0

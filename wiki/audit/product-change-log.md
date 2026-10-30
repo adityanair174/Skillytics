@@ -40,6 +40,22 @@ This page answers what major product-facing truths changed, when they changed, a
 - decision_refs: none
 - evidence: [build_player_identity_label_pack.py](../../product_pipeline/src/product_pipeline/research/build_player_identity_label_pack.py), [serve_player_identity_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_player_identity_labeler.py), [evaluate_player_identity_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_player_identity_labels.py), [test_player_identity_labels.py](../../product_pipeline/tests/test_player_identity_labels.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md)
 
+## [2026-10-30] app-footage-old-ffmpeg | App footage encodes with the GPU image's FFmpeg 4.4
+
+- change_type: `pipeline`
+- summary: Found by the first AWS run (QF-1 on one T4): every live slice tracked for about 20 minutes and then failed encoding its app footage, because `-fps_mode` only exists from FFmpeg 5.1 and the GPU image (Ubuntu 22.04) ships FFmpeg 4.4; the Mac's Homebrew FFmpeg is newer, so every test passed. `app_replay` now asks the FFmpeg it runs which option it has and uses `-vsync passthrough` on older builds. Checked inside the GPU image: a 45-frame piece encodes correctly on 4.4.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [app footage](../../product_pipeline/src/product_pipeline/gpu/app_replay.py)
+
+## [2026-10-24] live-slice-settings | Every slice of a live match runs with the same settings
+
+- change_type: `pipeline`
+- summary: Review finding on PR #21. Slices queued while a match was being recorded took the ground's settings without the session type, `videos: none` or `skip_team_detection`, while the tail slices queued at the manifest had all three, so one match's slices could run differently. Both now come from one function (`ground_ingest.run_settings`, also behind `job_settings`), and the session type is known from the first segment because the uplink copies it into every sidecar. Sidecars from older uplinks count as `match`, the manifest's own default.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [tests](../../product_pipeline/tests/test_live_slices.py)
+
 ## [2026-10-24] ingest-camera-drift | The ingest measures how far the two cameras drift apart over a match
 
 - change_type: `pipeline`
@@ -47,6 +63,14 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
 - decision_refs: none
 - evidence: [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [tests](../../product_pipeline/tests/test_ground_upload.py)
+
+## [2026-10-17] live-after-whistle-estimate | Live processing: about 43 min after the whistle on 10 T4s, not 20-30; the last full slice sets it
+
+- change_type: `pipeline`
+- summary: Corrects the 2026-10-14 live-split-processing estimate (20-30 min from the final whistle to results, about 20 T4s at the whistle). `plan_slices` queues a slice only once the uploaded frames pass its end, so the slice ending in a match's last 2.5 min is queued when the segment after its end has uploaded, between about 1 min before and 1 min after the whistle; its 20-30 min of work (QF-1's slices took 24-37 min before the 2026-10-15 ball speed-ups), not the 40-s tail slices, is the critical path, and the finish adds about 15 min. For a 60-min match that is about 41 min after the whistle (P95 45) however many GPUs run, about 43 min (P95 48) on 10 T4s and about 52 (P95 58) on 8, so 8-10 T4s meet a 60-min target and more than 10 barely help. New `deploy/gpu/live_after_whistle.py` reproduces these numbers from the real `plan_slices` over match lengths of 57.5-62.5 min (segments landing 1 min after they close, GPU workers already running); they are estimates, not yet measured live. The deploy, GPU and ground guides and the `LivePlan` comment now give these numbers, and the deploy guide the 60-min target (30-40 min until 2026-10-17). The live branch now also carries PR #17's ball speed-ups and TensorRT opt-in (merged through PR #20); no behaviour changes here, 659 tests pass.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [GPU guide](../../deploy/gpu/README.md), [estimate script](../../deploy/gpu/live_after_whistle.py), [live slices](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [QF-1 record](../../product_pipeline/MATCH_CHUNKS_2026_10_13.md), [deploy guide](../../deploy/README.md)
 
 ## [2026-10-15] ball-tensorrt-trial | TensorRT ball engines on trial as the opt-in compute profile gpu-tensorrt
 
@@ -79,6 +103,22 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
 - decision_refs: none
 - evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [profiling script](../../deploy/gpu/cloud_tests/ball_profile.py)
+
+## [2026-10-14] live-split-processing | A match is tracked in slices on several GPUs while it is recorded
+
+- change_type: `pipeline`
+- summary: Grounds published with `product-ground-ingest publish-ground --processing live` are processed during the match (`gpu/live_slices.py`). Every segment sidecar's S3 event makes the ingest record the segment and queue a slice job as soon as both cameras cover a 2.5-min slice (strictly inside the uploaded frames, so the match's last frame always lands in a slice queued at the end); the manifest queues the rest as 40-s tail slices (the last 6,240 frames at most; a longer remainder after a slow upload gets full slices first) before the whole videos are joined. A slice job fetches only the segments its frames and warm-up need and runs `match_chunks slice`, whose files start mid-recording (`video_frames.set_first_frame`; frame numbers stay the recording's), then encodes its stretch of both cameras for the app (`gpu/app_replay.py`, the encoding `player-app/scripts/export_replay.py` uses). The last slice to finish queues the finish job once (conditional S3 write): `match_chunks merge` (live slices accepted once they cover the match end to end), `run_game --reuse-detections-from` without review videos, and the app's footage joined without re-encoding. `job_worker` runs `live_slice` and `live_finish` messages and keeps extending a running job's visibility. Tested on the Mac end to end with a real 48-s two-camera H.264 recording cut into Pi-style segments: same people in the same frames as one whole-video run, every frame of the app's footage; 655 tests pass. Not yet run on AWS. Estimated from the QF-1 run: about 20-30 min from the final whistle to results, with about 20 T4 machines at once at the whistle for a 60-min match.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [live slices](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [app footage](../../product_pipeline/src/product_pipeline/gpu/app_replay.py), [match chunks](../../product_pipeline/src/product_pipeline/gpu/match_chunks.py), [ground ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [tests](../../product_pipeline/tests/test_live_slices.py), [GPU guide](../../deploy/gpu/README.md)
+
+## [2026-10-14] review-videos-optional | run_game can skip the review videos; matches from the ground do
+
+- change_type: `pipeline`
+- summary: New `run_game --videos {all,none}` (default `all`: local runs unchanged). `none` skips the four review videos (camera overlay, field map, field-map debug, review combo), which took 41 of the 50 finishing minutes on the 24-min QF-1 match on a T4 machine; every timeline, statistic, readiness gate and report is written exactly as before (end-to-end test: identical bytes), `required_outputs` then omits `global_overlay.mp4` and the manifest records `skipped`. The player app never used these videos: it plays the original footage and draws its own overlays from the timelines. Worker jobs take `"videos"`; matches from the ground default to `none` unless the ground's profile settings say `"all"`.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [run_game](../../product_pipeline/src/product_pipeline/run_game.py), [output bundle](../../product_pipeline/src/product_pipeline/report_export.py), [e2e test](../../product_pipeline/tests/test_e2e_smoke.py), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [ground ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py)
 
 ## [2026-10-14] goal-zone-window-off | Goal-zone identity links have no time limit again by default
 

@@ -66,6 +66,49 @@ def test_reid_missing_osnet_checkpoint_fails_before_output_creation(tmp_path: Pa
     assert not args.output_dir.exists()
 
 
+def test_e2e_without_videos_writes_everything_else_identically(tmp_path: Path) -> None:
+    """--videos none draws none of the four review videos; every other output matches a full run."""
+    root = Path(__file__).resolve().parents[1]
+    common = [
+        "--left-video",
+        str(root / "samples" / "tiny_left.mp4"),
+        "--right-video",
+        str(root / "samples" / "tiny_right.mp4"),
+        "--calibration-points",
+        str(root / "samples" / "tiny_calibration_points.yaml"),
+        "--field-spec",
+        str(root / "calibration" / "field_template.yaml"),
+        "--right-offset-frames",
+        "0",
+        "--detection-mode",
+        "mock",
+    ]
+    full, lean = tmp_path / "full", tmp_path / "lean"
+    assert main([*common, "--output-dir", str(full)]) == 0
+    assert main([*common, "--videos", "none", "--output-dir", str(lean)]) == 0
+
+    assert {p.name for p in full.glob("*.mp4")} >= {"global_overlay.mp4", "field_map_overlay.mp4"}
+    assert not list(lean.rglob("*.mp4"))
+    manifest = json.loads((lean / "run_manifest.json").read_text(encoding="utf-8"))
+    assert "global_overlay.mp4" not in manifest["required_outputs"]
+    for name in manifest["required_outputs"]:
+        assert (lean / name).exists(), f"missing output: {name}"
+    assert not [key for key in manifest["outputs"] if key.endswith("_mp4")]
+    assert manifest["overlay"]["skipped"] == "--videos none"
+    assert manifest["field_map"]["skipped"] == "--videos none"
+    for name in (
+        "player_metrics.json",
+        "global_tracks_timeline.json",
+        "field_positions_timeline.json",
+        "field_map_timeline.json",
+        "field_map_timeline_polished.json",
+        "detections_left_tracks.json",
+    ):
+        assert (lean / name).read_bytes() == (full / name).read_bytes(), name
+    full_manifest = json.loads((full / "run_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["production_readiness"] == full_manifest["production_readiness"]
+
+
 def test_e2e_smoke(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[1]
 

@@ -173,8 +173,11 @@ def export_output_bundle(
     field_positions_camera_filter: str | None = None,
     field_positions_allowed_projection_qualities: Iterable[str] | None = None,
     ball_display_timeline: List[Dict[str, Any]] | None = None,
+    global_overlay_drawn: bool = True,
 ) -> Dict[str, str]:
     output_dir.mkdir(parents=True, exist_ok=True)
+    # `run_game --videos none` draws no review videos; every other output is still required.
+    required_outputs = [name for name in REQUIRED_OUTPUTS if global_overlay_drawn or not name.endswith(".mp4")]
 
     left_path = output_dir / "detections_left_tracks.json"
     right_path = output_dir / "detections_right_tracks.json"
@@ -310,6 +313,8 @@ def export_output_bundle(
         "overlay_mp4": str(output_dir / "global_overlay.mp4"),
         "run_manifest_json": str(manifest_path),
     }
+    if not global_overlay_drawn:
+        del manifest["outputs"]["overlay_mp4"]
     if field_map_timeline is not None:
         manifest["outputs"]["field_map_timeline_json"] = str(field_map_timeline_path)
     if field_map_timeline_polished is not None:
@@ -343,12 +348,12 @@ def export_output_bundle(
         manifest["outputs"]["team_identification_json"] = str(team_identification_path)
     if post_game_report is not None:
         manifest["outputs"]["post_game_report_json"] = str(post_game_report_path)
-    manifest["required_outputs"] = REQUIRED_OUTPUTS
+    manifest["required_outputs"] = required_outputs
     manifest["artifact_access"] = _build_artifact_access(manifest["outputs"], post_game_report)
 
     _write_json(manifest_path, manifest)
 
-    out = {name: str(output_dir / name) for name in REQUIRED_OUTPUTS}
+    out = {name: str(output_dir / name) for name in required_outputs}
     if field_map_timeline is not None:
         out["field_map_timeline.json"] = str(field_map_timeline_path)
     if field_map_timeline_polished is not None:
