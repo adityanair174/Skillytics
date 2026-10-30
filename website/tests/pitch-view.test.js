@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { fitPitch, playBounds } from '../src/modules/replay.js';
-import { ISO, matchDay, matchDayExtent, mixBox, openingBox, pitchView, storyBox, viewAngles } from '../src/pitch-view.js';
+import { ISO, matchDay, matchDayExtent, mixBox, openingBox, pitchView, storyBox, uprightFor, viewAngles } from '../src/pitch-view.js';
 
 const data = JSON.parse(readFileSync(new URL('../public/data/territory_hero.json', import.meta.url), 'utf8'));
 const bounds = playBounds(data, 1.2);
@@ -87,4 +87,18 @@ test('the opening drawing hands over to the story position', () => {
   assert.deepEqual(mixBox(opening, story, 1), story);
   assert.ok(story.x >= 1440 * 0.29, 'desktop keeps the left 29% for the words');
   assert.ok(opening.y > 900 * 0.3, 'the drawing sits below the opening line');
+});
+
+test('a phone always stands the pitch upright, however little height the browser leaves', () => {
+  // Chrome on iPhone keeps a bar at the top and the bottom: the box ends up wider than tall
+  const short = storyBox(390, 660, false);
+  assert.ok(short.h <= short.w * 1.05);
+  assert.equal(uprightFor(390, short, false), true);
+  assert.equal(pitchView(bounds, short, { rise: 1, upright: true }).upright, true);
+  assert.equal(fitPitch(bounds, short, true).upright, true);
+  // and the shorter screen keeps more of its height for the pitch
+  assert.ok(short.h > 660 - 104 - 236);
+  // desktop and landscape tablets still follow the shape of the box
+  assert.equal(uprightFor(1440, storyBox(1440, 900, true), true), false);
+  assert.equal(uprightFor(1024, storyBox(1024, 768, false), false), false);
 });

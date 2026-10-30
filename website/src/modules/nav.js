@@ -6,9 +6,38 @@ export function initNav() {
   const links = document.querySelector('[data-nav-links]');
 
   if (header) {
-    const onScroll = () => header.classList.toggle('is-scrolled', window.scrollY > 24);
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
+    // Read the scroll once per frame and touch the page only when the state changes:
+    // reading scrollY straight from every scroll event made Chrome lay the page out mid-scroll.
+    // Past the hero (whose own button has scrolled away), the header offers Join: the hero's
+    // end is measured on load and resize, never during a scroll.
+    let scrolled = null;
+    let past = null;
+    let frame = null;
+    let heroEnd = Infinity;
+    const hero = document.querySelector?.('[data-hero-story]');
+    const measureHero = () => {
+      heroEnd = hero ? hero.offsetTop + hero.offsetHeight - window.innerHeight * 0.6 : Infinity;
+    };
+    const sync = () => {
+      frame = null;
+      const now = window.scrollY > 24;
+      if (now !== scrolled) {
+        scrolled = now;
+        header.classList.toggle('is-scrolled', now);
+        document.documentElement?.classList.toggle('has-scrolled', now);
+      }
+      const beyond = window.scrollY > heroEnd;
+      if (beyond !== past) {
+        past = beyond;
+        document.documentElement?.classList.toggle('past-hero', beyond);
+      }
+    };
+    const request = () => { if (frame === null) frame = requestAnimationFrame(sync); };
+    window.addEventListener('scroll', request, { passive: true });
+    window.addEventListener('resize', () => { measureHero(); request(); }, { passive: true });
+    window.addEventListener('load', () => { measureHero(); request(); });
+    measureHero();
+    sync();
   }
 
   if (toggle && links) {

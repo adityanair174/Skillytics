@@ -92,12 +92,11 @@ export function playBounds(data, margin = 1) {
   return { x0: x0 - margin, x1: x1 + margin, y0: y0 - margin, y1: y1 + margin };
 }
 
-// Fit the play area into a box (pixels). On a tall screen the pitch stands upright,
-// its length running down the screen.
-export function fitPitch(bounds, box) {
+// Fit the play area into a box (pixels). In a tall box (or when asked) the pitch stands
+// upright, its length running down the screen.
+export function fitPitch(bounds, box, upright = box.h > box.w * 1.05) {
   const length = bounds.x1 - bounds.x0;
   const width = bounds.y1 - bounds.y0;
-  const upright = box.h > box.w * 1.05;
   const spanX = upright ? width : length;
   const spanY = upright ? length : width;
   const scale = Math.min(box.w / spanX, box.h / spanY);

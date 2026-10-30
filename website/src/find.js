@@ -13,7 +13,7 @@ import { applyBeats } from './modules/scenes.js';
 import { clock, pathUntil, playBounds, positionAt, tracksFrom } from './modules/replay.js';
 import { lerp, ramp, smoothstep } from './modules/timeline.js';
 import { AUTO_PICK_AT, NEXT_GAME_AT, PLAYS_ON_ITS_OWN_UNTIL, RISEN_AT, STEPS, SUGGESTED, findFrame, freezeFrame, lessonGeometry, nearestPlayer, partOf, pathPieces, playOn } from './find-model.js';
-import { matchDay, matchDayExtent, mixBox, openingBox, pitchView, storyBox } from './pitch-view.js';
+import { matchDay, matchDayExtent, mixBox, openingBox, pitchView, storyBox, uprightFor } from './pitch-view.js';
 
 const LIME = [203, 250, 115];
 const PAPER = [238, 238, 229];
@@ -37,6 +37,9 @@ export function mountFind(section) {
   const beats = section.querySelectorAll('[data-beat]');
   const clockOut = section.querySelector('[data-find-clock]');
   const status = section.querySelector('[data-find-status]');
+  // the six steps as a bar on phones and tablets, filling as you go
+  const segments = [...section.querySelectorAll('.find__progress i')];
+  let filled = '';
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   const wide = window.matchMedia('(min-width: 900px)');
   // phones redraw this on every scroll frame: a little less resolution keeps it smooth
@@ -51,6 +54,10 @@ export function mountFind(section) {
   let dots = [];
   // how far the pointer has turned the match-day drawing (radians, desktop only)
   let nudge = 0;
+  // what the canvas last showed, so an unchanged frame isn't drawn again
+  let drawnKey = '';
+  // where the choose-a-player pulse is (0..1), or -1 when it isn't running
+  let pulse = -1;
   const pieces = new Map();
   const lessons = new Map();
 
@@ -91,7 +98,7 @@ export function mountFind(section) {
     }
     return pitchView(model.bounds, box, {
       rise: f.rise,
-      upright: story.h > story.w * 1.05,
+      upright: uprightFor(size.width, story, desktop),
       extra: model.extent,
       nudge: f.rise < 1 ? nudge : 0,
     });
@@ -607,6 +614,19 @@ export function mountFind(section) {
     }
     else if (chosen === null && progress >= AUTO_PICK_AT) chosen = SUGGESTED;
     applyBeats(beats, progress);
+    const fills = STEPS.map((at, k) => ramp(progress, at, STEPS[k + 1] ?? 1).toFixed(3));
+    if (fills.join() !== filled) {
+      filled = fills.join();
+      segments.forEach((segment, k) => segment.style.setProperty('--fill', fills[k]));
+    }
+
+    // Skip the canvas when nothing on it would change (the match holds while you choose,
+    // and scrolling within a held beat used to redraw the same picture every frame).
+    const tagNow = pickedByYou ? 1 - ramp(progress, 0.71, 0.74) : f.tag;
+    const key = [f.rise, f.stage, f.kf, f.hint, f.others, tagNow, f.path, f.overlay, f.space, f.ghost, f.ghostFade, f.tryTag, f.pass, f.run, f.back, f.there, f.lit, f.cover]
+      .map((value) => value.toFixed(4)).join() + `|${chosen}|${hovered}|${nudge.toFixed(3)}|${pulse.toFixed(3)}|${size.width}x${size.height}`;
+    if (key === drawnKey) return;
+    drawnKey = key;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size.width, size.height);
@@ -646,6 +666,11 @@ export function mountFind(section) {
       const [x, y] = fit.at(now.x, now.y);
       drawTail(fit, track, f.kf, colour, alpha, [x, y]);
       if (f.hint > 0) ring(x, y, radius + 7, track.gid === hovered ? LIME : PAPER, (track.gid === hovered ? 0.9 : 0.4) * f.hint * alpha);
+      // while nobody is chosen, a ring swells out of each player in turn: tap one
+      if (f.hint > 0 && pulse >= 0 && chosen === null) {
+        const phase = (pulse + ((track.gid * 0.37) % 1)) % 1;
+        ring(x, y, radius + 7 + phase * 16, LIME, (1 - phase) * 0.55 * f.hint * alpha, 1.4);
+      }
       dot(x, y, radius, colour, 0.9 * alpha);
       if (track.gid === hovered && chosen === null) drawTag(x, y, radius, 'THIS PLAYER?', f.hint * alpha);
       if (alpha > 0.3) dots.push({ gid: track.gid, x, y });
@@ -697,6 +722,7 @@ export function mountFind(section) {
       progress = p;
       render();
       wake();
+      wakePulse();
     },
   };
 
@@ -724,6 +750,31 @@ export function mountFind(section) {
     if (model.window.idle < limit) idleFrame = requestAnimationFrame(playIdle);
     else idleLast = 0;
   }
+  // While you choose, the rings round the players pulse one after another (at most 30
+  // times a second), and stop as soon as someone is chosen or the beat is over.
+  let pulseFrame = null;
+  let pulseDrawn = 0;
+  const pulsing = () => model && onScreen && chosen === null && progress >= STEPS[2] && progress < AUTO_PICK_AT;
+  function pulseTick(now) {
+    pulseFrame = null;
+    if (!pulsing()) {
+      if (pulse !== -1) {
+        pulse = -1;
+        render();
+      }
+      return;
+    }
+    if (now - pulseDrawn > 32) {
+      pulseDrawn = now;
+      pulse = (now % 1800) / 1800;
+      render();
+    }
+    pulseFrame = requestAnimationFrame(pulseTick);
+  }
+  function wakePulse() {
+    if (pulseFrame === null && pulsing()) pulseFrame = requestAnimationFrame(pulseTick);
+  }
+
   function wake() {
     if (idleFrame === null && model && onScreen && progress < PLAYS_ON_ITS_OWN_UNTIL) idleFrame = requestAnimationFrame(playIdle);
   }
@@ -731,6 +782,7 @@ export function mountFind(section) {
     new IntersectionObserver(([entry]) => {
       onScreen = entry.isIntersecting;
       wake();
+      wakePulse();
     }).observe(section);
   }
 
@@ -740,6 +792,7 @@ export function mountFind(section) {
     if (!size.width || !size.height) return;
     canvas.width = Math.round(size.width * dpr);
     canvas.height = Math.round(size.height * dpr);
+    drawnKey = '';
     render();
   }
   new ResizeObserver(resize).observe(canvas);

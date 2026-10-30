@@ -154,9 +154,18 @@ by the page.
   Sources: `src/modules/microinteractions.js`, `src/styles/microinteractions.css`
   and `src/modules/nav.js`.
 - Finding yourself works with a tap, a click or "Show me an example"; only a player the visitor chose is labelled "THAT’S ME".
+- A first visit on a phone always shows the next thing to do: the hero says “Swipe up to
+  begin” on touch screens (and steps aside once you do), the match story shows its six steps
+  as a bar along the bottom (below 900px), the players' rings pulse while nobody is chosen,
+  and once the hero's own button has scrolled away the header offers Join
+  (`.nav-join`, `html.past-hero` from `nav.js`).
+- On a phone held upright the match view always stands the pitch upright (`uprightFor` in
+  `pitch-view.js`): Chrome on iPhone keeps a bar at the top and the bottom, and the shorter
+  screen used to tip the pitch onto its side. Below 720px of height the step words are tighter
+  so the pitch keeps its size.
 - Without motion (`prefers-reduced-motion`), the pinned scenes sit still and show their last frame.
 - Arrows are drawn (inline SVG), never the ↗ / ↘ characters, which iPhones show as emoji.
-- On touch screens the page drops what makes phone scrolling stutter: the frosted header, blurred hero text, blend layers over the hero, and canvas blur glows. The hero background draws at 1x, at most 30 times a second, and keeps moving while you scroll. Scroll frames never read the layout.
+- On touch screens the page drops what makes phone scrolling stutter: the frosted header, blurred hero text, blend layers over the hero, canvas blur glows, the frosted panels over the match and the card's moving blur and glow (held still instead). The hero background draws at 1x, at most 30 times a second, and keeps moving while you scroll. Scroll frames never read the layout.
 - The FAQ uses native disclosures, and a skip link jumps past the hero.
 
 Website directions:

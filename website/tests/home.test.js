@@ -85,7 +85,8 @@ test('the page: one pinned story after the hero, then the card, the world line a
   assert.match(page, /Show me an example/);
   assert.doesNotMatch(page, /let us pick for you/i);
   assert.match(page, /The world may not know your name\. <em>Yet\.<\/em>/);
-  assert.equal(page.match(/data-open-access/g)?.length, 3);
+  // menu, hero, closing invitation, and the header's Join once you're past the hero
+  assert.equal(page.match(/data-open-access/g)?.length, 4);
   assert.doesNotMatch(page, /<meta name="robots" content="noindex,nofollow" \/>/, 'the production homepage can be indexed');
   assert.match(page, /href="#find">See how it works/);
 });
