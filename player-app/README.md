@@ -153,6 +153,23 @@ opens a frame.
   movement shows the pitch with no plates. In dev, `/passport?matches=60` previews a later
   level, labelled Illustrative; it is not in the production build.
 
+## 3D pitches (`src/lib/iso.ts`)
+
+The pitch as skillytics.pro draws it (one camera from a corner, solids shaded by the way
+they face, one lit part), shared by three pictures:
+- **Passport card**: the player's zones as a contour model (`src/lib/relief.ts`).
+- **Where you played** (My Game): the same model with every plate of this match, rising
+  when it comes into view; the far / middle / near bands lie on the pitch with their
+  percentages, the main band lit, and "Cameras this side" along the near edge.
+- **Match-day plan** (Today's match-day card, Train's Match day card, the mission sheet,
+  `src/components/MatchDayPitch.tsx` + `src/lib/matchday.ts`): the turf, the goals and the
+  mast with its two cameras switching on, the strip the edge is about lit on the ground,
+  the player standing at their average position, and a dashed run into the strip
+  (`runTarget`; none when they're already in it). The spot is real; the run is a
+  suggestion. The saved mission card image is still the flat diagram.
+`src/components/IsoCanvas.tsx` sizes these canvases from a resize observer and plays
+their arrival once, when first in view (finished straight away without motion).
+
 ## Living Replay (`/replay/game4`)
 
 The real footage and the pitch on one clock. The light finds you in the footage (a

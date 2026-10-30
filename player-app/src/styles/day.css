@@ -5021,3 +5021,25 @@
 @container (max-width: 250px) {
   .pc-foot svg { display: none; }
 }
+
+/* ---------- 3D pitches: Where you played (your zones) and the match-day plan ---------- */
+.mg-where-model,
+.matchday-pitch {
+  overflow: hidden;
+  background: #070c08;
+}
+.mg-where-model {
+  aspect-ratio: 1.42;
+  border-radius: 16px;
+}
+.matchday-pitch {
+  aspect-ratio: 1.6;
+  max-height: 340px;
+  border-radius: 14px;
+}
+.mg-where-model canvas,
+.matchday-pitch canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

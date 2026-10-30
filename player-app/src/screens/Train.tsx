@@ -1,17 +1,16 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { DayPicker } from "../components/DayPicker";
 import { DrillDemo } from "../components/DrillDemo";
 import { LogSheet } from "../components/LogSheet";
 import { MissionSheet } from "../components/MissionSheet";
 import { Reveal } from "../components/Reveal";
 import { SessionRunner } from "../components/SessionRunner";
-import { StoryDiagram } from "../components/story/StoryDiagram";
+import { MatchDayPitch } from "../components/MatchDayPitch";
 import { type Session, sessionMinutes, sessionNeeds } from "../data/edge";
 import { FEELS, entriesFor, sortLog, useLog, workSummary } from "../data/log";
 import { useMatch, usePlayer } from "../data/match";
 import { addDays, dayLabel, dayNumber, daysBetween, isoDay, weekday } from "../data/plan";
 import { replayHref } from "../data/replay";
-import { buildStory } from "../data/story";
 import { useTraining } from "../data/training";
 import { Link } from "../router";
 import { Check } from "./Today";
@@ -43,7 +42,6 @@ export function Train() {
   const matchId = data.bundle.match.id;
   const t = useTraining(matchId, view);
   const log = useLog();
-  const frames = useMemo(() => (view ? buildStory(data, view) : []), [data, view]);
   const [running, setRunning] = useState<Session | null>(null);
   const [missionOpen, setMissionOpen] = useState(false);
   const [picker, setPicker] = useState<Picker>(null);
@@ -56,7 +54,6 @@ export function Train() {
   const finished = training.filter((s) => progress.done[s.id]).length;
   const next = training.findIndex((s) => !progress.done[s.id]);
   const minutes = training.reduce((sum, s) => sum + sessionMinutes(s), 0);
-  const promise = frames.find((f) => f.kind === "promise");
   const summary = workSummary(log.entries, t.blockId, t.player);
   const entries = sortLog(entriesFor(log.entries, t.player)).slice(0, 8);
   const stripLength = match ? Math.max(7, Math.min(daysBetween(today, match), 9) + 1) : 7;
@@ -242,11 +239,9 @@ export function Train() {
             )}
           </div>
         </div>
-        {promise && (
-          <div className="mission-pic">
-            <StoryDiagram frame={promise} data={data} view={view} live />
-          </div>
-        )}
+        <div className="mission-pic">
+          <MatchDayPitch data={data} view={view} />
+        </div>
       </Reveal>
 
       <Reveal className="log card card-pad">
