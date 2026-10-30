@@ -1,0 +1,22 @@
+{
+ "identical": [
+  "ball_tracks_left_raw.json",
+  "ball_tracks_right_raw.json",
+  "detections_left_tracks.json",
+  "detections_right_tracks.json",
+  "identity_left/boxes.npy",
+  "identity_left/frames.npy",
+  "identity_left/store.json",
+  "identity_left/valid.npy",
+  "identity_left/vectors.npy",
+  "identity_right/boxes.npy",
+  "identity_right/frames.npy",
+  "identity_right/store.json",
+  "identity_right/valid.npy",
+  "identity_right/vectors.npy",
+  "match_chunks.json"
+ ],
+ "only_in_a": [],
+ "only_in_b": [],
+ "different": {}
+}

@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
-# Step 1 (run by Aditya): create the storage, queues and permissions, upload the code and models,
-# and publish the QF-era ground profile. Nothing here runs a GPU; the stack's two alarms cost about
-# $0.20 a month while it exists.
+# Step 1 (run by Aditya): create (or update) the storage, queues and permissions, upload the code and
+# models, and publish the QF-era ground profile. Nothing here runs a machine; the stack's three alarms
+# cost about $0.30 a month while it exists.
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 
 echo "== 1/4 storage, queues, alarms and the worker policy (CloudFormation, ~2 min)"
-if ! aws cloudformation describe-stacks --stack-name "$STACK" >/dev/null 2>&1; then
-  aws cloudformation create-stack --stack-name "$STACK" \
-    --template-body "file://$REPO/deploy/ground/aws/ground-uplink.cloudformation.yaml" \
-    --capabilities CAPABILITY_NAMED_IAM \
-    --parameters ParameterKey=BucketName,ParameterValue="$BUCKET" ParameterKey=GroundId,ParameterValue="$RIG_GROUND_ID" \
-    --tags Key=project,Value=skillytics >/dev/null
-  aws cloudformation wait stack-create-complete --stack-name "$STACK"
-fi
+# Creates the stack, or updates it to this template (2026-10-30: the finish queue); no change, no-op.
+aws cloudformation deploy --stack-name "$STACK" \
+  --template-file "$REPO/deploy/ground/aws/ground-uplink.cloudformation.yaml" \
+  --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
+  --parameter-overrides BucketName="$BUCKET" GroundId="$RIG_GROUND_ID" \
+  --tags project=skillytics
 WORKER_POLICY=$(stack_output WorkerPolicyArn)
 echo "   stack ready; worker policy $WORKER_POLICY"
 
@@ -34,6 +32,7 @@ aws s3 cp --quiet "$PILOT/code.tar.gz" "s3://$BUCKET/deploy/code.tar.gz"
 for m in ball-rfdetr-base-phase2i.pth osnet-ibn-x1-0-msmt17.pth rf-detr-large-2026.pth; do
   aws s3 cp --quiet "$MODELS/$m" "s3://$BUCKET/deploy/models/$m"
 done
+aws s3 cp --quiet "$(dirname "$0")/autostop.sh" "s3://$BUCKET/deploy/autostop.sh"
 echo "   uploaded (code at $(cd "$REPO" && git rev-parse --short HEAD))"
 
 echo "== 4/4 the ground profile for $GROUND_ID (QF-era calibration, live processing)"

@@ -126,10 +126,12 @@ class FakeS3:
 class FakeSqs:
     def __init__(self) -> None:
         self.messages: list[dict] = []
+        self.sent_to: list[tuple[str, str]] = []  # (kind, queue) of every message sent
 
     def send_message(self, QueueUrl, MessageBody):
         self.messages.append(json.loads(MessageBody))
-        return {"MessageId": f"m-{len(self.messages)}"}
+        self.sent_to.append((self.messages[-1].get("kind"), QueueUrl))
+        return {"MessageId": f"m-{len(self.sent_to)}"}
 
 
 class QueueSqs(FakeSqs):
@@ -156,6 +158,20 @@ class QueueSqs(FakeSqs):
         pass
 
 
+class FlakySqs(QueueSqs):
+    """A jobs queue whose first `failures` visibility extensions fail (None: every one)."""
+
+    def __init__(self, failures: int | None = None) -> None:
+        super().__init__()
+        self.failures = failures
+        self.extensions = 0
+
+    def change_message_visibility(self, **kwargs):
+        self.extensions += 1
+        if self.failures is None or self.extensions <= self.failures:
+            raise FakeClientError("ReceiptHandleIsInvalid")
+
+
 def _s3_event(key: str) -> str:
     record = {"eventSource": "aws:s3", "eventName": "ObjectCreated:Put"}
     record["s3"] = {"bucket": {"name": BUCKET}, "object": {"key": key}}
@@ -175,11 +191,12 @@ def test_the_finish_is_queued_once_when_every_slice_is_done() -> None:
     state = {
         "slices": [{"index": 0, "final": False}, {"index": 1, "final": True}],
         "finish_job": {"job_id": "prokick_m1", "kind": "live_finish"},
+        "finish_queue_url": "https://sqs/finish",
     }
     s3.put_object(Bucket=BUCKET, Key=f"{base}/live/state.json", Body=json.dumps(state).encode())
 
-    def send(job):
-        sent.append(job)
+    def send(job, queue_url):
+        sent.append((job, queue_url))
         return f"m-{len(sent)}"
 
     s3.put_object(Bucket=BUCKET, Key=f"{base}/live/slices/slice_0000/done.json", Body=b"{}")
@@ -187,7 +204,7 @@ def test_the_finish_is_queued_once_when_every_slice_is_done() -> None:
     s3.put_object(Bucket=BUCKET, Key=f"{base}/live/slices/slice_0001/done.json", Body=b"{}")
     assert maybe_queue_finish(s3, BUCKET, base, send) == "m-1"
     assert maybe_queue_finish(s3, BUCKET, base, send) is None  # a second caller finds the marker
-    assert [job["job_id"] for job in sent] == ["prokick_m1"]
+    assert [(job["job_id"], queue_url) for job, queue_url in sent] == [("prokick_m1", "https://sqs/finish")]
 
 
 def test_the_finish_passes_frame_times_and_half_time_only_when_given(tmp_path: Path, monkeypatch) -> None:
@@ -325,7 +342,9 @@ def test_a_match_processed_live_gives_the_whole_video_run(tmp_path: Path, monkey
         "processing": {"mode": "live", "plan": {"slice_frames": 360, "tail_frames": 120, "tail_window_frames": 240}},
     }
     s3.put_object(Bucket=BUCKET, Key="grounds/prokick/ground.json", Body=json.dumps(profile).encode())
-    config = ground_ingest.IngestConfig(pipeline_queue_url="https://sqs/jobs", work_root=tmp_path / "ingest")
+    config = ground_ingest.IngestConfig(
+        pipeline_queue_url="https://sqs/jobs", finish_queue_url="https://sqs/finish", work_root=tmp_path / "ingest"
+    )
 
     # The segments land one by one; slices are queued as soon as both cameras cover them.
     sidecars = [k for k in s3.order if ground_ingest.SEGMENT_SIDECAR_RE.match(k)]
@@ -378,6 +397,10 @@ def test_a_match_processed_live_gives_the_whole_video_run(tmp_path: Path, monkey
     assert recovered["stalled"] is False and "failed_slices" not in recovered
     finish = [m for m in sqs.messages if m["kind"] == "live_finish"]
     assert len(finish) == 1 and finish[0]["slices"] == 6  # queued by the last slice to finish
+    # Slices go to the GPU workers' queue; the finish to its own, served by a machine with the memory.
+    # It runs no model, so it runs with the standard profile: no GPU needed.
+    assert sorted(set(sqs.sent_to)) == [("live_finish", "https://sqs/finish"), ("live_slice", "https://sqs/jobs")]
+    assert finish[0]["settings"]["compute_profile"] == "standard" and "ball_weights" not in finish[0]["settings"]
     # Slices track each camera alone; only the finish pairs the cameras, by the frames' sensor times.
     assert finish[0]["input"]["frame_times_s3_uri"] == status["frame_times_s3_uri"]
     assert all("frame_times_s3_uri" not in m["input"] for m in during + tail)
@@ -472,7 +495,7 @@ def test_a_failed_slice_or_finish_leaves_nothing_on_the_worker_disk(tmp_path: Pa
     job = _failing_slice_job(s3, base)
     work = tmp_path / "worker"
     with pytest.raises(ground_ingest.IngestError, match="does not match"):
-        process_live_slice(job, s3, work, lambda _job: "m-1")
+        process_live_slice(job, s3, work, lambda _job, _queue_url=None: "m-1")
     assert (work / "video").exists() is False and not (work / job["job_id"]).exists()
 
     # The finish downloads a slice's results, then fails to join them (the slice has no chunk.json).
@@ -487,3 +510,83 @@ def test_a_failed_slice_or_finish_leaves_nothing_on_the_worker_disk(tmp_path: Pa
     with pytest.raises(FileNotFoundError, match="chunk"):
         process_live_finish(finish, s3, work)
     assert not (work / "prokick_m1").exists()
+
+
+def _finish_message(attempt: int = 1) -> dict:
+    finish = {
+        "job_id": "prokick_m1",
+        "kind": "live_finish",
+        "match": {"bucket": BUCKET, "base": "matches/prokick/m1"},
+        "slices": 1,
+        "output": {"s3_uri": f"s3://{BUCKET}/jobs/prokick_m1"},
+    }
+    return {"ReceiptHandle": f"r{attempt}", "Body": json.dumps(finish), "Attributes": {"ApproximateReceiveCount": "1"}}
+
+
+def test_a_worker_that_cannot_extend_its_message_gives_the_job_up_before_another_gets_it(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """2026-10-30 on AWS: a finish thrashing for memory stopped extending its message, so a second
+    machine took the same finish 15 min later. Now the first stops the job before its message can
+    become visible again: no failure recorded, the message left for SQS to hand on, its disk cleared."""
+    import time
+
+    import product_pipeline.gpu.live_slices as live_slices_module
+    import product_pipeline.job_worker as job_worker_module
+
+    monkeypatch.setattr(job_worker_module, "VISIBILITY_MIN_BEAT_S", 0)
+    monkeypatch.setattr(job_worker_module, "VISIBILITY_RETRY_S", 0.2)
+    stages = []
+
+    def endless_finish(job, s3, work_root):
+        (work_root / job["job_id"] / "bundle").mkdir(parents=True)
+        try:
+            while True:
+                try:
+                    time.sleep(0.02)
+                except Exception:  # the pipeline's own error handling does not keep it running
+                    stages.append("swallowed")
+        finally:
+            stages.append("stopped")
+
+    monkeypatch.setattr(live_slices_module, "process_live_finish", endless_finish)
+    s3, sqs = FakeS3(), FlakySqs()
+    sqs.inbox.append(_finish_message())
+    started = time.monotonic()
+    run_worker_loop("https://sqs/finish", "ap-south-1", tmp_path / "w", 0, 3, 1, once=True, sqs=sqs, s3=s3)
+    assert 2.0 < time.monotonic() - started < 3.0  # stopped before the 3-s visibility ran out
+    assert stages == ["stopped"] and sqs.extensions > 3  # retried before giving up
+    assert sqs.deleted == [] and not s3.objects  # not deleted, and no job_status: it did not fail
+    assert not (tmp_path / "w" / "prokick_m1").exists()
+
+
+def test_a_worker_keeps_its_job_through_extensions_that_fail_for_a_while(tmp_path: Path, monkeypatch) -> None:
+    import time
+
+    import product_pipeline.gpu.live_slices as live_slices_module
+    import product_pipeline.job_worker as job_worker_module
+
+    monkeypatch.setattr(job_worker_module, "VISIBILITY_MIN_BEAT_S", 0)
+    monkeypatch.setattr(job_worker_module, "VISIBILITY_RETRY_S", 0.2)
+    monkeypatch.setattr(live_slices_module, "process_live_finish", lambda job, s3, work_root: time.sleep(2.5))
+    s3, sqs = FakeS3(), FlakySqs(failures=2)
+    sqs.inbox.append(_finish_message())
+    run_worker_loop("https://sqs/finish", "ap-south-1", tmp_path / "w", 0, 3, 1, once=True, sqs=sqs, s3=s3)
+    assert sqs.deleted == ["r1"] and sqs.extensions >= 3  # the third try worked; the job finished
+
+
+def test_a_saved_feature_store_loads_memory_mapped_and_any_store_is_in_frame_order(tmp_path: Path) -> None:
+    import numpy as np
+    from product_pipeline.gpu.identity_features import FeatureStore
+
+    vectors = np.arange(12, dtype=np.float32).reshape(3, 4)
+    boxes = np.arange(12, dtype=np.float64).reshape(3, 4)
+    store = FeatureStore("osnet", np.array([7, 3, 5]), boxes, np.array([1.0, 0.5, 1.0]), vectors)
+    assert store.frames.tolist() == [3, 5, 7] and store.vectors[:, 0].tolist() == [4.0, 8.0, 0.0]
+    store.save(tmp_path / "store")
+    loaded = FeatureStore.load(tmp_path / "store")
+    # Not copied into memory to the order it is already in (1.3 GB a camera for a 24-min match).
+    assert isinstance(loaded.vectors, np.memmap)
+    assert loaded.lookup(5, boxes[2])[0].tolist() == vectors[2].tolist()
+    joined = FeatureStore.concatenate([loaded, loaded])
+    assert joined.frames.tolist() == [3, 3, 5, 5, 7, 7] and joined.vectors[:, 0].tolist() == [4, 4, 8, 8, 0, 0]

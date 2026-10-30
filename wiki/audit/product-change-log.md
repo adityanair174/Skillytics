@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-30] finish-memory | The live finish peaks at 6.4 GB instead of 16.2 GB on QF-1, with the same outputs
+
+- change_type: `pipeline`
+- summary: Found by the first AWS run: QF-1's finish job (24.4 min) ran out of memory on a g4dn.xlarge (16 GB) and needed 15.6 GB on the Mac. Profiled on the Mac per stage (`deploy/aws/pilot/profile_finish.py`, physical footprint sampled every 0.2 s): the peak, 16.21 GB, came from writing the outputs with `json.dumps(indent=2)`, which holds every piece of the text before joining (writing the 1.4 GB global timeline took 10.8 to 16.2 GB), on top of 9.3 GB held, of which 2.37 GB were the identity features (a memory-mapped store copied into memory by reordering it to the order it already had) and 1.7 GB four derived timelines kept to the end of the run. Now `report_export` writes each output as it is encoded (the same encoder, so the same bytes) and the field positions as they are derived, `FeatureStore` keeps an already-ordered store memory-mapped, and `run_game` counts the debug view when it is made and frees the metrics' view and the bridged and smoothed render timelines after their last use. QF-1: peak 6.42 GB, joining the slices 3.63 GB (was 6.19), same run time (316 s of run_game on the Mac). 28 of 30 output files byte-identical; `run_manifest.json` and `post_game_report.json` differ only in `created_at_utc`, timings and the code's location; the joined bundle, identity tables included, byte-identical. On QF-1's first 4 and 8 slices the peak is 2.43 and 5.25 GB: about 0.28 GB per minute of match, so about 16 GB for a 60-min match (about 40 GB before). The finish also runs with the standard compute profile now (it runs no model), recorded in its run manifest.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [profiles and comparisons](../../evidence/benchmarks/finish-memory-2026-10-30/), [pilot README, "Finish memory"](../../deploy/aws/pilot/README.md), [writer](../../product_pipeline/src/product_pipeline/report_export.py), [feature store](../../product_pipeline/src/product_pipeline/gpu/identity_features.py), [tests](../../product_pipeline/tests/test_field_positions_export.py)
+
 ## [2026-10-30] halftime-auto | Half-time can be found from the footage (opt-in `--period-breaks auto`)
 
 - change_type: `pipeline`
