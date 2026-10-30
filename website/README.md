@@ -39,7 +39,11 @@ example on the same pitch, labelled “Run into space” and “Ball back.”
 A short dusk band (24–48px) hands over to “Every match adds to your card”: the card
 pins (360svh) and scroll takes it through Beginner, Amateur, Rising and Advanced
 (Match 01, 10, 50+, 100+), with the real zones of that same player
-(`public/data/player_portrait.json`) filling in ring by ring. Then “The world may not
+(`public/data/player_portrait.json`) built up as a contour model (`src/card-relief.js`):
+one plate per zone, stacked like a topographic model on a small night pitch, rising a
+plate at a time as the matches add up, until the top plate, where they spent most time,
+is lit and marked. The view lowers and turns slowly as the model grows, and on desktop
+it turns with the pointer as the card leans. The shelved V7 keeps the flat map. Then “The world may not
 know your name. Yet.”, the early-pilot invitation and the FAQ.
 
 The two bottom captions have been removed from the match scene. The FAQ
@@ -116,6 +120,7 @@ The live build leaves out the `versions/` shelf, which stays a local tool.
 - `src/find.js`, `src/find-model.js` — the "Find yourself in the game" scene and its pure maths (steps, freeze frame, path smoothing, the next-match geometry)
 - `src/pitch-view.js` — the scene's camera (isometric, rising to overhead, landing on `fitPitch`) and the match-day drawing's geometry (turf, goals, the camera mast and what each camera films)
 - `src/card-stages.js` — the card's four tiers and their colours
+- `src/card-relief.js` — the card's picture as a contour model: plates, walls, how they rise, the card's camera
 - `src/modules/story.js`, `nav.js`, `territory.js` — the four-beat hero, header and menu with the FAQ, and the hero pitch canvas
 - `src/modules/scenes.js`, `timeline.js` — pinned and scroll-through scenes and their maths
 - `src/modules/replay.js` — tracks, positions and the pitch fit for the real match

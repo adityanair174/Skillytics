@@ -5,6 +5,7 @@
 // The card only earns its name at Match 12. Numbers and stages are illustrative.
 
 import { CONTOUR_LEVELS, heatContours, heatField, heatPeak } from './contours.js';
+import { drawRelief, fieldInside, plateTops, reliefExtent, reliefLevels } from '../card-relief.js';
 import { FOLLOW, fitPitch, playBounds } from './replay.js';
 import { goToStage } from './scenes.js';
 import { clamp, lerp, stageAt } from './timeline.js';
@@ -399,7 +400,9 @@ async function cardImage(model, stageIndex, disclosure) {
   return new Promise((resolve) => out.toBlob(resolve, 'image/png'));
 }
 
-export function mountCard(section, stages = CARD_STAGES) {
+// relief: draw the zones as a contour model that grows a plate at a time (card-relief.js)
+// instead of the flat map.
+export function mountCard(section, stages = CARD_STAGES, { relief = false } = {}) {
   const card = section.querySelector('[data-card]');
   const canvas = section.querySelector('[data-card-canvas]');
   const matchOut = section.querySelectorAll('[data-card-match-out]');
@@ -422,9 +425,13 @@ export function mountCard(section, stages = CARD_STAGES) {
   let rings = 1;
   let size = { width: 0, height: 0 };
   let layers = null;
+  let model3d = null;
+  let progress = 0;
+  let pointer = 0;
 
   const draw = () => {
-    if (layers) drawArt(ctx, size.width, size.height, layers, rings);
+    if (model3d) drawRelief(ctx, size.width, size.height, model3d, rings, { p: progress, pointer });
+    else if (layers) drawArt(ctx, size.width, size.height, layers, rings);
   };
   // layers are drawn once per size; scrolling only stacks them
   const rebuild = () => {
@@ -432,7 +439,7 @@ export function mountCard(section, stages = CARD_STAGES) {
     canvas.width = Math.round(size.width * dpr);
     canvas.height = Math.round(size.height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    layers = artLayers(model, size.width, size.height, dpr);
+    if (!model3d) layers = artLayers(model, size.width, size.height, dpr);
     draw();
   };
   new ResizeObserver(([entry]) => {
@@ -457,6 +464,18 @@ export function mountCard(section, stages = CARD_STAGES) {
         masks: zoneMasks(field, CONTOUR_LEVELS),
         peak: heatPeak(bytes, nx, cell),
       };
+      if (relief) {
+        const inside = fieldInside(field, cell, model.bounds);
+        model3d = {
+          bounds: model.bounds,
+          peak: model.peak,
+          cell,
+          field: inside,
+          levels: reliefLevels(inside, cell),
+          tops: plateTops(inside),
+          extent: reliefExtent(model.bounds, model.peak),
+        };
+      }
       rebuild();
     },
     update(p) {
@@ -466,9 +485,10 @@ export function mountCard(section, stages = CARD_STAGES) {
         section.style.setProperty(property, value);
         card.style.setProperty(property, value);
       });
-      // the zones fill in with the scroll itself
+      // the zones fill in with the scroll itself (the model also turns with it)
       const next = ringsAt(p);
-      if (next !== rings) {
+      progress = clamp(p);
+      if (next !== rings || model3d) {
         rings = next;
         draw();
       }
@@ -508,6 +528,23 @@ export function mountCard(section, stages = CARD_STAGES) {
       });
     },
   };
+
+  // Desktop: the model inside turns a little with the pointer, as the card leans.
+  if (relief && window.matchMedia('(pointer: fine)').matches && motion) {
+    let frame = null;
+    const turn = (value) => {
+      pointer = value;
+      if (frame === null) frame = requestAnimationFrame(() => {
+        frame = null;
+        draw();
+      });
+    };
+    card.addEventListener('pointermove', (event) => {
+      const rect = card.getBoundingClientRect();
+      turn(clamp((event.clientX - rect.left) / rect.width) - 0.5);
+    });
+    card.addEventListener('pointerleave', () => turn(0));
+  }
 
   buttons.forEach((button, index) => button.addEventListener('click', () => goToStage(scene, index, stages.length)));
   saveButton?.addEventListener('click', async () => {
