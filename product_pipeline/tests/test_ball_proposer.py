@@ -224,3 +224,36 @@ def test_a_single_proposal_crop_uses_the_single_crop_model() -> None:
     assert singles
     assert 1 not in detector.batches  # one crop never goes through a padded batch trace
     assert json.dumps(manager.stats)  # stats stay serialisable
+
+
+def test_a_crop_off_the_pitch_gives_its_place_to_the_next_proposal() -> None:
+    class _TopHalfPitch:
+        def overlaps_box(self, box) -> bool:
+            return float(box[1]) < 60.0
+
+        def contains(self, x: float, y: float) -> bool:
+            return y < 60.0
+
+    class _OffPitchFirst:
+        frame_step = 1
+
+        def push(self, frame_bgr, frame_index) -> None:
+            pass
+
+        def propose(self, top_k, min_score):
+            return [Proposal(150.0, 190.0, 0.9), Proposal(60.0, 30.0, 0.5), Proposal(240.0, 30.0, 0.4)][:top_k]
+
+    config = dataclasses.replace(
+        PROPOSER_CONFIG, proposer_top_k=1, proposer_track_tile=False, field_of_play_filter_enabled=True
+    )
+    detector = _RecordingDetector()
+    manager = BallTrackManagerV2(
+        detector, 300, 200, config=config, field_of_play=_TopHalfPitch(), log_sweeps=True, proposer=_OffPitchFirst()
+    )
+    frame = np.zeros((200, 300, 3), np.uint8)
+    for frame_index in range(3):  # frame 0: the first broad search is an ordinary sweep
+        detector.frame_index = 100 + frame_index  # no scripted objects: every frame runs a broad search
+        manager.step(frame, frame_index)
+    searched = [roi for f, roi in detector.rois if f > 100 and roi[1] < 60.0]
+    assert searched and all(roi[0] <= 60.0 <= roi[2] for roi in searched)  # the second proposal's crop
+    assert all(roi[1] < 60.0 for f, roi in detector.rois if f > 100)  # never the first, off the pitch

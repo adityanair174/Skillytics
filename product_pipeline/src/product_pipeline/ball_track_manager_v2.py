@@ -928,8 +928,9 @@ class BallTrackManagerV2:
         """The crops a broad search runs in place of its tiles, or None for an ordinary search.
 
         Only proposals inside the replaced search's region count (the global sweep's region for a
-        global search, the frame for a full-frame one), and a proposal whose crop this frame has
-        searched already is not searched again.
+        global search, the frame for a full-frame one), a proposal whose crop this frame has searched
+        already is not searched again, and with the field-of-play filter a crop wholly off the pitch
+        gives its place to the next proposal.
         """
         if self.proposer is None:
             return None
@@ -940,7 +941,11 @@ class BallTrackManagerV2:
             self._last_full_sweep_frame = frame_index
             self.stats["proposal_full_sweeps"] += 1
             return None
-        proposals = self.proposer.propose(int(self.config.proposer_top_k), float(self.config.proposer_min_score))
+        top_k = int(self.config.proposer_top_k)
+        # Ask for spare peaks: with the field-of-play filter, crops wholly off the pitch are dropped.
+        proposals = self.proposer.propose(
+            top_k * (3 if self.field_of_play is not None else 1), float(self.config.proposer_min_score)
+        )
         if proposals is None:  # too few frames for the proposer yet
             self._last_full_sweep_frame = frame_index
             self.stats["proposal_full_sweeps"] += 1
@@ -957,7 +962,10 @@ class BallTrackManagerV2:
                 centres.append(("track", float(predicted[0]), float(predicted[1])))
         centres += [(f"p{rank}", float(p.x_px), float(p.y_px)) for rank, p in enumerate(proposals)]
         tiles: List[Tuple[str, np.ndarray]] = []
+        kept_proposals = 0
         for tile_id, x, y in centres:
+            if tile_id != "track" and kept_proposals >= top_k:
+                break
             if not (x0 <= x <= x1 and y0 <= y <= y1):
                 continue
             if any(t[0] <= x <= t[2] and t[1] <= y <= t[3] for t in self._proposal_tiles_searched):
@@ -965,8 +973,11 @@ class BallTrackManagerV2:
             cx1 = min(max(x0, x - tw / 2), x1 - tw)
             cy1 = min(max(y0, y - th / 2), y1 - th)
             tile = np.array([cx1, cy1, cx1 + tw, cy1 + th], dtype=np.float32)
+            if self.field_of_play is not None and not self.field_of_play.overlaps_box(tile):
+                continue  # off the pitch: the search would skip it, so it does not take a proposal's place
             self._proposal_tiles_searched.append(tile)
             tiles.append((tile_id, tile))
+            kept_proposals += tile_id != "track"
         self.stats["proposal_searches"] += 1
         self.stats["proposal_tiles"] += len(tiles)
         return tiles
