@@ -1,5 +1,9 @@
-calibration_points: product_pipeline/calibration/calibration_qf1_fisheye.yaml
-camera_intrinsics: product_pipeline/calibration/camera_intrinsics_fisheye_checkerboard_runtime.json
+# Pro Kick, 2025-07-05 afternoon (Game 2, QF-1, QF-2 share this camera pose).
+# These recordings label the cameras the other way round from the camera bodies; the calibration keeps the
+# file labels (left_video = the cam0 file, right_video = the cam1 file) and camera_intrinsics_qf_era.json
+# carries the lenses that belong to them. Never pair either file with other recordings.
+calibration_points: product_pipeline/calibration/calibration_qf_era_camera_model.yaml
+camera_intrinsics: product_pipeline/calibration/camera_intrinsics_qf_era.json
 undistort_mode: fisheye
 fisheye_balance: 0.0
 run_name_prefix: qf1_fisheye

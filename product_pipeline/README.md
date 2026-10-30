@@ -388,17 +388,23 @@ Calibration launch overrides are atomic: a config layer that changes any of
 `fisheye_balance` must set all four. This prevents a raw or fisheye calibration
 from silently inheriting the default pinhole transform.
 
-For QF-1, use the complete fisheye tuple through the tracked profile:
+For QF-1, QF-2 and Game 2 (Pro Kick, 2025-07-05), use the complete fisheye tuple
+through the tracked profile, with `left_video` = the `cam0` file:
 
 ```bash
 ./scripts/run_skillytics.sh --profile qf1-fisheye
 ```
 
 That profile pairs
-[calibration_qf1_fisheye.yaml](calibration/calibration_qf1_fisheye.yaml) with
-[camera_intrinsics_fisheye_checkerboard_runtime.json](calibration/camera_intrinsics_fisheye_checkerboard_runtime.json),
-`undistort_mode: fisheye`, and `fisheye_balance: 0.0`. Its real manual-click
-residuals are `in_sample_only`; `validated` remains false until independent
+[calibration_qf_era_camera_model.yaml](calibration/calibration_qf_era_camera_model.yaml) with
+[camera_intrinsics_qf_era.json](calibration/camera_intrinsics_qf_era.json),
+`undistort_mode: fisheye`, and `fisheye_balance: 0.0`. Those recordings label the
+cameras the other way round from the bodies, and the QF-era lens file gives each
+label its body's lens. The calibration is a lens-fixed camera model fitted to the
+QF-1 clicks
+([record](calibration/QF_ERA_CAMERA_MODEL_2026_10_13.md)): the cameras sat about
+0.8 m lower than at Marking-3, so that calibration cannot be reused by a turn. Its
+click residuals are `in_sample_only`; `validated` remains false until independent
 held-out truth is supplied and accepted.
 
 [calibration_points.yaml](calibration/calibration_points.yaml) is the historical

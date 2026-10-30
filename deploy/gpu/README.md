@@ -99,6 +99,14 @@ grows through the match. More than 10 T4s barely help. The medians and P95s come
 [live_after_whistle.py](live_after_whistle.py) (the real `plan_slices` over match lengths of 57.5-62.5 min, segments
 landing 1 min after they close, GPU workers already running).
 
+**The Pi's format changes this** (estimated, not run on a T4:
+[LIVE_12MP_COSTING_2026_10_17.md](../../product_pipeline/LIVE_12MP_COSTING_2026_10_17.md)). The Pi
+records 12 MP at 15 fps, and LivePlan counts frames: a slice is 4.9 min of match, and a 12-MP frame
+costs about 1.25-1.65 times a 1080p one on a T4 with 4 vCPUs. With LivePlan as it is, about 47 / 52
+min after the whistle (median / P95) if the CPUs keep up and 58 / 65 if not, on 8-12 T4s alike;
+with slices set to 2.5 min of match, 36 / 39 to 48 / 54 on 10 T4s. The 1080p numbers above also leave
+out the app's footage each slice encodes: with it, 8 T4s give 55.5 / 61.0.
+
 Run the GPU workers (and the finish worker) with `--visibility-timeout-seconds 900`: `job_worker`
 extends a running job's message every 5 min, so a worker that dies hands its slice to another within
 15 min. A worker that cannot extend it (the first AWS run's finish, thrashing for memory, stopped

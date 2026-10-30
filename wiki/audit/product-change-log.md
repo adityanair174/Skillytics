@@ -56,6 +56,14 @@ This page answers what major product-facing truths changed, when they changed, a
 - decision_refs: none
 - evidence: [identity](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [README](../../product_pipeline/README.md)
 
+## [2026-10-30] whole-match-identity-labels | Whole-match player identity labelling pack, labeller and scorer
+
+- change_type: `benchmark`
+- summary: Adds research tooling to measure identity over a whole match rather than a 90-second clip. `build_player_identity_label_pack` samples one frame every 20 s per camera from a finished run and the exact videos it read, cuts every person box at those frames, and groups the crops by the run's global id; it refuses to rebuild over existing labels. `serve_player_identity_labeler` is a local page where a person builds a roster and paints crops with real players or non-player labels (referee, not a player, can't tell, two people), with conflict outlines, undo, a whole-frame view and atomic autosave with backups. `evaluate_player_identity_labels` scores the pack's run or any later run over the same videos (IoU box matching): IDF1 on crops, each player's main-id share and ids used, each id's player mix, and how many stats rows are one player. Built for QF-1's AWS live-path run (2,094 crops, 50 id groups); unlabeled so far, so no identity numbers are claimed. No pipeline code or defaults change.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [build_player_identity_label_pack.py](../../product_pipeline/src/product_pipeline/research/build_player_identity_label_pack.py), [serve_player_identity_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_player_identity_labeler.py), [evaluate_player_identity_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_player_identity_labels.py), [test_player_identity_labels.py](../../product_pipeline/tests/test_player_identity_labels.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md)
+
 ## [2026-10-30] app-footage-old-ffmpeg | App footage encodes with the GPU image's FFmpeg 4.4
 
 - change_type: `pipeline`
@@ -63,22 +71,6 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
 - decision_refs: none
 - evidence: [app footage](../../product_pipeline/src/product_pipeline/gpu/app_replay.py), [pilot](../../deploy/aws/pilot/README.md)
-
-## [2026-10-24] cloud-frame-times | Cloud jobs can pair the cameras' frames by sensor time (opt-in per ground)
-
-- change_type: `pipeline`
-- summary: Follow-up to camera-drift-measured, which left the cloud path out. A ground profile now has `pair_frames_by` (`offset`, the default, or `frame_times`; `publish-ground --pair-frames-by`). For a `frame_times` ground the ingest fetches every segment sidecar named in the uplink's manifest (which carries no per-frame `pts_us`), writes `matches/<ground>/<match>/video/frame_times.json` and adds `frame_times_s3_uri` to the job input; `build_queue_payload` keeps it, job_worker downloads it and runs `run_game --frame-times`, and so does the live finish (slices are per camera and unchanged). The match falls back to the offset, with a warning in `ingest_status.json`, when a segment has no encoder timestamps (nothing is fetched then), a sidecar is missing, or a camera's times do not count its video's frames or do not increase (run_game would only find either after tracking the match). Paired by time, the drift warning is not raised; `ingest_status.json` records `pair_frames_by` and `frame_times_s3_uri`. Tested on the Mac only, with fakes and real H.264: one camera losing five frames gives a job whose pairs after the loss are five frames apart from the constant offset's; the live end-to-end test runs with frame times and still matches the whole-video run. No cloud run. Every ground stays on `offset` until the recording-format test picks a format.
-- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
-- decision_refs: none
-- evidence: [design](../../product_pipeline/CAMERA_DRIFT_2026_10.md), [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [tests](../../product_pipeline/tests/test_ground_upload.py), [live tests](../../product_pipeline/tests/test_live_slices.py)
-
-## [2026-10-24] camera-drift-measured | 1080p30 recordings do not drift; frames can be paired by sensor time (opt-in)
-
-- change_type: `pipeline`
-- summary: Follow-up to ingest-camera-drift. Measured from the pictures (the MP4s' timestamps are synthetic), with a new probe that cross-correlates motion in the view both cameras share, keyframes masked. Nine 1080p30 matches (Jul-2025 QF-1, QF-2, Games 1-2; Jan-2026 Games 1-5): no window moves a whole frame from the start offset and stays there (drift start to end at most 0.38 frames). The right constant offset is not 0: QF-1 needs -1, Jul Game 1 -2. The June 12-MP clip (one player) cannot be measured this way; the ground format test's sidecars will measure every format. Injected drops on QF-1 are recovered exactly. The design (CAMERA_DRIFT_2026_10.md) recommends pairing each left frame with the right frame nearest in sensor time over filling dropped frames at decode or re-encoding at constant rate (12 MP: 44-152 ms a frame on 4 M5 threads). Prototype behind `run_game --frame-times`, off by default: geometry and ReID association, ball fusion, keeper labels and the review overlay pair by the map; `ground_ingest assemble` writes `frame_times.json` from the sidecars. With no dropped frames a run writes the same outputs (videos and images byte-identical; JSON outputs differ only by the alignment's new `pairing` summary). The cloud ingest and job worker do not pass frame times yet.
-- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
-- decision_refs: none
-- evidence: [design and measurements](../../product_pipeline/CAMERA_DRIFT_2026_10.md), [per-match results](../../evidence/benchmarks/camera-drift-2026-10/), [frame map](../../product_pipeline/src/product_pipeline/frame_alignment.py), [tests](../../product_pipeline/tests/test_frame_alignment.py)
 
 ## [2026-10-24] live-stalled-matches | A live slice given up on marks its match stalled instead of leaving it waiting silently
 
@@ -111,6 +103,22 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
 - decision_refs: none
 - evidence: [live slices](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [tests](../../product_pipeline/tests/test_live_slices.py)
+
+## [2026-10-24] cloud-frame-times | Cloud jobs can pair the cameras' frames by sensor time (opt-in per ground)
+
+- change_type: `pipeline`
+- summary: Follow-up to camera-drift-measured, which left the cloud path out. A ground profile now has `pair_frames_by` (`offset`, the default, or `frame_times`; `publish-ground --pair-frames-by`). For a `frame_times` ground the ingest fetches every segment sidecar named in the uplink's manifest (which carries no per-frame `pts_us`), writes `matches/<ground>/<match>/video/frame_times.json` and adds `frame_times_s3_uri` to the job input; `build_queue_payload` keeps it, job_worker downloads it and runs `run_game --frame-times`, and so does the live finish (slices are per camera and unchanged). The match falls back to the offset, with a warning in `ingest_status.json`, when a segment has no encoder timestamps (nothing is fetched then), a sidecar is missing, or a camera's times do not count its video's frames or do not increase (run_game would only find either after tracking the match). Paired by time, the drift warning is not raised; `ingest_status.json` records `pair_frames_by` and `frame_times_s3_uri`. Tested on the Mac only, with fakes and real H.264: one camera losing five frames gives a job whose pairs after the loss are five frames apart from the constant offset's; the live end-to-end test runs with frame times and still matches the whole-video run. No cloud run. Every ground stays on `offset` until the recording-format test picks a format.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [design](../../product_pipeline/CAMERA_DRIFT_2026_10.md), [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [tests](../../product_pipeline/tests/test_ground_upload.py), [live tests](../../product_pipeline/tests/test_live_slices.py)
+
+## [2026-10-24] camera-drift-measured | 1080p30 recordings do not drift; frames can be paired by sensor time (opt-in)
+
+- change_type: `pipeline`
+- summary: Follow-up to ingest-camera-drift. Measured from the pictures (the MP4s' timestamps are synthetic), with a new probe that cross-correlates motion in the view both cameras share, keyframes masked. Nine 1080p30 matches (Jul-2025 QF-1, QF-2, Games 1-2; Jan-2026 Games 1-5): no window moves a whole frame from the start offset and stays there (drift start to end at most 0.38 frames). The right constant offset is not 0: QF-1 needs -1, Jul Game 1 -2. The June 12-MP clip (one player) cannot be measured this way; the ground format test's sidecars will measure every format. Injected drops on QF-1 are recovered exactly. The design (CAMERA_DRIFT_2026_10.md) recommends pairing each left frame with the right frame nearest in sensor time over filling dropped frames at decode or re-encoding at constant rate (12 MP: 44-152 ms a frame on 4 M5 threads). Prototype behind `run_game --frame-times`, off by default: geometry and ReID association, ball fusion, keeper labels and the review overlay pair by the map; `ground_ingest assemble` writes `frame_times.json` from the sidecars. With no dropped frames a run writes the same outputs (videos and images byte-identical; JSON outputs differ only by the alignment's new `pairing` summary). The cloud ingest and job worker do not pass frame times yet.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [design and measurements](../../product_pipeline/CAMERA_DRIFT_2026_10.md), [per-match results](../../evidence/benchmarks/camera-drift-2026-10/), [frame map](../../product_pipeline/src/product_pipeline/frame_alignment.py), [tests](../../product_pipeline/tests/test_frame_alignment.py)
 
 ## [2026-10-24] live-slice-settings | Every slice of a live match runs with the same settings
 
@@ -263,6 +271,14 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
 - decision_refs: [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
 - evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [compute profile](../../product_pipeline/src/product_pipeline/compute_profile.py), [profile tests](../../product_pipeline/tests/test_compute_profile.py), [GPU image](../../deploy/gpu/Dockerfile), [Modal scripts](../../deploy/gpu/cloud_tests/README.md)
+
+## [2026-10-13] qf-era-camera-model-calibration | QF-era Pro Kick calibration from a lens-fixed camera model
+
+- change_type: `calibration`
+- summary: New calibration for the 2025-07-05 Pro Kick games (Game 2, QF-1, QF-2 share one camera pose), replacing `calibration_qf1_fisheye.yaml` in the `qf1-fisheye` profile. The Marking-3 calibration cannot be reused by a camera turn: image matching across the 15 months finds too few features, and with the checkerboard lens every calibration puts the cameras on the same pole (halfway line, near touchline) but the QF-era cameras about 0.8 m lower (5.6-5.8 m vs 6.4-6.6 m at Marking-3, 6.8-6.9 m in January 2026), so a turn alone leaves QF-1's full points 0.7-1.3 m out on average (up to 2.4 m). Each camera is now fitted to the QF-1 clicks as a physical camera with the lens fixed (6 parameters instead of a free 8-parameter homography; clicks within 50 px of the frame border dropped). It also corrects the lenses: the QF-era files label the cameras the other way round from the bodies, so `camera_intrinsics_qf_era.json` gives each file label its body's lens (the earlier file was solved with the lenses by label). Leave-one-out over the full points: right half 0.37 m (earlier file 0.54 m), left half 0.31 m (earlier 0.62 m). Accuracy state unchanged: `in_sample_only`, held-out validation unavailable, so metres-based metrics stay withheld on these games. Runs keep `left_video` = the `cam0` file.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/calibration/QF_ERA_CAMERA_MODEL_2026_10_13.md), [solver](../../scripts/solve_qf_era_calibration.py), [solve report](../../product_pipeline/calibration/evidence/qf_era_camera_model/solve_report.json), [tests](../../product_pipeline/tests/test_qf_era_calibration_solver.py)
 
 ## [2026-10-12] practice-visuals-and-launcher | Practice players on the charts and heatmaps; practice sessions from the launcher
 

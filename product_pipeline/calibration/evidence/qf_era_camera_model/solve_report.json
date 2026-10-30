@@ -1,0 +1,475 @@
+{
+  "output_yaml": "product_pipeline/calibration/calibration_qf_era_camera_model.yaml",
+  "output_intrinsics": "product_pipeline/calibration/camera_intrinsics_qf_era.json",
+  "evidence_artifacts": [
+    "product_pipeline/calibration/evidence/qf_era_camera_model/qf1_cam0_camera_model.jpg",
+    "product_pipeline/calibration/evidence/qf_era_camera_model/qf1_cam1_camera_model.jpg",
+    "product_pipeline/calibration/evidence/qf_era_camera_model/qf1_marking3_turned_vs_camera_model.jpg",
+    "product_pipeline/calibration/evidence/qf_era_camera_model/qf1_marking3_painted_marks.jpg"
+  ],
+  "edge_px": 50.0,
+  "per_file": {
+    "cam0": {
+      "file": "cam0",
+      "slot": "left_camera",
+      "lens_of_todays": "right_camera",
+      "view": "right half",
+      "clicks": {
+        "full": 5,
+        "line": 33,
+        "dropped_at_frame_edge": [
+          {
+            "L": null,
+            "W": 0,
+            "raw": [
+              41.0,
+              231.0
+            ]
+          }
+        ]
+      },
+      "camera": {
+        "length_m": 18.4,
+        "width_m": 27.75,
+        "height_m": 5.59
+      },
+      "rotation_vector": [
+        -0.970793,
+        -0.389734,
+        -0.300673
+      ],
+      "in_sample": {
+        "point_residuals_m": [
+          0.0222,
+          0.075,
+          0.4118,
+          0.3725,
+          0.2763
+        ],
+        "line_deviations_m": [
+          0.0382,
+          0.0028,
+          0.0133,
+          0.038,
+          0.0284,
+          0.0891,
+          0.0268,
+          0.0439,
+          0.172,
+          0.1015,
+          0.1821,
+          0.0968,
+          0.0665,
+          0.3618,
+          0.1661,
+          0.1002,
+          0.2733,
+          0.029,
+          0.0659,
+          0.1178,
+          0.1365,
+          0.1837,
+          0.1284,
+          0.0716,
+          0.0945,
+          0.1377,
+          0.1402,
+          0.1145,
+          0.0806,
+          0.0022,
+          0.0434,
+          0.0803,
+          0.1591
+        ],
+        "median_px": 1.961,
+        "point_residual_stats": {
+          "n": 5,
+          "mean_m": 0.2316,
+          "max_m": 0.4118
+        }
+      },
+      "leave_one_out": {
+        "camera_model": {
+          "points": [
+            {
+              "L": 37.25,
+              "W": 0,
+              "error_m": 0.025
+            },
+            {
+              "L": 37.25,
+              "W": 27.75,
+              "error_m": 0.6691
+            },
+            {
+              "L": 18.625,
+              "W": 0,
+              "error_m": 0.4579
+            },
+            {
+              "L": 37.25,
+              "W": 12.125,
+              "error_m": 0.4031
+            },
+            {
+              "L": 37.25,
+              "W": 15.625,
+              "error_m": 0.3059
+            }
+          ],
+          "n": 5,
+          "mean_m": 0.3722,
+          "max_m": 0.6691
+        },
+        "free_homography_swapped_lens": {
+          "points": [
+            {
+              "L": 37.25,
+              "W": 0,
+              "error_m": 0.2708
+            },
+            {
+              "L": 37.25,
+              "W": 27.75,
+              "error_m": 0.3074
+            },
+            {
+              "L": 18.625,
+              "W": 0,
+              "error_m": 0.4286
+            },
+            {
+              "L": 37.25,
+              "W": 12.125,
+              "error_m": 0.2744
+            },
+            {
+              "L": 37.25,
+              "W": 15.625,
+              "error_m": 0.1811
+            }
+          ],
+          "n": 5,
+          "mean_m": 0.2925,
+          "max_m": 0.4286
+        },
+        "free_homography_lens_by_label (earlier QF-1 file)": {
+          "points": [
+            {
+              "L": 37.25,
+              "W": 0,
+              "error_m": 0.7298
+            },
+            {
+              "L": 37.25,
+              "W": 27.75,
+              "error_m": 0.7505
+            },
+            {
+              "L": 18.625,
+              "W": 0,
+              "error_m": 0.4083
+            },
+            {
+              "L": 37.25,
+              "W": 12.125,
+              "error_m": 0.4258
+            },
+            {
+              "L": 37.25,
+              "W": 15.625,
+              "error_m": 0.3819
+            }
+          ],
+          "n": 5,
+          "mean_m": 0.5393,
+          "max_m": 0.7505
+        }
+      },
+      "references": {
+        "marking3_2026_10_10": {
+          "camera": {
+            "length_m": 18.44,
+            "width_m": 27.85,
+            "height_m": 6.37
+          },
+          "camera_moved_m": 0.789,
+          "turned_only": {
+            "turn_deg": 8.942,
+            "full_points_in_sample": {
+              "n": 5,
+              "mean_m": 1.3344,
+              "max_m": 2.4271
+            },
+            "leave_one_out": {
+              "n": 5,
+              "mean_m": 1.4531,
+              "max_m": 2.6799
+            }
+          }
+        },
+        "january_marker_2026_01_12": {
+          "camera": {
+            "length_m": 18.14,
+            "width_m": 27.93,
+            "height_m": 6.77
+          },
+          "camera_moved_m": 1.22,
+          "turned_only": {
+            "turn_deg": 12.036,
+            "full_points_in_sample": {
+              "n": 5,
+              "mean_m": 2.404,
+              "max_m": 3.9291
+            },
+            "leave_one_out": {
+              "n": 5,
+              "mean_m": 3.136,
+              "max_m": 5.8339
+            }
+          }
+        }
+      }
+    },
+    "cam1": {
+      "file": "cam1",
+      "slot": "right_camera",
+      "lens_of_todays": "left_camera",
+      "view": "left half",
+      "clicks": {
+        "full": 5,
+        "line": 27,
+        "dropped_at_frame_edge": [
+          {
+            "L": null,
+            "W": 27.75,
+            "raw": [
+              1.0,
+              869.0
+            ]
+          },
+          {
+            "L": null,
+            "W": 27.75,
+            "raw": [
+              13.0,
+              886.0
+            ]
+          },
+          {
+            "L": null,
+            "W": 27.75,
+            "raw": [
+              37.0,
+              919.0
+            ]
+          },
+          {
+            "L": 0,
+            "W": 27.75,
+            "raw": [
+              0.0,
+              844.0
+            ]
+          }
+        ]
+      },
+      "camera": {
+        "length_m": 18.43,
+        "width_m": 28.06,
+        "height_m": 5.79
+      },
+      "rotation_vector": [
+        -1.131891,
+        0.271266,
+        0.138948
+      ],
+      "in_sample": {
+        "point_residuals_m": [
+          0.3048,
+          0.2541,
+          0.216,
+          0.1375,
+          0.2498
+        ],
+        "line_deviations_m": [
+          0.134,
+          0.0126,
+          0.0764,
+          0.0376,
+          0.2258,
+          0.2216,
+          0.2488,
+          0.2687,
+          0.0651,
+          0.2083,
+          0.0696,
+          0.0676,
+          0.0837,
+          0.1356,
+          0.3885,
+          0.0935,
+          0.1917,
+          0.0017,
+          0.0055,
+          0.0277,
+          0.0255,
+          0.0099,
+          0.0079,
+          0.0094,
+          0.0425,
+          0.0204,
+          0.0269
+        ],
+        "median_px": 1.268,
+        "point_residual_stats": {
+          "n": 5,
+          "mean_m": 0.2325,
+          "max_m": 0.3048
+        }
+      },
+      "leave_one_out": {
+        "camera_model": {
+          "points": [
+            {
+              "L": 37.25,
+              "W": 0,
+              "error_m": 0.5094
+            },
+            {
+              "L": 0,
+              "W": 0,
+              "error_m": 0.289
+            },
+            {
+              "L": 0,
+              "W": 12.125,
+              "error_m": 0.2924
+            },
+            {
+              "L": 0,
+              "W": 15.625,
+              "error_m": 0.2106
+            },
+            {
+              "L": 18.625,
+              "W": 0,
+              "error_m": 0.2596
+            }
+          ],
+          "n": 5,
+          "mean_m": 0.3122,
+          "max_m": 0.5094
+        },
+        "free_homography_swapped_lens": {
+          "points": [
+            {
+              "L": 37.25,
+              "W": 0,
+              "error_m": 0.9658
+            },
+            {
+              "L": 0,
+              "W": 0,
+              "error_m": 0.583
+            },
+            {
+              "L": 0,
+              "W": 12.125,
+              "error_m": 0.6268
+            },
+            {
+              "L": 0,
+              "W": 15.625,
+              "error_m": 0.2694
+            },
+            {
+              "L": 18.625,
+              "W": 0,
+              "error_m": 0.3712
+            }
+          ],
+          "n": 5,
+          "mean_m": 0.5632,
+          "max_m": 0.9658
+        },
+        "free_homography_lens_by_label (earlier QF-1 file)": {
+          "points": [
+            {
+              "L": 37.25,
+              "W": 0,
+              "error_m": 1.0517
+            },
+            {
+              "L": 0,
+              "W": 0,
+              "error_m": 0.6509
+            },
+            {
+              "L": 0,
+              "W": 12.125,
+              "error_m": 0.7246
+            },
+            {
+              "L": 0,
+              "W": 15.625,
+              "error_m": 0.2986
+            },
+            {
+              "L": 18.625,
+              "W": 0,
+              "error_m": 0.3621
+            }
+          ],
+          "n": 5,
+          "mean_m": 0.6176,
+          "max_m": 1.0517
+        }
+      },
+      "references": {
+        "marking3_2026_10_10": {
+          "camera": {
+            "length_m": 18.19,
+            "width_m": 28.01,
+            "height_m": 6.61
+          },
+          "camera_moved_m": 0.851,
+          "turned_only": {
+            "turn_deg": 6.219,
+            "full_points_in_sample": {
+              "n": 5,
+              "mean_m": 0.7251,
+              "max_m": 1.2118
+            },
+            "leave_one_out": {
+              "n": 5,
+              "mean_m": 0.8251,
+              "max_m": 1.3532
+            }
+          }
+        },
+        "january_marker_2026_01_12": {
+          "camera": {
+            "length_m": 18.73,
+            "width_m": 27.68,
+            "height_m": 6.89
+          },
+          "camera_moved_m": 1.204,
+          "turned_only": {
+            "turn_deg": 2.859,
+            "full_points_in_sample": {
+              "n": 5,
+              "mean_m": 1.1222,
+              "max_m": 2.2298
+            },
+            "leave_one_out": {
+              "n": 5,
+              "mean_m": 1.2851,
+              "max_m": 2.4584
+            }
+          }
+        }
+      }
+    }
+  }
+}

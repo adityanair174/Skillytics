@@ -1,0 +1,149 @@
+// Shapes of the bundle written by scripts/export_match_bundle.py.
+// Statuses are the pipeline's own (post_game_report 0.4.0); the app never upgrades them.
+
+export type Status = "available" | "directional" | "withheld";
+export type TeamId = "team_a" | "team_b";
+export type Role = "player" | "player_review" | "player_unreported" | "keeper" | "official" | "unknown";
+
+export interface MetricPayload {
+  status: Status;
+  value?: number | null;
+  unit?: string;
+  user_message?: string | null;
+  reason_codes?: string[];
+}
+
+export interface SpeedZones extends MetricPayload {
+  walk_m: number | null;
+  jog_m: number | null;
+  run_m: number | null;
+  sprint_m: number | null;
+}
+
+export interface EffortPayload extends MetricPayload {
+  observed_time_s?: number | null;
+}
+
+export interface PlayerMetrics {
+  movement_heatmap: MetricPayload;
+  distance: MetricPayload;
+  work_rate: MetricPayload;
+  sustained_top_speed: MetricPayload;
+  speed_zones: SpeedZones;
+  accel_efforts: EffortPayload;
+  decel_efforts: EffortPayload;
+  touches: MetricPayload;
+  possession_time: MetricPayload;
+  passing: MetricPayload;
+}
+
+export type MetricKey = keyof PlayerMetrics;
+
+export interface Moment {
+  src: string;
+  t: number;
+}
+
+export interface PlayerReport {
+  key: string;
+  team: TeamId;
+  coverage: { observed_s: number | null; pct: number | null; camera_support: string | null };
+  metrics: PlayerMetrics;
+  moments: Moment[];
+}
+
+export interface ClaimPerson {
+  key: string;
+  role: Role;
+  team: TeamId | null;
+  box: [number, number, number, number];
+}
+
+export interface Field {
+  length_m: number;
+  width_m: number;
+  halfway_x_m: number;
+  goal_width_m: number;
+  goal_centre_y_m: number;
+}
+
+export interface TeamInfo {
+  name: string;
+  kit: "red" | "blue" | null;
+  kit_confidence: number | null;
+}
+
+export interface MatchBundle {
+  schema: string;
+  generated_at_utc: string;
+  source: {
+    run: string;
+    metrics: string;
+    report_schema: string;
+    gate_policy: string;
+    preview_assumptions: { code: string; text: string }[];
+  };
+  match: {
+    id: string;
+    title: string;
+    venue: string;
+    occasion: string;
+    month: string;
+    format: string;
+    duration_s: number;
+    is_partial: boolean;
+    sample_hz: number;
+    field: Field;
+    orientation: string;
+  };
+  trust: {
+    overall: Status;
+    eligibility: Record<string, { status: Status; explanation: string }>;
+    ball_coverage_pct: number;
+    visibility: string;
+    coverage_gates_pct: Record<string, number>;
+    players_held_for_review: number;
+  };
+  teams: Record<TeamId, TeamInfo>;
+  players: PlayerReport[];
+  claim: {
+    image: string;
+    camera: string;
+    t: number;
+    width: number;
+    height: number;
+    people: ClaimPerson[];
+  };
+}
+
+export interface TracksDoc {
+  sample_hz: number;
+  unit: "dm";
+  entities: { key: string; role: Role; team: TeamId | null; track: ([number, number] | null)[] }[];
+  ball: ([number, number, number] | null)[];
+}
+
+/** Decoded track: metres, NaN where the cameras did not see the player. */
+export interface Track {
+  key: string;
+  role: Role;
+  team: TeamId | null;
+  x: Float32Array;
+  y: Float32Array;
+}
+
+export interface Ball {
+  x: Float32Array;
+  y: Float32Array;
+  measured: Uint8Array;
+}
+
+export interface MatchData {
+  bundle: MatchBundle;
+  tracks: Track[];
+  byKey: Map<string, Track>;
+  ball: Ball;
+  hz: number;
+  n: number;
+  base: string;
+}
