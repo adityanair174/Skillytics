@@ -20,12 +20,14 @@ function makeThought(start, end) {
 
 test('hero story advances its readout and hides inactive thoughts', () => {
   let top = 0;
+  let reduced = false;
   const readout = { textContent: '' };
   const thoughts = [
-    makeThought(-0.08, 0.2),
-    makeThought(0.19, 0.42),
-    makeThought(0.41, 0.66),
-    makeThought(0.64, 0.93),
+    makeThought(-0.08, 0.19),
+    makeThought(0.18, 0.39),
+    makeThought(0.38, 0.55),
+    makeThought(0.54, 0.78),
+    makeThought(0.77, 0.97),
   ];
   const hero = {
     offsetHeight: 300,
@@ -47,7 +49,7 @@ test('hero story advances its readout and hides inactive thoughts', () => {
       listeners.set(name, callback);
     },
     matchMedia() {
-      return { matches: false };
+      return { matches: reduced };
     },
   };
   globalThis.document = {
@@ -66,27 +68,33 @@ test('hero story advances its readout and hides inactive thoughts', () => {
 
   try {
     initStory();
-    assert.equal(readout.textContent, '01 / 04');
+    assert.equal(readout.textContent, '01 / 05');
     assert.equal(thoughts[0].getAttribute('aria-hidden'), 'false');
     assert.equal(thoughts[3].getAttribute('aria-hidden'), 'true');
 
-    top = -100;
+    top = -92;
     listeners.get('scroll')();
     flushFrame();
-    assert.equal(readout.textContent, '03 / 04');
+    assert.equal(readout.textContent, '03 / 05');
     assert.equal(thoughts[2].getAttribute('aria-hidden'), 'false');
 
-    top = -160;
+    top = -178;
     listeners.get('scroll')();
     flushFrame();
-    assert.equal(readout.textContent, '04 / 04');
-    assert.equal(thoughts[3].getAttribute('aria-hidden'), 'false');
+    assert.equal(readout.textContent, '05 / 05');
+    assert.equal(thoughts[4].getAttribute('aria-hidden'), 'false');
 
     top = -200;
     listeners.get('scroll')();
     flushFrame();
-    assert.equal(readout.textContent, '04 / 04');
-    assert.equal(thoughts[3].getAttribute('aria-hidden'), 'false');
+    assert.equal(readout.textContent, '05 / 05');
+    assert.equal(thoughts[4].getAttribute('aria-hidden'), 'false');
+    reduced = true;
+    top = 0;
+    initStory();
+    assert.equal(readout.textContent, '05 / 05');
+    assert.equal(thoughts[0].getAttribute('aria-hidden'), 'true');
+    assert.equal(thoughts[4].getAttribute('aria-hidden'), 'false', 'the final line remains accessible with reduced motion');
   } finally {
     globalThis.window = previousWindow;
     globalThis.document = previousDocument;

@@ -120,6 +120,202 @@ The homepage was also visually verified in Chrome.
   **One-time PIN** (Zero Trust → Settings → Authentication) and select it on the
   application before inviting anyone.
 
+## Update: website polish and sign-in, 4 October evening
+
+- Website polish deployed from `feature/website-polish` (PR #9, stacked on #8):
+  deployment `022ae07d`. Live checks: `/`, `/privacy`, `/og-image.png`, `/robots.txt`,
+  `/sitemap.xml` and `/brand/skillytics-mark.png` return 200. `www` returns 301 and
+  `/login` returns 302 to the app.
+- The user turned on **One-time PIN** for the app (Instant Auth, OTP only) and branded
+  the Access login page with the values in the runbook. Anonymous checks: the sign-in
+  page opens straight on an email box with the Skillytics logo, header, footer and ink
+  background, and no "Cloudflare" provider. `app.skillytics.pro`, its data and
+  `skillytics-app.pages.dev` still redirect to the sign-in.
+
+## Update: V7 becomes the homepage, 4 October night
+
+- Deployed V7 "Your game stays" from `feature/website-v7` (commit 7a665b8):
+  deployment `82ed45cb`. V6 is kept on the shelf as
+  `website/versions/v6-your-next-chapter/`.
+- Live checks: `/`, `/privacy`, `/data/territory_hero.json`,
+  `/data/player_portrait.json`, `/og-image.png` and `/brand/skillytics-mark.png` return
+  200; `www` returns 301; `/login` returns 302 to the app. The page title is "Skillytics
+  — How good can you still become?" and there is no noindex. In the browser the replay
+  and the player card draw, with no console errors.
+- To roll back: in Workers & Pages → skillytics-site → Deployments, roll back to the
+  previous production deployment (`022ae07d`, V6 with the polish pass), or redeploy from
+  `feature/website-polish`.
+
+## Update: iPhone fixes, 4 October night
+
+- Deployed `efbb220` (with `cc15e37`): deployment `0adf4dd8`. It came from testing V7 on an
+  iPhone:
+  - Arrows are drawn, because ↗, ↘ and ✳ showed as emoji.
+  - The join section leads with its line in bold.
+  - The card shows the player's zones filling in as you scroll, with no track and a
+    single 7.
+  - Phone scrolling is lighter: no frosted header, hero text blur, blend layers or
+    canvas glows on touch screens. The hero background is 1x and capped at 30 fps.
+  - The hero's plain line and the note under the join button are gone.
+- Live checks: `/`, `/privacy` and both data files return 200. The new markup is
+  served with no emoji-prone characters, and there are no console errors.
+- Rollback targets: `82ed45cb` (first V7) and `022ae07d` (V6 with the polish pass).
+
+## Update: V8 becomes the homepage, 5 October
+
+- V8 "Find yourself in the game" was promoted to the root page and deployed from
+  uncommitted files first: deployments `0c3a95f3`, `ec371d3b` and `8b4c7580` (Cloudflare
+  lists their source as `8c30adb`, the last commit before them).
+- After the user's review, a round of fixes was deployed as `d0a38fe3`:
+  - smoother path lines
+  - the next-match moment drawn on the same pitch
+  - a dusk band and a textured surface for the card
+  Everything was then committed on `feature/website-v8` (`06b0e0e`, `bcde031`) and opened
+  as PR #11, stacked on #10. V7 is kept on the shelf as
+  `website/versions/v7-your-game-stays/`.
+- Live checks:
+  - These return 200: `/`, `/privacy`, both data files, `/og-image.png`,
+    `/brand/skillytics-mark.png`, `/robots.txt` and `/sitemap.xml`.
+  - `www` returns 301, and `/login` returns 302 to the app.
+  - The title is unchanged, there is no noindex and there are no console errors.
+  - `/versions/` falls back to the homepage, so the shelf is not published.
+- Rollback targets:
+  - `8b4c7580`: V8 before this round
+  - `0adf4dd8`: V7 with the iPhone fixes
+  - `82ed45cb`: the first V7
+  - `022ae07d`: V6 with the polish pass
+
+## Update: particle football entrance, 5 October
+
+- Pushed `ce1a542` on `feature/website-v8`, then ran `npm run deploy` from
+  `website/`. Cloudflare Pages production deployment:
+  `https://bc90ccde.skillytics-site.pages.dev` (project `skillytics-site`, production
+  branch `main`). The custom domain `https://skillytics.pro/` serves this build.
+- The entrance assembles ivory/lime particles into a rotating 32-panel football,
+  then fades into the V8 hero. Skip/Escape, reduced-motion and direct-anchor bypasses,
+  and an independent fail-open timeout preserve access to the page.
+- Validation: 63 website tests passed, the production build succeeded, JS syntax
+  and whitespace checks passed, and the focused code review completed with no
+  findings. Desktop/phone previews were checked before release.
+- Live-domain browser verification confirmed the football formation and hero
+  handoff, no console errors, automatic removal of the modal and scroll lock, and
+  immediate Skip. The live bundle is `/assets/index-C2GeNWoa.js`, matching the built
+  artifact. The consumer app and preserved website versions were not deployed.
+
+## Update: connected copy and shorter card transition, 5 October
+
+- Pushed `4f564a6` on `feature/website-v8`, then ran `npm run deploy` from
+  `website/`. Production deployment:
+  `https://2878ec6f.skillytics-site.pages.dev` (project `skillytics-site`, branch
+  `main`). Verified the updated markup and `/assets/index-DEqOzW3r.js` on
+  `https://skillytics.pro/`.
+- The hero keeps one voice and connects the past-potential question to still
+  playing today. Match copy now explains the visible player dots, movement path,
+  suggested run and return pass. The pass-and-run scene remains explicitly
+  labelled as an illustrated example.
+- Shortened the dusk transition from `clamp(150px, 28vh, 300px)` to
+  `clamp(24px, 4vh, 48px)`. At the same 720px browser height, the live gap changed
+  from 201.6px to 28.8px. The card's progression and animation timing are preserved.
+- Validation: all 63 website tests passed; `npm run build:site` and
+  `git diff --check` passed. Checked the match copy and player-example button at
+  1440×900 and 390×844, with no phone horizontal overflow. Live-domain inspection
+  confirmed the revised hero, all six match headlines, the shorter gap and no
+  console errors.
+- Rollback target: `bc90ccde` (particle football entrance before this copy pass).
+
+## Update: approved five-part hero and match copy, 6 October
+
+- Pushed `2d725db` on `feature/website-v8`, then ran `npm run deploy` from
+  `website/`. Cloudflare Pages production deployment:
+  `https://a98a4f4e.skillytics-site.pages.dev` (project `skillytics-site`, production
+  branch `main`). Verified the requested copy on `https://skillytics.pro/` and the
+  live bundle `/assets/index-CWkBRs12.js`, matching the production build.
+- Published the five hero lines reviewed locally, including “So, stop wondering
+  about who you could've been” and “Find out how good you can become.” The hero
+  readout now has five steps, and the final thought stays accessible with reduced
+  motion.
+- Published the six supplied match-step headlines and descriptions. Removed both
+  bottom captions and their runtime updates/styles. The example-player button is
+  retained, and the FAQ still explains the real data and illustrative sequence.
+- Validation: all 63 website tests passed; `node --check website/src/find.js`,
+  `node --check website/src/modules/story.js`, `npm run build:site` (through the
+  deploy script) and `git diff --check` passed. Desktop and phone layouts and the
+  example control were checked locally before approval. Live-domain inspection
+  confirmed all five hero lines, all six steps, zero caption elements and no
+  console errors.
+- Rollback target: `2878ec6f` (previous hero and match copy). The consumer app was
+  not deployed.
+
+## Update: stadium navigation and football microinteractions, 6 October
+
+- Pushed `bd7cdc4` on `feature/website-v8`, then ran `npm run deploy` from
+  `website/`. Production deployment: `https://75cac136.skillytics-site.pages.dev`
+  (Cloudflare Pages project `skillytics-site`, production branch `main`). Verified
+  `https://skillytics.pro/` serves `/assets/index-CjzynA3J.js` and the approved build.
+- The stadium menu opens its gates and unrolls four navigation tickets from the
+  actual entrance on desktop and phones. The refined shallow fold, 70ms spacing,
+  session-limited invitation pulses, keyboard access and reduced-motion support
+  are included. Removed the decorative pitch panel and menu tagline.
+- Buttons kick the restored visible 23px football: a brief wind-up, spinning
+  flight and one soft bounce, then a fade. Decorative feedback never delays the
+  action, stays visible inside dialogs, and cleans up after completion.
+- Validation: all 65 website tests passed; JS syntax checks, `git diff --check`
+  and the production build passed. Live browser verification confirmed the
+  deployed bundle, all four menu links, 23px click feedback, invitation stopping
+  after first opening, Escape dismissal and the enquiry dialog. The menu fits
+  390×844 with no horizontal overflow; desktop was checked at 1210×853. No
+  browser console errors were reported.
+- Rollback target: `a98a4f4e` (approved hero and match-copy release). The consumer
+  app was not deployed.
+
+## Update: match-day opening and card contour model, 13 October
+
+- Pushed `d214c49` (PR #14) and `de4972e` (PR #15, stacked on #14) on
+  `feature/website-card-relief`, then ran `npm run deploy` from `website/` on a clean
+  tree at `de4972e`. Production deployment: `https://75ebea7c.skillytics-site.pages.dev`
+  (Cloudflare Pages project `skillytics-site`, production branch `main`). Verified
+  `https://skillytics.pro/` serves `/assets/index-CBAbBwWN.js`, matching the build.
+- The match story opens on an isometric drawing of the pitch on match day: turf, both
+  goals, the camera mast at the halfway line and the real pilot-match players, playing
+  on their own until the visitor scrolls. Play lights the two cameras and shows what
+  each films; Your match raises the camera to overhead, landing exactly on the existing
+  match view, so choosing a player and every step after it are unchanged. The FAQ
+  names the pitch-and-camera drawing as an illustration.
+- The card's picture is a contour model of the same real zones, rising a plate at a
+  time from Beginner to Advanced; the top plate is lit and marked "Most time here".
+  The shelved V7 page keeps the flat map.
+- Validation: all 78 website tests passed and the production build passed (through
+  the deploy script). Headless Chrome on the live domain at 1440×900 and 390×844
+  showed the opening, the cameras step, the rise, the choose-a-player beat and the card
+  at Amateur and Advanced, with no console errors.
+- Rollback target: `75cac136` (stadium menu and football interaction release). The
+  consumer app was not deployed.
+
+## Update: next-game ending, upright pitch in Chrome and first-visit guidance, 24 October
+
+- Pushed `744b580` (PR #16) and `5a9b3cd` (PR #28, stacked on #16) on
+  `feature/website-mobile-first-visit`, then ran `npm run deploy` from `website/` on a clean
+  tree at `5a9b3cd`. Production deployment: `https://eeca91c2.skillytics-site.pages.dev`
+  (Cloudflare Pages project `skillytics-site`, production branch `main`). Verified
+  `https://skillytics.pro/` serves `/assets/index-D8nu7yMF.js`, matching the build.
+- Next game (06): the camera comes back down to match day, the cameras film again
+  ("Filming · next game") and the pass, the run and the ball back play out with the players
+  standing on the pitch.
+- Chrome on iPhone: its two toolbars left a phone's match-view box wider than tall, which laid
+  the pitch on its side. A phone held upright now always stands it upright, with tighter step
+  words below 720px of height. Smoother scrolling: the header's scroll handler runs once per
+  frame and only on change, unchanged scene frames are not redrawn, and touch screens get the
+  card's blur and glow held still and solid panels over the match.
+- First visit on a phone: "Swipe up to begin" on the hero, a six-step bar along the bottom of
+  the match story, pulsing rings while nobody is chosen, and a Join button in the header once
+  the hero's own button has scrolled away.
+- Validation: all 81 website tests passed and the production build passed (through the deploy
+  script). Headless Chrome on the live domain at 390×660 (Chrome-like phone height) and
+  1440×900 showed the swipe cue, the upright pitch, the step bar, the pulse, the next-game
+  ending and the header Join, with no console errors.
+- Rollback target: `75ebea7c` (match-day opening and card model release). The consumer app
+  was not deployed.
+
 ## Update: My Game redesign, 7 October
 
 - Deployed from `feature/my-game-redesign` at `609e104` (PR #12, stacked on #8):

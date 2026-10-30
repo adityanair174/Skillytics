@@ -1,0 +1,55 @@
+html[data-football-intro-active] { overflow: hidden; }
+.football-intro {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #eef3e2;
+  background: #080b09;
+  overflow: hidden;
+  opacity: 1;
+  transition: opacity 650ms cubic-bezier(.22, 1, .36, 1);
+}
+.football-intro::backdrop { background: transparent; }
+.football-intro.is-leaving { opacity: 0; pointer-events: none; }
+.football-intro__canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.football-intro__identity {
+  position: absolute;
+  top: calc(45% + min(29vw, 23.5vh, 190px) + 45px);
+  left: 0;
+  width: 100%;
+  text-align: center;
+  animation: football-identity-in 1.5s ease both;
+}
+.football-intro__wordmark { font: 600 22px / 1 'Space Grotesk', sans-serif; letter-spacing: -.04em; }
+.football-intro__wordmark:focus { outline: none; }
+.football-intro__wordmark span { color: #cbfa73; font-size: 12px; vertical-align: super; margin-left: 3px; }
+.football-intro__line { margin-top: 16px; color: #899282; font: 400 9px / 1.5 'DM Mono', monospace; letter-spacing: .22em; text-transform: uppercase; }
+.football-intro__skip {
+  position: absolute;
+  right: clamp(20px, 4vw, 64px);
+  bottom: max(24px, env(safe-area-inset-bottom));
+  border: 0;
+  padding: 12px 0 12px 12px;
+  background: transparent;
+  color: #899282;
+  cursor: pointer;
+  font: 400 10px / 1.5 'DM Mono', monospace;
+  letter-spacing: .04em;
+}
+.football-intro__skip:hover { color: #cbfa73; }
+.football-intro__skip:focus-visible { outline: 1px solid #cbfa73; outline-offset: 6px; }
+@keyframes football-identity-in {
+  0%, 30% { opacity: 0; transform: translateY(8px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .football-intro { transition: none; }
+  .football-intro__identity { animation: none; }
+}
