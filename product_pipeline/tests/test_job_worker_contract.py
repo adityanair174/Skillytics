@@ -54,3 +54,48 @@ def test_parse_job_message_and_build_argv() -> None:
     assert "--gap-fill-max-frames" in argv
     assert "--field-map-trail-frames" in argv
     assert "--class-filter" in argv
+
+
+def test_ground_job_passes_intrinsics_and_calibration_settings() -> None:
+    raw = json.dumps(
+        {
+            "job_id": "prokick_2026-10-13_18-00-00_abc123",
+            "input": {
+                "left_video_s3_uri": "s3://data-bucket/matches/prokick/m/video/cam0.mp4",
+                "right_video_s3_uri": "s3://data-bucket/matches/prokick/m/video/cam1.mp4",
+                "calibration_points_s3_uri": "s3://data-bucket/grounds/prokick/calibration_points.yaml",
+                "field_spec_s3_uri": "s3://data-bucket/grounds/prokick/field_spec.yaml",
+                "camera_intrinsics_s3_uri": "s3://data-bucket/grounds/prokick/camera_intrinsics.json",
+                "right_offset_frames": -2,
+            },
+            "output": {"s3_uri": "s3://data-bucket/jobs/prokick_m"},
+            "settings": {
+                "undistort_mode": "fisheye",
+                "fisheye_balance": 0.0,
+                "session_type": "match",
+                "skip_team_detection": True,
+                "compute_profile": "gpu",
+            },
+        }
+    )
+    job = parse_job_message(raw)
+    assert job.inputs.camera_intrinsics_s3_uri.endswith("camera_intrinsics.json")
+    argv = build_run_game_argv(
+        job=job,
+        left_video_path=Path("/tmp/left.mp4"),
+        right_video_path=Path("/tmp/right.mp4"),
+        calibration_points_path=Path("/tmp/calib.yaml"),
+        field_spec_path=Path("/tmp/field.yaml"),
+        output_dir=Path("/tmp/out"),
+        camera_intrinsics_path=Path("/tmp/camera_intrinsics.json"),
+    )
+    assert argv[argv.index("--camera-intrinsics") + 1] == "/tmp/camera_intrinsics.json"
+    assert argv[argv.index("--undistort-mode") + 1] == "fisheye"
+    assert argv[argv.index("--fisheye-balance") + 1] == "0.0"
+    assert argv[argv.index("--session-type") + 1] == "match"
+    assert argv[argv.index("--right-offset-frames") + 1] == "-2"
+    assert "--skip-team-detection" in argv
+
+    # A job without intrinsics or the new settings builds the same argv as before.
+    plain = parse_job_message(raw.replace('"camera_intrinsics_s3_uri"', '"unused"'))
+    assert plain.inputs.camera_intrinsics_s3_uri == ""

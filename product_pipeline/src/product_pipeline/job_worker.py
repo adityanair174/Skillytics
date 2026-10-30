@@ -20,6 +20,8 @@ class JobInputs:
     calibration_points_s3_uri: str
     field_spec_s3_uri: str
     right_offset_frames: int
+    # Optional: needed by calibrations made in undistorted image space (e.g. fisheye grounds).
+    camera_intrinsics_s3_uri: str = ""
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,9 @@ def parse_job_message(body: str) -> PipelineJob:
         )
 
     right_offset = int(input_payload.get("right_offset_frames", 0))
+    intrinsics = str(
+        input_payload.get("camera_intrinsics_s3_uri") or input_payload.get("camera_intrinsics", "")
+    ).strip()
     settings = payload.get("settings") or {}
     if not isinstance(settings, dict):
         raise ValueError("settings must be an object when provided")
@@ -103,6 +108,7 @@ def parse_job_message(body: str) -> PipelineJob:
             calibration_points_s3_uri=calibration,
             field_spec_s3_uri=field_spec,
             right_offset_frames=right_offset,
+            camera_intrinsics_s3_uri=intrinsics,
         ),
         output=_resolve_output(payload),
         settings=settings,
@@ -124,6 +130,12 @@ def _settings_to_cli_args(settings: Dict[str, Any]) -> List[str]:
         "field_map_trail_frames": "--field-map-trail-frames",
         "field_map_pixels_per_meter": "--field-map-pixels-per-meter",
         "compute_profile": "--compute-profile",
+        "undistort_mode": "--undistort-mode",
+        "fisheye_balance": "--fisheye-balance",
+        "session_type": "--session-type",
+        "identity_mode": "--identity-mode",
+        "ball_weights": "--ball-weights",
+        "ball_config": "--ball-config",
     }
 
     args: List[str] = []
@@ -138,6 +150,9 @@ def _settings_to_cli_args(settings: Dict[str, Any]) -> List[str]:
     elif isinstance(class_filter, str) and class_filter.strip():
         args.extend(["--class-filter", class_filter.strip()])
 
+    if settings.get("skip_team_detection") is True:
+        args.append("--skip-team-detection")
+
     return args
 
 
@@ -148,6 +163,7 @@ def build_run_game_argv(
     calibration_points_path: Path,
     field_spec_path: Path,
     output_dir: Path,
+    camera_intrinsics_path: Path | None = None,
 ) -> List[str]:
     argv: List[str] = [
         "--left-video",
@@ -163,6 +179,8 @@ def build_run_game_argv(
         "--output-dir",
         str(output_dir),
     ]
+    if camera_intrinsics_path is not None:
+        argv.extend(["--camera-intrinsics", str(camera_intrinsics_path)])
     argv.extend(_settings_to_cli_args(job.settings))
     return argv
 
@@ -239,6 +257,13 @@ def process_job(job: PipelineJob, s3_client: Any, work_root: Path) -> Dict[str, 
         job.inputs.field_spec_s3_uri,
         input_dir / "field_spec.yaml",
     )
+    intrinsics_path = None
+    if job.inputs.camera_intrinsics_s3_uri:
+        intrinsics_path = _download_s3_file(
+            s3_client,
+            job.inputs.camera_intrinsics_s3_uri,
+            input_dir / "camera_intrinsics.json",
+        )
 
     _put_status(
         s3_client,
@@ -254,6 +279,7 @@ def process_job(job: PipelineJob, s3_client: Any, work_root: Path) -> Dict[str, 
         calibration_points_path=calib_path,
         field_spec_path=field_path,
         output_dir=output_dir,
+        camera_intrinsics_path=intrinsics_path,
     )
     manifest = _run_pipeline_from_argv(argv)
     uploaded = _upload_directory_to_s3(

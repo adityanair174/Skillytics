@@ -1,4 +1,4 @@
-# Running Skillytics: your MacBook or GPU machines
+# Running Skillytics: your MacBook, GPU machines and the ground rig
 
 Last updated 2026-10-13.
 
@@ -6,6 +6,7 @@ Last updated 2026-10-13.
 |---|---|---|
 | [mac/](mac/README.md) | your MacBook: development and checking results. This is the validated reference path, the one you have called the CPU version. | `./scripts/run_skillytics.sh` |
 | [gpu/](gpu/README.md) | NVIDIA GPU machines in the cloud: production | the Docker image in `gpu/`, one match on one GPU or split across several |
+| [ground/](ground/README.md) | the Raspberry Pi camera rig at the ground | `record_match.py` and the uplink service: each camera's 60-s segments go to S3 during the match; the cloud ingest turns a finished match into a pipeline job |
 
 ## What is shared and what is not
 
@@ -52,6 +53,12 @@ Done and measured (T4 GPUs with 4 CPUs, like an AWS g4dn.xlarge):
 | Ball searches in batches that fit (traces of 8-32 tiles) | ball tracking a further 7% faster for one camera, 18% for both; rounding-level differences, the same ball benchmark score on every clip | same record |
 | TensorRT ball engines (opt-in `gpu-tensorrt`, on trial) | ball tracking a further 18% faster for one camera, 18% for both; ball benchmark level in total (396 / 66 / 106 against 396 / 64 / 105), noisier per clip; not in the GPU image yet | same record |
 
+Getting the video to the cloud is built and tested on the Mac, not yet on the Pi or AWS
+([ground/](ground/README.md)): the Pi uploads 60-s segments while recording, and
+`product-ground-ingest` checks them, rebuilds each camera's MP4 (byte-identical to the recorder's
+own, checked on a real 27-min match) and queues a job. With an upload faster than both cameras
+together (about 14 Mbit/s at 1080p), the video is in S3 within a minute of the final whistle.
+
 Not done yet, in order:
 
 1. **Videos**: split the rendering across machines and/or render only the videos the app uses
@@ -62,8 +69,10 @@ Not done yet, in order:
    bring that to about 26 min. Chunks plus the finish still miss the target unless the match is
    processed while it is played (PR #21) or split finer.
 3. **Production orchestration**: today the slices run from a Modal test script
-   (`deploy/gpu/cloud_tests/chunked_match.py`). Production needs the AWS job queue to send slice
-   jobs to several GPU workers, then the finish job.
+   (`deploy/gpu/cloud_tests/chunked_match.py`), and the ground ingest queues one whole-match job
+   for one worker. Production needs the AWS job queue to send slice jobs to several GPU workers,
+   then the finish job; since the segments reach S3 during the match, slices could start before
+   the final whistle.
 4. **Ball benchmark on the production GPU**: the current ball setting now has its benchmark of
    record on T4s (2026-10-15: 396 found / 64 position-checked / 105 false sightings, against the
    Mac's 403 / 71 / 107, as on the L4). Older and newer ball settings still need the same run
