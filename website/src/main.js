@@ -1,13 +1,19 @@
+// "Find yourself in the game": the production homepage.
 import './styles/main.css';
+import './styles/v8.css';
+import './styles/microinteractions.css';
+import { initKicks } from './modules/microinteractions.js';
 import { mountCard } from './modules/card.js';
 import { initEnquiry } from './modules/enquiry.js';
-import { mountEveryWeek } from './modules/every-week.js';
-import { mountMatch } from './modules/match.js';
 import { initNav } from './modules/nav.js';
-import { initNextStep } from './modules/next-step.js';
 import { watchScenes } from './modules/scenes.js';
 import { initStory } from './modules/story.js';
 import { TerritoryScene } from './modules/territory.js';
+import { V8_CARD_STAGES } from './card-stages.js';
+import { mountFind } from './find.js';
+import { mountFootballIntro } from './modules/football-intro.js';
+
+mountFootballIntro();
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const hero = document.querySelector('[data-hero-story]');
@@ -16,10 +22,12 @@ if (!reducedMotion.matches) {
   initStory();
   requestAnimationFrame(() => hero?.classList.add('story-ready'));
 } else {
-  document.querySelectorAll('[data-thought]').forEach((thought, index) => thought.setAttribute('aria-hidden', String(index !== 3)));
+  const thoughts = document.querySelectorAll('[data-thought]');
+  thoughts.forEach((thought, index) => thought.setAttribute('aria-hidden', String(index !== thoughts.length - 1)));
 }
 
 initNav();
+initKicks();
 initEnquiry();
 
 if ('IntersectionObserver' in window) {
@@ -54,11 +62,22 @@ window.addEventListener('resize', measureProgress, { passive: true });
 if ('ResizeObserver' in window) new ResizeObserver(measureProgress).observe(document.body);
 measureProgress();
 
-const everyWeek = mountEveryWeek(document.querySelector('[data-every-week]'));
-const match = mountMatch(document.querySelector('[data-real-match]'));
-const card = mountCard(document.querySelector('[data-card-scene]'));
-const scenes = [everyWeek, match, card];
-initNextStep(document.querySelector('#next-step'), { motion: !reducedMotion.matches });
+const find = mountFind(document.querySelector('[data-find]'));
+// The card holds the screen while scroll turns one match into a long-term record.
+const card = mountCard(document.querySelector('[data-card-scene]'), V8_CARD_STAGES);
+const scenes = [find, card];
+
+// The card's surface has a chalk centre circle: keep it centred on the card at any size.
+const cardStage = document.querySelector('.card-v8__sticky');
+const cardWrap = document.querySelector('#card .pc-wrap');
+if (cardStage && cardWrap && 'ResizeObserver' in window) {
+  new ResizeObserver(() => {
+    const stage = cardStage.getBoundingClientRect();
+    const card = cardWrap.getBoundingClientRect();
+    cardStage.style.setProperty('--spot-x', `${(card.left + card.width / 2 - stage.left).toFixed(1)}px`);
+    cardStage.style.setProperty('--spot-y', `${(card.top + card.height / 2 - stage.top).toFixed(1)}px`);
+  }).observe(cardStage);
+}
 
 if (reducedMotion.matches) {
   scenes.forEach((scene) => scene.update(1));
@@ -82,7 +101,6 @@ Promise.allSettled([
   if (trackingResult.status !== 'fulfilled') return;
   const tracking = trackingResult.value;
   if (heroCanvas && tracking?.meta?.n_kf) new TerritoryScene(heroCanvas, tracking);
-  everyWeek.setData(tracking);
-  match.setData(tracking);
+  find.setData(tracking);
   if (portraitResult.status === 'fulfilled') card.setData(portraitResult.value, tracking);
 });

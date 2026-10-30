@@ -25,6 +25,29 @@ const LIME = '#cbfa73';
 const ZONE_FILL = 0.075;
 const two = (value) => String(Math.round(value)).padStart(2, '0');
 
+const rgb = (hex) => {
+  const value = hex.replace('#', '');
+  const full = value.length === 3 ? [...value].map((part) => part + part).join('') : value;
+  return [0, 2, 4].map((offset) => Number.parseInt(full.slice(offset, offset + 2), 16));
+};
+
+// Hold each edition at the centre of its scroll range and blend to the next one
+// between those centres. Text changes halfway through the same colour transition.
+export function cardPaletteAt(stages, p) {
+  if (!stages.length || stages.some(({ colors }) => !colors)) return null;
+  const position = clamp(p) * stages.length - 0.5;
+  const base = Math.floor(position);
+  const from = clamp(base, 0, stages.length - 1);
+  const to = clamp(base + 1, 0, stages.length - 1);
+  const amount = clamp(position - base);
+  return Object.fromEntries(Object.keys(stages[0].colors).map((key) => {
+    const start = rgb(stages[from].colors[key]);
+    const end = rgb(stages[to].colors[key]);
+    const mixed = start.map((value, index) => Math.round(lerp(value, end[index], amount)));
+    return [key, `rgb(${mixed.join(' ')})`];
+  }));
+}
+
 function line(ctx, fit, points) {
   ctx.beginPath();
   points.forEach(([x, y], index) => {
@@ -376,10 +399,11 @@ async function cardImage(model, stageIndex, disclosure) {
   return new Promise((resolve) => out.toBlob(resolve, 'image/png'));
 }
 
-export function mountCard(section) {
+export function mountCard(section, stages = CARD_STAGES) {
   const card = section.querySelector('[data-card]');
   const canvas = section.querySelector('[data-card-canvas]');
   const matchOut = section.querySelectorAll('[data-card-match-out]');
+  const tierOut = section.querySelectorAll('[data-card-tier]');
   const labelOut = section.querySelector('[data-card-label]');
   const copyOut = section.querySelector('[data-card-copy]');
   const title = card.querySelector('[data-card-title]');
@@ -388,6 +412,7 @@ export function mountCard(section) {
   const status = section.querySelector('[data-save-status]');
   const saveButton = section.querySelector('[data-save-card]');
   const buttons = [...section.querySelectorAll('[data-card-match]')];
+  const tierSteps = [...section.querySelectorAll('[data-card-tier-step]')];
   const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const tween = tweens(motion);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -435,19 +460,28 @@ export function mountCard(section) {
       rebuild();
     },
     update(p) {
+      section.style.setProperty('--card-progress', clamp(p).toFixed(4));
+      const palette = cardPaletteAt(stages, p);
+      if (palette) Object.entries(palette).forEach(([property, value]) => {
+        section.style.setProperty(property, value);
+        card.style.setProperty(property, value);
+      });
       // the zones fill in with the scroll itself
       const next = ringsAt(p);
       if (next !== rings) {
         rings = next;
         draw();
       }
-      const stageNow = stageAt(p, CARD_STAGES.length);
+      const stageNow = stageAt(p, stages.length);
       if (stageNow === active) return;
       active = stageNow;
-      const stage = CARD_STAGES[active];
+      const stage = stages[active];
       card.dataset.stage = String(active);
       matchOut.forEach((output) => {
-        output.textContent = two(stage.match);
+        output.textContent = stage.matchLabel ?? two(stage.match);
+      });
+      tierOut.forEach((output) => {
+        output.textContent = stage.tier ?? '';
       });
       labelOut.textContent = stage.label;
       copyOut.textContent = stage.copy;
@@ -455,16 +489,28 @@ export function mountCard(section) {
       title.classList.toggle('is-pending', stage.pending);
       lineOut.textContent = stage.line;
       buttons.forEach((button, index) => button.setAttribute('aria-pressed', String(index === active)));
+      tierSteps.forEach((step, index) => {
+        step.classList.toggle('is-active', index === active);
+        if (index === active) step.setAttribute('aria-current', 'step');
+        else step.removeAttribute('aria-current');
+      });
+      if (motion && active > 0) {
+        labelOut.parentElement?.animate?.([
+          { opacity: 0.35, transform: 'translateY(7px)' },
+          { opacity: 1, transform: 'translateY(0)' },
+        ], { duration: 420, easing: 'cubic-bezier(.2,.75,.25,1)' });
+      }
       Object.entries(stats).forEach(([key, element]) => {
-        tween(key, Number(element.textContent) || 0, stage.stats[key], 500, (value) => {
-          element.textContent = two(value);
+        tween(key, Number.parseInt(element.textContent, 10) || 0, stage.stats[key], 500, (value) => {
+          const atTarget = Math.round(value) === stage.stats[key];
+          element.textContent = key === 'matches' && atTarget && stage.matchLabel ? stage.matchLabel : two(value);
         });
       });
     },
   };
 
-  buttons.forEach((button, index) => button.addEventListener('click', () => goToStage(scene, index, CARD_STAGES.length)));
-  saveButton.addEventListener('click', async () => {
+  buttons.forEach((button, index) => button.addEventListener('click', () => goToStage(scene, index, stages.length)));
+  saveButton?.addEventListener('click', async () => {
     if (!model) return;
     saveButton.disabled = true;
     status.textContent = 'Preparing your card…';

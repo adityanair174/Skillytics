@@ -12,6 +12,17 @@ const TEAM_RGB = { 0: COL_A, 1: COL_B, 2: COL_GK };
 const LINE_COLOR = 'rgba(233, 255, 244, 0.16)';
 const TRAIL_LEN = 16;
 
+// The hero is atmospheric rather than a precision view. Keeping its backing canvas
+// below full Retina resolution saves a large amount of fill work without changing
+// its displayed size.
+export function territoryPixelRatio(devicePixelRatio = 1, lite = false) {
+  return lite ? 1 : Math.min(devicePixelRatio || 1, 1.5);
+}
+
+export function shouldDrawTerritoryFrame({ lite, now, lastDraw }) {
+  return !lite || now - lastDraw >= 33;
+}
+
 function decodeGrids(list) {
   return list.map((b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
 }
@@ -51,17 +62,11 @@ export class TerritoryScene {
     this.raf = null;
     this.lastKf = -1;
     this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    // Phones get a lighter hero. It's a soft, blurred background, so it draws at 1x, at
-    // most 30 times a second, with one blur pass, and holds still while you scroll.
+    // Phones get a lighter hero. It remains fluid while scrolling, but the soft
+    // background only needs to draw at 1x and at most 30 times a second.
     this.lite = window.matchMedia('(pointer: coarse)').matches;
-    this.dpr = this.lite ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = territoryPixelRatio(window.devicePixelRatio, this.lite);
     this.lastDraw = 0;
-    this.scrolledAt = 0;
-    if (this.lite) {
-      window.addEventListener('scroll', () => {
-        this.scrolledAt = performance.now();
-      }, { passive: true });
-    }
     if (this.reduced) this.t = this.dur / 3;
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -96,7 +101,7 @@ export class TerritoryScene {
       const dt = Math.max(0, Math.min((now - this.lastTime) / 1000, 0.1));
       this.lastTime = now;
       this.t = (this.t + dt) % this.dur;
-      if (this.lite && (now - this.lastDraw < 33 || now - this.scrolledAt < 150)) return;
+      if (!shouldDrawTerritoryFrame({ lite: this.lite, now, lastDraw: this.lastDraw })) return;
       this.lastDraw = now;
       this.render();
     };
@@ -186,11 +191,6 @@ export class TerritoryScene {
     ctx.filter = `blur(${blur}px)`;
     ctx.globalAlpha = 0.85;
     ctx.drawImage(this.gridCanvas, x0, y0, w, h);
-    if (!this.lite) {
-      ctx.filter = `blur(${blur / 3.2}px)`;
-      ctx.globalAlpha = 0.7;
-      ctx.drawImage(this.gridCanvas, x0, y0, w, h);
-    }
     ctx.filter = 'none';
     ctx.globalAlpha = 1;
     ctx.restore();

@@ -160,3 +160,110 @@ The homepage was also visually verified in Chrome.
 - Live checks: `/`, `/privacy` and both data files return 200. The new markup is
   served with no emoji-prone characters, and there are no console errors.
 - Rollback targets: `82ed45cb` (first V7) and `022ae07d` (V6 with the polish pass).
+
+## Update: V8 becomes the homepage, 5 October
+
+- V8 "Find yourself in the game" was promoted to the root page and deployed from
+  uncommitted files first: deployments `0c3a95f3`, `ec371d3b` and `8b4c7580` (Cloudflare
+  lists their source as `8c30adb`, the last commit before them).
+- After the user's review, a round of fixes was deployed as `d0a38fe3`:
+  - smoother path lines
+  - the next-match moment drawn on the same pitch
+  - a dusk band and a textured surface for the card
+  Everything was then committed on `feature/website-v8` (`06b0e0e`, `bcde031`) and opened
+  as PR #11, stacked on #10. V7 is kept on the shelf as
+  `website/versions/v7-your-game-stays/`.
+- Live checks:
+  - These return 200: `/`, `/privacy`, both data files, `/og-image.png`,
+    `/brand/skillytics-mark.png`, `/robots.txt` and `/sitemap.xml`.
+  - `www` returns 301, and `/login` returns 302 to the app.
+  - The title is unchanged, there is no noindex and there are no console errors.
+  - `/versions/` falls back to the homepage, so the shelf is not published.
+- Rollback targets:
+  - `8b4c7580`: V8 before this round
+  - `0adf4dd8`: V7 with the iPhone fixes
+  - `82ed45cb`: the first V7
+  - `022ae07d`: V6 with the polish pass
+
+## Update: particle football entrance, 5 October
+
+- Pushed `ce1a542` on `feature/website-v8`, then ran `npm run deploy` from
+  `website/`. Cloudflare Pages production deployment:
+  `https://bc90ccde.skillytics-site.pages.dev` (project `skillytics-site`, production
+  branch `main`). The custom domain `https://skillytics.pro/` serves this build.
+- The entrance assembles ivory/lime particles into a rotating 32-panel football,
+  then fades into the V8 hero. Skip/Escape, reduced-motion and direct-anchor bypasses,
+  and an independent fail-open timeout preserve access to the page.
+- Validation: 63 website tests passed, the production build succeeded, JS syntax
+  and whitespace checks passed, and the focused code review completed with no
+  findings. Desktop/phone previews were checked before release.
+- Live-domain browser verification confirmed the football formation and hero
+  handoff, no console errors, automatic removal of the modal and scroll lock, and
+  immediate Skip. The live bundle is `/assets/index-C2GeNWoa.js`, matching the built
+  artifact. The consumer app and preserved website versions were not deployed.
+
+## Update: connected copy and shorter card transition, 5 October
+
+- Pushed `4f564a6` on `feature/website-v8`, then ran `npm run deploy` from
+  `website/`. Production deployment:
+  `https://2878ec6f.skillytics-site.pages.dev` (project `skillytics-site`, branch
+  `main`). Verified the updated markup and `/assets/index-DEqOzW3r.js` on
+  `https://skillytics.pro/`.
+- The hero keeps one voice and connects the past-potential question to still
+  playing today. Match copy now explains the visible player dots, movement path,
+  suggested run and return pass. The pass-and-run scene remains explicitly
+  labelled as an illustrated example.
+- Shortened the dusk transition from `clamp(150px, 28vh, 300px)` to
+  `clamp(24px, 4vh, 48px)`. At the same 720px browser height, the live gap changed
+  from 201.6px to 28.8px. The card's progression and animation timing are preserved.
+- Validation: all 63 website tests passed; `npm run build:site` and
+  `git diff --check` passed. Checked the match copy and player-example button at
+  1440×900 and 390×844, with no phone horizontal overflow. Live-domain inspection
+  confirmed the revised hero, all six match headlines, the shorter gap and no
+  console errors.
+- Rollback target: `bc90ccde` (particle football entrance before this copy pass).
+
+## Update: approved five-part hero and match copy, 6 October
+
+- Pushed `2d725db` on `feature/website-v8`, then ran `npm run deploy` from
+  `website/`. Cloudflare Pages production deployment:
+  `https://a98a4f4e.skillytics-site.pages.dev` (project `skillytics-site`, production
+  branch `main`). Verified the requested copy on `https://skillytics.pro/` and the
+  live bundle `/assets/index-CWkBRs12.js`, matching the production build.
+- Published the five hero lines reviewed locally, including “So, stop wondering
+  about who you could've been” and “Find out how good you can become.” The hero
+  readout now has five steps, and the final thought stays accessible with reduced
+  motion.
+- Published the six supplied match-step headlines and descriptions. Removed both
+  bottom captions and their runtime updates/styles. The example-player button is
+  retained, and the FAQ still explains the real data and illustrative sequence.
+- Validation: all 63 website tests passed; `node --check website/src/find.js`,
+  `node --check website/src/modules/story.js`, `npm run build:site` (through the
+  deploy script) and `git diff --check` passed. Desktop and phone layouts and the
+  example control were checked locally before approval. Live-domain inspection
+  confirmed all five hero lines, all six steps, zero caption elements and no
+  console errors.
+- Rollback target: `2878ec6f` (previous hero and match copy). The consumer app was
+  not deployed.
+
+## Update: stadium navigation and football microinteractions, 6 October
+
+- Pushed `bd7cdc4` on `feature/website-v8`, then ran `npm run deploy` from
+  `website/`. Production deployment: `https://75cac136.skillytics-site.pages.dev`
+  (Cloudflare Pages project `skillytics-site`, production branch `main`). Verified
+  `https://skillytics.pro/` serves `/assets/index-CjzynA3J.js` and the approved build.
+- The stadium menu opens its gates and unrolls four navigation tickets from the
+  actual entrance on desktop and phones. The refined shallow fold, 70ms spacing,
+  session-limited invitation pulses, keyboard access and reduced-motion support
+  are included. Removed the decorative pitch panel and menu tagline.
+- Buttons kick the restored visible 23px football: a brief wind-up, spinning
+  flight and one soft bounce, then a fade. Decorative feedback never delays the
+  action, stays visible inside dialogs, and cleans up after completion.
+- Validation: all 65 website tests passed; JS syntax checks, `git diff --check`
+  and the production build passed. Live browser verification confirmed the
+  deployed bundle, all four menu links, 23px click feedback, invitation stopping
+  after first opening, Escape dismissal and the enquiry dialog. The menu fits
+  390×844 with no horizontal overflow; desktop was checked at 1210×853. No
+  browser console errors were reported.
+- Rollback target: `a98a4f4e` (approved hero and match-copy release). The consumer
+  app was not deployed.

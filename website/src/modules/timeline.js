@@ -26,5 +26,11 @@ export function sceneProgress(top, height, viewport) {
   return clamp(-top / travel);
 }
 
+// How far something that scrolls normally (not pinned) has come up the screen: 0 as its
+// top passes 85% of the way down, 1 when its top reaches 15% from the top.
+export function viewProgress(top, height, viewport) {
+  return clamp((viewport * 0.85 - top) / (viewport * 0.7));
+}
+
 // Which of `count` equal stages progress p falls in.
 export const stageAt = (p, count) => Math.min(count - 1, Math.floor(clamp(p) * count));

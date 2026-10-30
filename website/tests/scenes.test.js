@@ -6,7 +6,7 @@ import { goToStage } from '../src/modules/scenes.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-test('a stage button scrolls a scroll-driven scene there, and sets a still one directly', () => {
+test('a stage button scrolls a scroll-driven scene there, and sets still or view-mode scenes directly', () => {
   let live = true;
   const scrolls = [];
   const updates = [];
@@ -22,27 +22,22 @@ test('a stage button scrolls a scroll-driven scene there, and sets a still one d
   live = false;
   goToStage(scene, 0, 4);
   assert.deepEqual(updates, [0.125]);
+
+  live = true;
+  scene.mode = 'view';
+  goToStage(scene, 1, 4);
+  assert.deepEqual(updates, [0.125, 0.375]);
+  assert.equal(scrolls.length, 1);
   delete globalThis.document;
   delete globalThis.window;
 });
 
-test('on phones, honesty labels stay readable and buttons stay tappable', () => {
-  const all = read('../src/styles/main.css');
-  const css = all.slice(all.indexOf('Home page (V7)'));
+test('on phones, the story stays vertical and its labels remain readable', () => {
+  const css = read('../src/styles/v8.css');
   const phone = css.slice(css.indexOf('@media (max-width: 680px) {'));
-  const rule = (selector) => {
-    const start = phone.indexOf(`  ${selector} {`);
-    assert.ok(start >= 0, `no phone rule for ${selector}`);
-    return phone.slice(start, phone.indexOf('}', start));
-  };
-  for (const selector of ['.truth-label', '.pc-caption', '.match-ending p']) {
-    const size = Number(rule(selector).match(/font-size:\s*(\d+)px/)[1]);
-    assert.ok(size >= 12, `${selector} is ${size}px on phones`);
-  }
-  for (const selector of ['.card-stage-buttons button', '.pc-caption .text-link']) {
-    const height = Number(rule(selector).match(/min-height:\s*(\d+)px/)[1]);
-    assert.ok(height >= 44, `${selector} is ${height}px tall on phones`);
-  }
+  assert.match(phone, /\.find__steps small\s*{\s*font-size:\s*14px/);
+  assert.doesNotMatch(css, /find__proof/);
+  assert.match(css, /\.find__pick\s*{[^}]*pointer-events:\s*auto/s);
   const sizes = [...css.matchAll(/font(?:-size)?:\s*(?:\d{3}\s+)?([\d.]+)px/g)].map((match) => Number(match[1]));
   sizes.forEach((px) => assert.ok(px >= 8, `found ${px}px`));
 });

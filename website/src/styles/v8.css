@@ -1,0 +1,531 @@
+/* V8, "Find yourself in the game". Built on the live page's styles (src/styles/main.css). */
+
+/* The five-beat hero keeps the longer fourth thought readable on every screen. */
+.hero-story--five-beats { min-height: 250svh; }
+.hero-story--five-beats .hero-story__thought strong {
+  color: var(--lime);
+  font-weight: 600;
+}
+.hero-story--five-beats .hero-story__thought--four {
+  max-width: 22ch;
+  font-size: clamp(3rem, 7vw, 7rem);
+  letter-spacing: -.07em;
+  line-height: .98;
+}
+.hero-story--five-beats .hero-story__thought--five {
+  max-width: 15ch;
+  font-size: clamp(3.2rem, 9vw, 9.5rem);
+  line-height: .94;
+}
+@media (max-width: 680px) {
+  .hero-story--five-beats .hero-story__thought--four {
+    font-size: clamp(1.8rem, 8.8vw, 3rem);
+  }
+  .hero-story--five-beats .hero-story__thought--five { font-size: 11.5vw; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-story--five-beats { min-height: 100svh; }
+  .hero-story--five-beats .hero-story__thought--four { display: none !important; }
+  .hero-story--five-beats .hero-story__thought--five {
+    display: block !important;
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+  }
+}
+@media (scripting: none) {
+  .hero-story--five-beats { min-height: 100svh; }
+  .hero-story--five-beats .hero-story__thought--four { display: none; }
+  .hero-story--five-beats .hero-story__thought--five {
+    display: block;
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+/* ---------- Find yourself in the game: one pitch, six steps ---------- */
+.find {
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(69, 107, 57, .14), transparent 60%),
+    #040504;
+}
+.scenes-live .find { height: 420svh; }
+.find .scene__sticky { padding: 0; }
+.find canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.find__hud {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  padding-top: clamp(84px, 11vh, 110px);
+  pointer-events: none;
+}
+.find__intro {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6vw;
+  text-align: center;
+  font-size: clamp(52px, 8.4vw, 124px);
+  line-height: .95;
+}
+.find__rec {
+  position: absolute;
+  top: clamp(124px, 16vh, 156px);
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--lime);
+  font: 12px var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.find__rec i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lime);
+  box-shadow: 0 0 10px rgba(203, 250, 115, .7);
+}
+.find__ready-card {
+  position: absolute;
+  top: 45%;
+  left: 50%;
+  z-index: 3;
+  width: min(340px, calc(100vw - 40px));
+  padding: 18px 20px 20px;
+  border: 1px solid rgba(203, 250, 115, .28);
+  border-radius: 16px;
+  background: rgba(12, 17, 12, .88);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .5), inset 0 1px rgba(255, 255, 255, .04);
+  backdrop-filter: blur(18px);
+}
+.scenes-live .find__ready-card {
+  transform: translate(-50%, calc(-50% + (1 - var(--beat, 0)) * 18px));
+}
+.find__ready-card span {
+  display: block;
+  color: var(--lime);
+  font: 11px var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.find__ready-card strong {
+  display: block;
+  margin-top: 9px;
+  font: 500 25px/1.15 var(--display);
+  letter-spacing: -.03em;
+}
+.find__choose-cue {
+  position: absolute;
+  top: clamp(124px, 16vh, 156px);
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(203, 250, 115, .28);
+  border-radius: 999px;
+  background: rgba(7, 10, 7, .78);
+  color: var(--lime);
+  font: 500 11px var(--mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  backdrop-filter: blur(12px);
+}
+.scenes-live .find__choose-cue {
+  transform: translate(-50%, calc((1 - var(--beat, 0)) * 18px));
+}
+.find__choose-cue i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lime);
+  box-shadow: 0 0 0 0 rgba(203, 250, 115, .48);
+  animation: find-cue-pulse 1.5s ease-out infinite;
+}
+@keyframes find-cue-pulse {
+  55%, 100% { box-shadow: 0 0 0 9px rgba(203, 250, 115, 0); }
+}
+.find__steps {
+  position: absolute;
+  right: 0;
+  bottom: clamp(28px, 5vh, 56px);
+  left: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scenes-live .find__steps li {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  max-width: min(40rem, 70%);
+}
+.find__steps li > span {
+  color: var(--lime);
+  font: 12px var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.find__steps p {
+  margin-top: 10px;
+  font: 500 clamp(28px, 3.4vw, 50px)/1.06 var(--display);
+  letter-spacing: -.045em;
+}
+.find__steps small {
+  display: block;
+  margin-top: 12px;
+  color: #c3ccbd;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.find__steps small strong { font-weight: 600; }
+.find__touch { display: none; }
+.find__pick {
+  display: inline-block;
+  margin: 2px 0 -10px;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: var(--lime);
+  font: 500 15px/1.5 var(--body);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+/* without motion the scene sits still: the words in order, the illustration finished */
+html:not(.scenes-live) .find__intro { position: static; padding: 150px 6vw 40px; }
+html:not(.scenes-live) .find__rec { position: static; margin: 0 0 20px; text-align: left; }
+html:not(.scenes-live) .find__ready-card,
+html:not(.scenes-live) .find__choose-cue { display: none; }
+html:not(.scenes-live) .find__steps { position: static; display: grid; gap: 26px; padding-bottom: 70px; }
+
+/* ---------- Your card: four scroll-driven levels ---------- */
+.card-v8 {
+  --card-progress: 0;
+  padding: clamp(84px, 10vw, 130px) 0 clamp(72px, 8vw, 110px);
+  color: var(--ink);
+}
+.scenes-live .card-v8 { height: 360svh; padding: 0; }
+.scenes-live .card-v8__sticky {
+  display: flex;
+  align-items: center;
+  padding-top: clamp(82px, 10vh, 104px);
+  padding-bottom: clamp(22px, 4vh, 42px);
+  overflow: hidden;
+}
+.card-v8__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, .8fr);
+  align-items: center;
+  gap: clamp(40px, 8vw, 120px);
+}
+.card-v8__copy .eyebrow { margin-top: 44px; color: #65715d; text-transform: uppercase; }
+.card-v8 h2 { margin-top: 18px; font-size: clamp(52px, 6.4vw, 96px); }
+.card-v8 .scene__label--meta,
+.section-label--meta { justify-content: flex-end; }
+.card-v8 .scene__label--meta > span:first-child::before,
+.find .scene__label--meta > span:first-child::before,
+.section-label--meta > span:first-child::before { content: none; }
+.find .scene__label--meta { justify-content: flex-end; }
+.card-tier-progress { margin-top: 22px; max-width: 460px; }
+.card-tier-progress > p {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: #3f4d3b;
+  font: 600 10px var(--mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.card-tier-progress ol {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 16px 0 0;
+  padding: 15px 0 0;
+  list-style: none;
+}
+.card-tier-progress ol::before,
+.card-tier-progress ol::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: #c6ccc1;
+  transform-origin: left;
+}
+.card-tier-progress ol::after {
+  background: linear-gradient(90deg, #aab4b6, #9ac361 34%, #4cb7c6 68%, #e4bd49);
+  transform: scaleX(var(--card-progress));
+}
+.card-tier-progress li { position: relative; z-index: 1; display: grid; gap: 4px; color: #7a8475; transition: color .35s, transform .45s var(--ease-out); }
+.card-tier-progress li::before {
+  content: "";
+  position: absolute;
+  top: -20px;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+  background: #bfc6ba;
+  box-shadow: 0 0 0 1px #abb3a5;
+}
+.card-tier-progress li:nth-child(2)::before { background: #9ac361; }
+.card-tier-progress li:nth-child(3)::before { background: #4cb7c6; }
+.card-tier-progress li:nth-child(4)::before { background: #e4bd49; }
+.card-tier-progress li span { font: 600 10px var(--mono); text-transform: uppercase; }
+.card-tier-progress li small { font: 9px var(--mono); }
+.card-tier-progress li.is-active { color: var(--ink); transform: translateY(-2px); }
+.card-tier-progress li.is-active::before { box-shadow: 0 0 0 4px rgba(82, 106, 53, .13), 0 0 16px currentColor; }
+
+/* Every level is a different edition: graphite, moss, electric blue, then gold. */
+.card-v8 .pc[data-stage="0"] {
+  --tier-a: #303537; --tier-b: #0d1011; --tier-accent: #c9d0d1; --tier-glow: #aab4b6; --art-tint: #718084; --frame-a: #d4d9da; --frame-b: #596063; --frame-c: #222628; --final-foil: .04;
+}
+.card-v8 .pc[data-stage="1"] {
+  --tier-a: #38522d; --tier-b: #101b0d; --tier-accent: #b6dc72; --tier-glow: #9ac361; --art-tint: #739c47; --frame-a: #cbe98b; --frame-b: #728d45; --frame-c: #293a20; --final-foil: .08;
+}
+.card-v8 .pc[data-stage="2"] {
+  --tier-a: #174a56; --tier-b: #07171c; --tier-accent: #86e9f3; --tier-glow: #4cb7c6; --art-tint: #2eaec2; --frame-a: #b3f5fb; --frame-b: #4cb7c6; --frame-c: #315075; --final-foil: .32;
+}
+.card-v8 .pc[data-stage="3"] {
+  --tier-a: #544719; --tier-b: #171204; --tier-accent: #f5d976; --tier-glow: #e4bd49; --art-tint: #d3a82f; --frame-a: #fff4b3; --frame-b: #e4bd49; --frame-c: #79611e; --final-foil: .72;
+}
+.card-v8 .pc-wrap { position: relative; isolation: isolate; }
+.card-v8 .pc-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -12% -18%;
+  z-index: 0;
+  border-radius: 50%;
+  background: conic-gradient(from calc(var(--card-progress) * 1turn), transparent, color-mix(in srgb, var(--tier-glow) 48%, transparent), transparent 62%, color-mix(in srgb, var(--tier-accent) 28%, transparent), transparent);
+  filter: blur(28px);
+  opacity: calc(.18 + var(--card-progress) * .32);
+  transform: rotate(calc(var(--card-progress) * .5turn)) scale(calc(.92 + var(--card-progress) * .12));
+  pointer-events: none;
+}
+.card-v8 .pc {
+  --frame: linear-gradient(150deg, var(--frame-a), var(--frame-b) 42%, var(--frame-c) 78%);
+  z-index: 1;
+  transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) rotate(calc(-1.4deg + var(--card-progress) * 2.8deg));
+  box-shadow: 0 30px 65px rgba(24, 38, 25, .27), 0 0 calc(10px + var(--card-progress) * 34px) color-mix(in srgb, var(--tier-glow) 35%, transparent);
+}
+.card-v8 .pc__face {
+  isolation: isolate;
+  background: radial-gradient(circle at 74% 12%, var(--tier-glow), transparent 36%), linear-gradient(155deg, var(--tier-a), var(--tier-b) 72%);
+}
+.card-v8 .pc__face::before,
+.card-v8 .pc__face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity .7s var(--ease-out);
+}
+.card-v8 .pc__face::before {
+  background: linear-gradient(135deg, transparent 20%, color-mix(in srgb, var(--tier-glow) 38%, transparent) 52%, transparent 82%);
+  opacity: .8;
+}
+.card-v8 .pc__face::after {
+  background:
+    linear-gradient(120deg, transparent 10%, rgba(168, 240, 255, .18) 35%, rgba(255, 255, 255, .17) 48%, rgba(203, 250, 115, .16) 62%, transparent 88%),
+    radial-gradient(circle at 18% 80%, rgba(168, 240, 255, .24), transparent 40%);
+  mix-blend-mode: screen;
+  opacity: var(--final-foil);
+}
+.card-v8 .pc__face > * { position: relative; z-index: 1; }
+.card-v8 .pc__top b { color: var(--tier-accent); font: inherit; }
+.card-v8 .pc__art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--art-tint) 22%, transparent);
+  mix-blend-mode: color;
+  pointer-events: none;
+}
+.card-v8 .pc__art > :not(canvas) { z-index: 2; }
+.card-v8 .pc__number { -webkit-text-stroke-color: var(--tier-accent); }
+.card-v8 .pc__stamp { border-color: var(--tier-accent); color: var(--tier-accent); }
+.card-v8 .pc__id .card-name,
+.card-v8 .pc__stats dd { color: var(--tier-accent); }
+.card-v8 .pc[data-stage="0"] .pc__pips i:nth-child(-n+1),
+.card-v8 .pc[data-stage="1"] .pc__pips i:nth-child(-n+2),
+.card-v8 .pc[data-stage="2"] .pc__pips i:nth-child(-n+3),
+.card-v8 .pc[data-stage="3"] .pc__pips i { background: var(--tier-accent); box-shadow: 0 0 8px var(--tier-glow); }
+.card-v8 .pc__sheen {
+  background: conic-gradient(from calc(var(--card-progress) * 1turn) at 62% 38%, transparent 0 34%, color-mix(in srgb, var(--tier-accent) 38%, transparent) 42%, rgba(255, 255, 255, .3) 48%, transparent 58% 100%);
+  mix-blend-mode: screen;
+  opacity: calc(.08 + var(--card-progress) * .62);
+}
+
+/* ---------- Your card's surface: chalk on turf, eased in from the floodlit dark ---------- */
+:root {
+  /* a fine paper grain, drawn once and tiled */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .12 0 0 0 0 .16 0 0 0 0 .1 0 0 0 .6 -.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --card-bg: #dfe2d5;
+}
+/* between the dark scene and the card: night turns to day instead of cutting to white */
+.dusk {
+  position: relative;
+  height: clamp(24px, 4vh, 48px);
+  background: linear-gradient(180deg, #040504 0%, #0b100a 18%, #273024 44%, #7f8a76 72%, #d9ddce 100%);
+}
+/* the grain arrives with the light, so the dark end stays clean */
+.dusk::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--grain);
+  -webkit-mask-image: linear-gradient(180deg, transparent 35%, #000);
+  mask-image: linear-gradient(180deg, transparent 35%, #000);
+}
+.scene.card-v8.paper,
+.card-v8.paper { background: var(--card-bg); }
+.card-v8 {
+  --chalk: rgba(83, 104, 52, .17);
+  --circle: min(44vh, 31vw);
+  --spot-x: 76%;
+  --spot-y: 53%;
+}
+/* the card sits on a centre spot: a faint chalk circle and halfway line, the grain, a soft vignette */
+.card-v8__sticky,
+html:not(.scenes-live) .card-v8 {
+  background:
+    var(--grain),
+    radial-gradient(circle at var(--spot-x) var(--spot-y), rgba(83, 104, 52, .3) 0 3px, transparent 3.6px),
+    radial-gradient(circle at var(--spot-x) var(--spot-y), transparent 0 calc(var(--circle) - 1px), var(--chalk) var(--circle) calc(var(--circle) + 1.2px), transparent calc(var(--circle) + 2px)),
+    linear-gradient(90deg, transparent calc(var(--spot-x) - .7px), var(--chalk) var(--spot-x), transparent calc(var(--spot-x) + .7px)),
+    radial-gradient(ellipse 110% 95% at 50% 22%, transparent 58%, rgba(30, 40, 26, .12)),
+    linear-gradient(180deg, #d9ddce, #e3e5d9 45%, #dadecf);
+}
+.card-tier-progress li::before { border-color: var(--card-bg); }
+@media (max-width: 680px) {
+  .card-v8 { --circle: min(38vh, 46vw); }
+}
+
+/* ---------- The first generation: the world line and the way in ---------- */
+.invitation h2.invitation-world { font-size: clamp(48px, 7.4vw, 112px); line-height: .98; }
+
+@media (pointer: coarse) {
+  .find__touch { display: inline; }
+  .find__mouse { display: none; }
+}
+
+/* Desktop opens on one full-width thought, then reveals a 25/75 story composition. */
+@media (min-width: 900px) {
+  .find {
+    --find-gutter: clamp(32px, 5vw, 96px);
+  }
+  .find__hud.shell {
+    width: 100%;
+    max-width: none;
+    margin-inline: 0;
+  }
+  .find canvas {
+    inset: 0 0 0 auto;
+    left: 29%;
+    width: 71%;
+    opacity: var(--pitch-opacity, 0);
+    transform: translateX(var(--pitch-shift, 18vw));
+    will-change: opacity, transform;
+  }
+  .find__hud::after {
+    position: absolute;
+    top: clamp(112px, 15vh, 150px);
+    bottom: clamp(34px, 6vh, 70px);
+    left: 27%;
+    width: 1px;
+    content: "";
+    background: linear-gradient(180deg, transparent, rgba(238, 238, 229, .15) 16% 84%, transparent);
+    opacity: var(--pitch-reveal, 0);
+  }
+  .find__intro {
+    inset: 0;
+    width: 100%;
+    justify-content: center;
+    padding: 0 var(--find-gutter);
+    text-align: center;
+    white-space: nowrap;
+    font-size: clamp(54px, 6vw, 116px);
+  }
+  .find__intro br { display: none; }
+  .find .scene__label--meta { padding-right: var(--find-gutter); }
+  .find__rec { left: 31%; }
+  .find__ready-card,
+  .find__choose-cue { left: 64.5%; }
+  .scenes-live .find__steps {
+    top: 50%;
+    right: auto;
+    bottom: auto;
+    left: var(--find-gutter);
+    width: calc(25% - var(--find-gutter));
+    transform: translateY(-50%);
+  }
+  .scenes-live .find__steps li {
+    top: 0;
+    bottom: auto;
+    width: 100%;
+    max-width: none;
+    padding-right: clamp(16px, 2vw, 40px);
+    transform: translateY(calc(-50% + (1 - var(--beat, 0)) * 18px));
+  }
+  .find__steps p { font-size: clamp(32px, 3vw, 54px); }
+  .find__steps li:nth-child(6) p { font-size: clamp(30px, 2.7vw, 48px); }
+
+}
+
+@media (max-width: 680px) {
+  .find__hud { padding-top: 86px; }
+  .find__intro { font-size: 13vw; }
+  .find__rec { top: 118px; font-size: 11px; }
+  .find__choose-cue { top: 118px; }
+  .find__ready-card { top: 42%; }
+  .find__steps { bottom: 28px; }
+  .scenes-live .find__steps li { max-width: 100%; }
+  .find__steps p { font-size: 7.4vw; }
+  .find__steps small { font-size: 14px; }
+  .card-v8__grid { grid-template-columns: 1fr; gap: 34px; }
+  .card-v8 h2 { font-size: 12vw; }
+  .card-tier-progress { margin-top: 16px; }
+  .card-tier-progress li span { font-size: 9px; }
+  .card-tier-progress li small { font-size: 8px; }
+  .card-v8 .pc { width: min(80vw, 320px); }
+  .invitation h2.invitation-world { font-size: 12.5vw; }
+}
+
+@media (max-width: 680px) {
+  .scenes-live .card-v8__sticky { padding-top: 78px; padding-bottom: 12px; }
+  .scenes-live .card-v8__grid { gap: 15px; }
+  .scenes-live .card-v8__copy .eyebrow { display: none; }
+  .scenes-live .card-v8 h2 { margin-top: 8px; font-size: 10.5vw; line-height: .93; }
+  .scenes-live .card-v8 .card-stage-copy { min-height: 48px; margin-top: 14px; }
+  .scenes-live .card-v8 .card-stage-copy p { margin-top: 6px; font-size: 13px; }
+  .scenes-live .card-tier-progress { margin-top: 10px; }
+  .scenes-live .card-tier-progress > p { font-size: 9px; }
+  .scenes-live .card-v8 .pc { width: min(60vw, 238px); }
+}
+
+/* the live page's pinned card shrinks on short phones; this one scrolls, so it needn't */
+@media (max-width: 680px) and (max-height: 830px) {
+  .card-v8 .pc__line { display: block; }
+}
+@media (max-width: 680px) and (max-height: 740px) {
+  .card-v8 .pc { width: min(80vw, 320px); }
+}
