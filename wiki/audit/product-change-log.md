@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-07-26
+updated: 2026-10-30
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-30] whole-match-identity-labels | Whole-match player identity labelling pack, labeller and scorer
+
+- change_type: `benchmark`
+- summary: Adds research tooling to measure identity over a whole match rather than a 90-second clip. `build_player_identity_label_pack` samples one frame every 20 s per camera from a finished run and the exact videos it read, cuts every person box at those frames, and groups the crops by the run's global id; it refuses to rebuild over existing labels. `serve_player_identity_labeler` is a local page where a person builds a roster and paints crops with real players or non-player labels (referee, not a player, can't tell, two people), with conflict outlines, undo, a whole-frame view and atomic autosave with backups. `evaluate_player_identity_labels` scores the pack's run or any later run over the same videos (IoU box matching): IDF1 on crops, each player's main-id share and ids used, each id's player mix, and how many stats rows are one player. Built for QF-1's AWS live-path run (2,094 crops, 50 id groups); unlabeled so far, so no identity numbers are claimed. No pipeline code or defaults change.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [build_player_identity_label_pack.py](../../product_pipeline/src/product_pipeline/research/build_player_identity_label_pack.py), [serve_player_identity_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_player_identity_labeler.py), [evaluate_player_identity_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_player_identity_labels.py), [test_player_identity_labels.py](../../product_pipeline/tests/test_player_identity_labels.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md)
 
 ## [2026-07-26] ball-idle-throttle-revert | Idle global-search throttle reverted to legacy cadence; per-camera recall replaces fused as the ball acceptance metric
 
