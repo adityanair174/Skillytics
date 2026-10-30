@@ -302,6 +302,22 @@ global ids are under `run_manifest.json -> identity.identity_seeds`.
 Candidate-union rejection count, tail-only rejection count, distinct tail-member-pair count,
 and rejected-distance/run diagnostics are recorded under `run_manifest.json -> identity`.
 
+`--team-seeds auto` seeds the two teams without a person: the core outfield players' kit features
+(keepers left out) are split in two by a weighted 2-means; the split is refused (no team labels)
+when the halves are closer than `auto_seed_min_separation` (0.1) or one has fewer than 3 players.
+Each team's seeds are its most typical members (closest to its own mean, at most 6 and half the
+team), then the seeded method runs as usual. An inferred player whose kit is further from its
+team's prototype than `max(auto_kit_gate_min 0.04, 3 x the 90th percentile of the team's seed
+distances)` gets no team, which keeps a referee in a near-team kit out. A ground sets
+`"team_seeds": "auto"` in its profile settings to keep team identification on in the cloud.
+An identity counts as a goalkeeper only when elected to a goal slot for at least half the frames it
+was seen (`goalkeeper_min_elected_share`): over a whole match nearly every long-lived defender is
+elected for some windows. Measured: QF-1 (labels) 93% of outfield sightings get a team, 97.9% of
+them right (red bibs 96.6%, black/white 99.3%), the referee none, both keepers goalkeeper, 19
+confirmed players; QF-2 (checked by eye) all 18 team-labelled identities in their kit's team,
+referee none, 18 confirmed players. The referee's kit cleared the gate by a small margin on QF-1
+(0.050 against 0.040). The report then withholds the metrics only for calibration accuracy.
+
 If `--team-seeds` is not provided, low-level `run_game` skips team
 identification entirely. It does not silently fall back to the older
 unsupervised jersey-color clustering path. The human-facing launcher is
