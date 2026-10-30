@@ -16,7 +16,7 @@ import yaml
 
 from .analytics_visuals import export_analytics_visuals
 from .associate_global import associate_global_tracks, build_alignment_plan
-from .associate_global_reid import associate_global_tracks_reid, merge_identity_config
+from .associate_global_reid import associate_global_tracks_reid, load_identity_seeds, merge_identity_config
 from .ball_static_object_filter import filter_product_ball_tracks
 from .ball_tracking import (
     annotate_ball_projection_metadata,
@@ -410,6 +410,15 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Guarded ReID handoff refinement. Enabled by default in ReID mode; "
             "use --no-identity-handoff-overlap-trim to disable it."
+        ),
+    )
+    parser.add_argument(
+        "--identity-seeds",
+        type=Path,
+        default=None,
+        help=(
+            "JSON of player tags (schema identity_seeds/1: a few boxes per player, spread over the match) "
+            "that name the ReID identities. Needs --identity-mode reid."
         ),
     )
     parser.add_argument(
@@ -948,6 +957,11 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     cfg = _load_yaml(args.config)
     settings = _resolve_settings(args, cfg)
     _validate_inputs(args, identity_config=settings["identity"])
+    identity_seeds = None
+    if getattr(args, "identity_seeds", None) is not None:
+        if str(getattr(args, "identity_mode", "geometry")) != "reid":
+            raise ValueError("--identity-seeds needs --identity-mode reid")
+        identity_seeds = load_identity_seeds(json.loads(Path(args.identity_seeds).read_text(encoding="utf-8")))
     compute_profile = resolve_compute_profile(settings["compute_profile"])
     if getattr(args, "sequential_cameras", False):
         compute_profile = replace(compute_profile, parallel_cameras=False)
@@ -1065,6 +1079,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             featurizer_device=compute_profile.featurizer_device,
             parallel_cameras=compute_profile.parallel_cameras,
             features_from=identity_features,
+            seeds=identity_seeds,
         )
     else:
         association = associate_global_tracks(

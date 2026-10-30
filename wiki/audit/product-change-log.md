@@ -32,6 +32,14 @@ This page answers what major product-facing truths changed, when they changed, a
 - decision_refs: none
 - evidence: [profiles and comparisons](../../evidence/benchmarks/finish-memory-2026-10-30/), [pilot README, "Finish memory"](../../deploy/aws/pilot/README.md), [writer](../../product_pipeline/src/product_pipeline/report_export.py), [feature store](../../product_pipeline/src/product_pipeline/gpu/identity_features.py), [tests](../../product_pipeline/tests/test_field_positions_export.py)
 
+## [2026-10-30] identity-seeds | Player tags can name the identities (opt-in `--identity-seeds`)
+
+- change_type: `pipeline`
+- summary: Study of the look-alike black/white kit on the QF-1 labels (0.55 against 0.84 for red bibs, with the half-time cut): the tracker's fragments are clean (1 of 187 labelled black/white crops off) and OSNet separates those players nearly as well as the red bibs (nearest true player mean right for 93% of fragments, 96% for red bibs); 197 of 227 mixed black/white crops come from the greedy merge chaining two players' clusters within a half. Tried and rejected: tighter per-link appearance limits (0.2: overall 0.67, black/white 0.49), a cluster-mean gate (0.2: black/white 0.56 but red bibs 0.84 -> 0.72), a long-gap cluster re-join (no black/white change). New: `run_game --identity-seeds TAGS.json` (schema `identity_seeds/1`; the live finish reads `identity_seeds_s3_uri`) names identities after a few tagged boxes per player: tags resolve to person tracks by IoU, a player's appearance is the mean of their tagged tracks, a cluster mostly one player's is named member by member (kept within 0.35, moved to a player 0.06 closer and within 0.2), other fragments only within 0.2, and a player is never on one camera twice at once. QF-1 scored on untagged crops, break at 725 s: 5 tags per player spread over the match 0.68 -> 0.85 (draws 0.82-0.87; black/white 0.55 -> 0.81, red bibs 0.84 -> 0.89), 3 tags 0.78; players with a stats row holding at least 75% of their sightings 6 -> 9-14. Tags from only the first minutes do much worse offline (0.60-0.64). Thresholds chosen on QF-1; one match. Without tags: output identical. Mac only; no app or ground sends tags yet.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [identity](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [README](../../product_pipeline/README.md)
+
 ## [2026-10-30] halftime-auto | Half-time can be found from the footage (opt-in `--period-breaks auto`)
 
 - change_type: `pipeline`

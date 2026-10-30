@@ -207,14 +207,16 @@ def test_the_finish_is_queued_once_when_every_slice_is_done() -> None:
     assert [(job["job_id"], queue_url) for job, queue_url in sent] == [("prokick_m1", "https://sqs/finish")]
 
 
-def test_the_finish_passes_frame_times_and_half_time_only_when_given(tmp_path: Path, monkeypatch) -> None:
+def test_the_finish_passes_frame_times_half_time_and_tags_only_when_given(tmp_path: Path, monkeypatch) -> None:
     import product_pipeline.gpu.app_replay as app_replay_module
     from product_pipeline.gpu.live_slices import process_live_finish
 
     seen = []
 
     def run_pipeline(args):
-        seen.append((args.frame_times.read_text(encoding="utf-8") if args.frame_times else None, args.period_breaks))
+        frame_times = args.frame_times.read_text(encoding="utf-8") if args.frame_times else None
+        tags = args.identity_seeds.read_text(encoding="utf-8") if args.identity_seeds else None
+        seen.append((frame_times, args.period_breaks, tags))
         return {"counts": {}}
 
     monkeypatch.setattr(match_chunks_module, "merge_chunks", lambda slices_dir, bundle_dir: {})
@@ -222,7 +224,7 @@ def test_the_finish_passes_frame_times_and_half_time_only_when_given(tmp_path: P
     monkeypatch.setattr(run_game_module, "run_pipeline", run_pipeline)
     s3 = FakeS3()
     names = {"left_video": "cam0.mp4", "right_video": "cam1.mp4", "calibration_points": "calibration_points.yaml"}
-    names.update(field_spec="field_spec.yaml", frame_times="frame_times.json")
+    names.update(field_spec="field_spec.yaml", frame_times="frame_times.json", identity_seeds="seeds.json")
     for name in names.values():
         s3.put_object(Bucket=BUCKET, Key=f"matches/prokick/m1/{name}", Body=name.encode())
     inputs = {f"{label}_s3_uri": f"s3://{BUCKET}/matches/prokick/m1/{name}" for label, name in names.items()}
@@ -235,6 +237,7 @@ def test_the_finish_passes_frame_times_and_half_time_only_when_given(tmp_path: P
         "settings": {"detection_mode": "mock"},
         "output": {"s3_uri": f"s3://{BUCKET}/jobs/prokick_m1"},
     }
+    tags_uri = job["input"].pop("identity_seeds_s3_uri")
     process_live_finish(job, s3, tmp_path / "work")
     del job["input"]["frame_times_s3_uri"]  # a ground that pairs frames by the offset
     process_live_finish(job, s3, tmp_path / "work")
@@ -242,7 +245,15 @@ def test_the_finish_passes_frame_times_and_half_time_only_when_given(tmp_path: P
     process_live_finish(job, s3, tmp_path / "work")
     job["input"]["period_breaks_s"] = "auto"
     process_live_finish(job, s3, tmp_path / "work")
-    assert seen == [("frame_times.json", None), (None, None), (None, [725.0]), (None, "auto")]
+    job["input"]["identity_seeds_s3_uri"] = tags_uri  # players tagged themselves
+    process_live_finish(job, s3, tmp_path / "work")
+    assert seen == [
+        ("frame_times.json", None, None),
+        (None, None, None),
+        (None, [725.0], None),
+        (None, "auto", None),
+        (None, "auto", "seeds.json"),
+    ]
 
 
 # ---- end to end ----------------------------------------------------------------------------------
