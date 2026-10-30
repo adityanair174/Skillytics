@@ -19,6 +19,14 @@ artifact_paths:
 
 This page answers what major infrastructure and operational truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-24] dead-letter-alarms-and-state-expiry | Dead-letter alarms, slice-failure events, and the rig heartbeat out of ingest/
+
+- change_type: `infra`
+- summary: Review findings on PRs #20/#21, template only, not deployed. (1) A CloudWatch alarm on each dead-letter queue (`ApproximateNumberOfMessagesVisible` > 0 over 5 min, missing data not breaching) posts to a new SNS topic, `skillytics-dead-letters`, with an optional email (`AlarmEmail` parameter): a live slice there stalls its match, an ingest event there may mean slices or a manifest were never queued. About $0.10 a month per alarm. (2) A second S3 event rule sends `matches/.../failed.json` to the ingest queue, which marks a match stalled once a slice has failed on every attempt; the worker reads the jobs queue's redrive policy (`sqs:GetQueueAttributes`, already allowed). (3) The rig's heartbeat moved from `ingest/<ground>/_rig/status.json`, where S3 sent the ingest an event for it every minute, to `rigs/<ground>/status.json` (`SKILLYTICS_STATUS_PREFIX`); the rig's policy may write that one key. (4) Versioning kept every overwrite forever: old copies of `rigs/` objects now expire after 1 day, and old copies of objects under `matches/` smaller than 1 MiB (`state.json`, `ingest_status.json`, slice records) after 7 days. Segments and manifests (`ingest/`), videos, ground profiles and every current copy are kept as before. The template was checked offline (`test_ground_uplink_template.py`), not by AWS; the user has paused cloud spend.
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: [[wiki/audit/decisions/ADR-0002-thin-s3-api-sqs-worker-backend]]
+- evidence: [template](../../deploy/ground/aws/ground-uplink.cloudformation.yaml), [uplink](../../deploy/ground/skillytics_ground/uplink.py), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [template tests](../../product_pipeline/tests/test_ground_uplink_template.py), [ground guide](../../deploy/ground/README.md)
+
 ## [2026-10-24] uplink-sidecar-integrity | The uploaded sidecar describes the bytes actually uploaded
 
 - change_type: `infra`
