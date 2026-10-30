@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-30] ball-proposer | An opt-in motion heatmap tells the ball tracker's broad searches where to look: half the ball model time on the benchmark
+
+- change_type: `pipeline`
+- summary: A 0.34 M-parameter U-Net on the last three frames (scaled to a 960-px working frame at any recording size; 7.2 GFLOP) proposes where a moving ball is. Behind `proposer_enabled` (off by default) the tracker's global and full-frame searches and their probation checks run the RF-DETR ball model only on crops of their own tile size around the top 7 proposals plus where the camera last had the ball, with an ordinary sweep every 15 frames; the local search and the static-spot survey are unchanged. Trained on the hand labels behind the RF-DETR fine-tune's diverse crops and on confident detections of the production tracker (tonight's AWS QF-1 run and earlier local runs), with paired_benchmark_v2's clips located in their source videos and held out (two matches wholly unseen). On paired_benchmark_v2 per camera (Mac, priced at T4 model-call times): ball model time 1,162 -> 570 s (2.04 times less, broad searches 2.31 times); ball within 2 ball widths 78 -> 81 of 133 boxed frames, IoU >= 0.25 71 -> 74, reports on another object 13 -> 6, false-sighting frames 107 -> 79; loose visible hits 403 -> 394, with 3-4-frame losses on four cameras that the benchmark cannot place (no boxes). A whole match should gain less (1.7-1.8 times, estimated). The production re-run with the new search-log flag reproduces the run of record exactly on all 10 clips. Not a default: the record asks for 341 benchmark boxes (focus list ready), a T4 whole-match run (about $1.20, needs approval) and live-slice wiring first.
+- affected_areas: [[wiki/core/ball-tracker-and-game-analytics]], [[wiki/research/ball-tracker-program]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/BALL_PROPOSER_2026_11.md), [proposer](../../product_pipeline/src/product_pipeline/ball_proposer.py), [tracker](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [config](../../product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.proposer.json), [tests](../../product_pipeline/tests/test_ball_proposer.py), [evidence](../../evidence/benchmarks/ball-proposer-2026-11/)
+
 ## [2026-10-30] app-footage-old-ffmpeg | App footage encodes with the GPU image's FFmpeg 4.4
 
 - change_type: `pipeline`
