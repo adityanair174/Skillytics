@@ -3,6 +3,8 @@ title: Product Change Log
 page_type: log
 status: canonical
 updated: 2026-10-30
+
+updated: 2026-10-05
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -31,6 +33,22 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
 - decision_refs: none
 - evidence: [build_player_identity_label_pack.py](../../product_pipeline/src/product_pipeline/research/build_player_identity_label_pack.py), [serve_player_identity_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_player_identity_labeler.py), [evaluate_player_identity_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_player_identity_labels.py), [test_player_identity_labels.py](../../product_pipeline/tests/test_player_identity_labels.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md)
+
+## [2026-09-23] game4-pose-recovered-calibration | Game-4 pose recovered from the January marking reference passes held-out validation
+
+- change_type: `calibration`
+- summary: Added `calibration_game4_pose_recovered.yaml`, the Game-4 (2026-01-19 20:44) camera pose recovered by feature registration (SIFT mutual-ratio + RANSAC) against the 2026-01-11 cone/marking reference calibration (itself k=4 hold-out: 0/300 folds over `1.0m`) and composed with that reference homography. Held-out validation uses the Game-4 frame-236 manual clicks, which were never given to the matcher or the reference solve: cam0 mean `0.299m` / max `0.429m` (n=4), cam1 mean `0.422m` / max `0.835m` (n=5); decision `pass` (adityanair174, 2026-09-23). Limitations: cam0 holds only the 4-point structural minimum (far goal line plus one frame-edge corner) and no held-out point covers the near depth band, so this validates interpolation across a recovered pose, not near-band accuracy; the in-sample residuals are serialization checks only. No runtime default, profile or threshold references the new file yet.
+- affected_areas: [[wiki/core/calibration]], [[wiki/research/calibration-evolution]]
+- decision_refs: none
+- evidence: [Game-4 recovered calibration](../../product_pipeline/calibration/calibration_game4_pose_recovered.yaml), [reference calibration](../../product_pipeline/calibration/calibration_oldpose_rebuilt_fisheye_checkerboard.yaml), [frame-236 held-out clicks](../../product_pipeline/calibration/game4_frame236_clicks.json), [cam0 recovered field grid](../../product_pipeline/calibration/evidence/game4_pose_recovered/cam0_field_grid_recovered.jpg), [cam1 recovered field grid](../../product_pipeline/calibration/evidence/game4_pose_recovered/cam1_field_grid_recovered.jpg), [pose-recovery report](../../product_pipeline/calibration/CALIBRATION_POSE_RECOVERY_EXPERIMENT.md)
+
+## [2026-09-22] calibration-pose-recovery-research | Bounded QF-era remount evidence without changing production defaults
+
+- change_type: `calibration`
+- summary: Added an isolated research prototype for recovering a remounted camera pose from a trusted cone/marking frame, plus leave-one-out identity benchmarking for the QF-era camera-swap hypothesis. H2 improves QF1 leave-one-out mean error for cam0 from `0.530m` to `0.280m` and cam1 from `0.701m` to `0.635m`, but remains a date-bounded historical candidate: no shipped calibration, runtime threshold, or global camera mapping changed. Same-mount controls pass under both hypotheses; Game4 cross-camera directions are evaluated against target clicks rather than treated as identity controls.
+- affected_areas: [[wiki/research/calibration-evolution]]
+- decision_refs: none
+- evidence: [pose-recovery report](../../product_pipeline/calibration/CALIBRATION_POSE_RECOVERY_EXPERIMENT.md), [QF-era mapping](../../product_pipeline/calibration/qf_era_session_mapping.json), [identity benchmark](../../product_pipeline/src/product_pipeline/research/calibration_identity_benchmark.py), [same-day benchmark](../../product_pipeline/src/product_pipeline/research/calibration_same_day_benchmark.py)
 
 ## [2026-07-26] ball-idle-throttle-revert | Idle global-search throttle reverted to legacy cadence; per-camera recall replaces fused as the ball acceptance metric
 

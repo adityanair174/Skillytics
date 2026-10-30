@@ -2,10 +2,11 @@
 title: Calibration Evolution
 page_type: research
 status: mixed
-updated: 2026-04-06
+updated: 2026-09-22
 summary: How the repo moved from loose manual calibration toward seeded guidance and validation.
 source_paths:
   - product_pipeline/calibration/README.md
+  - product_pipeline/calibration/CALIBRATION_POSE_RECOVERY_EXPERIMENT.md
   - product_pipeline/src/product_pipeline/calibration_guidance.py
   - product_pipeline/web/calibration_tool/index.html
   - product_pipeline/tests/test_calibration_guidance.py
@@ -16,6 +17,9 @@ artifact_paths:
   - product_pipeline/calibration/calibration_points.yaml
   - product_pipeline/calibration/calibration_guidance.json
   - product_pipeline/calibration/existing_clicks.json
+  - product_pipeline/calibration/qf_era_session_mapping.json
+  - product_pipeline/calibration/qf_era_hypothesis_candidates/calibration_h2_swapped_sensor_identity_cam0.json
+  - product_pipeline/calibration/qf_era_hypothesis_candidates/calibration_h2_swapped_sensor_identity_cam1.json
 ---
 
 # Calibration Evolution
@@ -79,6 +83,36 @@ The repo’s current calibration philosophy is:
 - add only the next cones the geometry actually supports
 - reject suspicious clicks explicitly
 - keep negative examples around so the lesson is visible
+
+## QF-era remount hypothesis experiment
+
+The isolated pose-recovery experiment tested whether a trusted cone/marking
+frame can be reused after a camera remount. The research runner matches static
+features in a shared fisheye-undistorted space, estimates
+`current image -> reference image`, and composes that transform with the
+trusted field homography. Its registration gate is spatially distributed and
+fail-closed; passing feature counts alone is not treated as proof of camera
+identity.
+
+The QF-era recordings have a bounded H2 provenance candidate: capture `cam0`
+uses the `cam1` intrinsic profile and capture `cam1` uses `cam0`. On QF1 this
+improves leave-one-out full-point mean error from `0.530m` to `0.280m` for
+cam0 and from `0.701m` to `0.635m` for cam1. This remains historical evidence,
+not a production default: cam0 has no solvable four-point folds, cam1 H2 has a
+worse maximum LOO error, and the candidate files do not replace shipped
+calibrations.
+
+Same-mount controls across Game2, later QF1 frames, and QF2 accepted all
+tested frames and remained below their candidate calibration noise floors under
+both H1 and H2. Game4 confirmed that cross-camera plane homographies can pass
+the feature gate while being the wrong identity; those directions are judged
+against target-camera clicks, while identity/no-drift field-grid metrics are
+only computed when reference and target share one image domain.
+
+The complete evidence and reproduction command live in
+[the pose-recovery experiment report](../../product_pipeline/calibration/CALIBRATION_POSE_RECOVERY_EXPERIMENT.md).
+The explicit date-bounded mapping is in
+[qf_era_session_mapping.json](../../product_pipeline/calibration/qf_era_session_mapping.json).
 
 ## Read Next
 
