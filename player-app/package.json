@@ -12,6 +12,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "deploy": "bash scripts/deploy.sh",
+    "check:lock": "bash scripts/check_lock.sh",
     "export:game4": "cd .. && .vision/bin/python player-app/scripts/export_match_bundle.py --assume-calibration-validated",
     "export:replay": "cd .. && .vision/bin/python player-app/scripts/export_replay.py",
     "export:game2": "cd .. && .vision/bin/python player-app/scripts/export_match_bundle.py --run-dir output/game2_prokick_90s_420s_seeded --metrics-dir output/game2_prokick_90s_420s_seeded --left-video data/test_clips/game2_cam0_420s_to_510s.mp4 --right-video data/test_clips/game2_cam1_420s_to_510s.mp4 --out player-app/public/data/game2 --match-id game2 --title 'Game 2' --assume-calibration-validated",
@@ -30,8 +32,10 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.1.1",
+    "jose": "^6.2.12",
     "typescript": "~5.9.3",
     "vite": "^8.3.2",
-    "vitest": "^5.0.3"
+    "vitest": "^5.0.3",
+    "wrangler": "^4.147.0"
   }
 }
