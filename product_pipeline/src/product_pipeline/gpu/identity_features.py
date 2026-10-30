@@ -41,12 +41,18 @@ class FeatureStore:
     """Appearance features of person boxes, looked up by (frame, box)."""
 
     def __init__(self, feature: str, frames: np.ndarray, boxes: np.ndarray, valid: np.ndarray, vectors: np.ndarray):
-        order = np.argsort(frames, kind="stable")
+        frames = np.asarray(frames, dtype=np.int64)
         self.feature = feature
-        self.frames = np.asarray(frames, dtype=np.int64)[order]
-        self.boxes = np.asarray(boxes, dtype=np.float64).reshape(-1, 4)[order]
-        self.valid = np.asarray(valid, dtype=np.float32)[order]
-        self.vectors = vectors[order] if len(order) else vectors
+        self.frames = frames
+        self.boxes = np.asarray(boxes, dtype=np.float64).reshape(-1, 4)
+        self.valid = np.asarray(valid, dtype=np.float32)
+        self.vectors = vectors
+        if (frames[1:] < frames[:-1]).any():
+            # Saved stores are in frame order already: reordering those would copy a memory-mapped
+            # table into memory (about 1.2 GB a camera for a 24-min match) in the same order.
+            order = np.argsort(frames, kind="stable")
+            self.frames, self.boxes, self.valid = self.frames[order], self.boxes[order], self.valid[order]
+            self.vectors = vectors[order]
 
     def __len__(self) -> int:
         return int(len(self.frames))

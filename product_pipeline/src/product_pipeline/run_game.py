@@ -1064,14 +1064,17 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         {PROJECTION_QUALITY_EXACT},
         allowed_trust_states=polished_trust_states,
     )
-    debug_field_map_timeline = filter_field_map_timeline(
-        field_map_timeline,
-        {PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED},
-        allowed_trust_states=debug_trust_states,
+    # The debug view is only counted (team labels change no count): count it now, instead of holding
+    # one more copy of the whole match's field map to the end (deploy/aws/pilot/README.md, "Finish memory").
+    debug_render_stats = compute_render_coverage_stats(
+        filter_field_map_timeline(
+            field_map_timeline,
+            {PROJECTION_QUALITY_EXACT, PROJECTION_QUALITY_DEGRADED},
+            allowed_trust_states=debug_trust_states,
+        )
     )
-    exact_track_timeline = field_map_timeline_to_track_timeline(polished_field_map_timeline)
     player_metrics, distance_quality = compute_player_metrics_with_quality(
-        timeline=exact_track_timeline,
+        timeline=field_map_timeline_to_track_timeline(polished_field_map_timeline),
         global_track_map=association["global_track_map"],
         fps=fps,
         min_step_m=settings["min_step_m"],
@@ -1343,7 +1346,6 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             _apply_team_labels_to_global_timeline(association["timeline"], player_reports, keeper_intervals)
             _apply_team_labels_to_field_map_timeline(field_map_timeline, player_reports, keeper_intervals)
             _apply_team_labels_to_field_map_timeline(polished_field_map_timeline, player_reports, keeper_intervals)
-            _apply_team_labels_to_field_map_timeline(debug_field_map_timeline, player_reports, keeper_intervals)
         for row in player_metrics:
             gid = int(row["global_player_id"])
             report = player_reports.get(gid, {})
@@ -1434,6 +1436,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         alpha=float(settings["field_map_display_smoothing_alpha"]),
         zero_lag=bool(settings["field_map_display_smoothing_zero_lag"]),
     )
+    del bridged_render_timeline  # the whole match's timelines are gigabytes: drop each once used
     if player_reports:
         # Bridging copies the anchor observation wholesale. Reapply the
         # time-windowed goalkeeper role so a synthetic row cannot carry a stale
@@ -1520,10 +1523,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
                 minimap_height=int(settings["review_combo_minimap_height"]),
             )
     timings["field_map_export"] = time.time() - t0
+    del render_field_map_timeline
     field_map_fusion_mode = FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED
     fusion_stats = compute_fusion_stats(field_map_timeline)
     polished_render_stats = compute_render_coverage_stats(polished_field_map_timeline)
-    debug_render_stats = compute_render_coverage_stats(debug_field_map_timeline)
 
     manifest = {
         "created_at_utc": now_utc_iso(),

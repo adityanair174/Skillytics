@@ -28,13 +28,22 @@ REQUIRED_OUTPUTS = [
 ]
 
 
-def _write_text_atomic(path: Path, text: str) -> None:
+def _write_chunks_atomic(path: Path, chunks: Iterable[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     temporary_path = Path(temporary_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
-            handle.write(text)
+            pending: List[str] = []
+            size = 0
+            for chunk in chunks:
+                pending.append(chunk)
+                size += len(chunk)
+                if size >= 1 << 20:  # write about a megabyte at a time
+                    handle.write("".join(pending))
+                    pending.clear()
+                    size = 0
+            handle.write("".join(pending))
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary_path, path)
@@ -42,8 +51,31 @@ def _write_text_atomic(path: Path, text: str) -> None:
         temporary_path.unlink(missing_ok=True)
 
 
+def _write_text_atomic(path: Path, text: str) -> None:
+    _write_chunks_atomic(path, (text,))
+
+
 def _write_json(path: Path, data: Any) -> None:
-    _write_text_atomic(path, json.dumps(data, indent=2))
+    # The same text as json.dumps(data, indent=2), written as it is encoded: dumps keeps every piece
+    # of the text in a list until it joins them, four to five times the file's size in memory (the
+    # 1.4 GB global timeline of a 24-min match took the finish job from 10.8 to 16.2 GB).
+    _write_chunks_atomic(path, json.JSONEncoder(indent=2).iterencode(data))
+
+
+def _framed_json_chunks(head: Dict[str, Any], frames: Iterable[Any]) -> Iterable[str]:
+    """The text of json.dumps({**head, "frames": list(frames)}, indent=2), one frame at a time, so the
+    frames need never all exist at once. Exact: an encoded value's only newlines are its layout's
+    (strings escape theirs), so a value nested n levels deep is its own text indented by 2n spaces."""
+    encoder = json.JSONEncoder(indent=2)
+    yield "{"
+    for key, value in head.items():
+        yield f"\n  {encoder.encode(str(key))}: " + encoder.encode(value).replace("\n", "\n  ") + ","
+    yield '\n  "frames": '
+    opened = False
+    for frame in frames:
+        yield ("," if opened else "[") + "\n    " + encoder.encode(frame).replace("\n", "\n    ")
+        opened = True
+    yield "\n  ]\n}" if opened else "[]\n}"
 
 
 def _write_csv(path: Path, rows: List[Dict[str, Any]], fieldnames: List[str]) -> None:
@@ -94,10 +126,20 @@ def _build_field_positions_timeline(
     camera_filter: str | None = None,
     allowed_projection_qualities: Iterable[str] | None = None,
 ) -> Dict[str, Any]:
+    return {
+        "alignment": global_timeline.get("alignment", {}),
+        "frames": list(_field_positions_frames(global_timeline, camera_filter, allowed_projection_qualities)),
+    }
+
+
+def _field_positions_frames(
+    global_timeline: Dict[str, Any],
+    camera_filter: str | None = None,
+    allowed_projection_qualities: Iterable[str] | None = None,
+) -> Iterable[Dict[str, Any]]:
     allowed = (
         {str(value) for value in allowed_projection_qualities} if allowed_projection_qualities is not None else None
     )
-    frames_out: List[Dict[str, Any]] = []
     for frame in global_timeline.get("frames", []):
         players: List[Dict[str, Any]] = []
         for track in frame.get("tracks", []):
@@ -135,19 +177,12 @@ def _build_field_positions_timeline(
                 }
             )
 
-        frames_out.append(
-            {
-                "aligned_frame_index": int(frame.get("aligned_frame_index", -1)),
-                "left_frame_index": int(frame.get("left_frame_index", -1)),
-                "right_frame_index": int(frame.get("right_frame_index", -1)),
-                "players": players,
-            }
-        )
-
-    return {
-        "alignment": global_timeline.get("alignment", {}),
-        "frames": frames_out,
-    }
+        yield {
+            "aligned_frame_index": int(frame.get("aligned_frame_index", -1)),
+            "left_frame_index": int(frame.get("left_frame_index", -1)),
+            "right_frame_index": int(frame.get("right_frame_index", -1)),
+            "players": players,
+        }
 
 
 def export_output_bundle(
@@ -201,12 +236,16 @@ def export_output_bundle(
     _write_json(left_path, left_detections)
     _write_json(right_path, right_detections)
     _write_json(timeline_path, global_timeline)
-    _write_json(
+    # Written as it is derived from the global timeline, never held whole (a copy of every player row).
+    _write_chunks_atomic(
         field_positions_path,
-        _build_field_positions_timeline(
-            global_timeline,
-            camera_filter=field_positions_camera_filter,
-            allowed_projection_qualities=field_positions_allowed_projection_qualities,
+        _framed_json_chunks(
+            {"alignment": global_timeline.get("alignment", {})},
+            _field_positions_frames(
+                global_timeline,
+                camera_filter=field_positions_camera_filter,
+                allowed_projection_qualities=field_positions_allowed_projection_qualities,
+            ),
         ),
     )
     _write_json(metrics_json_path, player_metrics)
