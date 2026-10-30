@@ -363,6 +363,60 @@ PYTHONPATH=src /Users/adityanair/Dev/skillytics/.vision/bin/python \
   --candidate-id rfdetr_large_bytetrack_baseline
 ```
 
+## Whole-Match Identity Labels
+
+The packs above score identity inside 90-second clips. A whole match fails differently: one real player ends up
+split across many global ids (each with its own stats row), or one id drifts across players. To measure that,
+sample one frame every 20 s through the whole match, label every person box at those frames with a real player,
+and score how each player's sightings spread across ids.
+
+Build the pack from a finished run and the exact videos it read (frame indices must line up; for a ground-uplink
+match rebuild them with `python -m product_pipeline.ground_ingest assemble <spool match dir> --out <dir>`):
+
+```bash
+PYTHONPATH=product_pipeline/src .vision/bin/python \
+  -m product_pipeline.research.build_player_identity_label_pack \
+  --run-dir /abs/path/output/<run> \
+  --left-video /abs/path/cam0.mp4 --right-video /abs/path/cam1.mp4 \
+  --out-dir data_output/player_tracking_gt/<pack_name> --every-seconds 20
+```
+
+The pack groups the crops by the run's global id, largest first, with the boxes that have no id last. It refuses to
+rebuild over a `labels.json`, because rebuilt crop ids could orphan the labels.
+
+Label in the browser:
+
+```bash
+PYTHONPATH=product_pipeline/src .vision/bin/python \
+  -m product_pipeline.research.serve_player_identity_labeler \
+  --pack-dir data_output/player_tracking_gt/<pack_name>
+```
+
+Open `http://127.0.0.1:8790`. Add real players as you meet them (team A/B by kit), pick one, and click or drag
+across crops to paint them; `F` paints every unlabelled crop of the current id. Use the non-player labels for
+referees, people who are not playing (spectators, staff, substitutes off the pitch), crops you cannot tell, and
+boxes that hold two people. Shift-click shows the whole frame. A red outline marks the same player twice in one
+frame of one camera. Every change saves to `labels.json` (previous version in `labels.json.bak`, snapshots in
+`labels_history/`). Label who the person is, not what the id suggests: grouping by id makes it easy to rubber-stamp
+a mixed row.
+
+Score the pack's run, or any later run over the same videos (crops are matched to its boxes by IoU):
+
+```bash
+PYTHONPATH=product_pipeline/src .vision/bin/python \
+  -m product_pipeline.research.evaluate_player_identity_labels \
+  --pack-dir data_output/player_tracking_gt/<pack_name> [--run-dir /abs/path/output/<candidate_run>]
+```
+
+The report gives `identity_accuracy` (IDF1 on crops: the share of player sightings under the one id matched to
+that player), each player's main-id share, ids used, and ids needed for 90% of their sightings, each id's mix of
+players, and how many stats rows are one player (>= 90% of their player sightings). Crops are time samples, so
+shares are shares of visible match time. Only detected players are sampled; detection recall is measured by the
+clip packs.
+
+QF-1 (2026-10-30, AWS live-path run, `--identity-mode reid`): `data_output/player_tracking_gt/qf1_identity_v1`,
+148 frames, 2,094 crops in 50 id groups (the 20 largest hold 79% of crops; 153 crops have no id).
+
 ## Metrics
 
 The evaluator reports:

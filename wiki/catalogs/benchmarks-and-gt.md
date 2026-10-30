@@ -2,7 +2,7 @@
 title: Benchmarks And GT
 page_type: catalog
 status: mixed
-updated: 2026-07-19
+updated: 2026-10-30
 summary: Inventory of ball and player-identity benchmark workspaces, GT packs, and benchmark decisions currently visible in this workspace.
 source_paths:
   - product_pipeline/BALL_TRACKER_HYBRID_MODERATE.md
@@ -120,6 +120,14 @@ That is far stronger than choosing a detector from one favorite clip.
 - status: `unlabeled`
 - both GT files contain only `todo` frames and zero labeled boxes
 - visually reviewed smoke results must not be described as an IDF1 holdout
+
+### QF1 whole-match identity pack
+
+- status: `built, unlabeled` (2026-10-30)
+- role: whole-match identity: how each real player's 24 minutes spread across global ids and stats rows
+- workspace: `data_output/player_tracking_gt/qf1_identity_v1` (local, gitignored); one frame every 20 s per
+  camera, 2,094 person crops grouped by the AWS run's global id
+- tools and workflow: `docs/agent-playbooks/player-tracking-benchmark-v1.md` (Whole-Match Identity Labels)
 
 The durable cross-game comparison and checksums live in
 `evidence/benchmarks/reid-osnet-default-promotion-2026-07-19.json`.

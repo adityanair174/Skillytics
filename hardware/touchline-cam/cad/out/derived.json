@@ -1,0 +1,91 @@
+{
+  "coverage_deg": 162.0,
+  "overlap_deg": 42.0,
+  "baseline_mm": 47.0,
+  "pupils": {
+    "cam0": [
+      -23.5,
+      40.703,
+      24.0
+    ],
+    "cam1": [
+      23.5,
+      40.703,
+      24.0
+    ]
+  },
+  "axes": {
+    "cam0": [
+      -0.5,
+      0.86603,
+      0.0
+    ],
+    "cam1": [
+      0.5,
+      0.86603,
+      0.0
+    ]
+  },
+  "camera": {
+    "lens_len": 20.0,
+    "a_board_front": 29.0,
+    "a_board_back": 28.0,
+    "a_plate_back": 30.0,
+    "a_plate_front": 33.0,
+    "z_board_bot": 12.0,
+    "z_board_top": 36.0,
+    "holes": [
+      [
+        -10.5,
+        34.0
+      ],
+      [
+        10.5,
+        34.0
+      ],
+      [
+        -10.5,
+        21.5
+      ],
+      [
+        10.5,
+        21.5
+      ]
+    ]
+  },
+  "head_mm": [
+    113.0,
+    122.5,
+    53.2
+  ],
+  "body_mm": [
+    108.0,
+    110.0,
+    44.0
+  ],
+  "printed_mass_g": 329.2,
+  "record_gb_per_hour": 9.0,
+  "ssd_hours": 28.4,
+  "load_w": 10.7,
+  "battery_hours": 5.6,
+  "vents_mm2": {
+    "intake": 566,
+    "exhaust": 810
+  },
+  "port_z": 7.75,
+  "mount": {
+    "pan_axis": [
+      0.0,
+      -4.0
+    ],
+    "pole_face_y": -84.0,
+    "z_platform": -62.0,
+    "z_saddle": [
+      -112.0,
+      -62.0
+    ],
+    "z_rod": -87.0,
+    "rod_x": 56.0,
+    "head_vs_pole_min_gap_mm": 4.6
+  }
+}
