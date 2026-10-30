@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-30] app-footage-old-ffmpeg | App footage encodes with the GPU image's FFmpeg 4.4
+
+- change_type: `pipeline`
+- summary: Found by the first AWS run (QF-1 on one T4): every live slice tracked for about 20 minutes and then failed encoding its app footage, because `-fps_mode` only exists from FFmpeg 5.1 and the GPU image (Ubuntu 22.04) ships FFmpeg 4.4; the Mac's Homebrew FFmpeg is newer, so every test passed. `app_replay` now asks the FFmpeg it runs which option it has and uses `-vsync passthrough` on older builds. Checked inside the GPU image: a 45-frame piece encodes correctly on 4.4.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [app footage](../../product_pipeline/src/product_pipeline/gpu/app_replay.py)
+
 ## [2026-10-24] camera-drift-measured | 1080p30 recordings do not drift; frames can be paired by sensor time (opt-in)
 
 - change_type: `pipeline`
