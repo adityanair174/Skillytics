@@ -519,6 +519,9 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
                 "--frame-times",
                 str(_download(s3, inputs["frame_times_s3_uri"], work / "inputs" / "frame_times.json")),
             ]
+        if inputs.get("identity_seeds_s3_uri"):  # player tags that name the identities
+            seeds = _download(s3, inputs["identity_seeds_s3_uri"], work / "inputs" / "identity_seeds.json")
+            argv += ["--identity-seeds", str(seeds)]
         breaks = inputs.get("period_breaks_s")  # half-time in seconds, or "auto" to find it
         if breaks:
             argv += ["--period-breaks", breaks if isinstance(breaks, str) else ",".join(str(float(s)) for s in breaks)]

@@ -212,6 +212,7 @@ Optional additive flags:
 - `--identity-split-change-threshold VALUE` (optional override; OSNet default is `0.20`)
 - `--no-identity-handoff-overlap-trim` (optional rollback; guarded refinement is enabled)
 - `--period-breaks SECONDS[,SECONDS]|auto` (when the teams change ends, e.g. half-time; ReID only)
+- `--identity-seeds TAGS.json` (player tags that name the ReID identities; ReID only)
 
 The human-facing local launcher supplies the promoted Phase2i checkpoint alias
 and the `hybrid_moderate` 4x8 exit-gate tracker recipe by default. The low-level
@@ -279,6 +280,25 @@ minutes of QF-1 alone it scored at most -0.22 and cut nothing (identical output)
 of play on each side of a break (`period_break_span_s`), finds at most one break, and is checked on
 one match only, so it is opt-in. Diagnostics, including the score, are under
 `run_manifest.json -> identity.period_relink`.
+
+Look-alike kits are where identity breaks most: on the QF-1 labels the black/white numbered kit
+scored 0.55 against 0.84 for the red bibs. The tracker's fragments are clean (1 of 187 labelled
+black/white crops off) and OSNet tells those players apart about as well as the red bibs (a
+fragment's nearest true player mean is right 93% of the time, 96% for red bibs); the damage is the
+greedy merge chaining two look-alikes' clusters through one close pair of fragments, within a half.
+Tighter link limits, a cluster-mean gate and a long-gap re-join each traded red-bib accuracy for
+black/white and lost overall. What works is naming identities after a few tagged boxes per player,
+`--identity-seeds` (schema `identity_seeds/1`: `{"players": [{"player": id, "tags": [{"camera":
+"left"|"right", "frame_index": n, "bbox_xyxy": [...]}]}]}`; the live finish reads
+`identity_seeds_s3_uri` from the job input). A tag names the person track it overlaps (IoU at least
+`seed_tag_iou_min`); a player's appearance is the mean of their tagged tracks; a cluster mostly one
+player's is named that player member by member, others only where a fragment is close to one
+player (`seed_*` settings in `associate_global_reid.py`); a player is never on one camera twice at
+once. On QF-1, scored only on untagged crops, 5 tags per player spread over the match took accuracy
+0.68 -> 0.85 (three draws 0.82-0.87; black/white 0.55 -> 0.81, red bibs 0.84 -> 0.89), 3 tags 0.78.
+Tags from only the first minutes of a match do much worse (offline: 0.60-0.64), so they need to
+span the match. The thresholds were chosen on QF-1. Without tags nothing changes. The names and
+global ids are under `run_manifest.json -> identity.identity_seeds`.
 Candidate-union rejection count, tail-only rejection count, distinct tail-member-pair count,
 and rejected-distance/run diagnostics are recorded under `run_manifest.json -> identity`.
 

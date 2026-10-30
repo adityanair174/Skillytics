@@ -1387,3 +1387,117 @@ def test_period_breaks_must_be_seconds_or_auto(tmp_path: Path) -> None:
             right_video=right_video,
             config={"split_feature": "torso", "merge_feature": "torso", "stride": 1, "period_breaks_s": "half-time"},
         )
+
+
+def _seed_file(players: dict) -> dict:
+    return {"schema": "identity_seeds/1", "players": [{"player": p, "tags": tags} for p, tags in players.items()]}
+
+
+def test_load_identity_seeds_checks_the_file() -> None:
+    from product_pipeline.associate_global_reid import load_identity_seeds
+
+    tag = {"camera": "left", "frame_index": 3, "bbox_xyxy": [1.0, 2.0, 30.0, 80.0]}
+    assert load_identity_seeds(_seed_file({"p01": [tag]})) == {"p01": [tag]}
+    for bad in (
+        {"players": []},
+        _seed_file({"p01": [dict(tag, camera="middle")]}),
+        _seed_file({"p01": [dict(tag, frame_index=-1)]}),
+        _seed_file({"p01": [dict(tag, bbox_xyxy=[5.0, 2.0, 4.0, 80.0])]}),
+        {"schema": "identity_seeds/1", "players": [{"player": "p01", "tags": []}, {"player": "p01", "tags": []}]},
+    ):
+        with pytest.raises(ValueError):
+            load_identity_seeds(bad)
+
+
+def test_resolve_seed_tags_finds_the_overlapping_track() -> None:
+    from product_pipeline.associate_global_reid import _resolve_seed_tags
+
+    payload = {
+        "frames": [
+            {
+                "frame_index": 7,
+                "tracks": [
+                    {"class_name": "person", "local_track_id": 4, "bbox_xyxy": [0.0, 0.0, 10.0, 40.0]},
+                    {"class_name": "person", "local_track_id": 9, "bbox_xyxy": [50.0, 0.0, 60.0, 40.0]},
+                ],
+            }
+        ]
+    }
+    seeds = {
+        "p01": [{"camera": "left", "frame_index": 7, "bbox_xyxy": [51.0, 1.0, 61.0, 41.0]}],
+        "p02": [
+            {"camera": "left", "frame_index": 7, "bbox_xyxy": [200.0, 0.0, 210.0, 40.0]},  # no box there
+            {"camera": "left", "frame_index": 7, "bbox_xyxy": [0.0, 0.0, 10.0, 40.0]},  # track 4: too short
+        ],
+    }
+    resolved, unresolved = _resolve_seed_tags(
+        seeds, {"left": payload, "right": {"frames": []}}, {("left", 9): 0}, iou_min=0.3
+    )
+    assert resolved == {"p01": [0]} and unresolved == 2
+
+
+def test_apply_identity_seeds_names_splits_and_joins_clusters() -> None:
+    from product_pipeline.associate_global_reid import _apply_identity_seeds
+
+    a, b = [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]
+    records = [
+        _period_record("left", 1, range(0, 100), a),  # 0: tagged p01; cluster 1
+        _period_record("left", 2, range(200, 300), [1.0, 0.1, 0.0]),  # 1: p01-like; cluster 1
+        _period_record("left", 3, range(400, 500), [0.0, 0.0, 1.0]),  # 2: looks like nobody; cluster 1
+        _period_record("left", 4, range(0, 100), b),  # 3: tagged p02; cluster 2
+        _period_record("left", 5, range(600, 700), [0.1, 1.0, 0.0]),  # 4: p02 but merged into cluster 1
+        _period_record("right", 6, range(800, 900), [1.0, 0.02, 0.0]),  # 5: p01 in its own cluster 3 -> joined
+        _period_record("right", 7, range(810, 900), [1.0, 0.05, 0.0]),  # 6: farther p01 at the same time
+        _period_record("right", 8, range(0, 100), [0.0, 0.0, 1.0]),  # 7: a referee
+    ]
+    labels = [1, 1, 1, 2, 1, 3, 4, 5]
+    new, players, report = _apply_identity_seeds(
+        records,
+        labels,
+        {"p01": [0], "p02": [3]},
+        record_distance_max=0.2,
+        cluster_share_min=0.6,
+        member_distance_max=0.35,
+        override_margin=0.06,
+        same_camera_overlap_tolerance_frames=1,
+    )
+    p01 = next(label for label, player in players.items() if player == "p01")
+    p02 = next(label for label, player in players.items() if player == "p02")
+    assert new[0] == new[1] == new[5] == p01  # named, and joined across clusters
+    assert new[3] == new[4] == p02  # moved out of p01's cluster to the closer player
+    assert new[2] not in (p01, p02) and new[7] not in (p01, p02)  # unlike anyone: unnamed
+    assert new[6] not in (p01, p02)  # the farther of two p01 records at once keeps its own id
+    assert report["overlap_unnamed_count"] == 1 and report["named_record_count"] == 5
+
+
+def test_seeds_name_the_tagged_player_end_to_end(tmp_path: Path) -> None:
+    left_detections, left_video = _build_left(tmp_path)
+    right_detections, right_video = _build_right(tmp_path)
+    alignment = AlignmentPlan(left_start_frame=0, right_start_frame=0, aligned_frames=30, right_offset_frames=0)
+    result = associate_global_tracks_reid(
+        left_detections,
+        right_detections,
+        alignment,
+        left_video=left_video,
+        right_video=right_video,
+        config={"split_feature": "torso", "merge_feature": "torso", "stride": 1, "min_track_frames": 5},
+        seeds={"red": [{"camera": "left", "frame_index": 2, "bbox_xyxy": list(RED_BBOX)}]},
+    )
+    left_gids = _gids_by_source(left_detections)
+    seeds = result["identity_summary"]["identity_seeds"]
+    assert seeds["unresolved_tag_count"] == 0 and seeds["tag_count"] == 1
+    assert seeds["player_global_ids"]["red"] == left_gids[0].pop() == left_gids[5].pop()
+    assert left_gids[1].pop() != seeds["player_global_ids"]["red"]  # the blue player is not named
+
+
+def test_identity_seeds_need_reid_mode(tmp_path: Path) -> None:
+    from product_pipeline.run_game import build_parser, run_pipeline
+
+    seeds = tmp_path / "seeds.json"
+    seeds.write_text('{"schema": "identity_seeds/1", "players": []}', encoding="utf-8")
+    args = build_parser().parse_args(
+        ["--left-video", "l.mp4", "--right-video", "r.mp4", "--calibration-points", "c.yaml"]
+        + ["--field-spec", "f.yaml", "--output-dir", str(tmp_path / "out"), "--identity-seeds", str(seeds)]
+    )
+    with pytest.raises((ValueError, FileNotFoundError)):
+        run_pipeline(args)
