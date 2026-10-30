@@ -1,0 +1,226 @@
+"""The ball proposer: its network and runtime, and the tracker's opt-in proposal mode."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+import pytest
+from product_pipeline.ball_proposer import (
+    STRIDE,
+    BallProposer,
+    Proposal,
+    build_network,
+    export_torchscript,
+    peaks,
+    working_size,
+)
+from product_pipeline.ball_track_manager_v2 import BallTrackConfig, BallTrackManagerV2
+from test_ball_sweep_log import CONFIG, _jsonable, _objects, _ScriptedDetector, _track
+
+torch = pytest.importorskip("torch")
+
+
+def test_the_working_frame_is_960_wide_at_every_recording_format() -> None:
+    assert working_size(1920, 1080) == (960, 544, 0.5)
+    assert working_size(2304, 1296)[:2] == (960, 544)
+    assert working_size(4056, 3040)[:2] == (960, 720)
+
+
+def test_peaks_are_local_maxima_above_the_floor_and_apart() -> None:
+    hm = np.zeros((40, 60), np.float32)
+    hm[10, 10], hm[10, 12], hm[30, 50], hm[5, 55] = 0.9, 0.8, 0.6, 0.01
+    assert peaks(hm, 4, 0.05, 0.0) == [
+        (10.0, 10.0, pytest.approx(0.9)),
+        (12.0, 10.0, pytest.approx(0.8)),
+        (50.0, 30.0, pytest.approx(0.6)),
+    ]
+    assert peaks(hm, 4, 0.05, 5.0) == [(10.0, 10.0, pytest.approx(0.9)), (50.0, 30.0, pytest.approx(0.6))]
+    assert peaks(hm, 1, 0.05, 5.0) == [(10.0, 10.0, pytest.approx(0.9))]
+    assert peaks(hm, 4, 0.95, 5.0) == []
+
+
+def _checkpoint(tmp_path: Path) -> Path:
+    torch.manual_seed(0)
+    net = build_network(8)
+    path = tmp_path / "proposer.pth"
+    torch.save({"state_dict": net.state_dict(), "width": 8}, path)
+    return path
+
+
+def test_the_proposer_needs_three_frames_and_restarts_after_a_jump(tmp_path: Path) -> None:
+    proposer = BallProposer(_checkpoint(tmp_path), 320, 180, device="cpu")
+    frame = np.zeros((180, 320, 3), np.uint8)
+    proposer.push(frame, 0)
+    proposer.push(frame, 1)
+    assert proposer.propose(4, 0.0) is None
+    proposer.push(frame, 2)
+    found = proposer.propose(4, 0.0)
+    assert found is not None and 1 <= len(found) <= 4
+    assert all(0 <= p.x_px <= 320 and 0 <= p.y_px <= 180 for p in found)
+    assert proposer.calls == 1
+    proposer.propose(2, 0.0)  # same frame: the heatmap is not computed again
+    assert proposer.calls == 1
+    proposer.push(frame, 10)  # a jump: the motion history starts again
+    assert proposer.propose(4, 0.0) is None
+
+
+def test_the_torchscript_export_gives_the_checkpoints_heatmap(tmp_path: Path) -> None:
+    checkpoint = _checkpoint(tmp_path)
+    script = export_torchscript(checkpoint, tmp_path / "proposer.pt", height=96, width=160)  # any size traces
+    frames = [np.random.default_rng(i).integers(0, 255, (90, 160, 3), dtype=np.uint8) for i in range(3)]
+    heatmaps = []
+    for weights in (checkpoint, script):
+        proposer = BallProposer(weights, 160, 90, device="cpu")
+        for i, frame in enumerate(frames):
+            proposer.push(frame, i)
+        heatmaps.append(proposer.heatmap())
+    assert heatmaps[0].shape == (544 // STRIDE, 960 // STRIDE)  # a 160-px frame is seen 960 px wide
+    np.testing.assert_allclose(heatmaps[0], heatmaps[1], atol=1e-5)
+
+
+class _ScriptedProposer:
+    """Proposes the scripted moving ball (never the static disc), from the third frame on."""
+
+    def __init__(self, detector: _ScriptedDetector) -> None:
+        self.detector = detector
+        self.frames = 0
+        self.asked = Counter()
+
+    def push(self, frame_bgr, frame_index) -> None:
+        self.frames += 1
+
+    def propose(self, top_k, min_score):
+        self.asked[self.detector.frame_index] += 1
+        if self.frames < 3:
+            return None
+        moving = [(x, y, s) for x, y, s in _objects(self.detector.frame_index) if (x, y) != (60.0, 40.0)]
+        return [Proposal(x, y, s) for x, y, s in moving][:top_k]
+
+
+PROPOSER_CONFIG = dataclasses.replace(CONFIG, proposer_enabled=True, proposer_full_sweep_interval=10)
+
+
+def _track_with_proposer(config: BallTrackConfig = PROPOSER_CONFIG):
+    detector = _ScriptedDetector()
+    proposer = _ScriptedProposer(detector)
+    manager = BallTrackManagerV2(detector, 300, 200, config=config, log_sweeps=True, proposer=proposer)
+    frame = np.zeros((200, 300, 3), np.uint8)
+    observations = []
+    for frame_index in range(120):
+        detector.frame_index = frame_index
+        observation, _debug = manager.step(frame, frame_index)
+        observations.append(None if observation is None else _jsonable(observation.to_dict()))
+    return manager, detector, proposer, observations
+
+
+def test_the_proposer_is_off_by_default_and_needs_a_network_when_on() -> None:
+    assert BallTrackConfig().proposer_enabled is False
+    assert BallTrackManagerV2(_ScriptedDetector(), 300, 200, CONFIG, proposer=object()).proposer is None
+    with pytest.raises(ValueError, match="proposer_enabled"):
+        BallTrackManagerV2(_ScriptedDetector(), 300, 200, PROPOSER_CONFIG)
+
+
+def test_broad_searches_run_on_proposal_crops_with_a_periodic_full_sweep() -> None:
+    manager, detector, proposer, observations = _track_with_proposer()
+    log = manager.sweep_log
+    broad = [r for r in log if r["trigger"] not in ("local", "pending_local", "survey")]
+    on_proposals = [r for r in broad if r.get("proposals")]
+    full = [r for r in broad if not r.get("proposals")]
+    assert on_proposals and full
+    # a proposal search runs one crop per proposal (at most one scripted ball) plus the held track's crop
+    assert max(r["tiles"] for r in on_proposals) <= 2
+    assert manager.stats["proposal_tiles"] == sum(r["tiles"] for r in on_proposals)
+    # once the proposer has three frames, every ordinary broad search is at least the interval after the
+    # previous one (or in the same frame)
+    full_frames = sorted({r["frame"] for r in full if r["frame"] >= 2})
+    assert all(b - a >= 10 for a, b in zip(full_frames, full_frames[1:]))
+    # the static-spot survey keeps its whole-frame tiles
+    assert all(not r.get("proposals") for r in log if r["trigger"] == "survey")
+    # the tracker still follows both scripted balls
+    seen = {frame for frame, obs in enumerate(observations) if obs is not None and obs["source"] == "detection"}
+    assert len(seen & set(range(14, 40))) >= 20 and len(seen & set(range(56, 80))) >= 18
+    # and it costs fewer model calls than the ordinary tracker
+    _outputs, _plain_manager, plain_detector = _track(log_sweeps=False)
+    assert detector.calls < plain_detector.calls
+
+
+class _RecordingDetector(_ScriptedDetector):
+    def __init__(self) -> None:
+        super().__init__()
+        self.rois = []
+
+    def detect(self, frame_bgr, roi_xyxy, upscale, raw_threshold):
+        self.rois.append((self.frame_index, tuple(round(float(v), 1) for v in roi_xyxy)))
+        return super().detect(frame_bgr, roi_xyxy, upscale, raw_threshold)
+
+
+def _track_recording():
+    detector = _RecordingDetector()
+    proposer = _ScriptedProposer(detector)
+    manager = BallTrackManagerV2(detector, 300, 200, config=PROPOSER_CONFIG, log_sweeps=True, proposer=proposer)
+    frame = np.zeros((200, 300, 3), np.uint8)
+    for frame_index in range(120):
+        detector.frame_index = frame_index
+        manager.step(frame, frame_index)
+    return manager, detector
+
+
+def test_a_frame_searches_each_proposal_crop_once() -> None:
+    manager, detector = _track_recording()
+    tw, th = manager._global_tile_size()
+    crops = [
+        (f, roi)
+        for f, roi in detector.rois
+        if (round(roi[2] - roi[0], 1), round(roi[3] - roi[1], 1)) == (round(tw, 1), round(th, 1))
+    ]
+    proposal_frames = {r["frame"] for r in manager.sweep_log if r.get("proposals")}
+    crops = [c for c in crops if c[0] in proposal_frames]
+    assert crops and len(crops) == len(set(crops))
+
+
+def test_a_proposal_below_the_global_region_waits_for_a_full_frame_search() -> None:
+    manager, detector = _track_recording()
+    roi_bottom = float(manager._base_roi_xyxy()[3])
+    by_frame = {}
+    for record in manager.sweep_log:
+        by_frame.setdefault(record["frame"], []).append(record)
+    # the scripted object at y = 185 (frames 90-103) lies below the global sweeps' region
+    low = [f for f in range(88, 104) if any(r.get("proposals") for r in by_frame.get(f, []))]
+    assert low
+    for f in low:
+        global_only = all(r["trigger"].endswith("global") for r in by_frame[f] if r.get("proposals"))
+        if global_only:
+            assert all((roi[1] + roi[3]) / 2 <= roi_bottom for g, roi in detector.rois if g == f)
+    assert any(
+        r["trigger"].endswith("full_frame") and r.get("proposals") and r["tiles"] for f in low for r in by_frame[f]
+    )
+
+
+def test_a_single_proposal_crop_uses_the_single_crop_model() -> None:
+    class _BatchDetector(_ScriptedDetector):
+        def __init__(self) -> None:
+            super().__init__()
+            self.batches = []
+
+        def detect_batch(self, frame_bgr, rois, upscale, raw_threshold):
+            self.batches.append(len(rois))
+            return [self.detect(frame_bgr, roi, upscale, raw_threshold) for roi in rois]
+
+    detector = _BatchDetector()
+    proposer = _ScriptedProposer(detector)
+    config = dataclasses.replace(PROPOSER_CONFIG, proposer_track_tile=False)
+    manager = BallTrackManagerV2(
+        detector, 300, 200, config=config, batch_tiles=True, log_sweeps=True, proposer=proposer
+    )
+    frame = np.zeros((200, 300, 3), np.uint8)
+    for frame_index in range(60):
+        detector.frame_index = frame_index
+        manager.step(frame, frame_index)
+    singles = [r for r in manager.sweep_log if r.get("proposals") and r["tiles"] == 1]
+    assert singles
+    assert 1 not in detector.batches  # one crop never goes through a padded batch trace
+    assert json.dumps(manager.stats)  # stats stay serialisable

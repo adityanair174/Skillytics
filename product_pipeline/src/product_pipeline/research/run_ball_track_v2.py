@@ -89,6 +89,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Mask from research.build_field_of_play_mask; required when the config enables the field-of-play filter.",
     )
+    parser.add_argument(
+        "--ball-proposer",
+        type=Path,
+        default=None,
+        help="Ball proposer weights (BALL_PROPOSER_2026_11.md); required when the config enables the proposer.",
+    )
+    parser.add_argument(
+        "--log-sweeps",
+        action="store_true",
+        help="Write the tracker's search log (one JSON line per detector search) as sweep_log_<run-tag>.jsonl.",
+    )
     return parser
 
 
@@ -165,6 +176,30 @@ def load_ball_track_config(
     return BallTrackConfig(**values)
 
 
+def _ball_proposer(weights, config: BallTrackConfig, width: int, height: int, fps: float, compute_profile):
+    """The proposer the config asks for, on the GPU, Apple GPU or CPU, or None when it is off."""
+    if not config.proposer_enabled:
+        return None
+    if weights is None:
+        raise ValueError("the config enables the ball proposer: pass --ball-proposer")
+    import torch
+
+    from ..ball_proposer import BallProposer
+
+    if compute_profile.gpu_inference:
+        device = "cuda"
+    else:
+        device = "mps" if torch.backends.mps.is_available() else "cpu"
+    return BallProposer(
+        weights,
+        width,
+        height,
+        device=device,
+        half_precision=compute_profile.half_precision,
+        frame_step=max(1, int(round(fps / 30.0))),
+    )
+
+
 def run(args: argparse.Namespace) -> Dict[str, Any]:
     if not args.input_video.exists():
         raise FileNotFoundError(f"Input video not found: {args.input_video}")
@@ -228,6 +263,10 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         config=config,
         field_of_play=field_of_play,
         batch_tiles=compute_profile.batch_ball_tiles,
+        log_sweeps=bool(getattr(args, "log_sweeps", False)),
+        proposer=_ball_proposer(
+            getattr(args, "ball_proposer", None), config, frame_width, frame_height, fps, compute_profile
+        ),
     )
 
     coco_data = {
@@ -330,6 +369,10 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
 
     with local_coco_json_path.open("w", encoding="utf-8") as f:
         json.dump(coco_data, f, indent=2)
+    if manager.sweep_log is not None:
+        with (args.output_dir / f"sweep_log_{args.run_tag}.jsonl").open("w", encoding="utf-8") as f:
+            for record in manager.sweep_log:
+                f.write(json.dumps(record) + "\n")
 
     frames_with_ball = len({ann["image_id"] for ann in coco_data["annotations"]})
     frames_with_detection = len(
@@ -364,6 +407,8 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "config": config.__dict__,
         "compute_profile": compute_profile.to_dict(),
     }
+    if manager.proposer is not None:
+        meta["ball_proposer"] = {"weights": str(args.ball_proposer), "network_calls": int(manager.proposer.calls)}
     with local_meta_json_path.open("w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
 
