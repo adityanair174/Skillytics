@@ -32,6 +32,22 @@ This page answers what major product-facing truths changed, when they changed, a
 - decision_refs: none
 - evidence: [profiles and comparisons](../../evidence/benchmarks/finish-memory-2026-10-30/), [pilot README, "Finish memory"](../../deploy/aws/pilot/README.md), [writer](../../product_pipeline/src/product_pipeline/report_export.py), [feature store](../../product_pipeline/src/product_pipeline/gpu/identity_features.py), [tests](../../product_pipeline/tests/test_field_positions_export.py)
 
+## [2026-10-30] halftime-auto | Half-time can be found from the footage (opt-in `--period-breaks auto`)
+
+- change_type: `pipeline`
+- summary: Follow-up to halftime-identity, which needed the break given by hand. `period_breaks_s: auto` (`run_game --period-breaks auto`; the live finish passes `"auto"` from the job input) scores each moment for an end change: the mean OSNet appearance in each goal area over 4 minutes before and after it, cos(left before, right after) + cos(right before, left after) - cos(left before, left after) - cos(right before, right after). Within a half the score sits near -0.2; above 0 the cut goes to the slowest minute within two minutes of the best moment. QF-1: +0.08 at 11:20, cut at 12:20, inside the real break (about 11:10-13:00); identity accuracy 0.66 (0.52 before, 0.68 with the break given by hand; cuts at 680/725/740 s gave 0.67/0.68/0.66), players with a stats row holding at least 75% of their sightings 3 -> 6. QF-1's first 10 minutes alone (no break): at most -0.22, nothing cut, identical output. About 1 s per match. Checked on one match only, finds at most one break and needs 4 minutes of play on each side, so it is opt-in; no ground or job sets it yet. Mac only, no cloud run.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [identity](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [README](../../product_pipeline/README.md)
+
+## [2026-10-30] halftime-identity | ReID identities are no longer re-dealt at half-time when the break is given
+
+- change_type: `pipeline`
+- summary: The user's QF-1 whole-match identity labels (1,896 of 2,094 crops; local `data_output/player_tracking_gt/qf1_identity_v1`) showed ids re-dealt at the break: id 2 was one player in the first half and another in the second, and the keepers changed ids. Re-running only the identity step from the AWS bundle, goal-zone links (no time limit) made 22 of the 27 unions that first joined a first-half identity to a second-half one: after the teams change ends, the same goal area holds the other team's keeper and defenders. A time limit on goal-zone links is not the fix (300 s: accuracy 0.52 -> 0.43; 12-60 s: 0.44), because the same links join one player's fragments within a half. New identity setting `period_breaks_s` (`run_game --period-breaks`, the live finish reads `period_breaks_s` from the job input): no link crosses a break, then each period's identities are paired one-to-one with the next period's by mean OSNet appearance, most similar first, within `appearance_distance_max`, only for identities with at least `period_relink_min_detections` (600). QF-1 with the break at 725 s: identity accuracy 0.52 -> 0.68, ids per player 5.6 -> 4.8, red bibs 0.68 -> 0.84, black/white kit 0.37 -> 0.52, players with a stats row holding at least 75% of their sightings 3 -> 6 (both keepers now one clean row). A cut 2 min off the real break gave 0.60. Default empty: QF-1 output identical to before. The break is not detected: a job must be told when half-time was. Mac only, from the bundle; no cloud run.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [identity](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [README](../../product_pipeline/README.md)
+
 ## [2026-10-30] app-footage-old-ffmpeg | App footage encodes with the GPU image's FFmpeg 4.4
 
 - change_type: `pipeline`

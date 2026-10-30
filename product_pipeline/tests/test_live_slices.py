@@ -207,14 +207,14 @@ def test_the_finish_is_queued_once_when_every_slice_is_done() -> None:
     assert [(job["job_id"], queue_url) for job, queue_url in sent] == [("prokick_m1", "https://sqs/finish")]
 
 
-def test_the_finish_pairs_frames_by_time_only_when_given_frame_times(tmp_path: Path, monkeypatch) -> None:
+def test_the_finish_passes_frame_times_and_half_time_only_when_given(tmp_path: Path, monkeypatch) -> None:
     import product_pipeline.gpu.app_replay as app_replay_module
     from product_pipeline.gpu.live_slices import process_live_finish
 
     seen = []
 
     def run_pipeline(args):
-        seen.append(args.frame_times.read_text(encoding="utf-8") if args.frame_times else None)
+        seen.append((args.frame_times.read_text(encoding="utf-8") if args.frame_times else None, args.period_breaks))
         return {"counts": {}}
 
     monkeypatch.setattr(match_chunks_module, "merge_chunks", lambda slices_dir, bundle_dir: {})
@@ -238,7 +238,11 @@ def test_the_finish_pairs_frames_by_time_only_when_given_frame_times(tmp_path: P
     process_live_finish(job, s3, tmp_path / "work")
     del job["input"]["frame_times_s3_uri"]  # a ground that pairs frames by the offset
     process_live_finish(job, s3, tmp_path / "work")
-    assert seen == ["frame_times.json", None]
+    job["input"]["period_breaks_s"] = [725]  # half-time, 12:05 into the match
+    process_live_finish(job, s3, tmp_path / "work")
+    job["input"]["period_breaks_s"] = "auto"
+    process_live_finish(job, s3, tmp_path / "work")
+    assert seen == [("frame_times.json", None), (None, None), (None, [725.0]), (None, "auto")]
 
 
 # ---- end to end ----------------------------------------------------------------------------------
