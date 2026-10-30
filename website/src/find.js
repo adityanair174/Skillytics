@@ -5,13 +5,14 @@
 // camera rises until it looks straight down, and the players become dots.
 // 03 Find yourself: the match holds and you pick a dot (or follow an example).
 // 04 Your movement: everyone else steps back and the selected player's path draws.
-// 05 One thing to try and 06 Next game: an illustrated run, pass and return
-// ball drawn on the same pitch, carrying on from where the real path ended.
+// 05 One thing to try: an illustrated run on the same pitch, carrying on from where the
+// real path ended. 06 Next game: the camera comes back down to match day, the cameras film
+// again, and you make the run, pass and get the ball back, standing on the pitch.
 
 import { applyBeats } from './modules/scenes.js';
 import { clock, pathUntil, playBounds, positionAt, tracksFrom } from './modules/replay.js';
 import { lerp, ramp, smoothstep } from './modules/timeline.js';
-import { AUTO_PICK_AT, PLAYS_ON_ITS_OWN_UNTIL, RISEN_AT, STEPS, SUGGESTED, findFrame, freezeFrame, lessonGeometry, nearestPlayer, partOf, pathPieces, playOn } from './find-model.js';
+import { AUTO_PICK_AT, NEXT_GAME_AT, PLAYS_ON_ITS_OWN_UNTIL, RISEN_AT, STEPS, SUGGESTED, findFrame, freezeFrame, lessonGeometry, nearestPlayer, partOf, pathPieces, playOn } from './find-model.js';
 import { matchDay, matchDayExtent, mixBox, openingBox, pitchView, storyBox } from './pitch-view.js';
 
 const LIME = [203, 250, 115];
@@ -389,13 +390,41 @@ export function mountFind(section) {
       drawTail(fit, track, f.kf, colour, f.crowd, fit.at(now.x, now.y));
       standing.push({ depth: fit.depth(now.x, now.y), draw: () => drawPlayer(fit, now, colour, radius, low, lit) });
     }
-    if (rig > 0) {
-      for (const end of [-1, 1]) {
-        standing.push({ depth: fit.depth(end < 0 ? day.left : day.right, day.midY), draw: () => drawGoal(fit, end, rig) });
-      }
-      standing.push({ depth: fit.depth(day.mast.x, day.mast.y), draw: () => drawMast(fit, f.lit, rig) });
-    }
+    if (rig > 0) standing.push(...rigOf(fit, f, rig));
     standing.sort((a, b) => a.depth - b.depth).forEach(({ draw }) => draw());
+  }
+
+  // The goals and the mast, ready to be painted in depth order with the players.
+  function rigOf(fit, f, rig) {
+    const { day } = model;
+    return [
+      ...[-1, 1].map((end) => ({ depth: fit.depth(end < 0 ? day.left : day.right, day.midY), draw: () => drawGoal(fit, end, rig) })),
+      { depth: fit.depth(day.mast.x, day.mast.y), draw: () => drawMast(fit, f.lit, rig) },
+    ];
+  }
+
+  // The ball: beside your feet from above, resting on the ground (with its shadow) when
+  // the camera is low.
+  function drawBall(fit, [x, y], radius, low, alpha) {
+    const [gx, gy] = fit.at(x, y, 0);
+    const [sx, sy] = fit.at(x, y, 0.11);
+    // a little larger than life, so it reads at this scale
+    const size = lerp(radius * 0.6, Math.max(3.4, fit.scale * 0.2), low);
+    const cx = lerp(gx + radius * 0.7, sx + size * 0.9, low);
+    const cy = lerp(gy - radius * 0.7, sy, low);
+    if (low > 0) {
+      ctx.fillStyle = rgba(SHADOW, 0.45 * low * alpha);
+      ctx.beginPath();
+      ctx.ellipse(gx + size * 0.9, gy, size * 1.2, size * 1.2 * Math.sin(fit.tilt), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = rgba([255, 255, 255], alpha);
+    ctx.strokeStyle = rgba([11, 19, 13], alpha);
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, size, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   }
 
   function dot(x, y, radius, colour, alpha, halo = 0) {
@@ -469,7 +498,10 @@ export function mountFind(section) {
     ctx.textAlign = 'left';
   }
 
-  function drawLesson(fit, f, radius, lesson) {
+  // Once the camera has come back down for 06 (`low` > 0), the players stand on the turf
+  // again, painted back to front with the goals and the mast (`rig`), and the ball sits on
+  // the ground.
+  function drawLesson(fit, f, radius, lesson, low = 0, rig = 0) {
     const shown = f.overlay;
     const at = ([x, y]) => fit.at(x, y);
     ctx.save();
@@ -487,9 +519,11 @@ export function mountFind(section) {
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    // a teammate and three defenders
-    for (const rival of lesson.rivals) dot(...at(rival), radius, RIVAL, 0.9 * shown);
-    dot(...at(lesson.mate), radius, PAPER, 0.95 * shown);
+    // a teammate and three defenders (standing ones are drawn with you, further down)
+    if (low <= 0) {
+      for (const rival of lesson.rivals) dot(...at(rival), radius, RIVAL, 0.9 * shown);
+      dot(...at(lesson.mate), radius, PAPER, 0.95 * shown);
+    }
     // the run to try, drawn as a dashed arrow
     const ghostAlpha = 0.85 * f.ghostFade;
     if (f.ghost > 0 && ghostAlpha > 0) {
@@ -535,17 +569,29 @@ export function mountFind(section) {
     }
     const you = run.length ? run.at(-1) : lesson.you;
     const ball = f.back > 0 ? partOf(lesson.back, f.back).at(-1) : f.pass > 0 ? partOf(lesson.pass, f.pass).at(-1) : lesson.you;
-    const [yx, yy] = at(you);
-    dot(yx, yy, radius * 1.4, LIME, shown, 1);
-    if (f.there > 0) ring(yx, yy, radius * 3.2, LIME, 0.8 * f.there);
-    const [bx, by] = at(ball);
-    ctx.fillStyle = rgba([255, 255, 255], shown);
-    ctx.strokeStyle = rgba([11, 19, 13], shown);
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(bx + radius * 0.7, by - radius * 0.7, radius * 0.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (low > 0) {
+      const standing = [];
+      const add = ([x, y], colour, lit) => standing.push({ depth: fit.depth(x, y), draw: () => drawPlayer(fit, { x, y }, colour, radius, low, lit) });
+      lesson.rivals.forEach((rival) => add(rival, RIVAL, false));
+      add(lesson.mate, PAPER, false);
+      add(you, LIME, true);
+      if (rig > 0) standing.push(...rigOf(fit, f, rig));
+      standing.sort((a, b) => a.depth - b.depth).forEach(({ draw }) => draw());
+      // the ball last: it's small, and at the end it lands at your feet, in front of you
+      drawBall(fit, ball, radius, low, shown);
+      // Ball back: a ring on the ground round you
+      if (f.there > 0) {
+        ctx.strokeStyle = rgba(LIME, 0.8 * f.there);
+        ctx.lineWidth = 1.2;
+        polyline(Array.from({ length: 41 }, (_, i) => [you[0] + 1.1 * Math.cos((i / 40) * Math.PI * 2), you[1] + 1.1 * Math.sin((i / 40) * Math.PI * 2)]), fit);
+        ctx.stroke();
+      }
+    } else {
+      const [yx, yy] = at(you);
+      dot(yx, yy, radius * 1.4, LIME, shown, 1);
+      if (f.there > 0) ring(yx, yy, radius * 3.2, LIME, 0.8 * f.there);
+      drawBall(fit, ball, radius, 0, shown);
+    }
     if (f.there > 0) label('Ball back.', at(lesson.there), `600 ${Math.round(Math.max(20, Math.min(46, fit.scale * 1.1)))}px "Space Grotesk", sans-serif`, rgba(LIME, f.there));
     ctx.restore();
   }
@@ -582,8 +628,12 @@ export function mountFind(section) {
 
     dots = [];
     if (f.rise < 1) {
-      drawStanding(fit, f, radius, low, rig);
-      if (rig > 0 && f.cover > 0) drawRays(fit, f.cover, rig);
+      // 06: the camera is back down for your next match
+      if (chosenTrack && f.overlay > 0) drawLesson(fit, f, radius, lessonFor(chosen), low, rig);
+      else {
+        drawStanding(fit, f, radius, low, rig);
+        if (rig > 0 && f.cover > 0) drawRays(fit, f.cover, rig);
+      }
       return;
     }
     for (const track of model.tracks) {
@@ -708,7 +758,7 @@ export function mountFind(section) {
   if (!coarse) {
     canvas.addEventListener('pointermove', (event) => {
       // While the camera is low, the drawing turns a little with the pointer.
-      if (model && progress < RISEN_AT) {
+      if (model && (progress < RISEN_AT || progress > NEXT_GAME_AT)) {
         nudge = (event.clientX / window.innerWidth - 0.5) * 0.24;
         render();
         return;

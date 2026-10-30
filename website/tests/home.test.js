@@ -189,3 +189,19 @@ test('under the opening line the match plays on its own, and scroll carries on f
   for (let i = 0; i < 600; i += 1) idle = playOn(idle, 1 / 30, 3, 40);
   assert.equal(idle, 40);
 });
+
+test('for the next game the camera comes back down to match day, and only then', async () => {
+  const { NEXT_GAME_AT } = await import('../src/find-model.js');
+  const window = { start: 1, freeze: 90 };
+  assert.equal(NEXT_GAME_AT, STEPS[5]);
+  // choosing a player, your path and the one thing to try all happen from above
+  for (const p of [RISEN_AT, STEPS[2], STEPS[3], STEPS[4], NEXT_GAME_AT]) assert.equal(findFrame(p, window).rise, 1, `overhead at ${p}`);
+  // then down again, the cameras on, and what each camera films stays off this time
+  const end = findFrame(1, window);
+  assert.equal(end.rise, 0);
+  assert.equal(end.lit, 1);
+  assert.equal(end.cover, 0);
+  // the next match only starts once the camera is most of the way down
+  assert.ok(findFrame(NEXT_GAME_AT + 0.05, window).rise === 0 && findFrame(NEXT_GAME_AT + 0.02, window).pass === 0);
+  assert.match(page, /data-in="0\.9"><i><\/i>Filming · next game/);
+});
