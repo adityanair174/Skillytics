@@ -1,0 +1,1057 @@
+{
+ "schema": "skillytics_player_app_bundle/0.1.0",
+ "generated_at_utc": "2026-10-02T10:03:30+00:00",
+ "source": {
+  "run": "game4_prokick_90s_production_v3",
+  "metrics": "game4_prokick_90s_production_v3_metricsfix",
+  "report_schema": "post_game_report/0.4.0",
+  "gate_policy": "post_game_report_gates/0.4.0",
+  "preview_assumptions": [
+   {
+    "code": "calibration_accuracy_validated_assumed",
+    "text": "This run's calibration has no held-out accuracy evidence, so the shipped 0.4.0 contract withholds every distance and speed. The preview treats it as validated; Game 4's pose-recovered calibration passes that check, so a re-run on it is expected to unlock these numbers."
+   }
+  ]
+ },
+ "match": {
+  "id": "game4",
+  "title": "Game 4",
+  "venue": "ProKick",
+  "occasion": "ProKick tournament",
+  "month": "January 2026",
+  "format": "Small-sided",
+  "duration_s": 90.0,
+  "is_partial": true,
+  "sample_hz": 10.0,
+  "field": {
+   "length_m": 37.25,
+   "width_m": 27.75,
+   "halfway_x_m": 18.625,
+   "goal_width_m": 3.5,
+   "goal_centre_y_m": 13.875
+  },
+  "orientation": "as seen from the touchline cameras; y grows toward the camera side"
+ },
+ "trust": {
+  "overall": "directional",
+  "eligibility": {
+   "movement_heatmap": {
+    "status": "directional",
+    "explanation": "Player continuity did not pass the run's production-readiness gate. Exact field projection coverage is below the consumer publishing threshold."
+   },
+   "distance": {
+    "status": "directional",
+    "explanation": "Player continuity did not pass the run's production-readiness gate. Exact field projection coverage is below the consumer publishing threshold. Some movement steps hit the configured speed clamp."
+   },
+   "work_rate": {
+    "status": "directional",
+    "explanation": "Player continuity did not pass the run's production-readiness gate. Exact field projection coverage is below the consumer publishing threshold. Some movement steps hit the configured speed clamp."
+   },
+   "sustained_speed": {
+    "status": "directional",
+    "explanation": "Player continuity did not pass the run's production-readiness gate. Exact field projection coverage is below the consumer publishing threshold. Some movement steps hit the configured speed clamp."
+   },
+   "speed_zones": {
+    "status": "directional",
+    "explanation": "Player continuity did not pass the run's production-readiness gate. Exact field projection coverage is below the consumer publishing threshold. Some movement steps hit the configured speed clamp."
+   },
+   "physical_efforts": {
+    "status": "directional",
+    "explanation": "Player continuity did not pass the run's production-readiness gate. Exact field projection coverage is below the consumer publishing threshold."
+   },
+   "touches": {
+    "status": "withheld",
+    "explanation": "Ball-derived analytics were marked low confidence for this run. Too many touch events are missing a confirmed team label."
+   },
+   "possession": {
+    "status": "withheld",
+    "explanation": "Ball-derived analytics were marked low confidence for this run. Too many touch events are missing a confirmed team label. Too little ball time was assigned to confirmed teams for a representative possession split."
+   },
+   "passing": {
+    "status": "withheld",
+    "explanation": "Ball-derived analytics were marked low confidence for this run. Too many touch events are missing a confirmed team label. Some pass candidates could not be assigned to confirmed teams."
+   }
+  },
+  "ball_coverage_pct": 82.4,
+  "visibility": "operator_preview",
+  "coverage_gates_pct": {
+   "movement_heatmap": 40.0,
+   "distance": 70.0,
+   "work_rate": 60.0,
+   "speed_zones": 70.0,
+   "sustained_speed": 40.0,
+   "physical_efforts": 60.0
+  },
+  "players_held_for_review": 1
+ },
+ "teams": {
+  "team_a": {
+   "name": "Blue bibs",
+   "kit": "blue",
+   "kit_confidence": 1.0
+  },
+  "team_b": {
+   "name": "Red bibs",
+   "kit": "red",
+   "kit_confidence": 1.0
+  }
+ },
+ "players": [
+  {
+   "key": "p2",
+   "team": "team_b",
+   "coverage": {
+    "observed_s": 55.5,
+    "pct": 61.666666666666664,
+    "camera_support": "both"
+   },
+   "metrics": {
+    "movement_heatmap": {
+     "status": "directional",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete"
+     ]
+    },
+    "distance": {
+     "status": "withheld",
+     "value": null,
+     "unit": "m",
+     "user_message": "Withheld because this player was visible for only 62% of the analysed period; this metric needs at least 70%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present",
+      "coverage_below_minimum"
+     ]
+    },
+    "work_rate": {
+     "status": "directional",
+     "value": 66.61602932782894,
+     "unit": "m/min",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present"
+     ]
+    },
+    "sustained_top_speed": {
+     "status": "directional",
+     "value": 3.689093844621319,
+     "unit": "m/s",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present"
+     ]
+    },
+    "speed_zones": {
+     "status": "withheld",
+     "user_message": "Withheld because this player was visible for only 62% of the analysed period; this metric needs at least 70%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present",
+      "coverage_below_minimum"
+     ],
+     "walk_m": null,
+     "jog_m": null,
+     "run_m": null,
+     "sprint_m": null
+    },
+    "accel_efforts": {
+     "status": "directional",
+     "value": 0,
+     "unit": "count",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete"
+     ],
+     "observed_time_s": 55.5
+    },
+    "decel_efforts": {
+     "status": "directional",
+     "value": 0,
+     "unit": "count",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete"
+     ],
+     "observed_time_s": 55.5
+    },
+    "touches": {
+     "status": "withheld",
+     "value": null,
+     "unit": "count",
+     "user_message": null,
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete"
+     ]
+    },
+    "possession_time": {
+     "status": "withheld",
+     "value": null,
+     "unit": "s",
+     "user_message": null,
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete",
+      "possession_coverage_insufficient"
+     ]
+    },
+    "passing": {
+     "status": "withheld",
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete",
+      "unknown_team_passes"
+     ],
+     "attempts": null,
+     "completed": null,
+     "accuracy_pct": null
+    }
+   },
+   "moments": [
+    {
+     "src": "moments/p2_0.jpg",
+     "t": 13.5
+    },
+    {
+     "src": "moments/p2_1.jpg",
+     "t": 21.4
+    },
+    {
+     "src": "moments/p2_2.jpg",
+     "t": 58.2
+    }
+   ]
+  },
+  {
+   "key": "p3",
+   "team": "team_b",
+   "coverage": {
+    "observed_s": 49.56666666666667,
+    "pct": 55.074074074074076,
+    "camera_support": "both"
+   },
+   "metrics": {
+    "movement_heatmap": {
+     "status": "directional",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete"
+     ]
+    },
+    "distance": {
+     "status": "withheld",
+     "value": null,
+     "unit": "m",
+     "user_message": "Withheld because this player was visible for only 55% of the analysed period; this metric needs at least 70%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present",
+      "coverage_below_minimum"
+     ]
+    },
+    "work_rate": {
+     "status": "withheld",
+     "value": null,
+     "unit": "m/min",
+     "user_message": "Withheld because this player was visible for only 55% of the analysed period; this metric needs at least 60%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present",
+      "coverage_below_minimum"
+     ]
+    },
+    "sustained_top_speed": {
+     "status": "directional",
+     "value": 4.87243634661162,
+     "unit": "m/s",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present"
+     ]
+    },
+    "speed_zones": {
+     "status": "withheld",
+     "user_message": "Withheld because this player was visible for only 55% of the analysed period; this metric needs at least 70%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present",
+      "coverage_below_minimum"
+     ],
+     "walk_m": null,
+     "jog_m": null,
+     "run_m": null,
+     "sprint_m": null
+    },
+    "accel_efforts": {
+     "status": "withheld",
+     "value": null,
+     "unit": "count",
+     "user_message": "Withheld because this player was visible for only 55% of the analysed period; this metric needs at least 60%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "coverage_below_minimum"
+     ],
+     "observed_time_s": 49.56666666666667
+    },
+    "decel_efforts": {
+     "status": "withheld",
+     "value": null,
+     "unit": "count",
+     "user_message": "Withheld because this player was visible for only 55% of the analysed period; this metric needs at least 60%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "coverage_below_minimum"
+     ],
+     "observed_time_s": 49.56666666666667
+    },
+    "touches": {
+     "status": "withheld",
+     "value": null,
+     "unit": "count",
+     "user_message": null,
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete"
+     ]
+    },
+    "possession_time": {
+     "status": "withheld",
+     "value": null,
+     "unit": "s",
+     "user_message": null,
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete",
+      "possession_coverage_insufficient"
+     ]
+    },
+    "passing": {
+     "status": "withheld",
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete",
+      "unknown_team_passes"
+     ],
+     "attempts": null,
+     "completed": null,
+     "accuracy_pct": null
+    }
+   },
+   "moments": [
+    {
+     "src": "moments/p3_0.jpg",
+     "t": 18.3
+    },
+    {
+     "src": "moments/p3_1.jpg",
+     "t": 32.9
+    },
+    {
+     "src": "moments/p3_2.jpg",
+     "t": 72.9
+    }
+   ]
+  },
+  {
+   "key": "p5",
+   "team": "team_b",
+   "coverage": {
+    "observed_s": 69.7,
+    "pct": 77.44444444444444,
+    "camera_support": "both"
+   },
+   "metrics": {
+    "movement_heatmap": {
+     "status": "directional",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete"
+     ]
+    },
+    "distance": {
+     "status": "directional",
+     "value": 90.45843316993783,
+     "unit": "m",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present"
+     ]
+    },
+    "work_rate": {
+     "status": "directional",
+     "value": 76.87685538521629,
+     "unit": "m/min",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present"
+     ]
+    },
+    "sustained_top_speed": {
+     "status": "directional",
+     "value": 3.3798830093261074,
+     "unit": "m/s",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present"
+     ]
+    },
+    "speed_zones": {
+     "status": "directional",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present"
+     ],
+     "walk_m": 62.69575398307263,
+     "jog_m": 20.966029721523388,
+     "run_m": 6.309445476213387,
+     "sprint_m": 0.48720398912847857
+    },
+    "accel_efforts": {
+     "status": "directional",
+     "value": 1,
+     "unit": "count",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete"
+     ],
+     "observed_time_s": 69.7
+    },
+    "decel_efforts": {
+     "status": "directional",
+     "value": 0,
+     "unit": "count",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete"
+     ],
+     "observed_time_s": 69.7
+    },
+    "touches": {
+     "status": "withheld",
+     "value": null,
+     "unit": "count",
+     "user_message": null,
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete"
+     ]
+    },
+    "possession_time": {
+     "status": "withheld",
+     "value": null,
+     "unit": "s",
+     "user_message": null,
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete",
+      "possession_coverage_insufficient"
+     ]
+    },
+    "passing": {
+     "status": "withheld",
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete",
+      "unknown_team_passes"
+     ],
+     "attempts": null,
+     "completed": null,
+     "accuracy_pct": null
+    }
+   },
+   "moments": [
+    {
+     "src": "moments/p5_0.jpg",
+     "t": 3.9
+    },
+    {
+     "src": "moments/p5_1.jpg",
+     "t": 22.8
+    },
+    {
+     "src": "moments/p5_2.jpg",
+     "t": 50.4
+    }
+   ]
+  },
+  {
+   "key": "p8",
+   "team": "team_b",
+   "coverage": {
+    "observed_s": 78.16666666666667,
+    "pct": 86.85185185185186,
+    "camera_support": "both"
+   },
+   "metrics": {
+    "movement_heatmap": {
+     "status": "directional",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete"
+     ]
+    },
+    "distance": {
+     "status": "directional",
+     "value": 98.49795843535223,
+     "unit": "m",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present"
+     ]
+    },
+    "work_rate": {
+     "status": "directional",
+     "value": 65.68963511805633,
+     "unit": "m/min",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present"
+     ]
+    },
+    "sustained_top_speed": {
+     "status": "directional",
+     "value": 5.059491561179423,
+     "unit": "m/s",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present"
+     ]
+    },
+    "speed_zones": {
+     "status": "directional",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present"
+     ],
+     "walk_m": 44.971583169663894,
+     "jog_m": 40.160247786202945,
+     "run_m": 13.366127479485563,
+     "sprint_m": 0.0
+    },
+    "accel_efforts": {
+     "status": "directional",
+     "value": 2,
+     "unit": "count",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete"
+     ],
+     "observed_time_s": 78.16666666666667
+    },
+    "decel_efforts": {
+     "status": "directional",
+     "value": 2,
+     "unit": "count",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete"
+     ],
+     "observed_time_s": 78.16666666666667
+    },
+    "touches": {
+     "status": "withheld",
+     "value": null,
+     "unit": "count",
+     "user_message": null,
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete"
+     ]
+    },
+    "possession_time": {
+     "status": "withheld",
+     "value": null,
+     "unit": "s",
+     "user_message": null,
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete",
+      "possession_coverage_insufficient"
+     ]
+    },
+    "passing": {
+     "status": "withheld",
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete",
+      "unknown_team_passes"
+     ],
+     "attempts": null,
+     "completed": null,
+     "accuracy_pct": null
+    }
+   },
+   "moments": [
+    {
+     "src": "moments/p8_0.jpg",
+     "t": 8.2
+    },
+    {
+     "src": "moments/p8_1.jpg",
+     "t": 54.4
+    },
+    {
+     "src": "moments/p8_2.jpg",
+     "t": 73.2
+    }
+   ]
+  },
+  {
+   "key": "p14",
+   "team": "team_a",
+   "coverage": {
+    "observed_s": 53.63333333333333,
+    "pct": 59.59259259259259,
+    "camera_support": "both"
+   },
+   "metrics": {
+    "movement_heatmap": {
+     "status": "directional",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete"
+     ]
+    },
+    "distance": {
+     "status": "withheld",
+     "value": null,
+     "unit": "m",
+     "user_message": "Withheld because this player was visible for only 60% of the analysed period; this metric needs at least 70%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present",
+      "coverage_below_minimum"
+     ]
+    },
+    "work_rate": {
+     "status": "withheld",
+     "value": null,
+     "unit": "m/min",
+     "user_message": "Withheld because this player was visible for only 60% of the analysed period; this metric needs at least 60%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present",
+      "coverage_below_minimum"
+     ]
+    },
+    "sustained_top_speed": {
+     "status": "directional",
+     "value": 4.16741820981033,
+     "unit": "m/s",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present"
+     ]
+    },
+    "speed_zones": {
+     "status": "withheld",
+     "user_message": "Withheld because this player was visible for only 60% of the analysed period; this metric needs at least 70%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present",
+      "coverage_below_minimum"
+     ],
+     "walk_m": null,
+     "jog_m": null,
+     "run_m": null,
+     "sprint_m": null
+    },
+    "accel_efforts": {
+     "status": "withheld",
+     "value": null,
+     "unit": "count",
+     "user_message": "Withheld because this player was visible for only 60% of the analysed period; this metric needs at least 60%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "coverage_below_minimum"
+     ],
+     "observed_time_s": 53.63333333333333
+    },
+    "decel_efforts": {
+     "status": "withheld",
+     "value": null,
+     "unit": "count",
+     "user_message": "Withheld because this player was visible for only 60% of the analysed period; this metric needs at least 60%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "coverage_below_minimum"
+     ],
+     "observed_time_s": 53.63333333333333
+    },
+    "touches": {
+     "status": "withheld",
+     "value": null,
+     "unit": "count",
+     "user_message": null,
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete"
+     ]
+    },
+    "possession_time": {
+     "status": "withheld",
+     "value": null,
+     "unit": "s",
+     "user_message": null,
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete",
+      "possession_coverage_insufficient"
+     ]
+    },
+    "passing": {
+     "status": "withheld",
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete",
+      "unknown_team_passes"
+     ],
+     "attempts": null,
+     "completed": null,
+     "accuracy_pct": null
+    }
+   },
+   "moments": [
+    {
+     "src": "moments/p14_0.jpg",
+     "t": 23.7
+    },
+    {
+     "src": "moments/p14_1.jpg",
+     "t": 43.0
+    },
+    {
+     "src": "moments/p14_2.jpg",
+     "t": 68.8
+    }
+   ]
+  },
+  {
+   "key": "p18",
+   "team": "team_a",
+   "coverage": {
+    "observed_s": 42.5,
+    "pct": 47.22222222222222,
+    "camera_support": "both"
+   },
+   "metrics": {
+    "movement_heatmap": {
+     "status": "directional",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete"
+     ]
+    },
+    "distance": {
+     "status": "withheld",
+     "value": null,
+     "unit": "m",
+     "user_message": "Withheld because this player was visible for only 47% of the analysed period; this metric needs at least 70%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present",
+      "coverage_below_minimum"
+     ]
+    },
+    "work_rate": {
+     "status": "withheld",
+     "value": null,
+     "unit": "m/min",
+     "user_message": "Withheld because this player was visible for only 47% of the analysed period; this metric needs at least 60%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present",
+      "coverage_below_minimum"
+     ]
+    },
+    "sustained_top_speed": {
+     "status": "directional",
+     "value": 4.581201718558412,
+     "unit": "m/s",
+     "user_message": null,
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present"
+     ]
+    },
+    "speed_zones": {
+     "status": "withheld",
+     "user_message": "Withheld because this player was visible for only 47% of the analysed period; this metric needs at least 70%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "distance_speed_clamps_present",
+      "coverage_below_minimum"
+     ],
+     "walk_m": null,
+     "jog_m": null,
+     "run_m": null,
+     "sprint_m": null
+    },
+    "accel_efforts": {
+     "status": "withheld",
+     "value": null,
+     "unit": "count",
+     "user_message": "Withheld because this player was visible for only 47% of the analysed period; this metric needs at least 60%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "coverage_below_minimum"
+     ],
+     "observed_time_s": 42.5
+    },
+    "decel_efforts": {
+     "status": "withheld",
+     "value": null,
+     "unit": "count",
+     "user_message": "Withheld because this player was visible for only 47% of the analysed period; this metric needs at least 60%.",
+     "reason_codes": [
+      "production_readiness_failed",
+      "projection_support_incomplete",
+      "coverage_below_minimum"
+     ],
+     "observed_time_s": 42.5
+    },
+    "touches": {
+     "status": "withheld",
+     "value": null,
+     "unit": "count",
+     "user_message": null,
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete"
+     ]
+    },
+    "possession_time": {
+     "status": "withheld",
+     "value": null,
+     "unit": "s",
+     "user_message": null,
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete",
+      "possession_coverage_insufficient"
+     ]
+    },
+    "passing": {
+     "status": "withheld",
+     "reason_codes": [
+      "analytics_low_confidence",
+      "touch_team_labels_incomplete",
+      "unknown_team_passes"
+     ],
+     "attempts": null,
+     "completed": null,
+     "accuracy_pct": null
+    }
+   },
+   "moments": [
+    {
+     "src": "moments/p18_0.jpg",
+     "t": 51.5
+    },
+    {
+     "src": "moments/p18_1.jpg",
+     "t": 76.7
+    },
+    {
+     "src": "moments/p18_2.jpg",
+     "t": 78.6
+    }
+   ]
+  }
+ ],
+ "claim": {
+  "image": "claim.jpg",
+  "camera": "CAM 0",
+  "t": 60.8,
+  "width": 1600,
+  "height": 689,
+  "people": [
+   {
+    "key": "p2",
+    "role": "player",
+    "team": "team_b",
+    "box": [
+     1581.8,
+     276.2,
+     1600.0,
+     374.9
+    ]
+   },
+   {
+    "key": "p5",
+    "role": "player",
+    "team": "team_b",
+    "box": [
+     1507.0,
+     133.2,
+     1532.6,
+     217.1
+    ]
+   },
+   {
+    "key": "p7",
+    "role": "player_review",
+    "team": null,
+    "box": [
+     343.7,
+     230.9,
+     375.6,
+     288.2
+    ]
+   },
+   {
+    "key": "p8",
+    "role": "player",
+    "team": "team_b",
+    "box": [
+     928.2,
+     147.2,
+     959.3,
+     211.2
+    ]
+   },
+   {
+    "key": "p6",
+    "role": "official",
+    "team": null,
+    "box": [
+     386.3,
+     224.9,
+     409.9,
+     270.0
+    ]
+   },
+   {
+    "key": "p13",
+    "role": "official",
+    "team": null,
+    "box": [
+     1272.0,
+     125.7,
+     1291.6,
+     200.1
+    ]
+   },
+   {
+    "key": "p12",
+    "role": "keeper",
+    "team": null,
+    "box": [
+     1484.8,
+     145.0,
+     1510.1,
+     212.5
+    ]
+   },
+   {
+    "key": "p17",
+    "role": "keeper",
+    "team": null,
+    "box": [
+     438.8,
+     258.8,
+     474.7,
+     332.1
+    ]
+   },
+   {
+    "key": "p14",
+    "role": "player",
+    "team": "team_a",
+    "box": [
+     571.8,
+     322.2,
+     630.1,
+     425.1
+    ]
+   },
+   {
+    "key": "p18",
+    "role": "player",
+    "team": "team_a",
+    "box": [
+     906.5,
+     142.2,
+     932.0,
+     207.3
+    ]
+   },
+   {
+    "key": "p3",
+    "role": "player",
+    "team": "team_b",
+    "box": [
+     273.0,
+     496.2,
+     331.7,
+     592.6
+    ]
+   },
+   {
+    "key": "p15",
+    "role": "keeper",
+    "team": null,
+    "box": [
+     1521.3,
+     249.1,
+     1566.0,
+     351.1
+    ]
+   }
+  ]
+ }
+}

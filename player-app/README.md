@@ -1,0 +1,341 @@
+# Skillytics player app
+
+The logged-in consumer experience: a player-development loop, not a stats
+dashboard. It is built from `docs/product/vision/SKILLYTICS_PRODUCT_VISION.md`
+(on `feature/pilot-release-candidate`) and the trust contract in
+`docs/product/post-game-analytics-v2.md`.
+
+> Every match should tell you what to do next. In one glance.
+
+**Day app, night match.** Everything the player does (Today, Train, Journey,
+Passport) lives in daylight: paper, ink, blue for the system and lime for the one
+thing to do next. The match itself (the story, replays, Find yourself, every
+pitch) stays under the lights, where lime marks the player. The serif is the
+human voice. Tokens live in `src/styles/app.css`: day by default, night under
+`html[data-mode="night"]` (whole routes) or `.night` (one card), so a component
+works on either. `night.css` holds the match screens, `day.css` the pillars.
+
+## Run it
+
+```bash
+cd player-app
+npm install
+npm run export:game4   # builds public/data/game4 from local run outputs (needs .vision)
+npm run export:replay  # optional: the footage for the Living Replay (needs ffmpeg)
+npm run dev            # http://127.0.0.1:5180
+```
+
+`npm test` runs the trust and insight rules against Game 4's data, committed as
+fixtures in `tests/fixtures/game4/` (positions, metrics and statuses only: no
+images, no names), so a fresh checkout can run the suite. After re-exporting the
+bundle, refresh them with `npm run fixtures:update`. `npm run build` typechecks
+and builds a static site (`public/_redirects` gives SPA routing on Netlify /
+Cloudflare Pages).
+
+## What's in it
+
+Five pillars, each answering one question in one glance:
+
+| Surface | Answers | Vision doc | What it does |
+|---|---|---|---|
+| **Find yourself** (`/find`) | Which one is you? | MOMENT, roster `player_confirmed` | The opening ritual. "We found your game." The real Game 4 camera frame rises out of black and a floodlight sweeps across it, finding each player as it passes. Then the light is yours: players inside it resolve to full colour. Tap yourself and confirm against three real moments of that player, and everything else falls dark, the camera pushes in, and a lime trail leaves your feet in the real frame. The turf then folds flat into the top-down pitch, the trail still drawing, until your whole game is laid out: "There you are." |
+| **Today** (`/`) | What do I do now? | §8 Today / Your Next Edge | One edge as a headline and a pitch diagram, last match vs next match ("0 of 3 → once"), and the week as four steps: watch your story, two sessions, match day. The next step is lit; each has one button. |
+| **My Game** (`/game`, `/game/game4`) | What happened? | §9 Match Story | The story cover (the real match frame), then **your 90 seconds**: a replay from above with three lanes underneath (who held the ground, your pace, where the ball was) and a playhead you can drag. **Moments worth another look** (the turn, your busiest fifteen seconds, your fastest second, the ball spells behind your edge) play on the replay and can be saved; each shows a real camera crop of you when one was taken nearby. **Where you played** (heat plus shares across and along the pitch, and your nearest teammate) and **your numbers**, each with its light and the plain reason for anything held back. **The full match story** is the night scrollytelling, and **your match film** turns your game into a short video to send. |
+| **Train** (`/train`) | What do I practise? | §10 Development Block | **Your week**: set the next match day and the sessions spread themselves before it (rest day when there's room), shown as a day strip; move any session to another day. **Sessions** show the kit you need and the drills, each opening an animated demo. The **runner** shows the demo, a big clock, chimes and vibrates when a drill ends and keeps the screen awake; afterwards one tap for how it felt (and an optional line) goes into the **practice log**, alongside team training or kickabouts. **Match day** under the lights: the cue, your own words for it (also on the mission card), a five-minute primer. No streaks. |
+| **Journey** (`/journey`, `/cut`) | Am I getting better? | §11–13 | **Proof of transfer as a loop**: the question your match asked (0 of 3), the work you've logged, the match that tests it (your planned day), the answer; the current step is lit with one button (Train for it, Set match day, Mission card). **Who you're becoming**: a few evidence-gated lines (where you play, what you do when the ball goes wide, your rhythm, when the game turns), each with its evidence; they firm up over three matches, and no role is suggested before then. Your fingerprint, **moments you kept** (saved in My Game), and **your season** (Game 4, your next match, the slots ahead) next to The Cut. |
+| **Passport** (`/passport`) | Who am I as a player? | §15 | Your card in three styles (Blue, Night, Paper) with a big mark you choose (shirt number, or your initial), your real movement as its texture, your signature line; tilt, flip, save or send it. **Your record** (matches on camera, seconds in view, team, self-chosen position, sessions done, practice logged). **On the card you save**: switches for team, where you play, signature and numbers (numbers start off); your edge, moments and practice never go on it. **Your football history**: Game 4, Block 1 and its sessions, your next match. Private by default. |
+| **How sure are we?** (`/how`) | Can I trust this? | trust contract | Light levels explained, this match's limits, the preview assumption. |
+
+## The arrival, in detail
+
+`src/lib/arrival.ts` draws it frame by frame from the time since you confirmed: about
+four seconds to "There you are", six and a half until the whole trail is drawn. The trail
+in the camera frame and the fold use a camera-to-pitch mapping (`src/lib/homography.ts`)
+fitted from the players themselves: where each one's feet are in the frame and where the
+tracker put them at that second. On Game 4 it fits to under a metre for most of the
+frame; the fisheye's far left edge is off by two or so, which a transition hides and
+nothing measures. Without a good fit it cross-fades instead. With reduced motion it lands
+straight on the finished picture.
+
+## Your match story (`/story/game4`)
+
+Watching it is the first step of the week on Today, and its cover leads My Game,
+where the frames also appear as glance tiles. Every frame is drawn as a clean diagram from
+real data (`src/components/story/StoryDiagram.tsx`) and opens at `/story/game4?frame=N`.
+The player adds "Watch the clip" for the real replay on the moment and pattern frames.
+Each frame has one line, a five-word `short` for tiles, and a short caption. The story is
+up to nine frames built per player by `src/data/story.ts`:
+
+1. Cold open
+2. The game's arc (team territory)
+3. Where you were, with your nearest teammate
+4. Your moment
+5. Your rhythm
+6. The pattern
+7. Your next edge
+8. Your week
+9. The promise
+
+Each frame is skipped when its evidence is withheld. The pattern uses **ball position as
+context only** (user-approved), e.g. "ball far, you followed; ball near, you stayed
+central". It never counts touches. Your next edge, drills, mission and Proof of
+Transfer baseline all come from that pattern (`src/data/edge.ts`). Game context lives
+in `src/data/game.ts`.
+
+Dev only: `?as=p8&name=Arjun` opens the app as a player, and `/story/game4?frame=4&pause=1`
+opens a frame.
+
+## My Game in detail
+
+- **Moments** (`src/data/moments.ts`): derived per player and gated like the story
+  (no ball moments without the ball finding, no fastest second without a speed
+  estimate). Ball moments use ball position only. A moment borrows a camera crop
+  only if it was taken within 1.5 s of the moment. Saved moments live in
+  `src/data/saved.ts`.
+- **Timeline** (`src/components/game/Timeline.tsx`): the replay (`PitchCanvas`)
+  plus lanes drawn from the same data as the story: team territory, your pace in
+  the pipeline's zones (walk < 2, jog 2–4, run 4–6, sprint > 6 m/s), and ball
+  spells coloured by what you did. It opens on the first second you're in view.
+
+## Journey in detail
+
+- **Traits** (`src/data/journey.ts`): built only from findings and metrics that passed
+  their gates (no ball trait without the ball finding, nothing from a held-back
+  metric), each stating its evidence ("3 of 3 times"). The one your edge is working on
+  is marked. With one match they're a first line, not a portrait: the profile firms
+  up over three matches.
+- **Proof loop** (`src/components/journey/ProofLoop.tsx`): reads the same plan, block
+  progress and practice log as Today and Train, so finishing a session or setting a
+  match day moves it on everywhere.
+
+## Passport in detail
+
+- **What's on the card** (`cardContent()` in `src/components/PlayerCard.tsx`) is one
+  pure function used by the card on screen and the saved image, so what you see is
+  what you send. Numbers are off until switched on, and only non-withheld metrics can
+  appear. Choices and the card style live in `src/data/passport.ts`.
+
+## Living Replay (`/replay/game4`)
+
+The real footage and the pitch on one clock. The light finds you in the footage (a
+lime ring, your name, everything else dimmed a little), the same second plays on the
+pitch with your trail, and the lanes underneath let you scrub the match. Wider screens
+show the pitch as a broadcast-style inset you can swap with the footage; phones stack
+them. Tap your trail on the pitch to jump to that moment. The camera follows you
+automatically (it switches only after 0.8 s of a clearly better view), or pick one.
+
+Every "Show me" lands here: moments in My Game, the story's moment and pattern frames,
+Journey's traits and top speed. It takes `?m=` / `?ms=` (moment ids),
+`?w=start-end,…&label=` (windows) or `?t=` (a second), and plays a list one clip at a
+time.
+
+**Show me what you mean** (`?edge=1`, from the edge on Today, the story's edge frame and
+Train's match-day card) walks your next edge through your own moments. Each evidence
+clip plays ("The ball goes to the near side. Watch where you go."), then the pitch takes
+over: **What you did** draws your real path through the clip, the ball's path dotted and
+the edge's band lit; **Try this once** goes back to where you were when it started and
+a ghost of you makes the run (for showing for the ball: towards it, stopping about five
+metres short, with the pass it opens up). The cards say it's an experiment, not a
+correction, and the end card is the cue and the mission note. It moves on by itself
+(a bar shows how long), Next skips ahead, and scrubbing, tapping the pitch or picking a
+moment hands control back. The geometry is in `src/lib/showme.ts`; the ghost is a
+direction to try, not a measured best position. With reduced motion the path and ghost
+appear without animating.
+
+`scripts/export_replay.py` writes `replay/left.mp4`, `replay/right.mp4` (1280 px,
+H.264, a keyframe every half second, no audio) and `replay.json` (each player's box per
+camera at 10 Hz) into `public/data/game4/`. It checks that video time equals match time
+before writing. Footage of real players stays out of git; without it the replay falls
+back to the pitch view.
+
+## Match Film (`/film/game4`)
+
+Your game as a 30–45 second vertical (9:16) video to send, from My Game ("Your match
+film") or the story's last frame. It is the story cut down to its best lines over the
+top-down pitch: the title (your name, the match, the month), your 90 seconds replayed
+with your trail, the camera leaning in on your busiest moment, where you played as
+light, your rhythm as pace bars, and the end card. Each line comes from the story, so it
+passes the same trust gates, and every frame says "Estimated from two match cameras".
+
+It's the privacy-safe version by design: no footage and no photos, so nobody else's
+face is in it, and the other players are dots. It never names the venue. Switches decide
+what else goes in: your name (on), numbers (off: work rate and top speed as rounded
+`~` estimates), your next edge (off: it stays private unless you add it).
+
+The preview is the film itself (`src/lib/film.ts` draws every frame from a time `t`).
+**Make the video** draws each frame again at 1080 × 1920 and encodes it with the
+browser's own H.264 encoder (WebCodecs, Baseline profile) into an MP4 written by
+`src/lib/mp4.ts`. That takes about five seconds for a 33-second film on a laptop, and
+gives a file WhatsApp, Instagram and the phone's gallery accept. Browsers without
+WebCodecs record the preview in real time instead (MP4 where supported, else WebM).
+Sending is a second tap, because a share sheet only opens straight after one.
+
+## You vs you (`/ghost`)
+
+Two of your games on one pitch: you in Game 4 in lime, and you in Game 2 as a dashed
+white ghost, played on the same clock (the same clock, not the same moments: two
+different games side by side). Underneath, the same questions are asked of both games
+with the same rules: when the ball went to your edge's side (did you go towards it?),
+the other touchline too when both games have enough of it, where you played, your work
+rate, and how much the cameras saw of you. Each row carries
+the weaker of the two games' lights, a difference only counts at 15% or more (the insight
+contract), and the ball row has replay buttons for both games' moments.
+
+Game 2 was played earlier the same day by the same red-bib team, so there's no training
+between the games. The screen says so: this is how the same player played two different
+games, never progress. The other match's time of day is never shown (the filenames'
+clock is wrong about the hour).
+
+Recognising the same player across two matches is the weakest part of the technology,
+so the app never guesses. You find yourself in Game 2 with the same ritual
+(`/ghost/find/game2`), and that saves a link (`src/data/links.ts`) without touching who
+you are in Game 4. Inside Game 2, `LinkedIdentity` makes "you" the linked player, so Find
+yourself and the Living Replay work there unchanged. The card in Journey only appears
+when Game 2's bundle is on the device.
+
+Game 2's data: 7:00–8:30 of `Tournament-ProKick-26th Jan-2026-2/Game-2` (90 seconds, both
+cameras), run through the pipeline with Game 4's calibration (all five games that day
+share one camera pose), ball model and settings. `npm run export:game2` and
+`npm run export:replay:game2` write `public/data/game2/`. Team seeds were labelled by eye
+from the run's contact sheet (red bibs vs black shirts, two keepers, three off-pitch
+adults). Game 4's p8 is Game 2's p14 (same kit down to the knee sleeves); their JSON is
+committed in `tests/fixtures/game2` so the comparison is tested on the real pair.
+
+## The answer: Proof of transfer, revealed (`/proof`)
+
+After your next match, the question your edge set is asked of it, with the same rules
+that found the edge (`src/lib/proof.ts`): for "show for the ball on the near side", how
+many times the ball went there and you went towards it; for the space edges, your share
+of time in that part of the pitch, which has to move by 15 points to count. The reveal is
+a full-screen sequence with nothing else on screen: your mission, "{next match}. We
+looked for it.", then the moment on the real footage (the light finds you, the play
+runs, it freezes and your path draws itself on the frame in lime: "There."), then
+before and now, then a line. It says "We think we saw it" (positions are estimates) and,
+when it didn't see it, "Not yet. Keep the same mission", never a grade; a match that gave
+no chance, or where your movement is held back, isn't judged at all.
+
+The trail on the footage uses a camera-to-pitch mapping fitted per camera from every
+player's box around the moment against where the tracker put them
+(`fitCamera` in `src/data/replay.ts`, boxes cut by the frame edge left out).
+
+It only runs on a match played after the one that set the mission and linked like
+Game 2 (`OTHER_MATCHES` entries carry `after`). There's no such match yet, so in the app
+`/proof` says your next match isn't in yet, and Journey shows "The answer is in" only
+once one is. To see the reveal before then, `/dev/proof` (dev builds only, absent from
+production) runs it on real data with Game 2 standing in for the mission's match and
+Game 4 for the next, under a banner saying it's a preview, not proof (same day, no
+training between): a far-side mission (seen, on the footage), a near-side one (not yet,
+three chances) and p14's real Game 2 edge (shares).
+
+## One loop: history, blocks and Today
+
+**Match history** (`src/data/history.ts`, catalog in `src/data/matches.ts`) is the one
+place that knows your matches: every match you've found yourself in, oldest first, each
+with its role to your current development block. The match that set the block is where
+your edge came from; matches before it are context (You vs you), never a test, because no
+training happened between them; matches after it test your mission (Proof). Journey,
+Passport, The Cut, You vs you and Proof all read it, so nothing counts or picks matches
+itself. "Who you're becoming" still says it's read from one match: linking another
+doesn't firm a trait up until traits are actually computed across matches.
+
+**Proof builds evidence over matches** (`src/lib/proof.ts`): one match where your mission
+shows up is a first sign ("We saw a first sign. Your mission showed up in your game."),
+two is "It's showing up again", three is "This is becoming part of your game", which
+completes the block. A match without it after a sign says so ("It showed up before. One
+match without it doesn't undo that."). After four looks without it becoming part of your
+game you can keep going or think about a different edge, so a mission whose matches never
+give a chance doesn't hold you forever. The reveal shows the ladder.
+
+**Today shows one thing** (`src/data/lifecycle.ts`): the single unresolved stage, from what
+you've actually done. Your game is ready (watch its story) → this is what we're working on
+(Show me what you mean, or "I've got it") → next: N minutes (start the session) → match
+day (your cue and mission card) → we looked for it (when a match after your block arrives,
+everything else steps aside) → journey updated. The week underneath is where you are, not
+a menu. In dev builds `?stage=proof` previews a stage you can't reach yet.
+
+## Train in detail
+
+- **Plan** (`src/data/plan.ts`): `planDays()` spreads open sessions over the last
+  week before the match, evenly, so there's a rest day when there's room; with no
+  match set, tomorrow and then every other day. The first visit writes the days
+  down so "Tuesday" doesn't slide forward. Today, Train and the story's week frame
+  all read the same plan (`src/data/training.ts`).
+- **Drill demos** (`src/lib/drills.ts`, `src/components/DrillDemo.tsx`): each
+  drill names a demo shape (wall pass, shoulder check, diagonal run, react to a
+  side, half-turn, burst, chase, shuttle, ball mastery, rehearse). A shape is a
+  few keyframes for the player, the ball and where the player is looking. Demos
+  loop only while on screen and show one explanatory still for reduced motion.
+  Every demo is visible at `/dev/drills` (dev builds only).
+- **Practice log** (`src/data/log.ts`): finished sessions log themselves; how it
+  felt is the player's word ("Felt natural", "Getting there", "Hard work"), never
+  a score. Journey shows the work logged next to Proof of Transfer.
+
+## Confidence becomes light
+
+Statuses come from the pipeline, never from the app:
+
+- `available` → **full** (Verified): real precision
+- `directional` → **half** (Estimated): "about 90 m", rounded per the spec, never ranked
+- `withheld` → **empty** (Held back): no number at all, just a plain reason (with the
+  real coverage and gate, e.g. "we saw you for 47%… distance needs 70%")
+
+The badge dot is literally full, half or empty, in blue by day and lime at night.
+
+Findings follow the insight contract: nothing is built on a withheld metric,
+comparisons need a 15% difference, spatial patterns need two review windows, at
+most three findings, one per metric family, always in "pattern to review"
+language. See `tests/`.
+
+Pictures that sum up a player's movement (the heat map, the Journey fingerprint,
+the card's texture, the story's closing trace) follow the movement map's gate:
+when it is held back, they are too (`movementShown()` in `src/data/trust.ts`).
+
+## Where the data comes from
+
+`scripts/export_match_bundle.py` turns a run into `public/data/<match>/`:
+
+- **positions**: `output/game4_prokick_90s_production_v3/field_map_timeline_polished.json`
+  (trusted fused positions; gaps stay gaps; 10 Hz, decimetres)
+- **metrics**: `output/game4_prokick_90s_production_v3_metricsfix/player_metrics.json`
+- **statuses**: `product_pipeline.post_game_report.build_post_game_report`
+  (0.4.0 gates, run unchanged)
+- **imagery**: a frame and per-player crops cut from the run's own input clips
+- **kits**: team names come from pixel colour in the footage, not assumptions
+
+Internal track ids never reach the UI or the bundle's text.
+
+### The one preview assumption
+
+`--assume-calibration-validated` treats this run's calibration as validated.
+The shipped 0.4.0 contract otherwise withholds every distance and speed for
+`calibration_accuracy_unvalidated` (this v3 run used
+`calibration_game4_bridged.yaml`). Game 4's pose-recovered calibration passes
+held-out validation, so a re-run on it is expected to produce these directional
+statuses. The assumption is recorded in the bundle and shown on `/how`. Nothing
+else is upgraded, and the bundle contains no `available` status.
+
+### What the exporter found
+
+The kit check flagged **G7**: labelled team B (red bibs) but blue in all three
+extracted moments, consistent with the pipeline's
+`seeded_team_player_high_goal_zone_dwell_g7` warning and probably a bad seed in
+`team_seeds.migrated.json`. The app holds that player for review instead of
+asserting a team.
+
+## Illustrative content
+
+Only one match exists, so the season chart and The Cut preview are illustrative,
+drawn differently (hollow, dashed) and labelled "not your data". Every real
+number comes from Game 4.
+
+## Not done yet
+
+- No accounts, backend or sync: the claim, session progress, plan, practice log,
+  watched stories, saved moments and passport details live in this browser's
+  localStorage, kept per player (a second person who finds themselves on the same
+  device starts clean). The stores in `src/data/` share state live, so the tab icons
+  update as you go.
+- One match. Multi-match baselines, real Proof of Transfer and The Cut need more
+  captured matches.
+- Footage of real players is bundled locally. Get venue, player and guardian
+  consent before deploying it anywhere public.
