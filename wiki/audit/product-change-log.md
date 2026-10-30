@@ -80,6 +80,14 @@ This page answers what major product-facing truths changed, when they changed, a
 - decision_refs: none
 - evidence: [live slices](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [tests](../../product_pipeline/tests/test_live_slices.py)
 
+## [2026-10-24] camera-drift-measured | 1080p30 recordings do not drift; frames can be paired by sensor time (opt-in)
+
+- change_type: `pipeline`
+- summary: Follow-up to ingest-camera-drift. Measured from the pictures (the MP4s' timestamps are synthetic), with a new probe that cross-correlates motion in the view both cameras share, keyframes masked. Nine 1080p30 matches (Jul-2025 QF-1, QF-2, Games 1-2; Jan-2026 Games 1-5): no window moves a whole frame from the start offset and stays there (drift start to end at most 0.38 frames). The right constant offset is not 0: QF-1 needs -1, Jul Game 1 -2. The June 12-MP clip (one player) cannot be measured this way; the ground format test's sidecars will measure every format. Injected drops on QF-1 are recovered exactly. The design (CAMERA_DRIFT_2026_10.md) recommends pairing each left frame with the right frame nearest in sensor time over filling dropped frames at decode or re-encoding at constant rate (12 MP: 44-152 ms a frame on 4 M5 threads). Prototype behind `run_game --frame-times`, off by default: geometry and ReID association, ball fusion, keeper labels and the review overlay pair by the map; `ground_ingest assemble` writes `frame_times.json` from the sidecars. With no dropped frames a run writes the same outputs (videos and images byte-identical; JSON outputs differ only by the alignment's new `pairing` summary). The cloud ingest and job worker do not pass frame times yet.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [design and measurements](../../product_pipeline/CAMERA_DRIFT_2026_10.md), [per-match results](../../evidence/benchmarks/camera-drift-2026-10/), [frame map](../../product_pipeline/src/product_pipeline/frame_alignment.py), [tests](../../product_pipeline/tests/test_frame_alignment.py)
+
 ## [2026-10-24] live-slice-settings | Every slice of a live match runs with the same settings
 
 - change_type: `pipeline`

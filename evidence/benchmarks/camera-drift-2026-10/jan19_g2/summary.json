@@ -1,0 +1,601 @@
+{
+  "fps": 30.0,
+  "left_frames": 47435,
+  "right_frames": 47435,
+  "frame_count_difference": 0,
+  "windows": 51,
+  "valid_windows": 42,
+  "start_offset_frames": -0.851,
+  "end_offset_frames": -0.98,
+  "drift_frames": -0.129,
+  "max_abs_excursion_frames": 0.64,
+  "integer_lags_seen": [
+    -1,
+    0
+  ],
+  "windows_off_start_integer": 7,
+  "drift_rate_frames_per_10min": 0.027,
+  "median_peak_ncc": 0.3714,
+  "label": "Jan-19 2026 Game 2",
+  "left": "/private/tmp/claude-501/-Users-adityanair-Dev-skillytics--claude-worktrees-intelligent-lumiere-47c3da/01d80c91-c44b-47d2-a589-e5865ba6e542/scratchpad/drift/jan19_g2_cam0.npz",
+  "right": "/private/tmp/claude-501/-Users-adityanair-Dev-skillytics--claude-worktrees-intelligent-lumiere-47c3da/01d80c91-c44b-47d2-a589-e5865ba6e542/scratchpad/drift/jan19_g2_cam1.npz",
+  "right_fps": 30.0,
+  "injected_drops": [],
+  "keyframe_interval_frames": [
+    30
+  ],
+  "keyframes_at_same_frame_numbers": true,
+  "method": {
+    "small_size": [
+      192,
+      108
+    ],
+    "grid": [
+      9,
+      16
+    ],
+    "window_s": 60.0,
+    "hop_s": 30.0,
+    "max_lag_s": 2.0,
+    "pairs": [
+      [
+        122,
+        118
+      ],
+      [
+        119,
+        115
+      ],
+      [
+        121,
+        117
+      ],
+      [
+        123,
+        119
+      ],
+      [
+        138,
+        134
+      ],
+      [
+        137,
+        133
+      ],
+      [
+        135,
+        131
+      ],
+      [
+        140,
+        136
+      ],
+      [
+        120,
+        116
+      ],
+      [
+        143,
+        123
+      ],
+      [
+        139,
+        135
+      ],
+      [
+        136,
+        132
+      ],
+      [
+        119,
+        118
+      ],
+      [
+        106,
+        102
+      ],
+      [
+        119,
+        119
+      ],
+      [
+        118,
+        130
+      ],
+      [
+        105,
+        101
+      ],
+      [
+        122,
+        115
+      ],
+      [
+        119,
+        114
+      ],
+      [
+        123,
+        116
+      ],
+      [
+        124,
+        120
+      ],
+      [
+        123,
+        115
+      ],
+      [
+        116,
+        128
+      ],
+      [
+        119,
+        116
+      ]
+    ],
+    "pairs_from_s": 120.0
+  },
+  "per_window": [
+    {
+      "start_frame": 0,
+      "end_frame": 1800,
+      "centre_s": 30.0,
+      "lag_frames": -0.94,
+      "lag_int": -1,
+      "peak_ncc": 0.2343,
+      "margin": 0.1863
+    },
+    {
+      "start_frame": 900,
+      "end_frame": 2700,
+      "centre_s": 60.0,
+      "lag_frames": -0.851,
+      "lag_int": -1,
+      "peak_ncc": 0.4921,
+      "margin": 0.387
+    },
+    {
+      "start_frame": 1800,
+      "end_frame": 3600,
+      "centre_s": 90.0,
+      "lag_frames": -0.836,
+      "lag_int": -1,
+      "peak_ncc": 0.5024,
+      "margin": 0.3887
+    },
+    {
+      "start_frame": 2700,
+      "end_frame": 4500,
+      "centre_s": 120.0,
+      "lag_frames": -0.856,
+      "lag_int": -1,
+      "peak_ncc": 0.4199,
+      "margin": 0.3591
+    },
+    {
+      "start_frame": 3600,
+      "end_frame": 5400,
+      "centre_s": 150.0,
+      "lag_frames": -0.604,
+      "lag_int": -1,
+      "peak_ncc": 0.2704,
+      "margin": 0.244
+    },
+    {
+      "start_frame": 4500,
+      "end_frame": 6300,
+      "centre_s": 180.0,
+      "lag_frames": -0.924,
+      "lag_int": -1,
+      "peak_ncc": 0.4803,
+      "margin": 0.4174
+    },
+    {
+      "start_frame": 5400,
+      "end_frame": 7200,
+      "centre_s": 210.0,
+      "lag_frames": -0.919,
+      "lag_int": -1,
+      "peak_ncc": 0.4874,
+      "margin": 0.4394
+    },
+    {
+      "start_frame": 6300,
+      "end_frame": 8100,
+      "centre_s": 240.0,
+      "lag_frames": -0.943,
+      "lag_int": -1,
+      "peak_ncc": 0.4713,
+      "margin": 0.3947
+    },
+    {
+      "start_frame": 7200,
+      "end_frame": 9000,
+      "centre_s": 270.0,
+      "lag_frames": -1.097,
+      "lag_int": -1,
+      "peak_ncc": 0.3066,
+      "margin": 0.2394
+    },
+    {
+      "start_frame": 8100,
+      "end_frame": 9900,
+      "centre_s": 300.0,
+      "lag_frames": -0.27,
+      "lag_int": 0,
+      "peak_ncc": 0.4021,
+      "margin": 0.3651
+    },
+    {
+      "start_frame": 9000,
+      "end_frame": 10800,
+      "centre_s": 330.0,
+      "lag_frames": -0.491,
+      "lag_int": 0,
+      "peak_ncc": 0.4057,
+      "margin": 0.3553
+    },
+    {
+      "start_frame": 9900,
+      "end_frame": 11700,
+      "centre_s": 360.0,
+      "lag_frames": -0.693,
+      "lag_int": -1,
+      "peak_ncc": 0.3148,
+      "margin": 0.2027
+    },
+    {
+      "start_frame": 10800,
+      "end_frame": 12600,
+      "centre_s": 390.0,
+      "lag_frames": -0.953,
+      "lag_int": -1,
+      "peak_ncc": 0.4185,
+      "margin": 0.3665
+    },
+    {
+      "start_frame": 11700,
+      "end_frame": 13500,
+      "centre_s": 420.0,
+      "lag_frames": -0.935,
+      "lag_int": -1,
+      "peak_ncc": 0.4223,
+      "margin": 0.3735
+    },
+    {
+      "start_frame": 12600,
+      "end_frame": 14400,
+      "centre_s": 450.0,
+      "lag_frames": -0.738,
+      "lag_int": -1,
+      "peak_ncc": 0.3802,
+      "margin": 0.3218
+    },
+    {
+      "start_frame": 13500,
+      "end_frame": 15300,
+      "centre_s": 480.0,
+      "lag_frames": -0.768,
+      "lag_int": -1,
+      "peak_ncc": 0.3765,
+      "margin": 0.3241
+    },
+    {
+      "start_frame": 14400,
+      "end_frame": 16200,
+      "centre_s": 510.0,
+      "lag_frames": -0.815,
+      "lag_int": -1,
+      "peak_ncc": 0.2333,
+      "margin": 0.1849
+    },
+    {
+      "start_frame": 15300,
+      "end_frame": 17100,
+      "centre_s": 540.0,
+      "lag_frames": null,
+      "lag_int": null,
+      "peak_ncc": 0.0673,
+      "margin": 0.049
+    },
+    {
+      "start_frame": 16200,
+      "end_frame": 18000,
+      "centre_s": 570.0,
+      "lag_frames": -0.781,
+      "lag_int": -1,
+      "peak_ncc": 0.3825,
+      "margin": 0.3156
+    },
+    {
+      "start_frame": 17100,
+      "end_frame": 18900,
+      "centre_s": 600.0,
+      "lag_frames": -0.782,
+      "lag_int": -1,
+      "peak_ncc": 0.3827,
+      "margin": 0.3177
+    },
+    {
+      "start_frame": 18000,
+      "end_frame": 19800,
+      "centre_s": 630.0,
+      "lag_frames": null,
+      "lag_int": null,
+      "peak_ncc": 0.0991,
+      "margin": 0.0749
+    },
+    {
+      "start_frame": 18900,
+      "end_frame": 20700,
+      "centre_s": 660.0,
+      "lag_frames": -0.571,
+      "lag_int": -1,
+      "peak_ncc": 0.1523,
+      "margin": 0.1007
+    },
+    {
+      "start_frame": 19800,
+      "end_frame": 21600,
+      "centre_s": 690.0,
+      "lag_frames": null,
+      "lag_int": null,
+      "peak_ncc": 0.1418,
+      "margin": 0.1082
+    },
+    {
+      "start_frame": 20700,
+      "end_frame": 22500,
+      "centre_s": 720.0,
+      "lag_frames": null,
+      "lag_int": null,
+      "peak_ncc": 0.0454,
+      "margin": 0.0299
+    },
+    {
+      "start_frame": 21600,
+      "end_frame": 23400,
+      "centre_s": 750.0,
+      "lag_frames": null,
+      "lag_int": null,
+      "peak_ncc": 0.024,
+      "margin": 0.008
+    },
+    {
+      "start_frame": 22500,
+      "end_frame": 24300,
+      "centre_s": 780.0,
+      "lag_frames": null,
+      "lag_int": null,
+      "peak_ncc": 0.0194,
+      "margin": 0.0068
+    },
+    {
+      "start_frame": 23400,
+      "end_frame": 25200,
+      "centre_s": 810.0,
+      "lag_frames": null,
+      "lag_int": null,
+      "peak_ncc": 0.0345,
+      "margin": 0.0179
+    },
+    {
+      "start_frame": 24300,
+      "end_frame": 26100,
+      "centre_s": 840.0,
+      "lag_frames": null,
+      "lag_int": null,
+      "peak_ncc": 0.042,
+      "margin": 0.0265
+    },
+    {
+      "start_frame": 25200,
+      "end_frame": 27000,
+      "centre_s": 870.0,
+      "lag_frames": null,
+      "lag_int": null,
+      "peak_ncc": 0.0994,
+      "margin": 0.0589
+    },
+    {
+      "start_frame": 26100,
+      "end_frame": 27900,
+      "centre_s": 900.0,
+      "lag_frames": -1.019,
+      "lag_int": -1,
+      "peak_ncc": 0.2351,
+      "margin": 0.1649
+    },
+    {
+      "start_frame": 27000,
+      "end_frame": 28800,
+      "centre_s": 930.0,
+      "lag_frames": -1.087,
+      "lag_int": -1,
+      "peak_ncc": 0.242,
+      "margin": 0.1943
+    },
+    {
+      "start_frame": 27900,
+      "end_frame": 29700,
+      "centre_s": 960.0,
+      "lag_frames": -0.388,
+      "lag_int": 0,
+      "peak_ncc": 0.2696,
+      "margin": 0.1622
+    },
+    {
+      "start_frame": 28800,
+      "end_frame": 30600,
+      "centre_s": 990.0,
+      "lag_frames": -0.802,
+      "lag_int": -1,
+      "peak_ncc": 0.2983,
+      "margin": 0.1859
+    },
+    {
+      "start_frame": 29700,
+      "end_frame": 31500,
+      "centre_s": 1020.0,
+      "lag_frames": -0.211,
+      "lag_int": 0,
+      "peak_ncc": 0.2563,
+      "margin": 0.1961
+    },
+    {
+      "start_frame": 30600,
+      "end_frame": 32400,
+      "centre_s": 1050.0,
+      "lag_frames": -0.379,
+      "lag_int": 0,
+      "peak_ncc": 0.1658,
+      "margin": 0.1322
+    },
+    {
+      "start_frame": 31500,
+      "end_frame": 33300,
+      "centre_s": 1080.0,
+      "lag_frames": -0.56,
+      "lag_int": -1,
+      "peak_ncc": 0.2271,
+      "margin": 0.1591
+    },
+    {
+      "start_frame": 32400,
+      "end_frame": 34200,
+      "centre_s": 1110.0,
+      "lag_frames": -0.798,
+      "lag_int": -1,
+      "peak_ncc": 0.3176,
+      "margin": 0.2523
+    },
+    {
+      "start_frame": 33300,
+      "end_frame": 35100,
+      "centre_s": 1140.0,
+      "lag_frames": -0.715,
+      "lag_int": -1,
+      "peak_ncc": 0.3429,
+      "margin": 0.2795
+    },
+    {
+      "start_frame": 34200,
+      "end_frame": 36000,
+      "centre_s": 1170.0,
+      "lag_frames": -0.818,
+      "lag_int": -1,
+      "peak_ncc": 0.3893,
+      "margin": 0.3437
+    },
+    {
+      "start_frame": 35100,
+      "end_frame": 36900,
+      "centre_s": 1200.0,
+      "lag_frames": -0.919,
+      "lag_int": -1,
+      "peak_ncc": 0.421,
+      "margin": 0.3441
+    },
+    {
+      "start_frame": 36000,
+      "end_frame": 37800,
+      "centre_s": 1230.0,
+      "lag_frames": -0.869,
+      "lag_int": -1,
+      "peak_ncc": 0.3545,
+      "margin": 0.2893
+    },
+    {
+      "start_frame": 36900,
+      "end_frame": 38700,
+      "centre_s": 1260.0,
+      "lag_frames": -0.92,
+      "lag_int": -1,
+      "peak_ncc": 0.2534,
+      "margin": 0.21
+    },
+    {
+      "start_frame": 37800,
+      "end_frame": 39600,
+      "centre_s": 1290.0,
+      "lag_frames": -0.895,
+      "lag_int": -1,
+      "peak_ncc": 0.2397,
+      "margin": 0.1838
+    },
+    {
+      "start_frame": 38700,
+      "end_frame": 40500,
+      "centre_s": 1320.0,
+      "lag_frames": -0.981,
+      "lag_int": -1,
+      "peak_ncc": 0.426,
+      "margin": 0.3318
+    },
+    {
+      "start_frame": 39600,
+      "end_frame": 41400,
+      "centre_s": 1350.0,
+      "lag_frames": -0.816,
+      "lag_int": -1,
+      "peak_ncc": 0.4163,
+      "margin": 0.2951
+    },
+    {
+      "start_frame": 40500,
+      "end_frame": 42300,
+      "centre_s": 1380.0,
+      "lag_frames": -0.682,
+      "lag_int": -1,
+      "peak_ncc": 0.3576,
+      "margin": 0.2282
+    },
+    {
+      "start_frame": 41400,
+      "end_frame": 43200,
+      "centre_s": 1410.0,
+      "lag_frames": -0.301,
+      "lag_int": 0,
+      "peak_ncc": 0.3885,
+      "margin": 0.339
+    },
+    {
+      "start_frame": 42300,
+      "end_frame": 44100,
+      "centre_s": 1440.0,
+      "lag_frames": -0.302,
+      "lag_int": 0,
+      "peak_ncc": 0.3925,
+      "margin": 0.3415
+    },
+    {
+      "start_frame": 43200,
+      "end_frame": 45000,
+      "centre_s": 1470.0,
+      "lag_frames": -0.98,
+      "lag_int": -1,
+      "peak_ncc": 0.3662,
+      "margin": 0.3127
+    },
+    {
+      "start_frame": 44100,
+      "end_frame": 45900,
+      "centre_s": 1500.0,
+      "lag_frames": -1.028,
+      "lag_int": -1,
+      "peak_ncc": 0.3971,
+      "margin": 0.3294
+    },
+    {
+      "start_frame": 45000,
+      "end_frame": 46800,
+      "centre_s": 1530.0,
+      "lag_frames": -0.927,
+      "lag_int": -1,
+      "peak_ncc": 0.2571,
+      "margin": 0.1913
+    }
+  ]
+}

@@ -60,6 +60,7 @@ from .api_service import (
     status_s3_uri,
     write_queued_status,
 )
+from .frame_alignment import frame_times_payload
 from .job_worker import _keep_message_visible, parse_s3_uri
 
 LOG = logging.getLogger("product_pipeline.ground_ingest")
@@ -296,6 +297,25 @@ def camera_alignment(left: Camera, right: Camera) -> Dict[str, Any]:
         "max_drift_frames": MAX_ALIGNMENT_DRIFT_FRAMES,
         "reliable": None if drift is None else drift <= MAX_ALIGNMENT_DRIFT_FRAMES,
     }
+
+
+def frame_times_from_manifest(payload: Dict[str, Any], camera: str) -> Optional[List[int]]:
+    """Each recorded frame's time on the Pi's sensor clock, in the joined video's order, from the
+    segment sidecars' per-frame `pts_us` (frame_alignment.py pairs the cameras with them). None unless
+    every segment carries encoder timestamps for all its frames: wall-clock fallbacks are per camera,
+    not one clock. Manifests built from a match folder (`assemble`) carry the sidecars whole; the
+    uplink's S3 manifest does not, so its sidecars would have to be fetched (not done yet)."""
+    entry = (payload.get("cameras") or {}).get(camera) or {}
+    origin = entry.get("sensor_origin_us")
+    if origin is None:
+        return None
+    times: List[int] = []
+    for row in sorted(entry.get("segments") or [], key=lambda r: int(r.get("index", -1))):
+        pts = row.get("pts_us")
+        if not pts or row.get("pts_source", "encoder") != "encoder" or len(pts) != int(row.get("frames") or -1):
+            return None
+        times.extend(int(origin) + int(t) for t in pts)
+    return times or None
 
 
 def alignment_warning(alignment: Dict[str, Any]) -> Optional[str]:
@@ -1162,7 +1182,8 @@ def run_ingest_loop(
 
 
 def assemble_local(match_dir: Path, out_dir: Path, cameras: Tuple[str, str] = ("cam0", "cam1")) -> Dict[str, Any]:
-    match = parse_manifest(manifest_from_spool_dir(match_dir))
+    manifest = manifest_from_spool_dir(match_dir)
+    match = parse_manifest(manifest)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     def fetch(seg: Segment, dest: Path) -> None:
@@ -1181,6 +1202,13 @@ def assemble_local(match_dir: Path, out_dir: Path, cameras: Tuple[str, str] = ("
     )
     alignment = camera_alignment(match.cameras[cameras[0]], match.cameras[cameras[1]])
     summary.update(left=cameras[0], right=cameras[1], right_offset_frames=offset, sync=note, camera_alignment=alignment)
+    # For `run_game --frame-times`: pairs the cameras' frames by sensor time instead of one offset.
+    times = [frame_times_from_manifest(manifest, name) for name in cameras]
+    summary["frame_times"] = None
+    if all(times):
+        payload = frame_times_payload(cameras[0], times[0], cameras[1], times[1])
+        (out_dir / "frame_times.json").write_text(json.dumps(payload) + "\n", encoding="utf-8")
+        summary["frame_times"] = "frame_times.json"
     (out_dir / "assembly.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
 
