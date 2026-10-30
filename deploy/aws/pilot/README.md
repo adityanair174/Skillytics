@@ -20,3 +20,28 @@ which production now skips), about $3.50-4 on demand.
 
 Pilot inputs live outside git in `output/aws_pilot/` (the QF-era calibration copied from PR #18, a
 pilot-only ground entry, the spool).
+
+## Results (2026-10-29/30 UTC)
+
+| | |
+|---|---|
+| Upload of QF-1 (2.58 GB, 50 segments + manifest) from the Mac | 6.6 min, ~50 Mbit/s |
+| Ingest | queued 15 slices (9 of 2.5 min, 6 tail) and joined the whole videos within a minute of the upload |
+| A full slice on one T4 | 22-31 min (slice 1: ball 21.7, identity features 3.4, detection 2.6, app footage 2.6, fetch 0.1 min) |
+| All 15 slices | 18:53 machine start -> 23:01 UTC, one T4 until 21:35 then two (quota raised to 8 vCPUs) |
+| Finish job on a g4dn.xlarge | **failed**: out of memory (16 GB), both machines thrashed (33-39 GB of disk reads per 5 min) and stopped answering |
+| Finish job on the MacBook (26 GB) | succeeded: peak memory footprint 15.6 GB (max RSS 5.5 GB), run_game 18 min; 679 global player ids, 224 player-metric rows |
+| GPU machine time | 5.7 h + 3.4 h = 9.1 h, about $5.30 on demand (plus ~$0.20 disk and IPv4); ~3.1 h of it was the stuck finish and ~0.7 h the FFmpeg failures |
+
+Found by this run:
+
+1. **FFmpeg 4.4 in the GPU image** has no `-fps_mode`: every slice failed at its app-footage step after
+   tracking. Fixed (`app_replay._passthrough`, #21 5531036) and hot-fixed into the running worker.
+2. **The finish needs about 16 GB at peak** for a 24-min match, more than a g4dn.xlarge has once the OS,
+   Docker and page cache take their share. It must run on a bigger-memory machine (a CPU instance with
+   32 GB is enough: the finish barely uses the GPU) or use less memory, before the next run.
+3. **A stuck worker loses its job to another**: under memory pressure the worker's visibility
+   heartbeat stopped, so a second machine took the same finish after 15 min and got stuck too.
+
+The machines switched themselves off (auto-stop watcher) two minutes after the finish job's status
+turned SUCCEEDED; their logs are in `s3://<bucket>/deploy/pilot-logs/`.
