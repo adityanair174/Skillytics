@@ -80,6 +80,14 @@ This page answers what major product-facing truths changed, when they changed, a
 - decision_refs: none
 - evidence: [live slices](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [tests](../../product_pipeline/tests/test_live_slices.py)
 
+## [2026-10-24] cloud-frame-times | Cloud jobs can pair the cameras' frames by sensor time (opt-in per ground)
+
+- change_type: `pipeline`
+- summary: Follow-up to camera-drift-measured, which left the cloud path out. A ground profile now has `pair_frames_by` (`offset`, the default, or `frame_times`; `publish-ground --pair-frames-by`). For a `frame_times` ground the ingest fetches every segment sidecar named in the uplink's manifest (which carries no per-frame `pts_us`), writes `matches/<ground>/<match>/video/frame_times.json` and adds `frame_times_s3_uri` to the job input; `build_queue_payload` keeps it, job_worker downloads it and runs `run_game --frame-times`, and so does the live finish (slices are per camera and unchanged). The match falls back to the offset, with a warning in `ingest_status.json`, when a segment has no encoder timestamps (nothing is fetched then), a sidecar is missing, or a camera's times do not count its video's frames or do not increase (run_game would only find either after tracking the match). Paired by time, the drift warning is not raised; `ingest_status.json` records `pair_frames_by` and `frame_times_s3_uri`. Tested on the Mac only, with fakes and real H.264: one camera losing five frames gives a job whose pairs after the loss are five frames apart from the constant offset's; the live end-to-end test runs with frame times and still matches the whole-video run. No cloud run. Every ground stays on `offset` until the recording-format test picks a format.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [design](../../product_pipeline/CAMERA_DRIFT_2026_10.md), [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [tests](../../product_pipeline/tests/test_ground_upload.py), [live tests](../../product_pipeline/tests/test_live_slices.py)
+
 ## [2026-10-24] camera-drift-measured | 1080p30 recordings do not drift; frames can be paired by sensor time (opt-in)
 
 - change_type: `pipeline`
