@@ -1,0 +1,12 @@
+# Cloudflare Pages project for the player app at app.skillytics.pro.
+# Deploy with `npm run deploy`. One-time setup: docs/launch/skillytics-pro.md.
+name = "skillytics-app"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-09-01"
+
+[vars]
+# Cloudflare Zero Trust application values. Until they're filled in, every request gets the
+# locked page. Keep these in the Pages project settings as well when deploying from elsewhere.
+ACCESS_TEAM_DOMAIN = "nameless-brook-47cf.cloudflareaccess.com"
+ACCESS_AUD = "fd5139bc010aaed4b97d7a7434a5c41431720ea6f0538b1cf4208304dcb7f80f"
+APP_ORIGIN = "https://app.skillytics.pro"

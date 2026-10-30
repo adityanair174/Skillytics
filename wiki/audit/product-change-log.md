@@ -2,6 +2,14 @@
 title: Product Change Log
 page_type: log
 status: canonical
+updated: 2026-10-30
+
+updated: 2026-10-05
+
+updated: 2026-10-13
+
+updated: 2026-10-15
+
 updated: 2026-10-24
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
@@ -23,6 +31,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-30] whole-match-identity-labels | Whole-match player identity labelling pack, labeller and scorer
+
+- change_type: `benchmark`
+- summary: Adds research tooling to measure identity over a whole match rather than a 90-second clip. `build_player_identity_label_pack` samples one frame every 20 s per camera from a finished run and the exact videos it read, cuts every person box at those frames, and groups the crops by the run's global id; it refuses to rebuild over existing labels. `serve_player_identity_labeler` is a local page where a person builds a roster and paints crops with real players or non-player labels (referee, not a player, can't tell, two people), with conflict outlines, undo, a whole-frame view and atomic autosave with backups. `evaluate_player_identity_labels` scores the pack's run or any later run over the same videos (IoU box matching): IDF1 on crops, each player's main-id share and ids used, each id's player mix, and how many stats rows are one player. Built for QF-1's AWS live-path run (2,094 crops, 50 id groups); unlabeled so far, so no identity numbers are claimed. No pipeline code or defaults change.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [build_player_identity_label_pack.py](../../product_pipeline/src/product_pipeline/research/build_player_identity_label_pack.py), [serve_player_identity_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_player_identity_labeler.py), [evaluate_player_identity_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_player_identity_labels.py), [test_player_identity_labels.py](../../product_pipeline/tests/test_player_identity_labels.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md)
 
 ## [2026-10-24] ingest-camera-drift | The ingest measures how far the two cameras drift apart over a match
 
@@ -143,6 +159,14 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
 - decision_refs: [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
 - evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [compute profile](../../product_pipeline/src/product_pipeline/compute_profile.py), [profile tests](../../product_pipeline/tests/test_compute_profile.py), [GPU image](../../deploy/gpu/Dockerfile), [Modal scripts](../../deploy/gpu/cloud_tests/README.md)
+
+## [2026-10-13] qf-era-camera-model-calibration | QF-era Pro Kick calibration from a lens-fixed camera model
+
+- change_type: `calibration`
+- summary: New calibration for the 2025-07-05 Pro Kick games (Game 2, QF-1, QF-2 share one camera pose), replacing `calibration_qf1_fisheye.yaml` in the `qf1-fisheye` profile. The Marking-3 calibration cannot be reused by a camera turn: image matching across the 15 months finds too few features, and with the checkerboard lens every calibration puts the cameras on the same pole (halfway line, near touchline) but the QF-era cameras about 0.8 m lower (5.6-5.8 m vs 6.4-6.6 m at Marking-3, 6.8-6.9 m in January 2026), so a turn alone leaves QF-1's full points 0.7-1.3 m out on average (up to 2.4 m). Each camera is now fitted to the QF-1 clicks as a physical camera with the lens fixed (6 parameters instead of a free 8-parameter homography; clicks within 50 px of the frame border dropped). It also corrects the lenses: the QF-era files label the cameras the other way round from the bodies, so `camera_intrinsics_qf_era.json` gives each file label its body's lens (the earlier file was solved with the lenses by label). Leave-one-out over the full points: right half 0.37 m (earlier file 0.54 m), left half 0.31 m (earlier 0.62 m). Accuracy state unchanged: `in_sample_only`, held-out validation unavailable, so metres-based metrics stay withheld on these games. Runs keep `left_video` = the `cam0` file.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/calibration/QF_ERA_CAMERA_MODEL_2026_10_13.md), [solver](../../scripts/solve_qf_era_calibration.py), [solve report](../../product_pipeline/calibration/evidence/qf_era_camera_model/solve_report.json), [tests](../../product_pipeline/tests/test_qf_era_calibration_solver.py)
 
 ## [2026-10-12] practice-visuals-and-launcher | Practice players on the charts and heatmaps; practice sessions from the launcher
 

@@ -1,0 +1,208 @@
+// Confidence becomes light.
+//   available   -> "lit"  : full light, measured precision
+//   directional -> "soft" : soft light, rounded "about" values, never ranked
+//   withheld    -> "dark" : no number at all, only a plain-language reason
+// Precision follows docs/product/post-game-analytics-v2.md ("Exact Per-Metric Gates").
+
+import type { MatchBundle, MetricKey, MetricPayload, PlayerReport, SpeedZones, Status } from "./types";
+
+export type Light = "lit" | "soft" | "dark";
+
+export function lightOf(status: Status | undefined): Light {
+  if (status === "available") return "lit";
+  if (status === "directional") return "soft";
+  return "dark";
+}
+
+export const LIGHT_LABEL: Record<Light, string> = {
+  lit: "Verified",
+  soft: "Estimated",
+  dark: "Held back",
+};
+
+/**
+ * Pictures that sum up a player's movement (heat, the fingerprint, the card's texture)
+ * stand or fall with the movement map's gate: when it is held back, so are they.
+ */
+export function movementShown(report: PlayerReport): boolean {
+  return lightOf(report.metrics.movement_heatmap.status) !== "dark";
+}
+
+export function roundTo(value: number, step: number): number {
+  return Math.round(value / step) * step;
+}
+
+function usable(metric: MetricPayload | undefined): metric is MetricPayload & { value: number } {
+  return (
+    !!metric &&
+    metric.status !== "withheld" &&
+    typeof metric.value === "number" &&
+    Number.isFinite(metric.value)
+  );
+}
+
+function trimZero(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+export interface Display {
+  value: string;
+  unit: string;
+  /** Short qualifier shown before the value, e.g. "about". Empty when measured. */
+  qualifier: string;
+  light: Light;
+}
+
+export function formatDistance(metric: MetricPayload | undefined): Display | null {
+  if (!usable(metric)) return null;
+  const light = lightOf(metric.status);
+  if (light === "soft") return { value: String(roundTo(metric.value, 10)), unit: "m", qualifier: "about", light };
+  if (metric.value >= 1000) return { value: (roundTo(metric.value, 10) / 1000).toFixed(2), unit: "km", qualifier: "", light };
+  return { value: String(Math.round(metric.value)), unit: "m", qualifier: "", light };
+}
+
+export function formatWorkRate(metric: MetricPayload | undefined): Display | null {
+  if (!usable(metric)) return null;
+  const light = lightOf(metric.status);
+  const step = light === "soft" ? 5 : 1;
+  return { value: String(roundTo(metric.value, step)), unit: "m/min", qualifier: light === "soft" ? "about" : "", light };
+}
+
+export function formatSpeed(metric: MetricPayload | undefined): (Display & { kmh: string }) | null {
+  if (!usable(metric)) return null;
+  const light = lightOf(metric.status);
+  const mps = light === "soft" ? roundTo(metric.value, 0.5) : roundTo(metric.value, 0.1);
+  const kmh = Math.round(mps * 3.6);
+  return {
+    value: light === "soft" ? trimZero(mps) : mps.toFixed(1),
+    unit: "m/s",
+    qualifier: light === "soft" ? "about" : "",
+    light,
+    kmh: `${light === "soft" ? "~" : ""}${kmh} km/h`,
+  };
+}
+
+export function formatCount(metric: MetricPayload | undefined): Display | null {
+  if (!usable(metric)) return null;
+  return { value: String(Math.round(metric.value)), unit: "", qualifier: "", light: lightOf(metric.status) };
+}
+
+export interface ZoneShare {
+  zone: "walk" | "jog" | "run" | "sprint";
+  label: string;
+  share: number; // 0..100, rounded for display
+}
+
+const ZONE_LABEL = { walk: "Walking", jog: "Jogging", run: "Running", sprint: "Sprinting" } as const;
+
+export function formatZones(zones: SpeedZones | undefined): { shares: ZoneShare[]; light: Light } | null {
+  if (!zones || zones.status === "withheld") return null;
+  const raw = (["walk", "jog", "run", "sprint"] as const).map((zone) => ({ zone, m: zones[`${zone}_m`] ?? 0 }));
+  const total = raw.reduce((sum, z) => sum + z.m, 0);
+  if (!(total > 0)) return null;
+  const light = lightOf(zones.status);
+  const step = light === "soft" ? 5 : 1;
+  return {
+    light,
+    shares: raw.map((z) => ({ zone: z.zone, label: ZONE_LABEL[z.zone], share: roundTo((100 * z.m) / total, step) })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Plain-language reasons. Reason codes stay machine vocabulary; players read these.
+
+const METRIC_NOUN: Partial<Record<MetricKey | "physical_efforts" | "sustained_speed", string>> = {
+  movement_heatmap: "Your movement map",
+  distance: "Distance",
+  work_rate: "Work rate",
+  sustained_top_speed: "Top speed",
+  sustained_speed: "Top speed",
+  speed_zones: "Your pace mix",
+  accel_efforts: "Strong efforts",
+  decel_efforts: "Strong efforts",
+  physical_efforts: "Strong efforts",
+};
+
+const GATE_KEY: Partial<Record<MetricKey, string>> = {
+  movement_heatmap: "movement_heatmap",
+  distance: "distance",
+  work_rate: "work_rate",
+  sustained_top_speed: "sustained_speed",
+  speed_zones: "speed_zones",
+  accel_efforts: "physical_efforts",
+  decel_efforts: "physical_efforts",
+};
+
+const TEAM_REASONS: Partial<Record<MetricKey, string>> = {
+  touches:
+    "We could follow the ball for most of the sample, but not tell clearly enough who touched it. Touches stay dark until we can.",
+  possession_time:
+    "Too little of the ball's time could be given to a confirmed team, so any possession split would be a guess.",
+  passing:
+    "Most passes we spotted couldn't be tied to a team at both ends, so we're not counting passes yet.",
+};
+
+export function withheldReason(key: MetricKey, report: PlayerReport, bundle: MatchBundle): string {
+  const metric = report.metrics[key];
+  const codes = metric?.reason_codes ?? [];
+  const noun = METRIC_NOUN[key] ?? "This";
+  const coverage = report.coverage.pct;
+  const gateKey = GATE_KEY[key];
+  const gate = gateKey ? bundle.trust.coverage_gates_pct[gateKey] : undefined;
+
+  if (codes.includes("coverage_below_minimum") && coverage != null && gate != null) {
+    const verb = noun.endsWith("s") ? "need" : "needs";
+    return `We saw you for ${Math.round(coverage)}% of the sample. ${noun} ${verb} ${Math.round(gate)}% before we show it, so we never under-count you.`;
+  }
+  if (codes.includes("player_speed_cap_hit")) {
+    return "Your top speed hit our reliability cap, so we're not showing a number we can't stand behind.";
+  }
+  if (codes.includes("sustained_windows_insufficient")) {
+    return "We didn't see enough unbroken running to trust a top speed.";
+  }
+  if (TEAM_REASONS[key]) return TEAM_REASONS[key] as string;
+  if (codes.includes("calibration_accuracy_unvalidated")) {
+    return "The pitch measurements for this match haven't been independently checked yet, so distances and speeds stay dark.";
+  }
+  if (metric?.user_message) return metric.user_message.replace(/this player was/gi, "you were");
+  return "We're not confident enough in this one yet, so we're keeping it dark.";
+}
+
+/** One-line trust state for the whole report, derived from metric statuses (spec §1). */
+export function overallLine(statuses: Status[]): { light: Light; title: string; body: string } {
+  if (statuses.length && statuses.every((s) => s === "available")) {
+    return { light: "lit", title: "Verified match report", body: "Every number here passed our checks." };
+  }
+  if (statuses.some((s) => s !== "withheld")) {
+    return {
+      light: "soft",
+      title: "Estimated patterns",
+      body: "Your movement is lit softly. A few things stay dark until we're sure.",
+    };
+  }
+  return { light: "dark", title: "This report needs review", body: "We couldn't stand behind anything yet." };
+}
+
+export function personalStatuses(report: PlayerReport): Status[] {
+  return Object.values(report.metrics).map((m) => m.status);
+}
+
+export function formatClock(seconds: number, tenths = false): string {
+  const s = Math.max(0, seconds);
+  const m = Math.floor(s / 60);
+  const rest = s - m * 60;
+  const whole = Math.floor(rest);
+  const base = `${m}:${String(whole).padStart(2, "0")}`;
+  return tenths ? `${base}.${Math.floor((rest - whole) * 10)}` : base;
+}
+
+export function numberWord(n: number): string {
+  const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
+  return words[n] ?? String(n);
+}
+
+export function timesWord(n: number): string {
+  if (n === 1) return "once";
+  if (n === 2) return "twice";
+  return `${numberWord(n)} times`;
+}
