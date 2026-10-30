@@ -1,300 +1,189 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f4f0e8" />
-    <meta
-      name="description"
-      content="Skillytics turns your small-sided football match into one useful next move — measured from two ordinary sideline cameras."
-    />
-    <meta property="og:title" content="Skillytics — Find your next move" />
-    <meta
-      property="og:description"
-      content="A player-first matchbook for people who want to understand their game and come back better next time."
-    />
-    <meta property="og:type" content="website" />
-    <title>Skillytics — Find your next move</title>
-
-    <link
-      rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%2318152d'/%3E%3Cpath d='M20 4 32 16 20 28 8 16Z' fill='%23c9ff38'/%3E%3Cpath d='m20 14 12 12-12 12L8 26Z' fill='%23ff7358'/%3E%3C/svg%3E"
-    />
-
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap"
-      rel="stylesheet"
-    />
-    <script type="module" src="/src/main.js"></script>
-  </head>
-
-  <body>
-    <a class="skip-link" href="#main-content">Skip to content</a>
-    <div class="paper-noise" aria-hidden="true"></div>
-
-    <header class="site-header" data-site-header>
-      <nav class="site-nav shell" aria-label="Primary navigation">
-        <a class="brand" href="#top" aria-label="Skillytics home">
-          <span class="brand__mark" aria-hidden="true"><i></i><b></b></span>
-          <span class="brand__word">Skillytics</span>
-          <span class="brand__sub">The matchbook</span>
-        </a>
-
-        <button
-          class="nav-toggle"
-          type="button"
-          aria-expanded="false"
-          aria-controls="primary-links"
-          aria-label="Open navigation"
-          data-menu-toggle
-        >
-          <span>Menu</span>
-          <i aria-hidden="true"><b></b><b></b></i>
-        </button>
-
-        <div class="nav-links" id="primary-links" data-nav-links>
-          <a href="#goal">Choose a goal</a>
-          <a href="#story">The matchbook</a>
-          <a href="#people">For players</a>
-        </div>
-
-        <a class="button button--small button--ink nav-cta" href="#access">Join the pilot <span aria-hidden="true">↗</span></a>
-      </nav>
-    </header>
-
-    <div class="signal-strip" aria-hidden="true">
-      <div class="signal-strip__track">
-        <span>No wearables</span><i>✳</i><span>No public rankings</span><i>✳</i><span>One next move</span><i>✳</i><span>Built for people who play</span><i>✳</i>
-        <span>No wearables</span><i>✳</i><span>No public rankings</span><i>✳</i><span>One next move</span><i>✳</i><span>Built for people who play</span><i>✳</i>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#080b09" />
+  <title>Skillytics — How good can you still become?</title>
+  <meta name="description" content="Camera-based match analysis for everyday 5-, 6- and 7-a-side football. See your game, find one thing to try next time, and see it show up." />
+  <link rel="canonical" href="https://skillytics.pro/" />
+  <meta property="og:title" content="Skillytics — How good can you still become?" /><meta property="og:description" content="Camera-based match analysis for everyday 5-, 6- and 7-a-side football. Your game shouldn’t disappear." /><meta property="og:type" content="website" /><meta property="og:url" content="https://skillytics.pro/" /><meta property="og:site_name" content="Skillytics" />
+  <meta property="og:image" content="https://skillytics.pro/og-image.png" /><meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" /><meta property="og:image:alt" content="Skillytics: How good can you still become? Camera-based match analysis for everyday football." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23cbfa73'/%3E%3Cpath d='M28 10H16l-6 10h20l-6 10H12' fill='none' stroke='%23080b09' stroke-width='4'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./src/styles/football-intro.css" />
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body>
+  <dialog class="football-intro" data-football-intro aria-label="Welcome to Skillytics">
+    <canvas class="football-intro__canvas" aria-hidden="true"></canvas>
+    <div class="football-intro__identity"><div class="football-intro__wordmark" tabindex="-1" autofocus>skillytics<span>®</span></div><p class="football-intro__line">The game starts with you</p></div>
+    <button class="football-intro__skip" type="button" data-skip-football-intro>Skip intro</button>
+  </dialog>
+  <script>
+    // Open before the main bundle paints; always release the page if it cannot load.
+    (() => {
+      const intro = document.querySelector('[data-football-intro]');
+      if (location.hash || matchMedia('(prefers-reduced-motion: reduce)').matches || !intro.showModal) { intro.remove(); return; }
+      const close = () => { if (intro.open) intro.close(); };
+      const timeout = setTimeout(close, 4500);
+      intro.addEventListener('close', () => {
+        clearTimeout(timeout);
+        document.documentElement.removeAttribute('data-football-intro-active');
+        intro.remove();
+      }, { once: true });
+      intro.querySelector('[data-skip-football-intro]').addEventListener('click', close);
+      intro.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
+      try { intro.showModal(); document.documentElement.setAttribute('data-football-intro-active', ''); }
+      catch { clearTimeout(timeout); intro.remove(); }
+    })();
+  </script>
+  <a class="skip-link" href="#find">Skip the intro</a>
+  <div class="scroll-progress" aria-hidden="true"><i></i></div>
+  <header class="site-header" data-site-header>
+    <nav class="nav shell stadium-nav" aria-label="Primary navigation" data-stadium-nav>
+      <a class="brand" href="#top" aria-label="Skillytics home"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M31 9H17L9 21h22L23 33H9" /></svg>skillytics<span>®</span></a>
+      <div class="nav-links stadium-menu" id="nav-links" data-nav-links>
+        <a href="#find"><span class="stadium-menu__number" aria-hidden="true">01</span>How it works <span class="stadium-menu__arrow" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 12.5l9-9M5 3.5h7.5V11" /></svg></span></a>
+        <a href="#card"><span class="stadium-menu__number" aria-hidden="true">02</span>Your card <span class="stadium-menu__arrow" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 12.5l9-9M5 3.5h7.5V11" /></svg></span></a>
+        <a href="https://app.skillytics.pro/"><span class="stadium-menu__number" aria-hidden="true">03</span>Log in <span class="stadium-menu__arrow" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 12.5l9-9M5 3.5h7.5V11" /></svg></span></a>
+        <a href="#early-access" data-open-access><span class="stadium-menu__number" aria-hidden="true">04</span>Join the early pilot <span class="stadium-menu__arrow" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 12.5l9-9M5 3.5h7.5V11" /></svg></span></a>
       </div>
-    </div>
+      <a class="nav-join" href="#early-access" data-open-access>Join<span class="nav-join__more">&nbsp;the early pilot</span></a>
+      <button class="menu-toggle stadium-toggle" type="button" data-menu-toggle aria-controls="nav-links" aria-expanded="false" aria-label="Open navigation">
+        <svg class="stadium-icon" viewBox="0 0 64 52" fill="none" aria-hidden="true" focusable="false">
+          <path class="stadium-icon__lights" d="M8 13V6M3 6h10M56 13V6M51 6h10" />
+          <path class="stadium-icon__bowl" d="M3 25C3 15 16 10 32 10s29 5 29 15v9c0 8-13 13-29 13S3 42 3 34Z" />
+          <ellipse cx="32" cy="24" rx="23" ry="9" />
+          <path opacity=".45" d="M4 30c6 7 18 10 28 10s22-3 28-10M12 29v8m8-5v8m24-8v8m8-11v8" />
+          <path class="stadium-icon__field" d="m22 22 18-1 4 6-18 1Z" />
+          <path opacity=".55" d="m31 21 4 7" />
+          <path class="stadium-icon__entry" d="M25 47V35h14v12" />
+          <g class="stadium-icon__gate stadium-icon__gate--left"><path d="M25 36h7v12h-7Z" /><path d="M28 39v6" /></g>
+          <g class="stadium-icon__gate stadium-icon__gate--right"><path d="M32 36h7v12h-7Z" /><path d="M36 39v6" /></g>
+        </svg>
+        <span class="stadium-toggle__label">Menu</span><span class="stadium-toggle__plus" aria-hidden="true">+</span>
+      </button>
+    </nav>
+  </header>
 
-    <main id="main-content">
-      <section class="hero" id="top">
-        <div class="shell hero__layout">
-          <div class="hero__copy" data-reveal>
-            <p class="eyebrow"><span class="eyebrow__dot"></span> The player-first match report <span>/</span> 2026 pilot</p>
-            <h1>Your last<br /><span>game is a clue.</span></h1>
-            <p class="hero__lede">
-              Skillytics turns two ordinary sideline cameras into a clearer way to improve. See where you were, what kept showing up, and the one thing worth trying next time.
-            </p>
-            <div class="hero__actions">
-              <a class="button button--ink" href="#goal">Choose my next move <span aria-hidden="true">↓</span></a>
-              <a class="text-link" href="#story">See a player story <span aria-hidden="true">↗</span></a>
-            </div>
-            <p class="hero__note"><span>for the ones who</span> play after work, between plans, and because the game still matters.</p>
-          </div>
-
-          <div class="hero__stage" data-reveal>
-            <div class="stage-spark stage-spark--one" aria-hidden="true">+07</div>
-            <div class="stage-spark stage-spark--two" aria-hidden="true">next</div>
-            <div class="passport-shadow" aria-hidden="true"></div>
-            <article class="passport" data-passport>
-              <div class="passport__topline"><span>Player passport</span><span>01 / 01</span></div>
-              <div class="passport__identity">
-                <div class="passport__number">07</div>
-                <div>
-                  <span class="passport__tiny">THIS COULD BE</span>
-                  <h2>YOU</h2>
-                </div>
-              </div>
-              <div class="passport__goal">
-                <span>Next move</span>
-                <strong data-passport-goal>Run with a reason.</strong>
-              </div>
-              <div class="passport__map" role="img" aria-label="Sample player movement map: a bright path crosses a small-sided football pitch">
-                <span class="pitch-mark pitch-mark--half"></span>
-                <span class="pitch-mark pitch-mark--circle"></span>
-                <span class="pitch-mark pitch-mark--box pitch-mark--box-left"></span>
-                <span class="pitch-mark pitch-mark--box pitch-mark--box-right"></span>
-                <span class="map-trail map-trail--one"></span>
-                <span class="map-trail map-trail--two"></span>
-                <span class="map-dot map-dot--cyan map-dot--one"></span>
-                <span class="map-dot map-dot--orange map-dot--two"></span>
-                <span class="map-player">07</span>
-                <span class="map-ball">●</span>
-              </div>
-              <div class="passport__metrics">
-                <div><span>distance</span><strong>9.2 <em>km</em></strong></div>
-                <div><span>top speed</span><strong>26.4 <em>km/h</em></strong></div>
-                <div><span>evidence</span><strong>real <em>run</em></strong></div>
-              </div>
-              <div class="passport__foot"><span>sample player story</span><span>measured from footage ↗</span></div>
-            </article>
-            <p class="stage-caption"><span>01</span> A matchbook for your next version.</p>
-          </div>
-        </div>
-
-        <div class="shell hero__footer" aria-hidden="true">
-          <span>scroll to start with a goal</span>
-          <span class="hero__footer-line"></span>
-          <span>two cameras / one honest picture</span>
-          <span>01—04</span>
-        </div>
-      </section>
-
-      <section class="section goal-lab" id="goal">
-        <div class="shell">
-          <div class="section-marker section-marker--light"><span>01</span> Make it yours</div>
-          <div class="goal-lab__heading">
-            <h2>What are you<br /><span>chasing next?</span></h2>
-            <p>
-              There is no single version of “better.” Pick the thing that has been on your mind. We’ll show you what the match can say about it.
-            </p>
-          </div>
-
-          <div class="goal-picker" data-goal-picker data-tone="energy">
-            <div class="goal-tabs" role="tablist" aria-label="Choose your next goal">
-              <button class="goal-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="goal-panel" data-goal-tab="energy">I want to last longer</button>
-              <button class="goal-tab" type="button" role="tab" aria-selected="false" aria-controls="goal-panel" data-goal-tab="involvement">I want to be found</button>
-              <button class="goal-tab" type="button" role="tab" aria-selected="false" aria-controls="goal-panel" data-goal-tab="bravery">I want to play braver</button>
-            </div>
-
-            <div class="goal-card" id="goal-panel" role="tabpanel" aria-label="Selected player goal" tabindex="0">
-              <div class="goal-card__copy">
-                <div class="goal-card__label"><span class="goal-card__dot"></span><span data-goal-kicker>The engine</span><small>sample player story</small></div>
-                <h3 data-goal-title>Run with a reason.</h3>
-                <p data-goal-copy>
-                  Your effort is more than a distance number. See where your legs took you, where they faded, and choose one repeatable target for the next match.
-                </p>
-                <p class="goal-card__quote" data-goal-quote>“I’m not chasing a bigger number. I’m chasing a better repeat.”</p>
-              </div>
-              <div class="goal-card__numbers" data-goal-metrics>
-                <div class="goal-metric"><span>distance</span><strong>9.2 <em>km</em></strong><small>sample match</small></div>
-                <div class="goal-metric"><span>top speed</span><strong>26.4 <em>km/h</em></strong><small>best burst</small></div>
-                <div class="goal-metric"><span>bursts</span><strong>14</strong><small>high-intensity runs</small></div>
-              </div>
-              <div class="goal-card__foot"><strong data-goal-action>Next move → Pick one repeatable run</strong><span data-goal-source>measured from two fixed views / no sensors</span></div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="section matchbook" id="story">
-        <div class="shell">
-          <div class="section-marker"><span>02</span> From game to goal</div>
-          <div class="matchbook__heading">
-            <h2>It starts with a match.<br /><span>It ends with a move.</span></h2>
-            <p>
-              We are not trying to turn your Tuesday night into a broadcast. We are trying to make the next one feel a little more intentional.
-            </p>
-          </div>
-
-          <div class="matchbook__grid">
-            <div class="beats" aria-label="How Skillytics turns a match into a personal next move">
-              <article class="beat beat--play">
-                <span class="beat__number">01</span>
-                <div><strong>Play</strong><p>Two fixed cameras. Your normal kit. No wearables, no setup theatre.</p></div>
-              </article>
-              <article class="beat beat--read">
-                <span class="beat__number">02</span>
-                <div><strong>Read</strong><p>We map movement and the ball onto the pitch, then pull out patterns worth looking at.</p></div>
-              </article>
-              <article class="beat beat--return">
-                <span class="beat__number">03</span>
-                <div><strong>Return</strong><p>You come back with one clear question — not a pile of numbers to admire once.</p></div>
-              </article>
-              <p class="beats__aside">The good stuff is not the score. It’s knowing what to try when the next game starts.</p>
-            </div>
-
-            <div class="story-window" data-replay-window>
-              <div class="story-window__topline"><span>Player 07 / sample match</span><button type="button" class="replay-toggle" data-replay-toggle aria-pressed="true"><i></i><span data-replay-label>Pause pattern</span></button></div>
-              <div class="story-window__body">
-                <div class="mini-pitch" role="img" aria-label="Animated sample movement map on a football pitch">
-                  <span class="mini-pitch__heat mini-pitch__heat--a"></span>
-                  <span class="mini-pitch__heat mini-pitch__heat--b"></span>
-                  <span class="mini-pitch__half"></span>
-                  <span class="mini-pitch__circle"></span>
-                  <span class="mini-pitch__box mini-pitch__box--left"></span>
-                  <span class="mini-pitch__box mini-pitch__box--right"></span>
-                  <span class="mini-pitch__trace"></span>
-                  <span class="mini-player mini-player--a">07</span>
-                  <span class="mini-player mini-player--b">11</span>
-                  <span class="mini-player mini-player--c">24</span>
-                  <span class="mini-ball">●</span>
-                </div>
-                <div class="story-window__note">
-                  <span class="window-label">The picture behind the number</span>
-                  <h3>Find the pattern you can actually use.</h3>
-                  <p>Every dot is a moment from a stored development run. Your report starts with what happened, then asks what you want to do with it.</p>
-                  <div class="evidence-thumb">
-                    <img src="/assets/media/global_overlay_0300.jpg" alt="Sample computer-vision output with player and ball tracking overlays on a real pitch" />
-                    <span>actual pipeline output / dev run</span>
-                  </div>
-                </div>
-              </div>
-              <div class="story-window__timeline"><span>00:00</span><div class="timeline"><i data-replay-progress></i></div><span data-replay-time>18:24</span></div>
-              <p class="story-window__foot"><span>no mockup</span><span>calibrated field view</span><span>sample only / conditions matter</span></p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="section people" id="people">
-        <div class="shell">
-          <div class="section-marker"><span>03</span> The people bit</div>
-          <div class="people__heading">
-            <h2>You are not<br /><span>a leaderboard.</span></h2>
-            <p>Stats only matter when they give a real person something useful to do with them.</p>
-          </div>
-
-          <div class="persona-grid">
-            <article class="persona persona--lime">
-              <div class="persona__top"><span>01 / the engine</span><i aria-hidden="true">↗</i></div>
-              <div class="persona__avatar persona__avatar--dark" aria-hidden="true">↯</div>
-              <h3>“I want my effort to add up.”</h3>
-              <p>For the one who leaves the pitch empty and still wonders if they were in the right places.</p>
-              <a href="#goal" data-goal-link="energy">Chase work rate <span aria-hidden="true">↗</span></a>
-            </article>
-            <article class="persona persona--coral">
-              <div class="persona__top"><span>02 / the connector</span><i aria-hidden="true">↗</i></div>
-              <div class="persona__avatar" aria-hidden="true">+</div>
-              <h3>“I want to be easier to find.”</h3>
-              <p>For the one who makes the pass before anyone notices the run that made it possible.</p>
-              <a href="#goal" data-goal-link="involvement">Find your spaces <span aria-hidden="true">↗</span></a>
-            </article>
-            <article class="persona persona--violet">
-              <div class="persona__top"><span>03 / the late arrival</span><i aria-hidden="true">↗</i></div>
-              <div class="persona__avatar" aria-hidden="true">!</div>
-              <h3>“I want to trust the first idea.”</h3>
-              <p>For the one who sees the opening, waits one beat, then spends the rest of the game thinking about it.</p>
-              <a href="#goal" data-goal-link="bravery">Play with intent <span aria-hidden="true">↗</span></a>
-            </article>
-          </div>
-
-          <div class="people__callout"><span>Our goal</span><p>Help you replace “I think I…” with <strong>“next game, I will…”</strong></p></div>
-        </div>
-      </section>
-
-      <section class="closing" id="access">
-        <div class="shell">
-          <div class="closing__panel">
-            <div class="section-marker section-marker--light"><span>04</span> Start your matchbook</div>
-            <h2>Film one match.<br /><span>Find one next move.</span></h2>
-            <div class="closing__row">
-              <p>We’re inviting early players and small-sided teams into the pilot. Bring the game you already play. We’ll help you see it with a little more clarity.</p>
-              <a class="button button--lime" href="mailto:hello@skillytics.pro?subject=Skillytics%20pilot%20list">Get on the pilot list <span aria-hidden="true">↗</span></a>
-            </div>
-            <p class="closing__note">Two cameras / no sensors / player-first by design</p>
-            <span class="closing__scribble" aria-hidden="true">see you after the final whistle</span>
-          </div>
-        </div>
-      </section>
-    </main>
-
-    <footer class="site-footer">
-      <div class="shell site-footer__grid">
-        <a class="brand brand--footer" href="#top" aria-label="Skillytics home">
-          <span class="brand__mark" aria-hidden="true"><i></i><b></b></span>
-          <span class="brand__word">Skillytics</span>
-          <span class="brand__sub">The matchbook</span>
-        </a>
-        <p>Computer-vision match intelligence for people who play small-sided football.</p>
-        <div class="site-footer__links"><a href="#goal">Choose a goal</a><a href="#story">The matchbook</a><a href="mailto:hello@skillytics.pro">Contact</a></div>
-        <div class="site-footer__meta"><span>© <span data-current-year>2026</span> Skillytics</span><a href="#top">Back to top ↑</a></div>
+  <main id="main-content">
+    <section class="hero-story hero-story--five-beats" id="top" data-hero-story>
+      <div class="hero-story__backdrop" aria-hidden="true">
+        <div class="hero-story__lights hero-story__lights--left"></div>
+        <div class="hero-story__lights hero-story__lights--right"></div>
+        <div class="hero-story__haze"></div>
+        <canvas class="hero-story__pitch" data-hero-pitch></canvas>
+        <div class="hero-story__scanline"></div>
       </div>
-    </footer>
-  </body>
+      <div class="hero-story__sticky shell">
+        <p class="hero-story__context mono" data-reveal><span class="eyebrow__dot"></span>A different way to see the game</p>
+        <div class="hero-story__thoughts" aria-live="off">
+          <p class="hero-story__thought hero-story__thought--one" data-thought data-start="-0.08" data-end="0.19">You still <br />think about it.</p>
+          <p class="hero-story__thought hero-story__thought--two" data-thought data-start="0.18" data-end="0.39" aria-hidden="true"><strong>How good <br />could you have been?</strong></p>
+          <p class="hero-story__thought hero-story__thought--three" data-thought data-start="0.38" data-end="0.55" aria-hidden="true">But the game <br />isn't over.</p>
+          <p class="hero-story__thought hero-story__thought--four" data-thought data-start="0.54" data-end="0.78" aria-hidden="true">So, stop wondering <br />about who you <br />could've been</p>
+          <p class="hero-story__thought hero-story__thought--five" data-thought data-start="0.77" data-end="0.97" aria-hidden="true"><strong>Find out how good <br />you can become.</strong></p>
+        </div>
+        <div class="hero-cta" data-reveal>
+          <div class="hero-actions"><a class="button" href="#early-access" data-open-access>Join the early pilot <span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 12.5l9-9M5 3.5h7.5V11" /></svg></span></a><a class="hero-skip" href="#find">See how it works <span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 3.5l9 9M12.5 5v7.5H5" /></svg></span></a></div>
+        </div>
+        <p class="swipe-cue" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 19V5M6 11l6-6 6 6" /></svg>Swipe up to begin</p>
+        <div class="hero-story__footer" data-reveal><span>Scroll to begin</span><span class="hero-story__scroll-line"></span><span data-story-readout>01 / 05</span></div>
+      </div>
+    </section>
+
+    <section class="scene find" id="find" data-find aria-labelledby="find-title">
+      <div class="scene__sticky">
+        <canvas data-find-canvas aria-label="A drawing of a pitch with two cameras on a mast at the halfway line, filming a real pilot match. As you scroll, the view rises above the pitch and each player becomes a dot. Choose a dot to follow that player’s movement."></canvas>
+        <div class="find__hud shell">
+          <div class="scene__label scene__label--meta"><span data-find-clock>00:00</span></div>
+          <h2 class="find__intro" id="find-title" data-beat data-in="0" data-out="0.14"><span>Your next game <br /><em>could tell you.</em></span></h2>
+          <p class="find__rec" data-beat data-in="0.15" data-out="0.27"><i></i>Filming · 2 cameras</p>
+          <p class="find__rec" data-beat data-in="0.9"><i></i>Filming · next game</p>
+          <div class="find__ready-card" data-beat data-in="0.33" data-out="0.39" aria-hidden="true"><span>skillytics® · Match ready</span><strong>Your match is ready.</strong></div>
+          <div class="find__choose-cue" data-beat data-in="0.39" data-out="0.59" aria-hidden="true"><i></i><span class="find__touch">Tap a dot to choose a player</span><span class="find__mouse">Click a dot to choose a player</span></div>
+          <div class="find__progress" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <ol class="find__steps">
+            <li data-beat data-in="0.17" data-out="0.27"><span>01 / Play</span><p>Just play.</p><small><strong>Skillytics cameras capture the match. Nothing to wear. Nothing to start. Just play your game.</strong></small></li>
+            <li data-beat data-in="0.27" data-out="0.39"><span>02 / Your match</span><p>See the game <em>you just played.</em></p><small><strong>After the match, see your game from a perspective you’ve never had before.</strong></small></li>
+            <li data-beat data-in="0.39" data-out="0.59"><span>03 / Find yourself</span><p>Pick Yourself.</p><small><strong>Every dot is a player. Pick yours and watch your game come to life.</strong></small><button type="button" class="find__pick" data-find-pick>Show me an example</button></li>
+            <li data-beat data-in="0.59" data-out="0.75"><span>04 / Your movement</span><p>See what you couldn’t <em>while playing.</em></p><small><strong>Your runs. Your positions. The spaces you found — and the ones you didn’t.</strong></small></li>
+            <li data-beat data-in="0.75" data-out="0.88"><span>05 / One thing to try</span><p>Know what <em>to try next.</em></p><small><strong>Maybe it’s this: pass, move into space, and give your teammate the option to find you again.</strong></small></li>
+            <li data-beat data-in="0.88"><span>06 / Next game</span><p>Try it. <em>See what changes.</em></p><small><strong>Make the run next game. Get the ball back. Then see what you did differently.</strong></small></li>
+          </ol>
+          <span class="sr-only" aria-live="polite" data-find-status></span>
+        </div>
+      </div>
+    </section>
+
+    <div class="dusk" aria-hidden="true"></div>
+
+    <section class="scene card-v8 paper" id="card" data-card-scene>
+      <div class="scene__sticky card-v8__sticky">
+        <div class="shell card-v8__grid">
+        <div class="card-v8__copy">
+          <div class="scene__label scene__label--meta"><span><b data-card-tier>Beginner</b> · Match <b data-card-match-out>01</b></span></div>
+          <p class="eyebrow">A profile you earn.</p>
+          <h2>Every match adds <br /><em>to your card.</em></h2>
+          <div class="card-stage-copy" aria-live="polite"><span data-card-label>Beginner / Your starting point</span><p data-card-copy>One match gives you a first look at your game.</p></div>
+          <div class="card-tier-progress" aria-label="Card levels, revealed as you scroll">
+            <p><span>Scroll to level up</span><span>Beginner → Advanced</span></p>
+            <ol>
+              <li class="is-active" data-card-tier-step aria-current="step"><span>Beginner</span><small>Match 01</small></li><li data-card-tier-step><span>Amateur</span><small>Match 10</small></li><li data-card-tier-step><span>Rising</span><small>Match 50+</small></li><li data-card-tier-step><span>Advanced</span><small>Match 100+</small></li>
+            </ol>
+          </div>
+        </div>
+        <div class="pc-wrap">
+          <article class="pc" data-card data-stage="0" aria-label="Player progression card for Aditya, number 7">
+            <div class="pc__face">
+              <div class="pc__top"><strong>skillytics®</strong><span><b data-card-tier>Beginner</b><span class="pc__wide"> · Pilot 2026</span></span></div>
+              <div class="pc__art">
+                <canvas data-card-canvas aria-hidden="true"></canvas>
+                <span class="pc__number" aria-hidden="true">7</span>
+                <span class="pc__stamp" aria-hidden="true"><b data-card-match-out>01</b>matches</span>
+                <span class="pc__truth">Real zones · pilot match</span>
+              </div>
+              <div class="pc__id"><span class="card-name">Aditya · No. 7</span><span><span class="pc__wide">Player ID / </span>0007</span></div>
+              <h3 class="pc__title is-pending" data-card-title>Still finding out.</h3>
+              <p class="pc__line" data-card-line>One match in. Your card starts here.</p>
+              <dl class="pc__stats"><div><dt>Matches</dt><dd data-stat="matches">01</dd></div><div><dt>Moments kept</dt><dd data-stat="moments">02</dd></div><div><dt>Milestones</dt><dd data-stat="milestones">00</dd></div></dl>
+              <div class="pc__foot"><span class="pc__pips" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Still becoming</span><svg viewBox="0 0 100 18" aria-hidden="true"><path d="M2 0v18m4-18v18m6-18v18m3-18v18m7-18v18m3-18v18m6-18v18m8-18v18m4-18v18m3-18v18m7-18v18m3-18v18m8-18v18m4-18v18m5-18v18m7-18v18m3-18v18m6-18v18" /></svg></div>
+            </div>
+            <span class="pc__sheen" aria-hidden="true"></span>
+          </article>
+        </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="early-access" id="early-access">
+      <div class="shell">
+        <div class="section-label section-label--meta"><span>Early pilot / Invite only</span></div>
+        <div class="invitation">
+          <p class="invitation-lead">For everyone who still has something left to find in their game.</p>
+          <h2 class="invitation-world">The world may not know your name. <em>Yet.</em></h2>
+          <div class="invitation-bottom"><button class="button" type="button" data-open-access>Join the early pilot <span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 12.5l9-9M5 3.5h7.5V11" /></svg></span></button></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="questions paper">
+      <div class="shell questions-grid"><h2>A few things <br />to know.</h2><div data-faq>
+        <details><summary>What is Skillytics?<span>+</span></summary><p>Camera-based match analysis for everyday 5-, 6- and 7-a-side football. Cameras at the pitch film the game. Afterwards you see where you went, the moments that mattered and one thing worth trying next time. There’s nothing to wear.</p></details>
+        <details><summary>Can I use it today?<span>+</span></summary><p>If you’re invited. Skillytics is in an early, invite-only pilot: invited players sign in at <a href="https://app.skillytics.pro/">app.skillytics.pro</a> with their email and a one-time code. To be part of it, join the early pilot and tell us where you play.</p></details>
+        <details><summary>What on this page is real?<span>+</span></summary><p>The players moving on the pitch, the path you see and the zones on the card come from a real pilot match. The drawing of the pitch and its cameras, the pass-and-run example and the card’s progression stages show how it works; they’re illustrations.</p></details>
+        <details><summary>Do I need to be chasing a professional career?<span>+</span></summary><p>No. Your next goal might be a stronger second half, a better understanding of your movement, or simply seeing the work you put in. That is enough.</p></details>
+        <details><summary>Who sees my matches?<span>+</span></summary><p>Only the people invited to that match. We invite players once the venue and the players have agreed, and for anyone under 18, a parent or guardian. You can ask what we hold about you, or to be taken out of pilot footage, at any time. More in our <a href="/privacy">privacy notice</a>.</p></details>
+      </div></div>
+    </section>
+  </main>
+
+  <footer><div class="shell"><div class="footer-top"><a class="brand" href="#top">skillytics<span>®</span></a><p>The beautiful game. <br />With your name on it.</p><a class="text-link" href="#top">Back to the beginning <span>↑</span></a></div><div class="footer-bottom"><span>© <span data-current-year>2026</span> Skillytics</span><span>Made for the ones who keep showing up.</span><a href="/privacy">Privacy</a><a href="https://app.skillytics.pro/">Player log in <svg class="arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 12.5l9-9M5 3.5h7.5V11" /></svg></a></div></div></footer>
+
+  <dialog id="access-dialog" aria-labelledby="access-title"><button class="dialog-close" type="button" data-close-access aria-label="Close early-access enquiry">×</button><span class="eyebrow">The first generation / Early pilot</span><h2 id="access-title">Your next chapter <br />starts with you.</h2><p>We’re preparing the first Skillytics pilot. Tell us where you play and we’ll prepare an email for you to send.</p><form data-access-form><label>Your first name<input name="name" autocomplete="given-name" maxlength="40" required placeholder="What should we call you?" /></label><label>Your football city<input name="city" autocomplete="address-level2" maxlength="60" required placeholder="Where do you play?" /></label><button class="button" type="submit">Prepare my enquiry <span><svg class="arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 12.5l9-9M5 3.5h7.5V11" /></svg></span></button><p class="fineprint">Your details stay in your browser until you send the email. No email app? You can copy the message instead. Enquiries go to <a href="mailto:nairaditya281994@gmail.com">nairaditya281994@gmail.com</a>.</p></form><div class="invitation-result" data-access-result role="status" hidden></div></dialog>
+</body>
 </html>

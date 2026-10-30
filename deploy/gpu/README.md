@@ -72,7 +72,8 @@ A ground published with `--processing live` ([../ground/README.md](../ground/REA
    a 2.5-min slice (4,440 frames).
 2. A GPU worker runs the slice: it fetches only the segments the slice and its warm-up need,
    tracks players and the ball on both cameras (`match_chunks slice`), stores the identity
-   features, and encodes its stretch of both cameras for the app (`gpu/app_replay.py`).
+   features, and encodes its stretch of both cameras for the app (`gpu/app_replay.py`; it seeks
+   to just before the stretch, so the warm-up frames are not decoded).
 3. When the manifest lands (the match is over), the rest of the match becomes **tail slices** of
    40 s, which finish in minutes, and the ingest joins the whole videos meanwhile.
 4. The last slice to finish queues the **finish job** (once: a conditional S3 write): it joins
@@ -94,8 +95,23 @@ grows through the match. More than 10 T4s barely help. The medians and P95s come
 [live_after_whistle.py](live_after_whistle.py) (the real `plan_slices` over match lengths of 57.5-62.5 min, segments
 landing 1 min after they close, GPU workers already running).
 
+**The Pi's format changes this** (estimated, not run on a T4:
+[LIVE_12MP_COSTING_2026_10_17.md](../../product_pipeline/LIVE_12MP_COSTING_2026_10_17.md)). The Pi
+records 12 MP at 15 fps, and LivePlan counts frames: a slice is 4.9 min of match, and a 12-MP frame
+costs about 1.25-1.65 times a 1080p one on a T4 with 4 vCPUs. With LivePlan as it is, about 47 / 52
+min after the whistle (median / P95) if the CPUs keep up and 58 / 65 if not, on 8-12 T4s alike;
+with slices set to 2.5 min of match, 36 / 39 to 48 / 54 on 10 T4s. The 1080p numbers above also leave
+out the app's footage each slice encodes: with it, 8 T4s give 55.5 / 61.0.
+
 Run the GPU workers with `--visibility-timeout-seconds 900`: `job_worker` keeps extending a running
 job's message, so a worker that dies hands its slice to another within 15 min.
+
+A slice that fails 3 times (the queue's `maxReceiveCount`) goes to the dead-letter queue and its
+match cannot finish. The worker records each attempt in the slice's `failed.json` (attempt,
+`gave_up` on the last), the ingest marks the match stalled in its `ingest_status.json`, and a
+CloudWatch alarm watches the dead-letter queue ([../ground/README.md](../ground/README.md),
+section 6). Redriving the slice after a fix clears the stall. A failed slice or finish removes its
+work directory, so failures do not fill the worker's disk.
 
 Tested on the Mac (`product_pipeline/tests/test_live_slices.py`): a real 48-s two-camera H.264
 recording, cut into Pi-style segments by the uplink's own code, goes through the ingest, slice

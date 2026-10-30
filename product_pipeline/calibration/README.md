@@ -10,12 +10,18 @@ with [camera_intrinsics.json](camera_intrinsics.json) and
 `undistort_mode: pinhole`. Treat this as the **operational default A**, not as
 an accuracy-validated calibration.
 
-Use [qf1-fisheye.yaml](../configs/profiles/qf1-fisheye.yaml) for QF-1. It
-keeps [calibration_qf1_fisheye.yaml](calibration_qf1_fisheye.yaml),
-[camera_intrinsics_fisheye_checkerboard_runtime.json](camera_intrinsics_fisheye_checkerboard_runtime.json),
-`undistort_mode: fisheye`, and `fisheye_balance: 0.0` together. QF-1 has real
-manual-click residuals, but they constrained the solve, so its accuracy state
-is `in_sample_only` and `validated: false`.
+Use [qf1-fisheye.yaml](../configs/profiles/qf1-fisheye.yaml) for QF-1, QF-2 and
+Game 2 (one camera pose on 2025-07-05). It keeps
+[calibration_qf_era_camera_model.yaml](calibration_qf_era_camera_model.yaml),
+[camera_intrinsics_qf_era.json](camera_intrinsics_qf_era.json),
+`undistort_mode: fisheye`, and `fisheye_balance: 0.0` together. These recordings
+label the cameras the other way round from the bodies: keep `left_video` = the
+`cam0` file, and the QF-era lens file gives each label its body's lens. The
+calibration is a lens-fixed camera model fitted to the QF-1 clicks
+([record](QF_ERA_CAMERA_MODEL_2026_10_13.md); it supersedes
+[calibration_qf1_fisheye.yaml](calibration_qf1_fisheye.yaml), which used the
+wrong lenses). Its clicks constrained the solve, so its accuracy state is
+`in_sample_only` and `validated: false`.
 
 [calibration_points.yaml](calibration_points.yaml) is the historical 10-point
 comparison/reference set. The opt-in

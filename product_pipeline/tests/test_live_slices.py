@@ -18,10 +18,13 @@ from product_pipeline.gpu.live_slices import (
     contiguous_segments,
     maybe_queue_finish,
     plan_slices,
+    process_live_finish,
+    process_live_slice,
+    record_failure,
     segments_for,
 )
 from product_pipeline.gpu.match_chunks import Chunk
-from product_pipeline.job_worker import process_message
+from product_pipeline.job_worker import process_message, run_worker_loop
 
 from product_pipeline import ground_ingest
 
@@ -127,6 +130,43 @@ class FakeSqs:
     def send_message(self, QueueUrl, MessageBody):
         self.messages.append(json.loads(MessageBody))
         return {"MessageId": f"m-{len(self.messages)}"}
+
+
+class QueueSqs(FakeSqs):
+    """A jobs queue with a redrive policy that hands out messages with their receive count."""
+
+    def __init__(self, max_receives: int = 3) -> None:
+        super().__init__()
+        self.inbox: list[dict] = []
+        self.deleted: list[str] = []
+        self.max_receives = max_receives
+
+    def get_queue_attributes(self, QueueUrl, AttributeNames):
+        policy = {"deadLetterTargetArn": "arn:aws:sqs:ap-south-1:1:jobs-dlq", "maxReceiveCount": self.max_receives}
+        return {"Attributes": {"RedrivePolicy": json.dumps(policy)}}
+
+    def receive_message(self, QueueUrl, AttributeNames=(), **kwargs):
+        assert "ApproximateReceiveCount" in AttributeNames
+        return {"Messages": [self.inbox.pop(0)]} if self.inbox else {}
+
+    def delete_message(self, QueueUrl, ReceiptHandle):
+        self.deleted.append(ReceiptHandle)
+
+    def change_message_visibility(self, **kwargs):
+        pass
+
+
+def _s3_event(key: str) -> str:
+    record = {"eventSource": "aws:s3", "eventName": "ObjectCreated:Put"}
+    record["s3"] = {"bucket": {"name": BUCKET}, "object": {"key": key}}
+    return json.dumps({"Records": [record]})
+
+
+def _tell_the_ingest(s3: FakeS3, key: str, config) -> None:
+    """What S3 does with a slice's failed.json: an event the ingest handles."""
+    for bucket, event_key, kind in ground_ingest.event_locations(_s3_event(key)):
+        assert kind == "slice_failure"
+        ground_ingest.process_slice_failure(s3, bucket, event_key, config)
 
 
 def test_the_finish_is_queued_once_when_every_slice_is_done() -> None:
@@ -275,9 +315,27 @@ def test_a_match_processed_live_gives_the_whole_video_run(tmp_path: Path, monkey
     assert all(m["settings"] == tail[0]["settings"] for m in during + tail)
     assert tail[0]["settings"]["session_type"] == "match" and tail[0]["settings"]["skip_team_detection"] is True
     assert tail[0]["settings"]["videos"] == "none"
-    for message in list(tail):
+    for message in tail[:-1]:
         process_message(json.dumps(message), sqs, s3, "https://sqs/jobs", work)
         sqs.messages.remove(message)
+    # The last slice fails on every attempt, so SQS moves it to the dead-letter queue. Its failed.json
+    # tells the ingest, and the match shows as stalled instead of waiting for its finish silently.
+    base = f"matches/prokick/{match.match_id}"
+    record_failure(s3, tail[-1], "CUDA error: out of memory", attempt=3, max_attempts=3)
+    _tell_the_ingest(s3, f"{base}/live/slices/slice_0005/failed.json", config)
+    stalled = s3.json(f"{base}/ingest_status.json")
+    assert stalled["status"] == "DISPATCHED" and stalled["stalled"] is True
+    assert [(row["index"], row["attempts"]) for row in stalled["failed_slices"]] == [(5, 3)]
+    assert "out of memory" in stalled["failed_slices"][0]["error"]
+    assert s3.json(f"{base}/live/state.json")["slices"][5]["failed"]["attempts"] == 3
+    assert not [m for m in sqs.messages if m["kind"] == "live_finish"]
+    # Redriven from the dead-letter queue, it succeeds: the stall clears and the slice queues the finish.
+    process_message(json.dumps(tail[-1]), sqs, s3, "https://sqs/jobs", work)
+    sqs.messages.remove(tail[-1])
+    assert s3.json(f"{base}/live/slices/slice_0005/failed.json")["status"] == "RECOVERED"
+    _tell_the_ingest(s3, f"{base}/live/slices/slice_0005/failed.json", config)
+    recovered = s3.json(f"{base}/ingest_status.json")
+    assert recovered["stalled"] is False and "failed_slices" not in recovered
     finish = [m for m in sqs.messages if m["kind"] == "live_finish"]
     assert len(finish) == 1 and finish[0]["slices"] == 6  # queued by the last slice to finish
     process_message(json.dumps(finish[0]), sqs, s3, "https://sqs/jobs", work)
@@ -319,3 +377,67 @@ def test_a_match_processed_live_gives_the_whole_video_run(tmp_path: Path, monkey
     for side in ("left", "right"):
         name = f"detections_{side}_tracks.json"
         assert person_rows(out / name) == person_rows(whole / name)
+
+
+def _failing_slice_job(s3: FakeS3, base: str = "matches/prokick/m1") -> dict:
+    """A slice job whose segment is not the uploaded bytes, so fetching it fails."""
+    key = "ingest/prokick/m1/cam0/seg_00000.h264"
+    s3.put_object(Bucket=BUCKET, Key=key, Body=b"x" * 1000)
+    segment = {"key": key, "bytes": 1000, "sha256": "0" * 64}
+    side = {"camera": "cam0", "first_frame": 0, "fps": 30.0, "items": [segment]}
+    return {
+        "job_id": "prokick_m1_slice_0000",
+        "kind": "live_slice",
+        "slice": {"index": 0, "start": 0, "end": 120, "final": False},
+        "segments": {"left": side, "right": side},
+        "match": {"bucket": BUCKET, "base": base},
+        "output": {"s3_uri": f"s3://{BUCKET}/{base}/live/slices/slice_0000"},
+    }
+
+
+def test_the_worker_records_each_failed_attempt_and_when_it_was_the_last(tmp_path: Path) -> None:
+    s3, sqs = FakeS3(), QueueSqs(max_receives=3)
+    job = _failing_slice_job(s3)
+    for attempt in (1, 2, 3):
+        message = {"ReceiptHandle": f"r{attempt}", "Body": json.dumps(job)}
+        sqs.inbox.append({**message, "Attributes": {"ApproximateReceiveCount": str(attempt)}})
+        run_worker_loop("https://sqs/jobs", "ap-south-1", tmp_path / "w", 0, 900, 1, once=True, sqs=sqs, s3=s3)
+        failed = s3.json("matches/prokick/m1/live/slices/slice_0000/failed.json")
+        assert (failed["attempt"], failed["max_attempts"], failed["gave_up"]) == (attempt, 3, attempt == 3)
+        assert "does not match" in failed["error"] and failed["slice"]["index"] == 0
+    assert sqs.deleted == []  # SQS moves the message to the dead-letter queue itself
+
+    # The ingest ignores an attempt SQS will retry, and marks a match stalled during recording too.
+    config = ground_ingest.IngestConfig(pipeline_queue_url="https://sqs/jobs", work_root=tmp_path / "ingest")
+    state = {"slices": [{"index": 0, "start": 0, "end": 120, "final": False, "job_id": job["job_id"]}]}
+    s3.put_object(Bucket=BUCKET, Key="matches/prokick/m1/live/state.json", Body=json.dumps(state).encode())
+    record_failure(s3, job, "a retry", attempt=1, max_attempts=3)
+    _tell_the_ingest(s3, "matches/prokick/m1/live/slices/slice_0000/failed.json", config)
+    assert "failed" not in s3.json("matches/prokick/m1/live/state.json")["slices"][0]
+    record_failure(s3, job, "the last try", attempt=3, max_attempts=3)
+    _tell_the_ingest(s3, "matches/prokick/m1/live/slices/slice_0000/failed.json", config)
+    status = s3.json("matches/prokick/m1/ingest_status.json")
+    assert status["status"] == "RECORDING" and status["stalled"] is True
+    assert status["failed_slices"][0]["error"] == "the last try"
+
+
+def test_a_failed_slice_or_finish_leaves_nothing_on_the_worker_disk(tmp_path: Path) -> None:
+    s3, base = FakeS3(), "matches/prokick/m1"
+    job = _failing_slice_job(s3, base)
+    work = tmp_path / "worker"
+    with pytest.raises(ground_ingest.IngestError, match="does not match"):
+        process_live_slice(job, s3, work, lambda _job: "m-1")
+    assert (work / "video").exists() is False and not (work / job["job_id"]).exists()
+
+    # The finish downloads a slice's results, then fails to join them (the slice has no chunk.json).
+    s3.put_object(Bucket=BUCKET, Key=f"{base}/live/slices/slice_0000/replay_left.mp4", Body=b"x" * 1000)
+    finish = {
+        "job_id": "prokick_m1",
+        "kind": "live_finish",
+        "match": {"bucket": BUCKET, "base": base},
+        "slices": 1,
+        "output": {"s3_uri": f"s3://{BUCKET}/jobs/prokick_m1"},
+    }
+    with pytest.raises(FileNotFoundError, match="chunk"):
+        process_live_finish(finish, s3, work)
+    assert not (work / "prokick_m1").exists()

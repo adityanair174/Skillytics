@@ -1,8 +1,9 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Skillytics ground uplink: the S3 bucket ground rigs upload matches to, the queue S3 announces
-  each uploaded match on, the pipeline job queue job_worker reads, an upload-only IAM user for one
-  ground's rig, and the policy the cloud workers need. See deploy/ground/README.md.
+  each uploaded match on, the pipeline job queue job_worker reads, alarms on both queues'
+  dead-letter queues, an upload-only IAM user for one ground's rig, and the policy the cloud
+  workers need. See deploy/ground/README.md.
 
 Parameters:
   BucketName:
@@ -14,6 +15,15 @@ Parameters:
     Description: First ground's id; its rig may upload only under ingest/<GroundId>/
     AllowedPattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
     Default: prokick
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional. Emailed when a job or event lands in a dead-letter queue (AWS first sends a
+      subscription confirmation to this address).
+
+Conditions:
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
 
 Resources:
   GroundIngestDeadLetterQueue:
@@ -32,8 +42,8 @@ Resources:
         deadLetterTargetArn: !GetAtt GroundIngestDeadLetterQueue.Arn
         maxReceiveCount: 3
 
-  # S3 may post upload events (segment sidecars and manifests) to the ingest queue, and only from
-  # this account's bucket.
+  # S3 may post events (segment sidecars, manifests, live slices' failed.json) to the ingest queue,
+  # and only from this account's bucket.
   GroundIngestQueuePolicy:
     Type: AWS::SQS::QueuePolicy
     Properties:
@@ -73,8 +83,70 @@ Resources:
         deadLetterTargetArn: !GetAtt PipelineJobsDeadLetterQueue.Arn
         maxReceiveCount: 3
 
-  # Private, encrypted, versioned (an overwrite keeps the old copy). Nothing expires: the only
-  # lifecycle rule clears the leftover parts of uploads that were cut off and never finished.
+  # A message that failed on every attempt (maxReceiveCount) waits in a dead-letter queue, where
+  # nothing reads it. A live slice there leaves its match stalled: the finish waits for every slice,
+  # so it is never queued. job_worker writes the slice's failed.json and the ingest marks the match
+  # stalled in matches/<ground>/<match>/ingest_status.json, but a worker that died mid-job writes
+  # nothing, so these alarms watch the queues themselves (about $0.10 a month each).
+  DeadLetterAlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: skillytics-dead-letters
+      Subscription: !If
+        - HasAlarmEmail
+        - - Endpoint: !Ref AlarmEmail
+            Protocol: email
+        - !Ref AWS::NoValue
+
+  PipelineJobsDeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: skillytics-pipeline-jobs-dead-letters
+      AlarmDescription: >-
+        A pipeline job failed on every attempt and is in skillytics-pipeline-jobs-dlq. For a live
+        slice the match is stalled (its ingest_status.json lists the slice and the error). Fix the
+        cause, then redrive the dead-letter queue to skillytics-pipeline-jobs.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt PipelineJobsDeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref DeadLetterAlarmTopic
+
+  GroundIngestDeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: skillytics-ground-ingest-dead-letters
+      AlarmDescription: >-
+        An upload event failed in the ingest on every attempt and is in skillytics-ground-ingest-dlq:
+        a segment's slices or a match's manifest may never have been queued. Fix the cause, then
+        redrive the dead-letter queue to skillytics-ground-ingest.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt GroundIngestDeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref DeadLetterAlarmTopic
+
+  # Private, encrypted, versioned (an overwrite keeps the old copy). No current file ever expires.
+  # The lifecycle rules clear the leftover parts of uploads that were cut off and never finished,
+  # and the old copies of small files that are rewritten all the time: the rig's heartbeat (every
+  # minute) and a match's state files (a live match's state.json at every segment). Segments
+  # (ingest/), videos, ground profiles and anything of 1 MiB or more keep every old copy.
   # The bucket is kept if the stack is deleted.
   DataBucket:
     Type: AWS::S3::Bucket
@@ -103,6 +175,17 @@ Resources:
             Status: Enabled
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 7
+          - Id: expire-old-rig-heartbeats
+            Status: Enabled
+            Prefix: rigs/
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 1
+          - Id: expire-old-match-state
+            Status: Enabled
+            Prefix: matches/
+            ObjectSizeLessThan: "1048576"
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
       NotificationConfiguration:
         QueueConfigurations:
           - Event: s3:ObjectCreated:*
@@ -113,12 +196,25 @@ Resources:
                   - Name: prefix
                     Value: ingest/
                   # Every .json: segment sidecars drive live processing (ground profiles published
-                  # with --processing live); manifests finish a match. The ingest ignores the rest.
+                  # with --processing live); manifests finish a match. Nothing else is written
+                  # here: the rig's heartbeat goes to rigs/, outside this prefix.
                   - Name: suffix
                     Value: .json
+          # A live slice's failed.json (gpu/live_slices.py record_failure): once the slice has failed
+          # on every attempt, the ingest marks the match stalled.
+          - Event: s3:ObjectCreated:*
+            Queue: !GetAtt GroundIngestQueue.Arn
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: matches/
+                  - Name: suffix
+                    Value: /failed.json
 
   # The rig sits on a pole at the ground: its key can only add files under its own ground's
-  # prefix. It cannot read, list or delete anything, so a stolen Pi exposes no footage.
+  # prefix, and its heartbeat. It cannot read, list or delete anything, so a stolen Pi exposes no
+  # footage.
   RigUploadPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -133,6 +229,10 @@ Resources:
               - s3:PutObject
               - s3:AbortMultipartUpload
             Resource: !Sub "arn:aws:s3:::${BucketName}/ingest/${GroundId}/*"
+          - Sid: Heartbeat
+            Effect: Allow
+            Action: s3:PutObject
+            Resource: !Sub "arn:aws:s3:::${BucketName}/rigs/${GroundId}/status.json"
 
   RigUser:
     Type: AWS::IAM::User
@@ -188,3 +288,5 @@ Outputs:
     Value: !Ref RigUser
   WorkerPolicyArn:
     Value: !Ref WorkerPolicy
+  DeadLetterAlarmTopicArn:
+    Value: !Ref DeadLetterAlarmTopic
