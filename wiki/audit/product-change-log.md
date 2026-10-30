@@ -68,6 +68,14 @@ This page answers what major product-facing truths changed, when they changed, a
 - decision_refs: [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
 - evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [compute profile](../../product_pipeline/src/product_pipeline/compute_profile.py), [profile tests](../../product_pipeline/tests/test_compute_profile.py), [GPU image](../../product_pipeline/Dockerfile.gpu), [Modal scripts](../../product_pipeline/scripts/modal_gpu/README.md)
 
+## [2026-10-13] qf-era-camera-model-calibration | QF-era Pro Kick calibration from a lens-fixed camera model
+
+- change_type: `calibration`
+- summary: New calibration for the 2025-07-05 Pro Kick games (Game 2, QF-1, QF-2 share one camera pose), replacing `calibration_qf1_fisheye.yaml` in the `qf1-fisheye` profile. The Marking-3 calibration cannot be reused by a camera turn: image matching across the 15 months finds too few features, and with the checkerboard lens every calibration puts the cameras on the same pole (halfway line, near touchline) but the QF-era cameras about 0.8 m lower (5.6-5.8 m vs 6.4-6.6 m at Marking-3, 6.8-6.9 m in January 2026), so a turn alone leaves QF-1's full points 0.7-1.3 m out on average (up to 2.4 m). Each camera is now fitted to the QF-1 clicks as a physical camera with the lens fixed (6 parameters instead of a free 8-parameter homography; clicks within 50 px of the frame border dropped). It also corrects the lenses: the QF-era files label the cameras the other way round from the bodies, so `camera_intrinsics_qf_era.json` gives each file label its body's lens (the earlier file was solved with the lenses by label). Leave-one-out over the full points: right half 0.37 m (earlier file 0.54 m), left half 0.31 m (earlier 0.62 m). Accuracy state unchanged: `in_sample_only`, held-out validation unavailable, so metres-based metrics stay withheld on these games. Runs keep `left_video` = the `cam0` file.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/calibration/QF_ERA_CAMERA_MODEL_2026_10_13.md), [solver](../../scripts/solve_qf_era_calibration.py), [solve report](../../product_pipeline/calibration/evidence/qf_era_camera_model/solve_report.json), [tests](../../product_pipeline/tests/test_qf_era_calibration_solver.py)
+
 ## [2026-10-12] practice-visuals-and-launcher | Practice players on the charts and heatmaps; practice sessions from the launcher
 
 - change_type: `pipeline`
