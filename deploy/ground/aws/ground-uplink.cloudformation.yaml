@@ -1,9 +1,9 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Skillytics ground uplink: the S3 bucket ground rigs upload matches to, the queue S3 announces
-  each uploaded match on, the pipeline job queue job_worker reads, alarms on both queues'
-  dead-letter queues, an upload-only IAM user for one ground's rig, and the policy the cloud
-  workers need. See deploy/ground/README.md.
+  each uploaded match on, the pipeline job queue job_worker reads, the live finish queue a
+  memory-sized CPU machine reads, alarms on the queues' dead-letter queues, an upload-only IAM
+  user for one ground's rig, and the policy the cloud workers need. See deploy/ground/README.md.
 
 Parameters:
   BucketName:
@@ -83,6 +83,26 @@ Resources:
         deadLetterTargetArn: !GetAtt PipelineJobsDeadLetterQueue.Arn
         maxReceiveCount: 3
 
+  FinishJobsDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: skillytics-finish-jobs-dlq
+      MessageRetentionPeriod: 1209600
+
+  # A live match's finish (gpu/live_slices.py) runs no model but holds the whole match's tracks in
+  # memory: start product-ground-ingest with --finish-queue-url <this queue> and serve it with a CPU
+  # machine that has the memory (deploy/aws/pilot: an r7i.xlarge, 32 GiB), not a T4 worker (16 GB).
+  # Its job_worker runs with --visibility-timeout-seconds 900, like the slice workers.
+  FinishJobsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: skillytics-finish-jobs
+      VisibilityTimeout: 900
+      MessageRetentionPeriod: 1209600
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt FinishJobsDeadLetterQueue.Arn
+        maxReceiveCount: 3
+
   # A message that failed on every attempt (maxReceiveCount) waits in a dead-letter queue, where
   # nothing reads it. A live slice there leaves its match stalled: the finish waits for every slice,
   # so it is never queued. job_worker writes the slice's failed.json and the ingest marks the match
@@ -111,6 +131,28 @@ Resources:
       Dimensions:
         - Name: QueueName
           Value: !GetAtt PipelineJobsDeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref DeadLetterAlarmTopic
+
+  FinishJobsDeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: skillytics-finish-jobs-dead-letters
+      AlarmDescription: >-
+        A live match's finish failed on every attempt and is in skillytics-finish-jobs-dlq: its
+        players' results were never made (jobs/<ground>_<match>/job_status.json has the error). Fix
+        the cause, then redrive the dead-letter queue to skillytics-finish-jobs.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt FinishJobsDeadLetterQueue.QueueName
       Statistic: Maximum
       Period: 300
       EvaluationPeriods: 1
@@ -272,10 +314,14 @@ Resources:
             Resource:
               - !GetAtt GroundIngestQueue.Arn
               - !GetAtt PipelineJobsQueue.Arn
+              - !GetAtt FinishJobsQueue.Arn
+          # The ingest queues slices and finishes; a slice worker queues its match's finish.
           - Sid: QueueJobs
             Effect: Allow
             Action: sqs:SendMessage
-            Resource: !GetAtt PipelineJobsQueue.Arn
+            Resource:
+              - !GetAtt PipelineJobsQueue.Arn
+              - !GetAtt FinishJobsQueue.Arn
 
 Outputs:
   BucketName:
@@ -284,6 +330,8 @@ Outputs:
     Value: !Ref GroundIngestQueue
   PipelineJobsQueueUrl:
     Value: !Ref PipelineJobsQueue
+  FinishJobsQueueUrl:
+    Value: !Ref FinishJobsQueue
   RigUserName:
     Value: !Ref RigUser
   WorkerPolicyArn:

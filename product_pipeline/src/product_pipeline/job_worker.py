@@ -315,28 +315,83 @@ def process_job(job: PipelineJob, s3_client: Any, work_root: Path) -> Dict[str, 
     return manifest
 
 
+class VisibilityLost(BaseException):
+    """The worker could not extend its job's message before the message's visibility ran out, so SQS
+    may hand the job to another worker: this worker stops the job instead of running it alongside.
+    A BaseException, so the pipeline's own `except Exception` handlers do not swallow it."""
+
+
+# A message is extended every third of its visibility timeout, but not more often than this; a
+# failed extension is retried every VISIBILITY_RETRY_S until the visibility is about to run out.
+VISIBILITY_MIN_BEAT_S = 30
+VISIBILITY_RETRY_S = 15
+
+
+def _raise_in_thread(thread_id: int, exc_type: type) -> None:
+    """Raise `exc_type` in another thread at its next Python instruction (its `finally` blocks run)."""
+    import ctypes
+
+    ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(thread_id), ctypes.py_object(exc_type))
+
+
 @contextmanager
-def _keep_message_visible(sqs: Any, queue_url: str, receipt_handle: str, timeout_s: int) -> Iterator[None]:
+def _keep_message_visible(
+    sqs: Any, queue_url: str, receipt_handle: str, timeout_s: int, give_up: bool = False
+) -> Iterator[None]:
     """Keep extending a message's visibility while its job runs: a live slice takes about half an hour,
-    longer than the visibility timeout, and must not be handed to a second worker meanwhile."""
+    longer than the visibility timeout, and must not be handed to a second worker meanwhile.
+
+    The message is extended every third of the timeout, and a failed extension is retried every
+    VISIBILITY_RETRY_S. With `give_up`, a worker that has still not extended it a minute (or a tenth of
+    the timeout) before it would become visible again stops the job: VisibilityLost is raised in the
+    thread running it, and again when it leaves this block, so the caller neither deletes the message
+    nor records a failure. Another worker gets the job; the two never run it at once."""
     stop = threading.Event()
+    lost = threading.Event()
+    guard = threading.Lock()  # the job is stopped only while it is still inside this block
+    job_thread = threading.get_ident()
+    timeout_s = int(timeout_s)
+    beat_s = max(VISIBILITY_MIN_BEAT_S, timeout_s // 3)
+    margin_s = min(60.0, timeout_s / 10)
+    expires = time.monotonic() + timeout_s  # the receive made the message invisible for timeout_s
 
     def beat() -> None:
-        while not stop.wait(max(30, int(timeout_s) // 2)):
+        nonlocal expires
+        wait = beat_s
+        while not stop.wait(wait):
             try:
                 sqs.change_message_visibility(
-                    QueueUrl=queue_url, ReceiptHandle=receipt_handle, VisibilityTimeout=int(timeout_s)
+                    QueueUrl=queue_url, ReceiptHandle=receipt_handle, VisibilityTimeout=timeout_s
                 )
-            except Exception as exc:  # noqa: BLE001 - a missed beat is retried at the next one
-                print(json.dumps({"status": "visibility_extend_failed", "error": str(exc)}))
+                expires, wait = time.monotonic() + timeout_s, beat_s
+                continue
+            except Exception as exc:  # noqa: BLE001 - retried until the message would become visible
+                left_s = expires - time.monotonic()
+                print(
+                    json.dumps({"status": "visibility_extend_failed", "error": str(exc), "seconds_left": round(left_s)})
+                )
+            if left_s > margin_s:
+                wait = max(0.1, min(VISIBILITY_RETRY_S, left_s - margin_s))  # one last try at the margin
+            elif give_up:
+                with guard:
+                    if not stop.is_set():
+                        print(json.dumps({"status": "visibility_lost", "seconds_left": round(left_s)}))
+                        lost.set()
+                        _raise_in_thread(job_thread, VisibilityLost)
+                return
+            else:
+                wait = VISIBILITY_RETRY_S
 
     thread = threading.Thread(target=beat, daemon=True)
     thread.start()
     try:
         yield
     finally:
-        stop.set()
+        with guard:
+            stop.set()
         thread.join(timeout=5)
+    if lost.is_set():
+        raise VisibilityLost(receipt_handle)
 
 
 def process_message(body: str, sqs: Any, s3: Any, queue_url: str, work_root: Path) -> str:
@@ -348,8 +403,9 @@ def process_message(body: str, sqs: Any, s3: Any, queue_url: str, work_root: Pat
 
         if kind == "live_slice":
 
-            def send(job: Dict[str, Any]) -> str:
-                return str(sqs.send_message(QueueUrl=queue_url, MessageBody=json.dumps(job))["MessageId"])
+            def send(job: Dict[str, Any], to_queue: Optional[str] = None) -> str:
+                # A slice's finish goes where the ingest said (its own queue, live_slices.maybe_queue_finish).
+                return str(sqs.send_message(QueueUrl=to_queue or queue_url, MessageBody=json.dumps(job))["MessageId"])
 
             live_slices.process_live_slice(payload, s3, work_root, send)
         else:
@@ -378,6 +434,14 @@ def max_receive_count(sqs: Any, queue_url: str) -> Optional[int]:
     except Exception as exc:  # noqa: BLE001 - a worker without the count still runs its jobs
         print(json.dumps({"status": "redrive_policy_unknown", "error": str(exc)}))
         return None
+
+
+def _job_id(body: str) -> Optional[str]:
+    try:
+        job_id = json.loads(body).get("job_id")
+    except (ValueError, AttributeError):
+        return None
+    return str(job_id) if job_id and "/" not in str(job_id) and str(job_id) not in (".", "..") else None
 
 
 def _receive_count(message: Dict[str, Any]) -> Optional[int]:
@@ -424,7 +488,7 @@ def run_worker_loop(
             body = message.get("Body", "")
 
             try:
-                with _keep_message_visible(sqs, queue_url, receipt_handle, visibility_timeout_seconds):
+                with _keep_message_visible(sqs, queue_url, receipt_handle, visibility_timeout_seconds, give_up=True):
                     job_id = process_message(body, sqs, s3, queue_url, work_root)
                 sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=receipt_handle)
                 print(
@@ -433,6 +497,12 @@ def run_worker_loop(
                         indent=2,
                     )
                 )
+            except VisibilityLost:
+                # Not a failure: SQS hands the job to another worker, which runs it from the start.
+                abandoned = _job_id(body)
+                if abandoned:
+                    shutil.rmtree(work_root / abandoned, ignore_errors=True)
+                print(json.dumps({"job_id": abandoned, "status": "ABANDONED", "time_utc": now_utc_iso()}))
             except Exception as exc:
                 try:
                     if json.loads(body).get("kind") in ("live_slice", "live_finish"):
