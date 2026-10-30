@@ -1289,7 +1289,11 @@ def test_no_period_breaks_cut_nothing(tmp_path: Path) -> None:
         right_video=right_video,
         config={"split_feature": "torso", "merge_feature": "torso", "stride": 1, "min_track_frames": 5},
     )
-    assert result["identity_summary"]["period_relink"] == {"paired_identity_count": 0, "cut_link_count": 0}
+    assert result["identity_summary"]["period_relink"] == {
+        "paired_identity_count": 0,
+        "cut_link_count": 0,
+        "breaks_s": [],
+    }
 
 
 def test_run_game_cli_passes_period_breaks_to_identity() -> None:
@@ -1302,6 +1306,84 @@ def test_run_game_cli_passes_period_breaks_to_identity() -> None:
     assert _resolve_settings(parser.parse_args(base), {})["identity"]["period_breaks_s"] == ()
     args = parser.parse_args(base + ["--period-breaks", "1450,725"])
     assert _resolve_settings(args, {})["identity"]["period_breaks_s"] == [725.0, 1450.0]
+    assert (
+        _resolve_settings(parser.parse_args(base + ["--period-breaks", "auto"]), {})["identity"]["period_breaks_s"]
+        == "auto"
+    )
     for bad in ("12:05", "-3"):
         with pytest.raises(SystemExit):
             parser.parse_args(base + ["--period-breaks", bad])
+
+
+def _walker(local_id: int, embedding: list, path):
+    """A record seen every 3 frames (10 per second) for seconds 0-1199 at path(second) -> (x, y)."""
+    from product_pipeline.merge_player_tracklets_reid import TrackRecord
+
+    frames = range(0, 1200 * 30, 3)
+    return TrackRecord(
+        key=("left", local_id),
+        clip_id="left",
+        camera="left",
+        frames=set(frames),
+        start_frame=0,
+        end_frame=frames[-1],
+        embedding=np.asarray(embedding, dtype=np.float32),
+        field_xy_by_frame={f: path(f / 30.0) for f in frames},
+        detection_count=len(frames),
+    )
+
+
+def _half_time_match(change_ends: bool) -> list:
+    """Two keepers in opposite goal areas and a midfielder; a break from 590 s to 640 s."""
+
+    def keeper(first_half_x: float):
+        def path(t: float) -> tuple:
+            if t < 590:
+                return (first_half_x, 14.0)
+            if t < 640:
+                return (18.6, 14.0)  # walking to the other end; stands at midfield
+            return ((37.25 - first_half_x) if change_ends else first_half_x, 14.0)
+
+        return path
+
+    def midfielder(t: float) -> tuple:
+        if 590 <= t < 640:
+            return (18.0, 10.0)  # standing during the break
+        return (18.0 + 8.0 * np.sin(t / 4.0), 10.0)  # about 2 m/s
+
+    return [
+        _walker(1, [1.0, 0.0, 0.0], keeper(2.0)),
+        _walker(2, [0.0, 1.0, 0.0], keeper(35.0)),
+        _walker(3, [0.0, 0.0, 1.0], midfielder),
+    ]
+
+
+def test_detect_end_change_finds_half_time_and_cuts_in_the_break() -> None:
+    from product_pipeline.associate_global_reid import _detect_end_change
+
+    settings = dict(depth_m=6.0, fps=30.0, span_s=240.0, min_score=0.0)
+    found = _detect_end_change(_half_time_match(change_ends=True), 37.25, **settings)
+    assert found["detected"] and found["swap_score"] > 0.5
+    assert 590 <= found["break_s"] <= 640  # the slowest minute near the swap: inside the break
+
+    same_ends = _detect_end_change(_half_time_match(change_ends=False), 37.25, **settings)
+    assert not same_ends["detected"] and same_ends["break_s"] is None and same_ends["swap_score"] <= 0.0
+
+    assert not _detect_end_change(_half_time_match(change_ends=True), None, **settings)["detected"]
+    too_short = _detect_end_change(_half_time_match(change_ends=True), 37.25, **dict(settings, span_s=700.0))
+    assert not too_short["detected"] and too_short["swap_score"] is None
+
+
+def test_period_breaks_must_be_seconds_or_auto(tmp_path: Path) -> None:
+    left_detections, left_video = _build_left(tmp_path)
+    right_detections, right_video = _build_right(tmp_path)
+    alignment = AlignmentPlan(left_start_frame=0, right_start_frame=0, aligned_frames=30, right_offset_frames=0)
+    with pytest.raises(ValueError, match="'auto'"):
+        associate_global_tracks_reid(
+            left_detections,
+            right_detections,
+            alignment,
+            left_video=left_video,
+            right_video=right_video,
+            config={"split_feature": "torso", "merge_feature": "torso", "stride": 1, "period_breaks_s": "half-time"},
+        )

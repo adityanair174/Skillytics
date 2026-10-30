@@ -211,7 +211,7 @@ Optional additive flags:
 - `--identity-split-feature torso|cnn|osnet` (optional override; ReID default is `osnet`)
 - `--identity-split-change-threshold VALUE` (optional override; OSNet default is `0.20`)
 - `--no-identity-handoff-overlap-trim` (optional rollback; guarded refinement is enabled)
-- `--period-breaks SECONDS[,SECONDS]` (when the teams change ends, e.g. half-time; ReID only)
+- `--period-breaks SECONDS[,SECONDS]|auto` (when the teams change ends, e.g. half-time; ReID only)
 
 The human-facing local launcher supplies the promoted Phase2i checkpoint alias
 and the `hybrid_moderate` 4x8 exit-gate tracker recipe by default. The low-level
@@ -266,8 +266,19 @@ mean OSNet appearance, most similar first, within `appearance_distance_max` and 
 with at least `period_relink_min_detections` (600) detections. On QF-1 with the break at 12:05:
 identity accuracy 0.52 -> 0.68, ids per player 5.6 -> 4.8, red bibs 0.68 -> 0.84, black/white kit
 0.37 -> 0.52. A cut two minutes off the real break still gave 0.60. Without breaks nothing changes
-(QF-1 output identical). The break is not detected yet: the job has to be told when half-time was.
-Diagnostics are under `run_manifest.json -> identity.period_relink`.
+(QF-1 output identical).
+
+`--period-breaks auto` finds the end change from the footage: whoever stands in a goal area (mostly
+the keeper) looks like the same team for a whole half, and after the change each goal area looks like
+the other did before. The swap score compares the goal areas' mean OSNet appearance over 4 minutes
+before and after each moment; it sits near -0.2 within a half and turns positive only across an end
+change. Above 0, the cut goes to the slowest minute within two minutes of the best moment, when
+players stand around. On QF-1 it scored +0.08 at 11:20 and cut at 12:20, inside the real break
+(about 11:10-13:00): accuracy 0.66, against 0.68 with the break given by hand. On the first 10
+minutes of QF-1 alone it scored at most -0.22 and cut nothing (identical output). It needs 4 minutes
+of play on each side of a break (`period_break_span_s`), finds at most one break, and is checked on
+one match only, so it is opt-in. Diagnostics, including the score, are under
+`run_manifest.json -> identity.period_relink`.
 Candidate-union rejection count, tail-only rejection count, distinct tail-member-pair count,
 and rejected-distance/run diagnostics are recorded under `run_manifest.json -> identity`.
 

@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-30] halftime-auto | Half-time can be found from the footage (opt-in `--period-breaks auto`)
+
+- change_type: `pipeline`
+- summary: Follow-up to halftime-identity, which needed the break given by hand. `period_breaks_s: auto` (`run_game --period-breaks auto`; the live finish passes `"auto"` from the job input) scores each moment for an end change: the mean OSNet appearance in each goal area over 4 minutes before and after it, cos(left before, right after) + cos(right before, left after) - cos(left before, left after) - cos(right before, right after). Within a half the score sits near -0.2; above 0 the cut goes to the slowest minute within two minutes of the best moment. QF-1: +0.08 at 11:20, cut at 12:20, inside the real break (about 11:10-13:00); identity accuracy 0.66 (0.52 before, 0.68 with the break given by hand; cuts at 680/725/740 s gave 0.67/0.68/0.66), players with a stats row holding at least 75% of their sightings 3 -> 6. QF-1's first 10 minutes alone (no break): at most -0.22, nothing cut, identical output. About 1 s per match. Checked on one match only, finds at most one break and needs 4 minutes of play on each side, so it is opt-in; no ground or job sets it yet. Mac only, no cloud run.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [identity](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [README](../../product_pipeline/README.md)
+
 ## [2026-10-30] halftime-identity | ReID identities are no longer re-dealt at half-time when the break is given
 
 - change_type: `pipeline`

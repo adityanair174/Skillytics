@@ -275,8 +275,10 @@ def _resolve_projection_config(
     }
 
 
-def _seconds_list(text: str) -> List[float]:
-    """'725' or '725,1450' -> [725.0, 1450.0]; an empty string is no breaks."""
+def _seconds_list(text: str) -> List[float] | str:
+    """'725' or '725,1450' -> [725.0, 1450.0]; an empty string is no breaks; 'auto' stays 'auto'."""
+    if text.strip() == "auto":
+        return "auto"
     try:
         values = [float(part) for part in text.split(",") if part.strip()]
     except ValueError as exc:
@@ -416,7 +418,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Comma-separated seconds from the match start where the teams change ends, such as "
-            "half-time (e.g. 725). ReID identities are not linked across them, then paired one-to-one."
+            "half-time (e.g. 725), or 'auto' to find it from the footage. ReID identities are not "
+            "linked across them, then paired one-to-one."
         ),
     )
     parser.add_argument("--team-seeds", type=Path, default=None, help="Seed JSON for Team A / Team B identification.")
@@ -462,7 +465,7 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         identity_overrides["handoff_overlap_trim_enabled"] = bool(identity_handoff_trim)
     period_breaks = getattr(args, "period_breaks", None)
     if period_breaks is not None:
-        identity_overrides["period_breaks_s"] = list(period_breaks)
+        identity_overrides["period_breaks_s"] = period_breaks if isinstance(period_breaks, str) else list(period_breaks)
     identity_cfg = merge_identity_config(identity_overrides)
 
     return {

@@ -147,8 +147,11 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     # keeper and defenders, and goal-zone links joined different players' halves (QF-1 labels,
     # 2026-10-30). Each period's identities are then paired one-to-one with the next period's by
     # appearance, most similar first, if their distance is at most appearance_distance_max.
-    # Empty (default): one period, no change.
+    # Empty (default): one period, no change. "auto": find the end change from the footage
+    # (_detect_end_change: goal-area appearance swaps sides) and cut there if found.
     "period_breaks_s": (),
+    "period_break_span_s": 240.0,
+    "period_break_min_swap_score": 0.0,
     # Identities with fewer detections than this (600 = 20 s at 30 fps) are not paired across a
     # break: too little appearance evidence, and a wrong pair costs more than a missed one.
     "period_relink_min_detections": 600,
@@ -1087,6 +1090,91 @@ def _count_teleport_events(
     return events
 
 
+def _detect_end_change(
+    records: List[TrackRecord],
+    field_length_m: float | None,
+    *,
+    depth_m: float,
+    fps: float,
+    span_s: float,
+    min_score: float,
+) -> Dict[str, Any]:
+    """Find where the teams changed ends (half-time), if they did.
+
+    Whoever stands in a goal area (the keeper, mostly) looks like the same team for the whole half;
+    after an end change each goal area looks like the other goal area did before. For a time t the
+    swap score compares the mean appearance in each goal area over `span_s` before and after t:
+    cos(left before, right after) + cos(right before, left after) - cos(left before, left after) -
+    cos(right before, right after). It sits near -0.2 within a half and turns positive only across
+    an end change (QF-1: +0.08 at 11:20; its first 10 minutes alone: at most -0.16). Above
+    `min_score`, the cut goes to the middle of the slowest minute within two minutes of the best t,
+    when players stand around during the break.
+    """
+    report: Dict[str, Any] = {"detected": False, "break_s": None, "swap_at_s": None, "swap_score": None}
+    usable = [r for r in records if r.embedding is not None and r.embedding.size and r.field_xy_by_frame]
+    if field_length_m is None or not usable:
+        return report
+    fps = max(float(fps), 1e-6)
+    seconds = int(max(max(r.field_xy_by_frame) for r in usable) / fps) + 1
+    span = int(span_s)
+    if seconds < 2 * span + 1:
+        return report
+    dim = usable[0].embedding.shape[0]
+    zone = np.zeros((2, seconds, dim))
+    speed_sum = np.zeros(seconds)
+    speed_count = np.zeros(seconds)
+    for record in usable:
+        if record.embedding.shape[0] != dim:
+            continue
+        frames = np.asarray(sorted(record.field_xy_by_frame), dtype=np.int64)
+        xy = np.asarray([record.field_xy_by_frame[int(f)] for f in frames], dtype=np.float64)
+        second = np.clip((frames / fps).astype(np.int64), 0, seconds - 1)
+        embedding = _normalize(record.embedding)
+        for goal, inside in enumerate((xy[:, 0] < depth_m, xy[:, 0] > float(field_length_m) - depth_m)):
+            if inside.any():
+                where, count = np.unique(second[inside], return_counts=True)
+                zone[goal, where] += count[:, None] * embedding[None, :]
+        step = 15  # half a second at 30 fps: speed over a step, not frame-to-frame jitter
+        if len(frames) > step:
+            elapsed = (frames[step:] - frames[:-step]) / fps
+            speed = np.hypot(*(xy[step:] - xy[:-step]).T) / np.maximum(elapsed, 1e-6)
+            keep = (elapsed <= 2.0) & (speed < 10.0)
+            np.add.at(speed_sum, second[step:][keep], speed[keep])
+            np.add.at(speed_count, second[step:][keep], 1)
+
+    total = np.concatenate([np.zeros((2, 1, dim)), np.cumsum(zone, axis=1)], axis=1)
+
+    def mean(goal: int, start: int, end: int) -> np.ndarray:  # seconds [start, end)
+        return _normalize(total[goal, end] - total[goal, start])
+
+    best_t, best_score = None, -np.inf
+    for t in range(span, seconds - span + 1, 10):
+        left_before, right_before = mean(0, t - span, t), mean(1, t - span, t)
+        left_after, right_after = mean(0, t, t + span), mean(1, t, t + span)
+        score = float(
+            left_before @ right_after
+            + right_before @ left_after
+            - left_before @ left_after
+            - right_before @ right_after
+        )
+        if score > best_score:
+            best_t, best_score = t, score
+    report.update(swap_at_s=best_t, swap_score=round(best_score, 4))
+    if best_t is None or best_score <= float(min_score):
+        return report
+    speed_total = np.concatenate([[0.0], np.cumsum(speed_sum)])
+    count_total = np.concatenate([[0.0], np.cumsum(speed_count)])
+    slowest = None
+    for centre in range(max(best_t - 120, 30), min(best_t + 120, seconds - 30) + 1, 5):
+        count = count_total[centre + 30] - count_total[centre - 30]
+        if count > 0:
+            mean_speed = (speed_total[centre + 30] - speed_total[centre - 30]) / count
+            if slowest is None or mean_speed < slowest[0]:
+                slowest = (mean_speed, centre)
+    report.update(detected=True, break_s=float(slowest[1] if slowest else best_t))
+    return report
+
+
 def _record_periods(records: List[TrackRecord], breaks_s: Any, fps: float) -> List[int]:
     """The period of each record: how many breaks lie before the middle of its aligned frames."""
     breaks = sorted(float(value) * float(fps) for value in (breaks_s or ()))
@@ -1447,7 +1535,22 @@ def associate_global_tracks_reid(
     # Only pairs that passed the goal-zone linker's dwell, appearance, and
     # co-occurrence rules are eligible for its relaxed 9 m keeper ceiling.
     relaxed_goal_zone_member_pairs = {(min(int(i), int(j)), max(int(i), int(j))) for _cost, i, j in goal_zone_pairs}
-    periods = _record_periods(records, cfg["period_breaks_s"], float(cfg["fps"]))
+    breaks_s = cfg["period_breaks_s"] or ()
+    break_detection = None
+    if isinstance(breaks_s, str):
+        if breaks_s != "auto":
+            raise ValueError(f"period_breaks_s must be a list of seconds or 'auto', got {breaks_s!r}")
+        break_detection = _detect_end_change(
+            records,
+            field_length_m,
+            depth_m=float(cfg["goal_zone_depth_m"]),
+            fps=float(cfg["fps"]),
+            span_s=float(cfg["period_break_span_s"]),
+            min_score=float(cfg["period_break_min_swap_score"]),
+        )
+        breaks_s = [break_detection["break_s"]] if break_detection["detected"] else []
+    breaks_s = sorted(float(value) for value in breaks_s)
+    periods = _record_periods(records, breaks_s, float(cfg["fps"]))
     linked_pair_count = len(pairs)
     pairs = [(cost, i, j) for cost, i, j in pairs if periods[i] == periods[j]]
     merge_diagnostics: Dict[str, Any] = {}
@@ -1474,6 +1577,9 @@ def associate_global_tracks_reid(
             same_camera_overlap_tolerance_frames=int(cfg["same_camera_overlap_tolerance_frames"]),
         )
     period_relink["cut_link_count"] = linked_pair_count - len(pairs)
+    period_relink["breaks_s"] = breaks_s
+    if break_detection is not None:
+        period_relink["break_detection"] = break_detection
 
     clusters: Dict[int, Dict[str, List[TrackRecord]]] = defaultdict(lambda: defaultdict(list))
     left_to_global: Dict[int, int] = {}

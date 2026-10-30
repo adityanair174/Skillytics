@@ -223,7 +223,9 @@ def test_the_finish_passes_frame_times_and_half_time_only_when_given(tmp_path: P
     process_live_finish(job, s3, tmp_path / "work")
     job["input"]["period_breaks_s"] = [725]  # half-time, 12:05 into the match
     process_live_finish(job, s3, tmp_path / "work")
-    assert seen == [("frame_times.json", None), (None, None), (None, [725.0])]
+    job["input"]["period_breaks_s"] = "auto"
+    process_live_finish(job, s3, tmp_path / "work")
+    assert seen == [("frame_times.json", None), (None, None), (None, [725.0]), (None, "auto")]
 
 
 # ---- end to end ----------------------------------------------------------------------------------

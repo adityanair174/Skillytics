@@ -519,8 +519,9 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
                 "--frame-times",
                 str(_download(s3, inputs["frame_times_s3_uri"], work / "inputs" / "frame_times.json")),
             ]
-        if inputs.get("period_breaks_s"):  # half-time, when the job knows it
-            argv += ["--period-breaks", ",".join(str(float(s)) for s in inputs["period_breaks_s"])]
+        breaks = inputs.get("period_breaks_s")  # half-time in seconds, or "auto" to find it
+        if breaks:
+            argv += ["--period-breaks", breaks if isinstance(breaks, str) else ",".join(str(float(s)) for s in breaks)]
         argv += _common_inputs(s3, job, work / "inputs")
         argv += ["--reuse-detections-from", str(work / "bundle"), "--output-dir", str(out)]
         t0 = time.time()
