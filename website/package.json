@@ -6,11 +6,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:site": "vite build --config vite.site.config.js",
+    "deploy": "npm run build:site && wrangler pages deploy dist --project-name skillytics-site --branch main --commit-dirty=true",
     "preview": "vite preview --host",
     "test": "node --test"
   },
   "devDependencies": {
-    "vite": "^5.4.8"
+    "vite": "^5.4.8",
+    "wrangler": "^4.147.0"
   },
   "dependencies": {
     "gsap": "^3.15.0",

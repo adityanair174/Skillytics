@@ -2,6 +2,14 @@
 title: Product Change Log
 page_type: log
 status: canonical
+updated: 2026-10-30
+
+updated: 2026-10-05
+
+updated: 2026-10-13
+
+updated: 2026-10-15
+
 updated: 2026-10-24
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
@@ -24,6 +32,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-30] whole-match-identity-labels | Whole-match player identity labelling pack, labeller and scorer
+
+- change_type: `benchmark`
+- summary: Adds research tooling to measure identity over a whole match rather than a 90-second clip. `build_player_identity_label_pack` samples one frame every 20 s per camera from a finished run and the exact videos it read, cuts every person box at those frames, and groups the crops by the run's global id; it refuses to rebuild over existing labels. `serve_player_identity_labeler` is a local page where a person builds a roster and paints crops with real players or non-player labels (referee, not a player, can't tell, two people), with conflict outlines, undo, a whole-frame view and atomic autosave with backups. `evaluate_player_identity_labels` scores the pack's run or any later run over the same videos (IoU box matching): IDF1 on crops, each player's main-id share and ids used, each id's player mix, and how many stats rows are one player. Built for QF-1's AWS live-path run (2,094 crops, 50 id groups); unlabeled so far, so no identity numbers are claimed. No pipeline code or defaults change.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [build_player_identity_label_pack.py](../../product_pipeline/src/product_pipeline/research/build_player_identity_label_pack.py), [serve_player_identity_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_player_identity_labeler.py), [evaluate_player_identity_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_player_identity_labels.py), [test_player_identity_labels.py](../../product_pipeline/tests/test_player_identity_labels.py), [player-tracking-benchmark-v1.md](../../docs/agent-playbooks/player-tracking-benchmark-v1.md)
+
 ## [2026-10-30] app-footage-old-ffmpeg | App footage encodes with the GPU image's FFmpeg 4.4
 
 - change_type: `pipeline`
@@ -31,6 +47,38 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
 - decision_refs: none
 - evidence: [app footage](../../product_pipeline/src/product_pipeline/gpu/app_replay.py)
+
+## [2026-10-24] live-stalled-matches | A live slice given up on marks its match stalled instead of leaving it waiting silently
+
+- change_type: `pipeline`
+- summary: Review finding on PRs #20/#21. A slice job that failed on every attempt (the jobs queue's `maxReceiveCount`, 3) went to `skillytics-pipeline-jobs-dlq`, and the finish, which waits for every slice's `done.json`, was never queued, with nothing saying so. `job_worker` now asks SQS for each message's receive count and reads the queue's redrive policy at start-up, and a failed live slice's `failed.json` carries `attempt`, `max_attempts` and `gave_up`. That file's S3 event reaches the ingest, which marks the slice `failed` in `live/state.json` and sets `"stalled": true` with `failed_slices` (slice, attempts, error) in `ingest_status.json`, during recording as well as after the manifest; the manifest's own status writes keep the mark. A slice that succeeds after a failed attempt (for example once its message is redriven from the dead-letter queue) rewrites `failed.json` as `RECOVERED`, which clears the mark and lets that slice queue the finish. A worker that dies mid-job writes nothing; the dead-letter alarms in the infra log cover that case.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [live slices](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [tests](../../product_pipeline/tests/test_live_slices.py)
+
+## [2026-10-24] ingest-joins-off-the-event-thread | The ingest joins whole videos off its event thread
+
+- change_type: `pipeline`
+- summary: Review finding on PR #20. The single ingest consumer joined a match's whole videos inline when its manifest landed (download, checksum, remux and upload of both cameras: minutes for a 60-min match), and other grounds' segment events, with the slices they queue, waited behind it. `product-ground-ingest run` now handles a manifest's quick part on its event thread (checks, and for a live match the last slices, queued at once as before) and joins the videos on a pool thread (`--join-workers`, default 2), keeping the manifest's message on the queue with its visibility extended until the join is done, so a crash mid-join still hands the manifest to the next run. Chosen over a second queue or a separate manifest consumer: S3 cannot route manifests and sidecars to different queues (one prefix and suffix per rule, overlapping rules refused), and two processes writing the same `state.json` lose updates (a last sidecar and its manifest arrive seconds apart). One process keeps one writer: its threads take a per-match lock for every rewrite of `state.json` and `ingest_status.json`, and one match's joins run one at a time, so a manifest delivered twice is still joined and queued once (the join re-checks `DISPATCHED` under the lock). `process_manifest` and `dispatch` behave as before (`accept_manifest` then `assemble_manifest`).
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: [[wiki/audit/decisions/ADR-0002-thin-s3-api-sqs-worker-backend]]
+- evidence: [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [tests](../../product_pipeline/tests/test_ground_upload.py), [ground guide](../../deploy/ground/README.md)
+
+## [2026-10-24] live-footage-seek | App footage pieces seek past the warm-up instead of decoding it
+
+- change_type: `pipeline`
+- summary: Review finding on PR #21. `encode_piece` decoded every frame from the start of a slice's file (the ball warm-up of 960 frames and up to a segment more) and dropped them in a `trim` filter. It now reads the file's packet timestamps with ffprobe (nothing decoded) and input-seeks with `-ss` halfway between the frame before the piece and its first frame: an accurate seek, decoding only from the keyframe before. Frame-for-frame identical (framemd5) to the old full decode at 30.000 and 15.012 fps with a piece starting mid-GOP; a file without timestamps falls back to the old `trim`. Not timed on cloud hardware.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [app footage](../../product_pipeline/src/product_pipeline/gpu/app_replay.py), [tests](../../product_pipeline/tests/test_app_replay.py)
+
+## [2026-10-24] live-failed-work-cleanup | Failed slices and finishes no longer fill the worker's disk
+
+- change_type: `pipeline`
+- summary: Review finding on PR #21. `process_live_slice` removed its work directory (fetched segments, tracking results, footage pieces) only on success, and so did `process_live_finish` (both whole videos, gigabytes for a full match). Both now remove it in a `finally` block, so a slice retried on the same worker, or a run of failures, no longer fills its disk.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [live slices](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [tests](../../product_pipeline/tests/test_live_slices.py)
 
 ## [2026-10-24] cloud-frame-times | Cloud jobs can pair the cameras' frames by sensor time (opt-in per ground)
 
@@ -199,6 +247,14 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
 - decision_refs: [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
 - evidence: [record](../../product_pipeline/GPU_COMPUTE_PROFILE_2026_10_13.md), [compute profile](../../product_pipeline/src/product_pipeline/compute_profile.py), [profile tests](../../product_pipeline/tests/test_compute_profile.py), [GPU image](../../deploy/gpu/Dockerfile), [Modal scripts](../../deploy/gpu/cloud_tests/README.md)
+
+## [2026-10-13] qf-era-camera-model-calibration | QF-era Pro Kick calibration from a lens-fixed camera model
+
+- change_type: `calibration`
+- summary: New calibration for the 2025-07-05 Pro Kick games (Game 2, QF-1, QF-2 share one camera pose), replacing `calibration_qf1_fisheye.yaml` in the `qf1-fisheye` profile. The Marking-3 calibration cannot be reused by a camera turn: image matching across the 15 months finds too few features, and with the checkerboard lens every calibration puts the cameras on the same pole (halfway line, near touchline) but the QF-era cameras about 0.8 m lower (5.6-5.8 m vs 6.4-6.6 m at Marking-3, 6.8-6.9 m in January 2026), so a turn alone leaves QF-1's full points 0.7-1.3 m out on average (up to 2.4 m). Each camera is now fitted to the QF-1 clicks as a physical camera with the lens fixed (6 parameters instead of a free 8-parameter homography; clicks within 50 px of the frame border dropped). It also corrects the lenses: the QF-era files label the cameras the other way round from the bodies, so `camera_intrinsics_qf_era.json` gives each file label its body's lens (the earlier file was solved with the lenses by label). Leave-one-out over the full points: right half 0.37 m (earlier file 0.54 m), left half 0.31 m (earlier 0.62 m). Accuracy state unchanged: `in_sample_only`, held-out validation unavailable, so metres-based metrics stay withheld on these games. Runs keep `left_video` = the `cam0` file.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/calibration/QF_ERA_CAMERA_MODEL_2026_10_13.md), [solver](../../scripts/solve_qf_era_calibration.py), [solve report](../../product_pipeline/calibration/evidence/qf_era_camera_model/solve_report.json), [tests](../../product_pipeline/tests/test_qf_era_calibration_solver.py)
 
 ## [2026-10-12] practice-visuals-and-launcher | Practice players on the charts and heatmaps; practice sessions from the launcher
 

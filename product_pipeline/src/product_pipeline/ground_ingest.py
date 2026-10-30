@@ -16,7 +16,11 @@ ingest queue, and this worker:
 A ground published with `--processing live` is processed while the match is recorded instead
 (gpu/live_slices.py): every segment sidecar's event records the segment and queues the slices it
 completes; the manifest queues the last slices and the finish, which joins the slices and runs the
-whole-match stages. The S3 event rule then sends every .json under ingest/, not only manifests.
+whole-match stages. The S3 event rule then sends every .json under ingest/, not only manifests,
+and every live slice's failed.json: a slice that failed on every attempt marks the match stalled.
+
+`run` joins whole videos on threads of their own (IngestConsumer), so a long join does not hold
+up other grounds' segment events; one consumer still owns every match's state.
 
     product-ground-ingest run --queue-url <ingest queue> --pipeline-queue-url <jobs queue>
     product-ground-ingest dispatch s3://<bucket>/ingest/<ground>/<match>/manifest.json --pipeline-queue-url <q>
@@ -38,11 +42,13 @@ import re
 import shutil
 import statistics
 import subprocess
+import threading
 import time
-from dataclasses import dataclass
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 from urllib.parse import unquote_plus
 
 import yaml
@@ -57,7 +63,7 @@ from .api_service import (
     write_queued_status,
 )
 from .frame_alignment import frame_times_payload
-from .job_worker import parse_s3_uri
+from .job_worker import _keep_message_visible, parse_s3_uri
 
 LOG = logging.getLogger("product_pipeline.ground_ingest")
 
@@ -663,6 +669,100 @@ def _live_plan(profile: Dict[str, Any]):
     return LivePlan(**((profile.get("processing") or {}).get("plan") or {}))
 
 
+_LOCKS: Dict[str, threading.RLock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _lock(name: str) -> threading.RLock:
+    """One lock per name for the life of the process. The ingest handles events on one thread and
+    joins whole videos on others (IngestConsumer): a match's `<base>/state` lock covers every
+    read-and-rewrite of its state.json and ingest_status.json, its `<base>/join` lock the join."""
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(name, threading.RLock())
+
+
+def _status_key(base: str) -> str:
+    return f"{base}/ingest_status.json"
+
+
+def _failed_slices(state: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    rows = (state or {}).get("slices") or []
+    return [
+        {"index": row["index"], "job_id": row.get("job_id"), "start": row["start"], "end": row["end"], **row["failed"]}
+        for row in rows
+        if row.get("failed")
+    ]
+
+
+def _apply_live_failures(status: Dict[str, Any], state: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """A live match whose slice failed on every attempt is stalled: the finish waits for every slice,
+    so it is not queued until the slice's message is redriven from the dead-letter queue and succeeds."""
+    failed = _failed_slices(state)
+    status["stalled"] = bool(failed)
+    if failed:
+        status["failed_slices"] = failed
+    else:
+        status.pop("failed_slices", None)
+    return status
+
+
+def _write_status(s3: Any, bucket: str, base: str, status: Dict[str, Any], live: bool) -> None:
+    """ingest_status.json. A live match's also says whether it is stalled, from state.json."""
+    from .gpu import live_slices
+
+    with _lock(f"{base}/state"):
+        if live:
+            _apply_live_failures(status, _read_json_object(s3, bucket, live_slices.state_key(base)))
+        _put_json(s3, bucket, _status_key(base), status)
+
+
+SLICE_FAILURE_RE = re.compile(
+    r"^(?P<base>.+/(?P<ground>[^/]+)/(?P<match>[^/]+))/live/slices/slice_(?P<index>\d{4})/failed\.json$"
+)
+
+
+def process_slice_failure(s3: Any, bucket: str, failed_key: str, config: IngestConfig) -> Optional[Dict[str, Any]]:
+    """A live slice job wrote failed.json (live_slices.record_failure). Once the slice has failed on
+    every attempt, SQS has moved it to the dead-letter queue: mark it failed in state.json and the
+    match stalled in ingest_status.json. A slice redriven and done since (RECOVERED) is cleared."""
+    from .gpu import live_slices
+
+    found = SLICE_FAILURE_RE.match(failed_key)
+    if not found or not found["base"].startswith(config.matches_prefix.rstrip("/") + "/"):
+        raise IngestError(f"{failed_key} is not a live slice's failure record")
+    base, index = found["base"], int(found["index"])
+    record = _read_json_object(s3, bucket, failed_key)
+    if record is None or not (record.get("gave_up") or record.get("status") == "RECOVERED"):
+        return None  # an attempt failed and SQS will retry it
+    with _lock(f"{base}/state"):
+        state = _read_json_object(s3, bucket, live_slices.state_key(base))
+        row = next((r for r in (state or {}).get("slices", []) if int(r["index"]) == index), None)
+        if row is None:
+            raise IngestError(f"{failed_key}: {base} has no slice {index}")
+        if record.get("gave_up"):
+            row["failed"] = {
+                "attempts": record.get("attempt"),
+                "error": record.get("error"),
+                "failed_at_utc": record.get("updated_at_utc"),
+            }
+            LOG.error(
+                "%s: slice %s failed on every attempt; the match is stalled: %s", base, index, record.get("error")
+            )
+        else:
+            row.pop("failed", None)
+            LOG.info("%s: slice %s recovered", base, index)
+        state["updated_at_utc"] = _utc_now()
+        _put_json(s3, bucket, live_slices.state_key(base), state)
+        status = _read_json_object(s3, bucket, _status_key(base)) or {
+            "status": "RECORDING",
+            "ground_id": found["ground"],
+            "match_id": found["match"],
+        }
+        status["updated_at_utc"] = _utc_now()
+        _put_json(s3, bucket, _status_key(base), _apply_live_failures(status, state))
+    return state
+
+
 SEGMENT_SIDECAR_RE = re.compile(
     r"^(?P<prefix>.+)/(?P<ground>[^/]+)/(?P<match>[^/]+)/(?P<camera>[^/]+)/seg_\d{5}\.json$"
 )
@@ -687,27 +787,28 @@ def process_segment(s3: Any, sqs: Any, bucket: str, sidecar_key: str, config: In
     if sidecar is None:
         raise IngestError(f"s3://{bucket}/{sidecar_key} does not exist", permanent=False)
     roles = profile.get("cameras") or {}
-    state = _read_json_object(s3, bucket, live_slices.state_key(base)) or live_slices.new_state(
-        ground_id,
-        match_id,
-        {"left": str(roles.get("left", "cam0")), "right": str(roles.get("right", "cam1"))},
-        _live_plan(profile),
-    )
-    if not state.get("session_type"):
-        # The uplink copies the match's session type into every sidecar, so slices queued before the
-        # manifest run with the same settings as the ones queued after it.
-        session = str(sidecar.get("session_type") or "match")
-        if session not in SESSION_TYPES:
-            raise IngestError(f"{sidecar_key}: unknown session_type {session!r}")
-        state["session_type"] = session
-    video_key = sidecar_key.rsplit("/", 1)[0] + "/" + str(sidecar.get("file") or "")
-    if not live_slices.record_segment(state, camera, sidecar, video_key):
-        return state
-    queued = live_slices.queue_ready_slices(
-        state, bucket, base, profile["inputs"], _live_settings(profile, state), _sender(sqs, config)
-    )
-    state["updated_at_utc"] = _utc_now()
-    _put_json(s3, bucket, live_slices.state_key(base), state)
+    with _lock(f"{base}/state"):
+        state = _read_json_object(s3, bucket, live_slices.state_key(base)) or live_slices.new_state(
+            ground_id,
+            match_id,
+            {"left": str(roles.get("left", "cam0")), "right": str(roles.get("right", "cam1"))},
+            _live_plan(profile),
+        )
+        if not state.get("session_type"):
+            # The uplink copies the match's session type into every sidecar, so slices queued before
+            # the manifest run with the same settings as the ones queued after it.
+            session = str(sidecar.get("session_type") or "match")
+            if session not in SESSION_TYPES:
+                raise IngestError(f"{sidecar_key}: unknown session_type {session!r}")
+            state["session_type"] = session
+        video_key = sidecar_key.rsplit("/", 1)[0] + "/" + str(sidecar.get("file") or "")
+        if not live_slices.record_segment(state, camera, sidecar, video_key):
+            return state
+        queued = live_slices.queue_ready_slices(
+            state, bucket, base, profile["inputs"], _live_settings(profile, state), _sender(sqs, config)
+        )
+        state["updated_at_utc"] = _utc_now()
+        _put_json(s3, bucket, live_slices.state_key(base), state)
     for job in queued:
         LOG.info("%s: queued %s (frames %s-%s)", match_id, job["job_id"], job["slice"]["start"], job["slice"]["end"])
     return state
@@ -734,31 +835,33 @@ def _queue_live_tail(
 
     roles = profile.get("cameras") or {}
     left, right = str(roles.get("left", "cam0")), str(roles.get("right", "cam1"))
-    state = _read_json_object(s3, bucket, live_slices.state_key(base)) or live_slices.new_state(
-        match.ground_id, match.match_id, {"left": left, "right": right}, _live_plan(profile)
-    )
-    state["session_type"] = match.session_type
-    for name in (left, right):
-        for seg in match.cameras[name].segments:
-            if seg.frames is None:
-                raise IngestError(f"{name} segment {seg.index} has no frame count; live slicing needs one")
-            sidecar = {
-                "index": seg.index,
-                "sha256": seg.sha256,
-                "bytes": seg.bytes,
-                "frames": seg.frames,
-                "first_pts_us": seg.first_pts_us,
-                "last_pts_us": seg.last_pts_us,
-            }
-            live_slices.record_segment(state, name, sidecar, seg.key)
-    state["final_total"] = max(
-        live_slices.available_frames(state["segments"][left]), live_slices.available_frames(state["segments"][right])
-    )
-    queued = live_slices.queue_ready_slices(
-        state, bucket, base, profile["inputs"], job_settings(profile, match), _sender(sqs, config)
-    )
-    state["updated_at_utc"] = _utc_now()
-    _put_json(s3, bucket, live_slices.state_key(base), state)
+    with _lock(f"{base}/state"):
+        state = _read_json_object(s3, bucket, live_slices.state_key(base)) or live_slices.new_state(
+            match.ground_id, match.match_id, {"left": left, "right": right}, _live_plan(profile)
+        )
+        state["session_type"] = match.session_type
+        for name in (left, right):
+            for seg in match.cameras[name].segments:
+                if seg.frames is None:
+                    raise IngestError(f"{name} segment {seg.index} has no frame count; live slicing needs one")
+                sidecar = {
+                    "index": seg.index,
+                    "sha256": seg.sha256,
+                    "bytes": seg.bytes,
+                    "frames": seg.frames,
+                    "first_pts_us": seg.first_pts_us,
+                    "last_pts_us": seg.last_pts_us,
+                }
+                live_slices.record_segment(state, name, sidecar, seg.key)
+        state["final_total"] = max(
+            live_slices.available_frames(state["segments"][left]),
+            live_slices.available_frames(state["segments"][right]),
+        )
+        queued = live_slices.queue_ready_slices(
+            state, bucket, base, profile["inputs"], job_settings(profile, match), _sender(sqs, config)
+        )
+        state["updated_at_utc"] = _utc_now()
+        _put_json(s3, bucket, live_slices.state_key(base), state)
     return [job["job_id"] for job in queued]
 
 
@@ -777,21 +880,24 @@ def _record_live_finish(
     """The whole videos are in S3: record the finish job and queue it if every slice is done."""
     from .gpu import live_slices
 
-    state = _read_json_object(s3, bucket, live_slices.state_key(base))
-    if state is None:
-        raise IngestError(f"{base}: no live state to finish", permanent=False)
-    roles = state["roles"]
-    inputs = dict(profile["inputs"])
-    inputs.update(
-        left_video_s3_uri=videos[roles["left"]], right_video_s3_uri=videos[roles["right"]], right_offset_frames=offset
-    )
-    if frame_times_uri:
-        inputs["frame_times_s3_uri"] = frame_times_uri
-    state["finish_job"] = live_slices.finish_job(
-        state, bucket, base, inputs, job_settings(profile, match), config.jobs_prefix
-    )
-    state["updated_at_utc"] = _utc_now()
-    _put_json(s3, bucket, live_slices.state_key(base), state)
+    with _lock(f"{base}/state"):
+        state = _read_json_object(s3, bucket, live_slices.state_key(base))
+        if state is None:
+            raise IngestError(f"{base}: no live state to finish", permanent=False)
+        roles = state["roles"]
+        inputs = dict(profile["inputs"])
+        inputs.update(
+            left_video_s3_uri=videos[roles["left"]],
+            right_video_s3_uri=videos[roles["right"]],
+            right_offset_frames=offset,
+        )
+        if frame_times_uri:
+            inputs["frame_times_s3_uri"] = frame_times_uri
+        state["finish_job"] = live_slices.finish_job(
+            state, bucket, base, inputs, job_settings(profile, match), config.jobs_prefix
+        )
+        state["updated_at_utc"] = _utc_now()
+        _put_json(s3, bucket, live_slices.state_key(base), state)
     finish_message = live_slices.maybe_queue_finish(s3, bucket, base, _sender(sqs, config))
     return {
         "mode": "live",
@@ -801,7 +907,58 @@ def _record_live_finish(
     }
 
 
-def process_manifest(s3: Any, sqs: Any, bucket: str, manifest_key: str, config: IngestConfig, rerun: bool = False):
+@dataclass(frozen=True)
+class ManifestWork:
+    """A manifest the ingest has checked (and, for a live match, queued the last slices of), waiting
+    for its whole videos to be joined (assemble_manifest)."""
+
+    bucket: str
+    manifest_key: str
+    manifest_sha: str
+    match: GroundMatch
+    profile: Dict[str, Any]
+    base: str
+    live_tail: Optional[List[str]]
+    rerun: bool = False
+    raw_manifest: Dict[str, Any] = field(default_factory=dict)
+
+
+def _new_status(match: GroundMatch, manifest_uri: str, manifest_sha: str) -> Dict[str, Any]:
+    return {
+        "status": "ASSEMBLING",
+        "ground_id": match.ground_id,
+        "match_id": match.match_id,
+        "session_type": match.session_type,
+        "manifest_s3_uri": manifest_uri,
+        "manifest_sha256": manifest_sha,
+        "updated_at_utc": _utc_now(),
+    }
+
+
+def _already_dispatched(previous: Optional[Dict[str, Any]], manifest_sha: str, rerun: bool) -> bool:
+    return bool(
+        not rerun
+        and previous
+        and previous.get("status") == "DISPATCHED"
+        and previous.get("manifest_sha256") == manifest_sha
+    )
+
+
+def _fail_status(s3: Any, bucket: str, base: str, status: Dict[str, Any], exc: Exception, live: bool) -> None:
+    permanent = exc.permanent if isinstance(exc, IngestError) else False
+    status.update(status="FAILED", error=str(exc), permanent=permanent, updated_at_utc=_utc_now())
+    try:
+        _write_status(s3, bucket, base, status, live)
+    except Exception:
+        LOG.exception("could not write %s", _status_key(base))
+
+
+def accept_manifest(
+    s3: Any, sqs: Any, bucket: str, manifest_key: str, config: IngestConfig, rerun: bool = False
+) -> Union[ManifestWork, Dict[str, Any]]:
+    """The quick part of a manifest: check it and its ground, and for a live match queue the rest of
+    the match as its last slices at once. Returns the work left (assemble_manifest), or the status
+    if this manifest was dispatched already (S3 can deliver an event twice)."""
     manifest_uri = f"s3://{bucket}/{manifest_key}"
     raw_manifest = _read_json_object(s3, bucket, manifest_key)
     if raw_manifest is None:
@@ -812,134 +969,112 @@ def process_manifest(s3: Any, sqs: Any, bucket: str, manifest_key: str, config: 
         raise IngestError(f"{manifest_uri} is not under .../{match.ground_id}/{match.match_id}/")
 
     base = f"{config.matches_prefix.rstrip('/')}/{match.ground_id}/{match.match_id}"
-    status_key = f"{base}/ingest_status.json"
-    previous = _read_json_object(s3, bucket, status_key)
-    if not rerun and previous and previous.get("status") == "DISPATCHED":
-        if previous.get("manifest_sha256") == manifest_sha:
-            LOG.info("%s already dispatched as %s", manifest_uri, previous.get("job_id"))
-            return previous
-
-    status: Dict[str, Any] = {
-        "status": "ASSEMBLING",
-        "ground_id": match.ground_id,
-        "match_id": match.match_id,
-        "session_type": match.session_type,
-        "manifest_s3_uri": manifest_uri,
-        "manifest_sha256": manifest_sha,
-        "updated_at_utc": _utc_now(),
-    }
-    work = config.work_root / match.ground_id / match.match_id
+    previous = _read_json_object(s3, bucket, _status_key(base))
+    if _already_dispatched(previous, manifest_sha, rerun):
+        LOG.info("%s already dispatched as %s", manifest_uri, previous.get("job_id"))
+        return previous
+    live = False
     try:
         profile = load_ground_profile(s3, bucket, match.ground_id, config.grounds_prefix)
         roles = profile.get("cameras") or {}
-        left_name, right_name = str(roles.get("left", "cam0")), str(roles.get("right", "cam1"))
-        for name in (left_name, right_name):
+        for name in (str(roles.get("left", "cam0")), str(roles.get("right", "cam1"))):
             if name not in match.cameras:
                 raise IngestError(f"the manifest has no {name} (cameras: {sorted(match.cameras)})")
-        pairing = pair_frames_by(profile)
-        _put_json(s3, bucket, status_key, status)
-        shutil.rmtree(work, ignore_errors=True)
         live_tail = None
+        pair_frames_by(profile)  # an unknown pairing fails the match now, not after the join
         if processing_mode(profile) == "live":
+            live = True
             live_tail = _queue_live_tail(s3, sqs, bucket, base, match, profile, config)
+    except Exception as exc:
+        _fail_status(s3, bucket, base, _new_status(match, manifest_uri, manifest_sha), exc, live)
+        raise
+    return ManifestWork(bucket, manifest_key, manifest_sha, match, profile, base, live_tail, rerun, raw_manifest)
 
-        def fetch(seg: Segment, dest: Path) -> None:
-            s3.download_file(bucket, seg.key, str(dest))
 
-        videos: Dict[str, str] = {}
-        cameras: Dict[str, Any] = {}
-        warnings: List[str] = []
-        started = time.time()
-        for name in (left_name, right_name):
-            mp4 = work / f"{name}.mp4"
-            summary = build_camera_video(match.cameras[name], fetch, work, mp4)
-            video_key = f"{base}/video/{name}.mp4"
-            extra = {"ContentType": "video/mp4", "Metadata": {"fps": f"{summary['fps']:.3f}"}}
-            s3.upload_file(str(mp4), bucket, video_key, ExtraArgs=extra)
-            mp4.unlink()
-            videos[name] = f"s3://{bucket}/{video_key}"
-            warnings.extend(summary.pop("warnings"))
-            cameras[name] = summary
+def assemble_manifest(s3: Any, sqs: Any, work: ManifestWork, config: IngestConfig) -> Dict[str, Any]:
+    """The slow part of a manifest: join each camera's whole video (minutes for a full match), sync
+    the cameras, then queue the match's job (or, live, record the finish). One match's manifests are
+    assembled one at a time, so a manifest delivered twice is dispatched once."""
+    bucket, match, base = work.bucket, work.match, work.base
+    manifest_uri = f"s3://{bucket}/{work.manifest_key}"
+    live = work.live_tail is not None
+    with _lock(f"{base}/join"):
+        previous = _read_json_object(s3, bucket, _status_key(base))
+        if _already_dispatched(previous, work.manifest_sha, work.rerun):
+            LOG.info("%s already dispatched as %s", manifest_uri, previous.get("job_id"))
+            return previous
+        status = _new_status(match, manifest_uri, work.manifest_sha)
+        try:
+            return _assemble(s3, sqs, work, config, status, live)
+        except Exception as exc:
+            _fail_status(s3, bucket, base, status, exc, live)
+            raise
 
-        offset, sync_note = sync_offset_frames(
-            match.cameras[left_name], match.cameras[right_name], cameras[left_name]["fps"]
+
+def _assemble(
+    s3: Any, sqs: Any, work: ManifestWork, config: IngestConfig, status: Dict[str, Any], live: bool
+) -> Dict[str, Any]:
+    bucket, match, profile, base = work.bucket, work.match, work.profile, work.base
+    manifest_uri = f"s3://{bucket}/{work.manifest_key}"
+    roles = profile.get("cameras") or {}
+    left_name, right_name = str(roles.get("left", "cam0")), str(roles.get("right", "cam1"))
+    work_dir = config.work_root / match.ground_id / match.match_id
+    _write_status(s3, bucket, base, status, live)
+    shutil.rmtree(work_dir, ignore_errors=True)
+
+    def fetch(seg: Segment, dest: Path) -> None:
+        s3.download_file(bucket, seg.key, str(dest))
+
+    videos: Dict[str, str] = {}
+    cameras: Dict[str, Any] = {}
+    warnings: List[str] = []
+    started = time.time()
+    for name in (left_name, right_name):
+        mp4 = work_dir / f"{name}.mp4"
+        summary = build_camera_video(match.cameras[name], fetch, work_dir, mp4)
+        video_key = f"{base}/video/{name}.mp4"
+        extra = {"ContentType": "video/mp4", "Metadata": {"fps": f"{summary['fps']:.3f}"}}
+        s3.upload_file(str(mp4), bucket, video_key, ExtraArgs=extra)
+        mp4.unlink()
+        videos[name] = f"s3://{bucket}/{video_key}"
+        warnings.extend(summary.pop("warnings"))
+        cameras[name] = summary
+
+    offset, sync_note = sync_offset_frames(
+        match.cameras[left_name], match.cameras[right_name], cameras[left_name]["fps"]
+    )
+    if offset is None:
+        offset = int(profile.get("right_offset_frames", 0))
+        warnings.append(f"camera sync: {sync_note}; used the ground's default offset {offset}")
+    alignment = camera_alignment(match.cameras[left_name], match.cameras[right_name])
+    frame_times_uri = None
+    if pair_frames_by(profile) == "frame_times":
+        frame_times_uri, why = upload_frame_times(
+            s3,
+            bucket,
+            base,
+            work.raw_manifest,
+            (left_name, right_name),
+            {name: cameras[name]["frames"] for name in (left_name, right_name)},
         )
-        if offset is None:
-            offset = int(profile.get("right_offset_frames", 0))
-            warnings.append(f"camera sync: {sync_note}; used the ground's default offset {offset}")
-        alignment = camera_alignment(match.cameras[left_name], match.cameras[right_name])
-        frame_times_uri = None
-        if pairing == "frame_times":
-            frame_times_uri, why = upload_frame_times(
-                s3,
-                bucket,
-                base,
-                raw_manifest,
-                (left_name, right_name),
-                {name: cameras[name]["frames"] for name in (left_name, right_name)},
-            )
-            if why:
-                warnings.append(f"frame times: {why}; frames are paired by the start offset {offset}")
-        drift_warning = alignment_warning(alignment)
-        if drift_warning and frame_times_uri is None:  # paired by time, drift shifts no pair
-            warnings.append(drift_warning)
-        paired_by = {
-            "pair_frames_by": "frame_times" if frame_times_uri else "offset",
-            "frame_times_s3_uri": frame_times_uri,
-        }
+        if why:
+            warnings.append(f"frame times: {why}; frames are paired by the start offset {offset}")
+    drift_warning = alignment_warning(alignment)
+    if drift_warning and frame_times_uri is None:  # paired by time, drift shifts no pair
+        warnings.append(drift_warning)
+    paired_by = {
+        "pair_frames_by": "frame_times" if frame_times_uri else "offset",
+        "frame_times_s3_uri": frame_times_uri,
+    }
 
-        if live_tail is not None:
-            live = _record_live_finish(
-                s3, sqs, bucket, base, match, profile, videos, offset, config, frame_times_uri=frame_times_uri
-            )
-            live["queued_at_manifest"] = live_tail
-            status.update(
-                status="DISPATCHED",
-                job_id=live["finish_job_id"],
-                videos=videos,
-                cameras=cameras,
-                right_offset_frames=offset,
-                **paired_by,
-                sync=sync_note,
-                camera_alignment=alignment,
-                warnings=warnings,
-                assembly_seconds=round(time.time() - started, 1),
-                live=live,
-                updated_at_utc=_utc_now(),
-            )
-            _put_json(s3, bucket, status_key, status)
-            shutil.rmtree(work, ignore_errors=True)
-            LOG.info("%s -> live finish %s (%s slices)", manifest_uri, live["finish_job_id"], live["slices"])
-            return status
-
-        job_id = f"{match.ground_id}_{match.match_id}"
-        if rerun:
-            job_id += datetime.now(timezone.utc).strftime("_r%Y%m%d%H%M%S")
-        api = ApiSettings(
-            queue_url=config.pipeline_queue_url, bucket=bucket, region=config.region, jobs_prefix=config.jobs_prefix
+    if live:
+        live_summary = _record_live_finish(
+            s3, sqs, bucket, base, match, profile, videos, offset, config, frame_times_uri=frame_times_uri
         )
-        inputs = dict(profile["inputs"])
-        inputs.update(
-            left_video_s3_uri=videos[left_name], right_video_s3_uri=videos[right_name], right_offset_frames=offset
-        )
-        if frame_times_uri:
-            inputs["frame_times_s3_uri"] = frame_times_uri
-        payload = build_queue_payload(api, job_id, inputs, job_settings(profile, match))
-        payload["source"] = {"ground_manifest_s3_uri": manifest_uri, "camera_alignment": alignment}
-
-        message_id = None
-        if _read_json_object(s3, bucket, f"{job_prefix(api, job_id)}/job_status.json") is not None:
-            warnings.append(f"job {job_id} already exists; not queued again (use --rerun for a fresh run)")
-        else:
-            message_id = enqueue_job(sqs, config.pipeline_queue_url, payload)
-            write_queued_status(
-                s3, api, job_id, detail={"source": "ground_ingest", "manifest": manifest_uri, "message_id": message_id}
-            )
+        live_summary["queued_at_manifest"] = work.live_tail
         status.update(
             status="DISPATCHED",
-            job_id=job_id,
-            job_status_s3_uri=status_s3_uri(api, job_id),
-            queue_message_id=message_id,
+            job_id=live_summary["finish_job_id"],
             videos=videos,
             cameras=cameras,
             right_offset_frames=offset,
@@ -948,23 +1083,70 @@ def process_manifest(s3: Any, sqs: Any, bucket: str, manifest_key: str, config: 
             camera_alignment=alignment,
             warnings=warnings,
             assembly_seconds=round(time.time() - started, 1),
-            job=payload,
+            live=live_summary,
             updated_at_utc=_utc_now(),
         )
-        _put_json(s3, bucket, status_key, status)
-        shutil.rmtree(work, ignore_errors=True)
-        for warning in warnings:
-            LOG.warning("%s: %s", match.match_id, warning)
-        LOG.info("%s -> job %s (offset %s, %s)", manifest_uri, job_id, offset, sync_note)
+        _write_status(s3, bucket, base, status, live)
+        shutil.rmtree(work_dir, ignore_errors=True)
+        LOG.info(
+            "%s -> live finish %s (%s slices)", manifest_uri, live_summary["finish_job_id"], live_summary["slices"]
+        )
         return status
-    except Exception as exc:
-        permanent = exc.permanent if isinstance(exc, IngestError) else False
-        status.update(status="FAILED", error=str(exc), permanent=permanent, updated_at_utc=_utc_now())
-        try:
-            _put_json(s3, bucket, status_key, status)
-        except Exception:
-            LOG.exception("could not write %s", status_key)
-        raise
+
+    job_id = f"{match.ground_id}_{match.match_id}"
+    if work.rerun:
+        job_id += datetime.now(timezone.utc).strftime("_r%Y%m%d%H%M%S")
+    api = ApiSettings(
+        queue_url=config.pipeline_queue_url, bucket=bucket, region=config.region, jobs_prefix=config.jobs_prefix
+    )
+    inputs = dict(profile["inputs"])
+    inputs.update(
+        left_video_s3_uri=videos[left_name], right_video_s3_uri=videos[right_name], right_offset_frames=offset
+    )
+    if frame_times_uri:
+        inputs["frame_times_s3_uri"] = frame_times_uri
+    payload = build_queue_payload(api, job_id, inputs, job_settings(profile, match))
+    payload["source"] = {"ground_manifest_s3_uri": manifest_uri, "camera_alignment": alignment}
+
+    message_id = None
+    if _read_json_object(s3, bucket, f"{job_prefix(api, job_id)}/job_status.json") is not None:
+        warnings.append(f"job {job_id} already exists; not queued again (use --rerun for a fresh run)")
+    else:
+        message_id = enqueue_job(sqs, config.pipeline_queue_url, payload)
+        write_queued_status(
+            s3, api, job_id, detail={"source": "ground_ingest", "manifest": manifest_uri, "message_id": message_id}
+        )
+    status.update(
+        status="DISPATCHED",
+        job_id=job_id,
+        job_status_s3_uri=status_s3_uri(api, job_id),
+        queue_message_id=message_id,
+        videos=videos,
+        cameras=cameras,
+        right_offset_frames=offset,
+        **paired_by,
+        sync=sync_note,
+        camera_alignment=alignment,
+        warnings=warnings,
+        assembly_seconds=round(time.time() - started, 1),
+        job=payload,
+        updated_at_utc=_utc_now(),
+    )
+    _write_status(s3, bucket, base, status, live)
+    shutil.rmtree(work_dir, ignore_errors=True)
+    for warning in warnings:
+        LOG.warning("%s: %s", match.match_id, warning)
+    LOG.info("%s -> job %s (offset %s, %s)", manifest_uri, job_id, offset, sync_note)
+    return status
+
+
+def process_manifest(s3: Any, sqs: Any, bucket: str, manifest_key: str, config: IngestConfig, rerun: bool = False):
+    """A manifest landed: check it, queue a live match's last slices, join the whole videos and queue
+    the match's job. The ingest loop runs the join on a thread of its own (IngestConsumer)."""
+    accepted = accept_manifest(s3, sqs, bucket, manifest_key, config, rerun=rerun)
+    if not isinstance(accepted, ManifestWork):
+        return accepted
+    return assemble_manifest(s3, sqs, accepted, config)
 
 
 def manifest_locations(body: str) -> List[Tuple[str, str]]:
@@ -999,8 +1181,8 @@ def manifest_locations(body: str) -> List[Tuple[str, str]]:
 
 
 def event_locations(body: str) -> List[Tuple[str, str, str]]:
-    """(bucket, key, kind) for every manifest or segment sidecar an event announces; kind is
-    "manifest" or "segment". Other files (the rig's heartbeat) are ignored."""
+    """(bucket, key, kind) for every manifest, segment sidecar or live slice failure an event
+    announces; kind is "manifest", "segment" or "slice_failure". Other files are ignored."""
     try:
         payload = json.loads(body)
     except ValueError as exc:
@@ -1021,8 +1203,86 @@ def event_locations(body: str) -> List[Tuple[str, str, str]]:
                 out.append((bucket, key, "manifest"))
             elif SEGMENT_SIDECAR_RE.match(key):
                 out.append((bucket, key, "segment"))
+            elif SLICE_FAILURE_RE.match(key):
+                out.append((bucket, key, "slice_failure"))
         return out
     return [(bucket, key, "manifest") for bucket, key in manifest_locations(body)]
+
+
+class IngestConsumer:
+    """Handles the ingest queue's messages. Segment sidecars, slice failures and a manifest's quick
+    part (its checks and a live match's last slices) are handled at once, in order. A manifest's whole
+    videos are joined on a thread of their own (`join_workers` at a time), so one match's join (minutes
+    for a full match) never holds up other grounds' segments, and with them their slices.
+
+    One consumer still owns every match's state: its threads take the match's locks (_lock), and a
+    manifest's message stays on the queue, its visibility extended, until the join is done, so a
+    crash mid-join hands the manifest to the next run as before. Run one consumer per queue."""
+
+    def __init__(
+        self,
+        s3: Any,
+        sqs: Any,
+        queue_url: str,
+        config: IngestConfig,
+        visibility_timeout_seconds: int = 3600,
+        join_workers: int = 2,
+    ) -> None:
+        self.s3, self.sqs, self.queue_url, self.config = s3, sqs, queue_url, config
+        self.visibility_timeout_seconds = int(visibility_timeout_seconds)
+        self.pool = ThreadPoolExecutor(max_workers=max(1, int(join_workers)), thread_name_prefix="ingest-join")
+        self.joins: List[Future] = []
+
+    def handle(self, message: Dict[str, Any]) -> None:
+        self.joins = [future for future in self.joins if not future.done()]
+        receipt = message["ReceiptHandle"]
+        accepted: List[ManifestWork] = []
+        try:
+            for bucket, key, kind in event_locations(message.get("Body", "")):
+                if kind == "segment":
+                    process_segment(self.s3, self.sqs, bucket, key, self.config)
+                elif kind == "slice_failure":
+                    process_slice_failure(self.s3, bucket, key, self.config)
+                else:
+                    work = accept_manifest(self.s3, self.sqs, bucket, key, self.config)
+                    if isinstance(work, ManifestWork):
+                        accepted.append(work)
+        except IngestError as exc:
+            if not exc.permanent:
+                LOG.warning("will retry: %s", exc)
+                return
+            LOG.error("cannot ingest (not retried): %s", exc)
+        except Exception:
+            LOG.exception("ingest failed; the message goes back on the queue")
+            return
+        if accepted:
+            self.joins.append(self.pool.submit(self._join, accepted, receipt))
+            return
+        self._delete(receipt)
+
+    def _join(self, accepted: List[ManifestWork], receipt: str) -> None:
+        try:
+            with _keep_message_visible(self.sqs, self.queue_url, receipt, self.visibility_timeout_seconds):
+                for work in accepted:
+                    assemble_manifest(self.s3, self.sqs, work, self.config)
+        except IngestError as exc:
+            if not exc.permanent:
+                LOG.warning("will retry: %s", exc)
+                return
+            LOG.error("cannot ingest (not retried): %s", exc)
+        except Exception:
+            LOG.exception("joining failed; the manifest goes back on the queue")
+            return
+        self._delete(receipt)
+
+    def _delete(self, receipt: str) -> None:
+        self.sqs.delete_message(QueueUrl=self.queue_url, ReceiptHandle=receipt)
+
+    def drain(self) -> None:
+        """Wait for every join in flight."""
+        for future in list(self.joins):
+            future.result()
+        self.joins = []
 
 
 def run_ingest_loop(
@@ -1031,12 +1291,14 @@ def run_ingest_loop(
     wait_time_seconds: int = 20,
     visibility_timeout_seconds: int = 3600,
     once: bool = False,
+    join_workers: int = 2,
 ) -> int:
     import boto3
 
     sqs = boto3.client("sqs", region_name=config.region)
     s3 = boto3.client("s3", region_name=config.region)
     config.work_root.mkdir(parents=True, exist_ok=True)
+    consumer = IngestConsumer(s3, sqs, queue_url, config, visibility_timeout_seconds, join_workers)
     while True:
         response = sqs.receive_message(
             QueueUrl=queue_url,
@@ -1045,22 +1307,9 @@ def run_ingest_loop(
             VisibilityTimeout=visibility_timeout_seconds,
         )
         for message in response.get("Messages", []):
-            try:
-                for bucket, key, kind in event_locations(message.get("Body", "")):
-                    if kind == "segment":
-                        process_segment(s3, sqs, bucket, key, config)
-                    else:
-                        process_manifest(s3, sqs, bucket, key, config)
-            except IngestError as exc:
-                if not exc.permanent:
-                    LOG.warning("will retry: %s", exc)
-                    continue
-                LOG.error("cannot ingest (not retried): %s", exc)
-            except Exception:
-                LOG.exception("ingest failed; the message goes back on the queue")
-                continue
-            sqs.delete_message(QueueUrl=queue_url, ReceiptHandle=message["ReceiptHandle"])
+            consumer.handle(message)
         if once:
+            consumer.drain()
             return 0
 
 
@@ -1108,6 +1357,12 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--work-root", type=Path, default=Path("/tmp/skillytics_ingest"))
     run.add_argument("--wait-time-seconds", type=int, default=20)
     run.add_argument("--visibility-timeout-seconds", type=int, default=3600)
+    run.add_argument(
+        "--join-workers",
+        type=int,
+        default=2,
+        help="whole-video joins at once, off the event thread (each needs about two camera recordings of disk)",
+    )
     run.add_argument("--once", action="store_true")
 
     dispatch = sub.add_parser("dispatch", help="ingest one manifest by hand")
@@ -1188,7 +1443,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(json.dumps({k: v for k, v in status.items() if k != "job"}, indent=2))
         return 0
     config = IngestConfig(args.pipeline_queue_url, region=args.region, work_root=args.work_root)
-    return run_ingest_loop(args.queue_url, config, args.wait_time_seconds, args.visibility_timeout_seconds, args.once)
+    return run_ingest_loop(
+        args.queue_url, config, args.wait_time_seconds, args.visibility_timeout_seconds, args.once, args.join_workers
+    )
 
 
 if __name__ == "__main__":

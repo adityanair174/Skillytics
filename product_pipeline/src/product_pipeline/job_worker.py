@@ -8,7 +8,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from .io_models import now_utc_iso
 from .run_game import build_parser as build_run_game_parser
@@ -360,12 +360,29 @@ def process_message(body: str, sqs: Any, s3: Any, queue_url: str, work_root: Pat
     return job.job_id
 
 
-def _record_live_failure(s3: Any, body: str, error: str) -> None:
-    payload = json.loads(body)
-    bucket, prefix = parse_s3_uri(str(payload["output"]["s3_uri"]))
-    name = "failed.json" if payload.get("kind") == "live_slice" else "job_status.json"
-    status = {"job_id": payload.get("job_id"), "status": "FAILED", "updated_at_utc": now_utc_iso(), "error": error}
-    s3.put_object(Bucket=bucket, Key=f"{prefix}/{name}", Body=json.dumps(status, indent=2).encode("utf-8"))
+def _record_live_failure(
+    s3: Any, body: str, error: str, attempt: Optional[int] = None, max_attempts: Optional[int] = None
+) -> None:
+    from .gpu import live_slices
+
+    live_slices.record_failure(s3, json.loads(body), error, attempt, max_attempts)
+
+
+def max_receive_count(sqs: Any, queue_url: str) -> Optional[int]:
+    """The queue's maxReceiveCount (its redrive policy): the attempts a job gets before SQS moves it
+    to the dead-letter queue. None without a redrive policy, or if the queue cannot be read."""
+    try:
+        attributes = sqs.get_queue_attributes(QueueUrl=queue_url, AttributeNames=["RedrivePolicy"])
+        policy = json.loads(attributes.get("Attributes", {}).get("RedrivePolicy") or "{}")
+        return int(policy["maxReceiveCount"]) if policy.get("maxReceiveCount") else None
+    except Exception as exc:  # noqa: BLE001 - a worker without the count still runs its jobs
+        print(json.dumps({"status": "redrive_policy_unknown", "error": str(exc)}))
+        return None
+
+
+def _receive_count(message: Dict[str, Any]) -> Optional[int]:
+    count = (message.get("Attributes") or {}).get("ApproximateReceiveCount")
+    return int(count) if count else None
 
 
 def run_worker_loop(
@@ -376,13 +393,17 @@ def run_worker_loop(
     visibility_timeout_seconds: int,
     max_messages: int,
     once: bool,
+    sqs: Any = None,
+    s3: Any = None,
 ) -> int:
-    import boto3
+    if sqs is None or s3 is None:
+        import boto3
 
-    sqs = boto3.client("sqs", region_name=region)
-    s3 = boto3.client("s3", region_name=region)
+        sqs = sqs or boto3.client("sqs", region_name=region)
+        s3 = s3 or boto3.client("s3", region_name=region)
 
     work_root.mkdir(parents=True, exist_ok=True)
+    max_attempts = max_receive_count(sqs, queue_url)
 
     while True:
         response = sqs.receive_message(
@@ -390,6 +411,7 @@ def run_worker_loop(
             MaxNumberOfMessages=max_messages,
             WaitTimeSeconds=wait_time_seconds,
             VisibilityTimeout=visibility_timeout_seconds,
+            AttributeNames=["ApproximateReceiveCount"],
         )
         messages = response.get("Messages", [])
         if not messages:
@@ -414,7 +436,7 @@ def run_worker_loop(
             except Exception as exc:
                 try:
                     if json.loads(body).get("kind") in ("live_slice", "live_finish"):
-                        _record_live_failure(s3, body, str(exc))
+                        _record_live_failure(s3, body, str(exc), _receive_count(message), max_attempts)
                     else:
                         job = parse_job_message(body)
                         _put_status(

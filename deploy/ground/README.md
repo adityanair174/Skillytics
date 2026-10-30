@@ -198,8 +198,9 @@ keyframe. `session_type` is `match` or `practice`; it decides how the cloud runs
 - Check the uplink: `systemctl status skillytics-uplink`, or
   `set -a; . /etc/skillytics/uplink.env; set +a; ~/skillytics-ground/venv/bin/python -m skillytics_ground.uplink status`
   (what is uploaded, the backlog, the last measured speed, free space).
-- From anywhere, the rig's heartbeat is at `s3://<bucket>/ingest/<ground>/_rig/status.json`
-  (updated every minute while it is online).
+- From anywhere, the rig's heartbeat is at `s3://<bucket>/rigs/<ground>/status.json`
+  (updated every minute while it is online; kept outside `ingest/`, whose every `.json` starts
+  processing).
 - **No internet at all?** Nothing is lost. The uplink sends everything the next time the Pi joins
   a known network (for example back home). Or copy `spool/<match>` off the card and build the
   videos on the Mac:
@@ -213,13 +214,15 @@ keyframe. `session_type` is `match` or `practice`; it decides how the cloud runs
 
 ## 6. The cloud side (once)
 
-1. Create the bucket, the two queues, the S3 event and the rig's upload-only user (review
-   [aws/ground-uplink.cloudformation.yaml](aws/ground-uplink.cloudformation.yaml) first):
+1. Create the bucket, the two queues, the S3 events, the dead-letter alarms and the rig's
+   upload-only user (review [aws/ground-uplink.cloudformation.yaml](aws/ground-uplink.cloudformation.yaml)
+   first). `AlarmEmail` is optional: it gets an email when a job or event lands in a dead-letter
+   queue (confirm the subscription AWS sends first). The two alarms cost about $0.10 a month each.
 
    ```bash
    aws cloudformation deploy --region ap-south-1 --stack-name skillytics-ground-uplink \
      --template-file deploy/ground/aws/ground-uplink.cloudformation.yaml \
-     --parameter-overrides BucketName=skillytics-data-<account id>-aps1 GroundId=prokick \
+     --parameter-overrides BucketName=skillytics-data-<account id>-aps1 GroundId=prokick AlarmEmail=<you@example.com> \
      --capabilities CAPABILITY_NAMED_IAM
    aws cloudformation describe-stacks --region ap-south-1 --stack-name skillytics-ground-uplink --query "Stacks[0].Outputs"
    ```
@@ -230,8 +233,8 @@ keyframe. `session_type` is `match` or `practice`; it decides how the cloud runs
    aws iam create-access-key --user-name skillytics-rig-prokick
    ```
 
-   It can only add files under `ingest/prokick/`: no reading, listing or deleting, so a stolen Pi
-   exposes no footage. Another ground = deploy the template again with a new `GroundId` and stack
+   It can only add files under `ingest/prokick/`, and its heartbeat `rigs/prokick/status.json`: no
+   reading, listing or deleting, so a stolen Pi exposes no footage. Another ground = deploy the template again with a new `GroundId` and stack
    name (or add a user with the same policy).
 
 3. Publish the ground's calibration from its registry entry. The repo stays the source of truth;
@@ -267,6 +270,11 @@ keyframe. `session_type` is `match` or `practice`; it decides how the cloud runs
    workers for a 60-min match (about 10 slices are in flight and more barely help;
    [../gpu/README.md](../gpu/README.md), "Live"), with `--visibility-timeout-seconds 900`.
 
+   The ingest joins a match's whole videos on threads of their own (`--join-workers`, default 2),
+   so a join (minutes for a full match) does not hold up other grounds' segment events. Each join
+   needs free disk for about two of a camera's recordings. Run one consumer per ingest queue: its
+   threads share each match's state through in-process locks, which a second process would not see.
+
 What the cloud does with a match:
 
 - **Checks:** every segment's SHA-256 and size against the manifest. A mismatch fails the match
@@ -284,6 +292,13 @@ What the cloud does with a match:
 - **Live grounds:** every segment's sidecar event records the segment and queues the slices both
   cameras now cover; the manifest queues the rest as 40-s slices and joins the whole videos; the
   last slice to finish queues the finish. The plan is in `matches/<ground>/<match>/live/state.json`.
+- **A slice that fails on every attempt** (3, the queue's `maxReceiveCount`) goes to
+  `skillytics-pipeline-jobs-dlq`, and the finish, which waits for every slice, is never queued.
+  The worker's `failed.json` reaches the ingest, which marks the slice failed in `state.json` and
+  the match `"stalled": true` in `ingest_status.json`, with the slice, its attempts and the error
+  (`failed_slices`). The dead-letter alarm fires too, also for a worker that died without writing
+  anything. Fix the cause, then redrive the dead-letter queue (SQS console, "Start DLQ redrive"):
+  the slice runs again, the stall clears and the finish is queued.
 - **Does not repeat itself:** a manifest event delivered twice does not queue the match twice.
   Run a match again by hand with
   `product-ground-ingest dispatch s3://<bucket>/ingest/<ground>/<match>/manifest.json --pipeline-queue-url <q> --rerun`.
@@ -292,22 +307,26 @@ What the cloud does with a match:
 
 Tested on the Mac:
 
-- `product_pipeline/tests/test_ground_upload.py` (24 tests). These cover segment splitting,
+- `product_pipeline/tests/test_ground_upload.py` (27 tests). These cover segment splitting,
   sidecars and timestamps, the picamera2 output, and uploading during recording with the manifest
   last. They also cover a lost connection, missing and altered segments, `finalize`, S3 event
   parsing, the sync sign against `build_alignment_plan`, `publish-ground` with Pro Kick's real
   calibration, and checksum refusal. An end-to-end test runs a real H.264 stream from Pi-style
-  segments through to a valid worker job, with byte-identical MP4s. Two more run a match in which
-  one camera loses five frames through a ground that pairs frames by sensor time: the job gets
-  `frame_times.json` and pairs the frames after the loss correctly, or, when a segment has no
-  encoder timestamps, its sidecar is missing, its times repeat or the video is short, falls back
-  to the offset with a warning.
+  segments through to a valid worker job, with byte-identical MP4s. Others check that the heartbeat
+  stays out of `ingest/`, that a held join does not hold up another ground's segment, and that a
+  manifest delivered twice is joined and queued once. Two more run a match in which one camera loses
+  five frames through a ground that pairs frames by sensor time: the job gets `frame_times.json` and
+  pairs the frames after the loss correctly, or, when a segment has no encoder timestamps, its
+  sidecar is missing, its times repeat or the video is short, falls back to the offset with a warning.
+- `product_pipeline/tests/test_ground_uplink_template.py` (3 tests) reads the template: which keys
+  reach the ingest (not the heartbeat), which old copies expire (not segments, videos or ground
+  profiles), and an alarm on every dead-letter queue.
 - **Real footage:** both cameras of the 2026-01-19 18:59 Pro Kick match went through. That is
   2 × 27 min, 48,987 frames each. Each camera was cut into 28 segments of 60 s by `SegmentWriter`,
   then rebuilt by `ground_ingest`. The MP4s are byte-identical to the old recorder's remux
   (cam0 MD5 43be17a2…, cam1 497bb66e…). The measured rate was 30.000 fps and the offset 0.
   Rebuilding both cameras took 9 s on the MacBook.
-- The full product-pipeline suite: 643 passed.
+- The full product-pipeline suite: 671 passed (2026-10-24).
 
 Not yet tested:
 

@@ -1,0 +1,7 @@
+{
+  "main": "game4",
+  "matches": [
+    { "id": "game2", "title": "Game 2", "order": 2, "when": "Earlier the same day" },
+    { "id": "game4", "title": "Game 4", "order": 4, "when": "Your first match here" }
+  ]
+}
