@@ -1,0 +1,170 @@
+# GPU compute profile: cloud GPU runtime and parity (2026-10-13)
+
+The pipeline gains a `gpu` compute profile for NVIDIA machines (`run_game --compute-profile gpu`).
+The default, `standard`, is the validated Mac path and is unchanged. The profile changes how the
+models run, never what the pipeline decides: same frames, tiles, thresholds and tracking steps.
+
+## Why
+
+`run_game` already runs on an NVIDIA GPU as it is (RF-DETR picks CUDA itself), but the standard
+profile drives the models one image at a time from Python. A cloud GPU machine has few, slow CPU
+cores, and that launch overhead, not the GPU, then sets the speed: a T4 sat at 0% use and found
+players at 0.55 frames/s against the MacBook's 8.7.
+
+## What the gpu profile changes
+
+| | `standard` (default) | `gpu` |
+|---|---|---|
+| Player detector | 1 frame per call | 8 frames per call (tracking still frame by frame) |
+| Ball tracker broad search | 1 tile per call | 32 tiles per call (the local search stays 1 ROI per call) |
+| Detector form | as before | half-precision TorchScript traces of that fixed batch size; short batches padded; image conversion on the GPU |
+| ReID appearance model (OSNet) | CPU | GPU |
+
+Without CUDA the gpu profile refuses to start. `tests/test_compute_profile.py` checks that batched
+player frames and batched ball tiles give the same tracks as one-at-a-time.
+
+Full precision was tried and dropped: on the 30-s slice an L4 took 394 s (half precision: 299 s),
+a T4 ran out of its 16 GB, and the ball benchmark was no better (395 / 63 / 104 against 397 / 64 /
+106, columns as in the parity table below).
+
+## How to run it
+
+- `python -m product_pipeline.run_game ... --compute-profile gpu`
+- launcher: `compute_profile: gpu` in the launch YAML; worker job: `"settings": {"compute_profile": "gpu"}`
+- image: `docker build -f Dockerfile.gpu -t skillytics-gpu .` (PyTorch 2.8 + CUDA 12.8, defaults
+  to the gpu profile, cv2 pinned to the Mac's 4.10; mount the weights at `/models`)
+- the cloud runs below: `scripts/modal_gpu/` (Modal, a separate tool, not a pipeline dependency)
+
+## Speed: 30-s Pro Kick practice slice, both cameras
+
+`prokick_practice_cam{0,1}_1790_30s.mp4`, practice session, ReID identity, production ball config.
+The GPU containers reserved 4 CPUs but, as measured afterwards, could use up to 20: Modal's plain
+`cpu=4.0` is a reservation, not a cap. "Both cameras at once" below re-measures with hard caps that
+match AWS machines. Seconds per stage, from each run's manifest:
+
+| Stage | MacBook, standard | T4, gpu | L4, gpu |
+|---|---|---|---|
+| Player detection + tracking | 222 | 54 | 48 |
+| ReID identity | 68 | 36 | 40 |
+| Ball tracking | 674 | 181 | 154 |
+| Renders (overlay + field map videos) | 35 | 49 | 55 |
+| **Total** | **1,000** | **321** | **299** |
+
+About 3x the MacBook, which is still about 10-11x real time on one GPU: a 60-min two-camera match
+would take 10-11 h on one T4 (about $6 at the on-demand g4dn.xlarge price, $0.579/h in Mumbai).
+The renders run on the CPU and were slower on the GPU machines than on the MacBook.
+
+## Parity: does the gpu profile give the same answers?
+
+### The practice slice, full `run_game`
+
+| | MacBook, standard | T4, gpu | L4, gpu |
+|---|---|---|---|
+| Confirmed players | 6 of 6 tracks | 6 of 7 | 6 of 7 |
+| Distances (m) | 26, 26, 24, 23, 20, 17 | 26, 26, 24, 23, 20, 16 | 26, 26, 24, 23, 20, 16 |
+| Frames with a ball shown (of 900) | 722 | 718 | 717 |
+
+The extra GPU track is an unconfirmed fragment; it is left out of every chart and stat.
+
+### Paired ball benchmark (paired_benchmark_v2, production post stack)
+
+Production ball config on every clip. Columns: the validated MacBook run (standard profile; the
+"promoted" column of `BALL_TRACKER_STATIC_SPOTS_PITCH_FILTER_2026_10_12.md`), then an L4 running
+the unchanged standard profile, then an L4 running the gpu profile. Night clips without the pitch
+filter, as on the Mac.
+
+| Clip | Found (loose) | IoU >= 0.25 | False sightings |
+|---|---|---|---|
+| anchor_jan19_cam0 | 72 / 71 / 71 of 80 | 16 / 14 / 14 of 25 | 21 / 19 / 20 of 47 |
+| anchor_jan19_cam1 | 56 / 54 / 54 of 58 | 12 / 11 / 12 of 17 | 17 / 17 / 16 of 54 |
+| jan19_g2_cam0 | 30 / 31 / 31 of 34 | 4 / 3 / 4 of 7 | 6 / 8 / 9 of 56 |
+| jan19_g2_cam1 | 54 / 53 / 54 of 63 | 12 / 11 / 11 of 18 | 2 / 2 / 2 of 18 |
+| night_cam0 | 36 / 33 / 34 of 48 | 13 / 11 / 10 of 24 | 7 / 5 / 5 of 30 |
+| night_cam1 | 13 / 13 / 14 of 26 | 9 / 9 / 9 of 21 | 32 / 29 / 30 of 132 |
+| prokick_game1_cam0 | 35 / 34 / 35 of 41 | 2 / 2 / 2 of 7 | 0 / 2 / 2 of 29 |
+| prokick_game1_cam1 | 17 / 17 / 17 of 18 | 0 / 0 / 0 of 3 | 17 / 18 / 18 of 80 |
+| qf1_cam0 | 51 / 49 / 49 of 61 | 0 / 0 / 0 of 2 | 1 / 1 / 1 of 13 |
+| qf1_cam1 | 39 / 38 / 38 of 45 | 3 / 2 / 2 of 9 | 4 / 3 / 3 of 53 |
+| **Total** | **403 / 393 / 397 of 474** | **71 / 63 / 64 of 133** | **107 / 104 / 106 of 512** |
+
+On the same L4 the gpu profile scores like the unchanged code (397 / 64 / 106 against
+393 / 63 / 104), so it is faithful. The drop from the MacBook (71 -> 63 IoU hits, 403 -> 393
+found, false sightings level) comes with the NVIDIA machine itself, gpu profile or not: the
+tracker follows its own past detections, so small numeric differences in the detector's scores
+grow into different tracks. Every Mac-tuned ball number is therefore a Mac number; before a GPU
+machine becomes the production runner, the ball benchmark of record (ADR-0004) needs re-running
+there, old and new configs alike.
+
+On the L4 the gpu profile also took 1,804 s for the ten clips against the standard profile's
+2,949 s (wall time per clip, including model loading and scoring; uncapped CPUs, as above).
+
+## Both cameras at once (added the same day)
+
+Under the gpu profile the two cameras' player detection, identity split and ball tracking now run
+at the same time, on two threads (`parallel_cameras.py`). They share each model, which serves one
+call at a time, so GPU memory stays that of one camera, while one camera's video decoding and
+tracking overlap the other's model calls. The tracking library numbers tracks from one
+process-wide counter, so the player track ids are renumbered to what one camera after the other
+gives, and each traced model is warmed up before the first frame, so that no camera's frames run on
+the trace's unoptimised first calls. `--sequential-cameras` runs the cameras one after the other.
+
+Same 30-s slice, one container per row running both modes on the same hardware, CPUs capped like
+the AWS machine named. Seconds per stage, from each run's manifest (at once / one after the other):
+
+| Machine | Player detection | Identity | Ball tracking | Renders | **Total** | Saved |
+|---|---|---|---|---|---|---|
+| T4, 4 vCPU (g4dn.xlarge) | 45 / 48 | 28 / 37 | 146 / 179 | 49 / 49 | **268 / 313** | 14% |
+| T4, 8 vCPU (g4dn.2xlarge) | 48 / 48 | 30 / 31 | 147 / 175 | 48 / 45 | **273 / 299** | 9% |
+| L4, 4 vCPU (g6.xlarge) | 42 / 42 | 40 / 43 | 120 / 163 | 55 / 59 | **256 / 307** | 16% |
+| L4, 8 vCPU (g6.2xlarge) | 41 / 41 | 36 / 37 | 116 / 152 | 54 / 54 | **247 / 284** | 13% |
+
+- **Same results.** In every container the two modes wrote the same output files byte for byte,
+  apart from `post_game_report.json`, which differs only in run metadata (run id, timestamps,
+  output folder). An earlier set of runs added a repeat of the one-after-the-other mode, which
+  matched too. Once, on one L4 machine, 4 of 1,800 ball frames carried a slightly different
+  confidence (0.375 against 0.379, say) with every position and every other output identical: the
+  GPU's own rounding, not seen in the 16 comparisons of the final build.
+- **Same GPU memory:** 10.1 GB peak in both modes (`runtime.cuda_peak_memory_gb`), within a T4's 16 GB.
+- **Where the time goes.** Player detection does not speed up: the GPU is the limit there (a T4
+  needs about 200 ms per 8-frame batch of the large player model). Ball tracking gains most, yet
+  over a whole run the GPU is busy only about half the time on a T4 and a quarter on an L4. The
+  likely reason is that each camera's per-frame tracking logic is Python, which runs one thread at
+  a time, so the two cameras take turns at it. More CPUs do not help (8 vCPUs were within 4% of 4),
+  and the GPU type matters little: an L4 is 4-10% faster than a T4 here.
+- **Machines vary.** L4 containers took 190 s to 256 s at once on different hosts, so only
+  same-container comparisons count.
+- **Ball benchmark after the warm-up:** 396 found / 64 IoU>=0.25 / 106 false sightings, against
+  397 / 64 / 106 before it.
+
+For a 60-min two-camera match on one T4 with 4 vCPUs that is about 8.9 h instead of 10.4 h
+(about $5.20 instead of $6 at $0.579/h).
+
+## Next: making it fast enough to scale
+
+Done: the two cameras at the same time (above, 9-16%). Not done yet; each needs its own check that
+the answers do not change:
+
+1. split a match into chunks across several GPUs: the only step that scales with the number of
+   GPUs, since one GPU is held back by per-frame tracking logic, not by its own speed (started
+   the same day: `MATCH_CHUNKS_2026_10_13.md`);
+2. skip the debug renders in production runs (renders are 18-21% of a GPU run);
+3. detect players at a lower frame rate, or compile the player detector with TensorRT (detection
+   is limited by the GPU);
+4. move the ball tracker's per-frame logic out of Python's single lane (separate processes per
+   camera would load the models twice: about 20 GB, more than a T4 has).
+
+## Reproduce
+
+`scripts/modal_gpu/README.md` lists the volume inputs. Then:
+
+```bash
+modal run --detach product_pipeline/scripts/modal_gpu/slice_runtime.py --variants "gpu,gpu --sequential-cameras" --cpus 4,8
+modal run --detach product_pipeline/scripts/modal_gpu/ball_parity.py
+modal run --detach product_pipeline/scripts/modal_gpu/ball_parity.py --profile standard
+```
+
+The morning speed table predates the camera change and the CPU caps: `--variants "gpu
+--sequential-cameras"` reproduces its runs (the hard-capped T4 took 313 s against 321 s then).
+
+The MacBook numbers are `output/gpu_bench_mac_30s/run_manifest.json` (same slice, standard
+profile) and the validated Mac paired-benchmark run of the production config.

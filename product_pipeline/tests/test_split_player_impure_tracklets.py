@@ -190,11 +190,12 @@ def test_osnet_featurizer_reuses_validated_merge_embedding(monkeypatch):
     sentinel = object()
     calls = []
 
-    def fake_osnet(*, num_threads):
-        calls.append(num_threads)
+    def fake_osnet(*, num_threads, device):
+        calls.append((num_threads, device))
         return sentinel
 
     monkeypatch.setattr(merge_reid, "_OsnetFeaturizer", fake_osnet)
 
     assert _make_featurizer("osnet", cnn_backbone="mobilenet_v3_small", num_threads=3) is sentinel
-    assert calls == [3]
+    assert _make_featurizer("osnet", cnn_backbone="mobilenet_v3_small", num_threads=3, device="cuda") is sentinel
+    assert calls == [(3, "cpu"), (3, "cuda")]  # CPU unless the GPU compute profile asks for CUDA

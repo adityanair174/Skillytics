@@ -6,6 +6,8 @@ import platform
 import subprocess
 import sys
 import time
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any, Dict
 
@@ -21,6 +23,7 @@ from .ball_tracking import (
     default_product_ball_track_config_path,
     fuse_ball_timelines,
     load_ball_track_config,
+    make_ball_detector,
     prepare_ball_timeline_for_display,
     run_ball_tracking_single_camera,
 )
@@ -31,6 +34,7 @@ from .calibrate_field import (
     solve_field_calibration,
 )
 from .calibration_guidance import validate_candidate_calibration_points
+from .compute_profile import COMPUTE_PROFILES, STANDARD, ComputeProfile, resolve_compute_profile
 from .detect_track import VideoDetectorTracker
 from .distance_metrics import compute_player_metrics_with_quality
 from .field_map_export import (
@@ -46,6 +50,7 @@ from .field_map_export import (
 )
 from .game_analytics import compute_game_analytics
 from .goalkeeper_schedule import compute_goalkeeper_schedule, is_keeper_at
+from .identity_features import FeatureStore
 from .io_models import now_utc_iso
 from .merge_player_tracklets_reid import resolve_osnet_checkpoint
 from .metric_projection import (
@@ -59,6 +64,7 @@ from .metric_projection import (
     summarize_projection_support,
 )
 from .overlay_export import export_global_overlay, export_review_combo_overlay
+from .parallel_cameras import run_cameras
 from .pipeline_constants import (
     FIELD_MAP_DEBUG_TRUST_STATES,
     FIELD_MAP_FUSION_MODE_DUAL_CAMERA_CONFIDENCE_WEIGHTED,
@@ -340,6 +346,24 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--compute-profile",
+        choices=list(COMPUTE_PROFILES),
+        default=STANDARD,
+        help=(
+            "standard (default): runs anywhere, one image per model call, the validated path. gpu: for an "
+            "NVIDIA GPU; batches frames and ball search tiles into traced detectors, identity model on the "
+            "GPU. It changes how the models run, not what the pipeline decides."
+        ),
+    )
+    parser.add_argument(
+        "--sequential-cameras",
+        action="store_true",
+        help=(
+            "Track the cameras one after the other under the gpu profile too (by default it tracks both "
+            "at once, with the same results). For comparisons and debugging."
+        ),
+    )
+    parser.add_argument(
         "--identity-split-feature",
         choices=["torso", "cnn", "osnet"],
         default=None,
@@ -417,6 +441,7 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
         if args.assoc_min_matches is not None
         else int(assoc_cfg.get("min_matches", 3)),
         "session_type": str(getattr(args, "session_type", MATCH)),
+        "compute_profile": str(getattr(args, "compute_profile", STANDARD)),
         "identity_mode": str(getattr(args, "identity_mode", "geometry")),
         "identity": identity_cfg,
         "min_step_m": args.min_step_m if args.min_step_m is not None else float(dist_cfg.get("min_step_m", 0.03)),
@@ -523,6 +548,12 @@ def _validate_inputs(
             "RF-DETR Base checkpoint), or omit --ball-weights for an intentional "
             "player-only low-level run."
         )
+    reuse = getattr(args, "reuse_detections_from", None)
+    if ball_weights is not None and reuse is not None and (Path(reuse) / "match_chunks.json").exists():
+        raise ValueError(
+            f"{reuse} was stitched from match chunks and already holds the whole match's ball tracks; "
+            "--ball-weights would track the ball over the whole match again. Omit --ball-weights."
+        )
     ball_config = getattr(args, "ball_config", None)
     if ball_config is not None and not ball_config.is_file():
         raise FileNotFoundError(
@@ -604,6 +635,56 @@ def _serialize_arg_value(value: Any) -> Any:
     return str(value)
 
 
+def player_detector_for(settings: Dict[str, Any], compute_profile: ComputeProfile) -> VideoDetectorTracker:
+    """The player detector + tracker the resolved settings ask for (shared with the match-chunk runner)."""
+    return VideoDetectorTracker(
+        model_name=settings["model_name"],
+        detection_threshold=settings["detection_threshold"],
+        class_filter=settings["class_filter"],
+        tracker_activation_threshold=settings["tracker_activation_threshold"],
+        tracker_high_conf_threshold=settings["tracker_high_conf_threshold"],
+        tracker_lost_buffer=settings["tracker_lost_buffer"],
+        detection_mode=settings["detection_mode"],
+        batch_frames=compute_profile.player_batch_frames,
+        gpu_inference=compute_profile.gpu_inference,
+        half_precision=compute_profile.half_precision,
+    )
+
+
+def image_point_transforms_for(args: argparse.Namespace) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """The game's projection config and the per-camera image-point transforms it implies.
+
+    Shared with the match-chunk runner, so chunks project the ball exactly as a whole run does.
+    """
+    # Load candidate-scoped projection-space transform. Defaults preserve the
+    # legacy adjacent camera_intrinsics.json + pinhole behavior.
+    projection_config = _resolve_projection_config(
+        args.calibration_points,
+        undistort_mode=args.undistort_mode,
+        intrinsics_json=args.camera_intrinsics,
+        fisheye_balance=args.fisheye_balance,
+    )
+    camera_intrinsics = projection_config["camera_intrinsics"]
+    transforms = {
+        camera_key: make_image_point_transform(
+            str(projection_config["mode"]),
+            camera_intrinsics.get(camera_key),
+            fisheye_balance=projection_config.get("fisheye_balance"),
+        )
+        for camera_key in ("left_camera", "right_camera")
+    }
+    return projection_config, transforms
+
+
+def _cuda_peak_memory_gb(compute_profile: ComputeProfile) -> float | None:
+    """Most GPU memory the run's tensors held at once (gpu profile only): what decides the GPU size."""
+    if not compute_profile.gpu_inference:
+        return None
+    import torch
+
+    return round(torch.cuda.max_memory_allocated() / 1e9, 2)
+
+
 def _args_snapshot(args: argparse.Namespace) -> Dict[str, Any]:
     return {key: _serialize_arg_value(value) for key, value in sorted(vars(args).items())}
 
@@ -617,6 +698,14 @@ _STALE_TRACK_FIELDS = (
     "team_assignment_margin",
     "is_core_player",
 )
+
+
+def _load_identity_features(bundle: Path) -> Dict[str, FeatureStore] | None:
+    """Identity features a stitched match-chunk bundle carries (identity_features.py), if any."""
+    folders = {camera: bundle / f"identity_{camera}" for camera in ("left", "right")}
+    if not all((folder / "store.json").exists() for folder in folders.values()):
+        return None
+    return {camera: FeatureStore.load(folder) for camera, folder in folders.items()}
 
 
 def _load_reused_detections(path: Path) -> Dict[str, Any]:
@@ -810,6 +899,9 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     cfg = _load_yaml(args.config)
     settings = _resolve_settings(args, cfg)
     _validate_inputs(args, identity_config=settings["identity"])
+    compute_profile = resolve_compute_profile(settings["compute_profile"])
+    if getattr(args, "sequential_cameras", False):
+        compute_profile = replace(compute_profile, parallel_cameras=False)
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
     timings: Dict[str, float] = {}
@@ -842,45 +934,25 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     calibration_guidance_summary = _maybe_load_calibration_guidance_summary(args.calibration_points)
 
     t0 = time.time()
+    identity_features = None
     if getattr(args, "reuse_detections_from", None):
         left_detections = _load_reused_detections(args.reuse_detections_from / "detections_left_tracks.json")
         right_detections = _load_reused_detections(args.reuse_detections_from / "detections_right_tracks.json")
+        identity_features = _load_identity_features(args.reuse_detections_from)
     else:
-        detector = VideoDetectorTracker(
-            model_name=settings["model_name"],
-            detection_threshold=settings["detection_threshold"],
-            class_filter=settings["class_filter"],
-            tracker_activation_threshold=settings["tracker_activation_threshold"],
-            tracker_high_conf_threshold=settings["tracker_high_conf_threshold"],
-            tracker_lost_buffer=settings["tracker_lost_buffer"],
-            detection_mode=settings["detection_mode"],
+        detector = player_detector_for(settings, compute_profile)
+        left_detections, right_detections = detector.process_videos(
+            [(args.left_video, "left"), (args.right_video, "right")],
+            parallel=compute_profile.parallel_cameras,
         )
-        left_detections = detector.process_video(args.left_video, "left")
-        right_detections = detector.process_video(args.right_video, "right")
     timings["detect_track"] = time.time() - t0
 
     t0 = time.time()
     left_h = np.asarray(calibration["left_camera"]["homography_img_to_field"], dtype=np.float64)
     right_h = np.asarray(calibration["right_camera"]["homography_img_to_field"], dtype=np.float64)
 
-    # Load candidate-scoped projection-space transform. Defaults preserve the
-    # legacy adjacent camera_intrinsics.json + pinhole behavior.
-    projection_config = _resolve_projection_config(
-        args.calibration_points,
-        undistort_mode=args.undistort_mode,
-        intrinsics_json=args.camera_intrinsics,
-        fisheye_balance=args.fisheye_balance,
-    )
+    projection_config, image_point_transforms = image_point_transforms_for(args)
     projection_mode = str(projection_config["mode"])
-    camera_intrinsics = projection_config["camera_intrinsics"]
-    image_point_transforms = {
-        camera_key: make_image_point_transform(
-            projection_mode,
-            camera_intrinsics.get(camera_key),
-            fisheye_balance=projection_config.get("fisheye_balance"),
-        )
-        for camera_key in ("left_camera", "right_camera")
-    }
     projection_support_reference = build_projection_support_reference(
         calibration_points_payload,
         image_point_transforms_by_camera=image_point_transforms,
@@ -939,6 +1011,9 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             right_video=args.right_video,
             config=settings["identity"],
             field_length_m=float(field_spec.length_m),
+            featurizer_device=compute_profile.featurizer_device,
+            parallel_cameras=compute_profile.parallel_cameras,
+            features_from=identity_features,
         )
     else:
         association = associate_global_tracks(
@@ -995,25 +1070,33 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         ball_config_path = getattr(args, "ball_config", None) or default_product_ball_track_config_path()
         ball_model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
         ball_config = load_ball_track_config(ball_config_path)
-        left_ball = run_ball_tracking_single_camera(
-            video_path=args.left_video,
-            camera_id="left",
-            weights_path=args.ball_weights,
-            model_name=ball_model_name,
-            homography_img_to_field=left_h,
-            field_spec=field_spec,
-            config=ball_config,
-            image_point_transform=image_point_transforms.get("left_camera"),
+        # Both cameras at once share one detector; one after the other, each loads its own.
+        shared_ball_detector = (
+            make_ball_detector(ball_model_name, args.ball_weights, compute_profile)
+            if compute_profile.parallel_cameras
+            else None
         )
-        right_ball = run_ball_tracking_single_camera(
-            video_path=args.right_video,
-            camera_id="right",
-            weights_path=args.ball_weights,
-            model_name=ball_model_name,
-            homography_img_to_field=right_h,
-            field_spec=field_spec,
-            config=ball_config,
-            image_point_transform=image_point_transforms.get("right_camera"),
+        left_ball, right_ball = run_cameras(
+            [
+                partial(
+                    run_ball_tracking_single_camera,
+                    video_path=video,
+                    camera_id=camera_id,
+                    weights_path=args.ball_weights,
+                    model_name=ball_model_name,
+                    homography_img_to_field=homography,
+                    field_spec=field_spec,
+                    config=ball_config,
+                    image_point_transform=image_point_transforms.get(f"{camera_id}_camera"),
+                    compute_profile=compute_profile,
+                    detector=shared_ball_detector,
+                )
+                for video, camera_id, homography in (
+                    (args.left_video, "left", left_h),
+                    (args.right_video, "right", right_h),
+                )
+            ],
+            compute_profile.parallel_cameras,
         )
         # Keep the unclamped projection as audit evidence. This also makes the
         # fresh and reused paths obey the same projection-quality contract.
@@ -1052,12 +1135,14 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             "post_filter": post_filter_stats,
         }
         timings["ball_tracking"] = time.time() - t0
-    elif getattr(args, "reuse_detections_from", None) and (
-        (args.reuse_detections_from / "ball_tracks_left.json").exists()
-        and (args.reuse_detections_from / "ball_tracks_right.json").exists()
+    elif getattr(args, "reuse_detections_from", None) and any(
+        (args.reuse_detections_from / f"ball_tracks_left{suffix}.json").exists()
+        and (args.reuse_detections_from / f"ball_tracks_right{suffix}.json").exists()
+        for suffix in ("_raw", "")
     ):
         # No fresh ball run requested: re-fuse the reused bundle's per-camera
-        # ball tracks (exact for the same videos + calibration).
+        # ball tracks (exact for the same videos + calibration). A bundle stitched
+        # from match chunks carries only the raw tracks.
         t0 = time.time()
         reused_raw_left_path = args.reuse_detections_from / "ball_tracks_left_raw.json"
         reused_raw_right_path = args.reuse_detections_from / "ball_tracks_right_raw.json"
@@ -1432,6 +1517,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             "cwd": str(Path.cwd()),
             "args": _args_snapshot(args),
             "source_revision": _source_revision(),
+            "compute_profile": compute_profile.to_dict(),
+            "cuda_peak_memory_gb": _cuda_peak_memory_gb(compute_profile),
         },
         "field": calibration["field"],
         "alignment": alignment.to_dict(),

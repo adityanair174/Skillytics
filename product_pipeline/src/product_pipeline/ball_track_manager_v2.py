@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -230,7 +231,14 @@ class RoiBallDetector(Protocol):
 class RFDETRRoiBallDetector:
     """ROI detector adapter for RF-DETR checkpoints."""
 
-    def __init__(self, model_name: str, pretrain_weights: Optional[str] = None):
+    def __init__(
+        self,
+        model_name: str,
+        pretrain_weights: Optional[str] = None,
+        gpu_inference: bool = False,
+        half_precision: bool = False,
+        batch_size: int = 1,
+    ):
         import supervision as sv
         from rfdetr import RFDETRBase, RFDETRLarge, RFDETRNano
 
@@ -253,11 +261,57 @@ class RFDETRRoiBallDetector:
 
         self._sv = sv
         self._model = cls(num_classes=1, **kwargs)
-        if hasattr(self._model, "optimize_for_inference"):
+        self._on_gpu = bool(gpu_inference)
+        self._batch_size = max(1, int(batch_size))
+        self._batch_model = None
+        # One model call at a time, so cameras tracked at the same time can share the detector.
+        self._predict_lock = threading.Lock()
+        if gpu_inference:
+            import torch
+
+            # GPU compute profile: TorchScript traces of a fixed batch size on CUDA, one for the
+            # single local ROI and one for broad-search tiles (short batches are padded).
+            dtype = torch.float16 if half_precision else torch.float32
+            self._model.optimize_for_inference(compile=True, batch_size=1, dtype=dtype)
+            if self._batch_size > 1:
+                self._batch_model = cls(num_classes=1, **kwargs)
+                self._batch_model.optimize_for_inference(compile=True, batch_size=self._batch_size, dtype=dtype)
+            # TorchScript profiles a trace's first calls before optimising it, and the optimised
+            # trace may round differently: warm both up so that every search uses the optimised
+            # ones, whichever camera reaches the detector first.
+            blank = self._model_input(np.zeros((64, 64, 3), np.uint8))
+            for _ in range(3):
+                self._model.predict(blank, threshold=0.5)
+                if self._batch_model is not None:
+                    self._batch_model.predict([blank] * self._batch_size, threshold=0.5)
+        elif hasattr(self._model, "optimize_for_inference"):
             try:
                 self._model.optimize_for_inference()
             except Exception:
                 pass
+
+    def _model_input(self, crop_rgb: np.ndarray):
+        if not self._on_gpu:
+            return crop_rgb
+        import torch
+
+        # Convert on the GPU: the same [0, 1] CHW tensor F.to_tensor builds on the CPU.
+        return torch.from_numpy(crop_rgb).to("cuda", non_blocking=True).permute(2, 0, 1).float().div_(255.0)
+
+    def _roi_detections(self, detections, x1: int, y1: int, upscale: float) -> List[RoiDetection]:
+        if detections is None:
+            return []
+        if not isinstance(detections, self._sv.Detections):
+            detections = self._sv.Detections.from_transformers(detections)
+        if len(detections) == 0:
+            return []
+
+        xyxy = np.asarray(detections.xyxy, dtype=np.float32)
+        xyxy /= float(upscale)
+        xyxy[:, [0, 2]] += float(x1)
+        xyxy[:, [1, 3]] += float(y1)
+        conf = np.asarray(detections.confidence, dtype=np.float32)
+        return [RoiDetection(bbox_xyxy=box, score=float(score)) for box, score in zip(xyxy, conf)]
 
     def detect(
         self,
@@ -274,20 +328,44 @@ class RFDETRRoiBallDetector:
             return []
 
         crop_up = cv2.resize(crop, None, fx=float(upscale), fy=float(upscale), interpolation=cv2.INTER_CUBIC)
-        detections = self._model.predict(crop_up[:, :, ::-1].copy(), threshold=float(raw_threshold))
-        if detections is None:
-            return []
-        if not isinstance(detections, self._sv.Detections):
-            detections = self._sv.Detections.from_transformers(detections)
-        if len(detections) == 0:
-            return []
+        image = self._model_input(crop_up[:, :, ::-1].copy())
+        with self._predict_lock:
+            detections = self._model.predict(image, threshold=float(raw_threshold))
+        return self._roi_detections(detections, x1, y1, upscale)
 
-        xyxy = np.asarray(detections.xyxy, dtype=np.float32)
-        xyxy /= float(upscale)
-        xyxy[:, [0, 2]] += float(x1)
-        xyxy[:, [1, 3]] += float(y1)
-        conf = np.asarray(detections.confidence, dtype=np.float32)
-        return [RoiDetection(bbox_xyxy=box, score=float(score)) for box, score in zip(xyxy, conf)]
+    def detect_batch(
+        self,
+        frame_bgr: np.ndarray,
+        rois_xyxy: List[np.ndarray],
+        upscale: float,
+        raw_threshold: float,
+    ) -> List[List[RoiDetection]]:
+        """`detect` for several ROIs of one frame, `batch_size` ROIs per model call (GPU compute profile)."""
+        height, width = frame_bgr.shape[:2]
+        results: List[List[RoiDetection]] = [[] for _ in rois_xyxy]
+        crops, origins, slots = [], [], []
+        for slot, roi_xyxy in enumerate(rois_xyxy):
+            x1, y1, x2, y2 = [int(v) for v in clip_box_xyxy(roi_xyxy, width, height)]
+            crop = frame_bgr[y1:y2, x1:x2]
+            if crop.size == 0:
+                continue
+            crop_up = cv2.resize(crop, None, fx=float(upscale), fy=float(upscale), interpolation=cv2.INTER_CUBIC)
+            crops.append(self._model_input(crop_up[:, :, ::-1].copy()))
+            origins.append((x1, y1))
+            slots.append(slot)
+        model = self._batch_model or self._model
+        size = self._batch_size if self._batch_model is not None else 1
+        for start in range(0, len(crops), size):
+            chunk = crops[start : start + size]
+            real = len(chunk)
+            chunk = chunk + [chunk[-1]] * (size - real)  # the trace takes exactly `size` images
+            with self._predict_lock:
+                batch = model.predict(chunk if size > 1 else chunk[0], threshold=float(raw_threshold))
+            if not isinstance(batch, list):
+                batch = [batch]
+            for detections, (x1, y1), slot in zip(batch[:real], origins[start:], slots[start:]):
+                results[slot] = self._roi_detections(detections, x1, y1, upscale)
+        return results
 
 
 @dataclass
@@ -400,6 +478,7 @@ class BallTrackManagerV2:
         frame_height: int,
         config: Optional[BallTrackConfig] = None,
         field_of_play: Optional[FieldOfPlayMask] = None,
+        batch_tiles: bool = False,
     ):
         self.detector = detector
         self.frame_width = int(frame_width)
@@ -408,6 +487,11 @@ class BallTrackManagerV2:
         if self.config.field_of_play_filter_enabled and field_of_play is None:
             raise ValueError("field_of_play_filter_enabled needs a FieldOfPlayMask built from the camera calibration")
         self.field_of_play = field_of_play if self.config.field_of_play_filter_enabled else None
+        # GPU compute profile: send all tiles of a broad search to the detector in one call. The
+        # tiles, thresholds and candidate handling are the same as tile by tile.
+        if batch_tiles and not hasattr(detector, "detect_batch"):
+            raise ValueError("batch_tiles needs a detector with detect_batch")
+        self.batch_tiles = bool(batch_tiles)
         self.state: Optional[BallTrackState] = None
         self.pending_fallback: Optional[PendingFallbackCandidate] = None
         self.pending_commit_context: Optional[PendingCommitContext] = None
@@ -563,8 +647,18 @@ class BallTrackManagerV2:
         source: str,
         tile_id: str,
     ) -> List[BallCandidate]:
+        raw = self.detector.detect(frame_bgr, roi_xyxy, float(upscale), float(self.config.raw_threshold))
+        return self._candidates_from_detections(frame_bgr, raw, score_min, source, tile_id)
+
+    def _candidates_from_detections(
+        self,
+        frame_bgr: np.ndarray,
+        raw: List[RoiDetection],
+        score_min: float,
+        source: str,
+        tile_id: str,
+    ) -> List[BallCandidate]:
         cfg = self.config
-        raw = self.detector.detect(frame_bgr, roi_xyxy, float(upscale), float(cfg.raw_threshold))
         out: List[BallCandidate] = []
         for det in raw:
             box_xyxy = clip_box_xyxy(det.bbox_xyxy, self.frame_width, self.frame_height)
@@ -614,20 +708,30 @@ class BallTrackManagerV2:
         score_min: float,
     ) -> List[BallCandidate]:
         all_candidates: List[BallCandidate] = []
+        searched: List[Tuple[str, np.ndarray]] = []
         for tile_id, tile_xyxy in tiles:
             if self.field_of_play is not None and not self.field_of_play.overlaps_box(tile_xyxy):
                 self.stats["field_of_play_tiles_skipped"] += 1
                 continue
-            all_candidates.extend(
-                self._detect_in_roi(
-                    frame_bgr,
-                    tile_xyxy,
-                    upscale,
-                    score_min,
-                    "detection",
-                    tile_id,
-                )
+            searched.append((tile_id, tile_xyxy))
+        if self.batch_tiles and searched:
+            raw_by_tile = self.detector.detect_batch(
+                frame_bgr, [tile for _, tile in searched], float(upscale), float(self.config.raw_threshold)
             )
+            for (tile_id, _), raw in zip(searched, raw_by_tile):
+                all_candidates.extend(self._candidates_from_detections(frame_bgr, raw, score_min, "detection", tile_id))
+        else:
+            for tile_id, tile_xyxy in searched:
+                all_candidates.extend(
+                    self._detect_in_roi(
+                        frame_bgr,
+                        tile_xyxy,
+                        upscale,
+                        score_min,
+                        "detection",
+                        tile_id,
+                    )
+                )
         if self.field_of_play is not None:
             # Before NMS, so an off-pitch box cannot suppress an overlapping on-pitch one.
             on_pitch = [c for c in all_candidates if self.field_of_play.contains(*map(float, c.center_xy))]

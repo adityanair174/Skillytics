@@ -215,8 +215,12 @@ def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypat
         field_spec,
         config=None,
         image_point_transform=None,
+        compute_profile=None,
+        detector=None,
     ):
         del video_path, weights_path, model_name, homography_img_to_field, field_spec, config, image_point_transform
+        assert compute_profile is not None and compute_profile.name == "standard"
+        assert detector is None, "one camera after the other, each loads its own ball detector"
         ball_tracker_calls.append(camera_id)
         return {
             "camera_id": camera_id,
@@ -318,6 +322,99 @@ def test_e2e_manifest_records_ball_tracking_provenance(tmp_path: Path, monkeypat
     assert reused_post_filter["input_artifacts"]["left"].endswith("ball_tracks_left_raw.json")
     assert reused_manifest["ball_tracking"]["reused_from"] == str(out_dir)
     assert (reused_out_dir / "ball_tracks_left_raw.json").exists()
+
+
+def test_e2e_gpu_profile_tracks_both_cameras_at_once_with_the_same_results(tmp_path: Path, monkeypatch) -> None:
+    import torch
+
+    root = Path(__file__).resolve().parents[1]
+    weights_path = tmp_path / "dummy_ball_weights.pth"
+    weights_path.write_text("stub weights", encoding="utf-8")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda: 2.5e9)
+    shared_detector = object()
+    monkeypatch.setattr(run_game_module, "make_ball_detector", lambda model_name, weights, profile: shared_detector)
+    ball_calls = []
+
+    def fake_run_ball_tracking_single_camera(video_path, camera_id, *args, compute_profile=None, detector=None, **kw):
+        ball_calls.append((camera_id, compute_profile.parallel_cameras, detector))
+        x = 10.0 if camera_id == "left" else 12.0
+        return {
+            "camera_id": camera_id,
+            "fps": 30.0,
+            "total_frames": 2,
+            "frames": [
+                {
+                    "frame_index": 0,
+                    "camera_id": camera_id,
+                    "ball_detected": True,
+                    "ball_xy_m": [x, 10.0],
+                    "center_px": [100.0, 100.0],
+                    "raw_center_px": [100.0, 100.0],
+                    "bbox_xyxy": [95.0, 95.0, 105.0, 105.0],
+                    "score": 0.9,
+                    "source": "detection",
+                    "mode": "visible",
+                },
+                {"frame_index": 1, "camera_id": camera_id, "ball_detected": False},
+            ],
+            "stats": {},
+        }
+
+    monkeypatch.setattr(run_game_module, "run_ball_tracking_single_camera", fake_run_ball_tracking_single_camera)
+
+    out_dirs = {}
+    for mode, extra in (("at_once", []), ("one_after_the_other", ["--sequential-cameras"])):
+        out_dirs[mode] = tmp_path / mode
+        rc = main(
+            [
+                "--left-video",
+                str(root / "samples" / "tiny_left.mp4"),
+                "--right-video",
+                str(root / "samples" / "tiny_right.mp4"),
+                "--calibration-points",
+                str(root / "samples" / "tiny_calibration_points.yaml"),
+                "--field-spec",
+                str(root / "calibration" / "field_template.yaml"),
+                "--right-offset-frames",
+                "0",
+                "--detection-mode",
+                "mock",
+                "--skip-team-detection",
+                "--ball-weights",
+                str(weights_path),
+                "--compute-profile",
+                "gpu",
+                *extra,
+                "--output-dir",
+                str(out_dirs[mode]),
+            ]
+        )
+        assert rc == 0
+
+    assert len(ball_calls) == 4
+    assert set(ball_calls) == {
+        ("left", True, shared_detector),
+        ("right", True, shared_detector),
+        ("left", False, None),
+        ("right", False, None),
+    }
+    for name in (
+        "detections_left_tracks.json",
+        "detections_right_tracks.json",
+        "ball_tracks_left_raw.json",
+        "ball_tracks_right_raw.json",
+        "ball_timeline.json",
+        "global_tracks_timeline.json",
+        "player_metrics.json",
+    ):
+        at_once, one_after_the_other = (out_dirs[mode] / name for mode in ("at_once", "one_after_the_other"))
+        assert at_once.read_bytes() == one_after_the_other.read_bytes(), name
+    for mode, parallel in (("at_once", True), ("one_after_the_other", False)):
+        runtime = json.loads((out_dirs[mode] / "run_manifest.json").read_text(encoding="utf-8"))["runtime"]
+        assert runtime["compute_profile"]["name"] == "gpu"
+        assert runtime["compute_profile"]["parallel_cameras"] is parallel
+        assert runtime["cuda_peak_memory_gb"] == 2.5
 
 
 def test_e2e_smoke_writes_team_identification_artifacts(tmp_path: Path, monkeypatch) -> None:

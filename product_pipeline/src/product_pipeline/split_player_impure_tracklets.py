@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -108,10 +109,12 @@ class _CnnFeaturizer:
         self._min_box_hw = min_box_hw
         self._mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
         self._std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+        # One model call at a time, so cameras split at the same time can share the featurizer.
+        self._lock = threading.Lock()
 
     def _embed(self, batch: "Any") -> np.ndarray:
         torch = self._torch
-        with torch.no_grad():
+        with self._lock, torch.no_grad():
             if self._backbone == "resnet18":
                 out = self._model(batch)
             else:
@@ -146,7 +149,8 @@ class _CnnFeaturizer:
         return results
 
 
-def _make_featurizer(feature: str, *, cnn_backbone: str, num_threads: int):
+def _make_featurizer(feature: str, *, cnn_backbone: str, num_threads: int, device: str = "cpu"):
+    """`device` applies to OSNet only (the GPU compute profile passes "cuda")."""
     if feature == "torso":
         return _torso_featurizer
     if feature == "cnn":
@@ -158,7 +162,7 @@ def _make_featurizer(feature: str, *, cnn_backbone: str, num_threads: int):
         # makes the splitter/merger A/B genuinely like-for-like.
         from product_pipeline.merge_player_tracklets_reid import _OsnetFeaturizer
 
-        return _OsnetFeaturizer(num_threads=num_threads)
+        return _OsnetFeaturizer(num_threads=num_threads, device=device)
     raise ValueError(f"Unsupported feature {feature!r}; expected 'torso', 'cnn', or 'osnet'")
 
 

@@ -112,6 +112,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             "the field-of-play filter; clips without a mask run the candidate with the filter off."
         ),
     )
+    parser.add_argument(
+        "--field-of-play-masks",
+        type=Path,
+        default=None,
+        help="Like --candidate-field-of-play-masks, for both variants (when both configs enable the filter).",
+    )
+    parser.add_argument(
+        "--candidate-compute-profile",
+        default=None,
+        help="Run the candidate with this compute profile (e.g. gpu); the baseline keeps the standard one.",
+    )
     args = parser.parse_args(argv)
 
     classifications = json.loads(args.classifications.read_text())["classifications"]
@@ -124,14 +135,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         for variant in VARIANTS:
             out_dir = args.output_root / variant / clip
             extra: List[str] = []
-            if variant == "candidate" and args.candidate_field_of_play_masks is not None:
-                mask = args.candidate_field_of_play_masks / f"{clip}.npz"
+            masks = args.field_of_play_masks or (args.candidate_field_of_play_masks if variant == "candidate" else None)
+            if masks is not None:
+                mask = masks / f"{clip}.npz"
                 extra = (
                     ["--field-of-play-mask", str(mask)]
                     if mask.exists()
                     else ["--config-override", "field_of_play_filter_enabled=false"]
                 )
-                row["candidate_field_of_play"] = mask.exists()
+                row[f"{variant}_field_of_play"] = mask.exists()
+            if variant == "candidate" and args.candidate_compute_profile:
+                extra += ["--compute-profile", str(args.candidate_compute_profile)]
             run_variant(args.video_root / f"{clip}.mp4", args.weights, configs[variant], out_dir, variant, extra)
             coco = json.loads((out_dir / f"detections_coco_{variant}.json").read_text())
             post = out_dir / f"detections_coco_{variant}.post.json"

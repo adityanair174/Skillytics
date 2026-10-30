@@ -13,6 +13,7 @@ from typing import Any
 import yaml
 
 from . import brain_writer, run_game
+from .compute_profile import COMPUTE_PROFILES, STANDARD
 from .field_map_export import validate_product_team_render_info
 from .practice_session import MATCH, PRACTICE, SESSION_TYPES
 from .team_detection import (
@@ -55,6 +56,7 @@ class LaunchConfig:
     output_root: Path
     post_run_brain: bool
     session_type: str = MATCH
+    compute_profile: str = STANDARD
 
 
 def repo_root_for(path: Path | None = None) -> Path:
@@ -223,6 +225,9 @@ def load_launch_config(
     session_type = str(merged.get("session_type") or MATCH).strip().lower()
     if session_type not in SESSION_TYPES:
         raise SystemExit(f"session_type must be one of {', '.join(SESSION_TYPES)}; got {session_type!r}.")
+    compute_profile = str(merged.get("compute_profile") or STANDARD).strip().lower()
+    if compute_profile not in COMPUTE_PROFILES:
+        raise SystemExit(f"compute_profile must be one of {', '.join(COMPUTE_PROFILES)}; got {compute_profile!r}.")
     return LaunchConfig(
         left_video=_resolve_repo_path(resolved_root, merged.get("left_video")) or Path(),
         right_video=_resolve_repo_path(resolved_root, merged.get("right_video")) or Path(),
@@ -231,6 +236,7 @@ def load_launch_config(
         right_offset_frames=int(merged.get("right_offset_frames", 0)),
         identity_mode=identity_mode,
         session_type=session_type,
+        compute_profile=compute_profile,
         team_seeds=_resolve_repo_path(resolved_root, merged.get("team_seeds")),
         reuse_detections_from=_resolve_repo_path(resolved_root, merged.get("reuse_detections_from")),
         ball_weights=_resolve_repo_path(resolved_root, merged.get("ball_weights")),
@@ -494,6 +500,8 @@ def build_run_game_argv(config: LaunchConfig, output_dir: Path) -> list[str]:
         config.identity_mode,
         "--session-type",
         config.session_type,
+        "--compute-profile",
+        config.compute_profile,
         "--output-dir",
         str(output_dir),
     ]
