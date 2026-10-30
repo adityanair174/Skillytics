@@ -53,7 +53,8 @@ Done and measured (T4 GPUs with 4 CPUs, like an AWS g4dn.xlarge):
 | Ball searches in batches that fit (traces of 8-32 tiles) | ball tracking a further 7% faster for one camera, 18% for both; rounding-level differences, the same ball benchmark score on every clip | same record |
 | TensorRT ball engines (opt-in `gpu-tensorrt`, on trial) | ball tracking a further 18% faster for one camera, 18% for both; ball benchmark level in total (396 / 66 / 106 against 396 / 64 / 105), noisier per clip; not in the GPU image yet | same record |
 | No review videos in production | the app never used them (it draws its own overlays on the original footage); `run_game --videos none` skips them, every other output unchanged | `product_pipeline/README.md`, "Review videos" |
-| Live split processing | slices queued while the match uploads, tail slices at the whistle, the finish queued once; the app's footage encoded inside the slices. Tested end to end on the Mac with real H.264 segments; not yet run on AWS | [gpu/README.md](gpu/README.md), "Live" |
+| Live split processing | slices queued while the match uploads, tail slices at the whistle, the finish queued once; the app's footage encoded inside the slices. Tested end to end on the Mac with real H.264 segments; first AWS run on QF-1 2026-10-29/30 (slices worked; the finish ran out of memory on a T4 machine) | [gpu/README.md](gpu/README.md), "Live"; [aws/pilot/README.md](aws/pilot/README.md) |
+| Finish memory | QF-1's finish peaks at 6.4 GB instead of 16.2, byte-identical outputs; about 16 GB for a 60-min match. Runs from its own queue on a CPU machine with 32 GiB (r7i.xlarge) | [aws/pilot/README.md](aws/pilot/README.md), "Finish memory" |
 
 Getting the video to the cloud is built and tested on the Mac, not yet on the Pi or AWS
 ([ground/](ground/README.md)): the Pi uploads 60-s segments while recording, and
@@ -74,8 +75,8 @@ Not done yet, in order:
    record on T4s (2026-10-15: 396 found / 64 position-checked / 105 false sightings, against the
    Mac's 403 / 71 / 107, as on the L4). Older and newer ball settings still need the same run
    before any switch.
-4. **AWS GPU quota**: still 0 in ap-south-1 (support case open), so no AWS GPU machine can start
-   yet; live processing needs room for 8-10 T4 machines at once.
+4. **AWS GPU quota**: 8 vCPUs in ap-south-1 since 2026-10-30 (two T4 machines); live processing
+   needs room for 8-10 T4 machines at once. The finish runs on a CPU machine, outside this quota.
 
 Target: results within 60 min of the final whistle, ball tracking included (30-40 min until
 2026-10-17). Measured on a real match (QF-1), a 60-min match needed about 15 GPU-hours: about $8.60

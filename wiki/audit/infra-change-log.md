@@ -2,7 +2,7 @@
 title: Infra Change Log
 page_type: log
 status: canonical
-updated: 2026-10-24
+updated: 2026-10-30
 summary: Append-only log of major backend, storage, queue, worker, deployment, and operational changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -18,6 +18,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major infrastructure and operational truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-30] finish-queue | Live finishes get their own queue and a CPU machine; a worker that cannot extend its message gives the job up
+
+- change_type: `infra`
+- summary: Found by the first AWS run (QF-1): the finish ran out of memory on the T4 machine, its worker stopped extending the message, and a second machine started the same finish 15 min later. (1) The template adds `skillytics-finish-jobs` (visibility 900 s, 3 attempts) with `skillytics-finish-jobs-dlq` and its alarm, and lets the worker policy receive from and send to it; output `FinishJobsQueueUrl`. (2) `product-ground-ingest run/dispatch --finish-queue-url` records the queue in the match's `live/state.json` with the finish job, so whichever finds every slice done (the last slice's worker or the ingest) sends the finish there; without it the finish goes to the jobs queue as before. The finish job runs with the standard profile: the slices carry the identity features and ball tracks, so it runs no model and needs no GPU. (3) `job_worker` extends a running job's message every third of its visibility timeout and retries a failed extension every 15 s; if it still has not extended it a minute before the message would become visible again, it stops the job (an exception raised in the job's thread), deletes nothing, records no failure, clears the job's work directory and logs `ABANDONED`, so two workers never run one job at once. The ingest keeps extending its own messages as before. (4) The pilot scripts: `1_setup.sh` updates the stack (`cloudformation deploy`) and uploads `autostop.sh`, now in git; `2_launch.sh finish` starts an r7i.xlarge (4 vCPUs, 32 GiB, $0.273/hour on demand in ap-south-1; standard-instance quota 64 vCPUs, separate from the 8 GPU vCPUs) with one worker on the finish queue; T4 machines switch off once the finish is queued, the finish machine once the finish has succeeded or failed for the last time. A finish needs about 16 GB for a 60-min match (product log, finish-memory). Checked offline and on the Mac with fakes; not deployed.
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: [[wiki/audit/decisions/ADR-0002-thin-s3-api-sqs-worker-backend]]
+- evidence: [template](../../deploy/ground/aws/ground-uplink.cloudformation.yaml), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [live slices](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [pilot scripts](../../deploy/aws/pilot/README.md), [tests](../../product_pipeline/tests/test_live_slices.py), [template tests](../../product_pipeline/tests/test_ground_uplink_template.py)
 
 ## [2026-10-24] cloud-frame-times | The ingest can hand jobs each frame's sensor time (opt-in per ground)
 

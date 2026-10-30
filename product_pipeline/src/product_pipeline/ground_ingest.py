@@ -22,7 +22,8 @@ and every live slice's failed.json: a slice that failed on every attempt marks t
 `run` joins whole videos on threads of their own (IngestConsumer), so a long join does not hold
 up other grounds' segment events; one consumer still owns every match's state.
 
-    product-ground-ingest run --queue-url <ingest queue> --pipeline-queue-url <jobs queue>
+    product-ground-ingest run --queue-url <ingest queue> --pipeline-queue-url <jobs queue> \\
+        [--finish-queue-url <finish jobs queue>]
     product-ground-ingest dispatch s3://<bucket>/ingest/<ground>/<match>/manifest.json --pipeline-queue-url <q>
     product-ground-ingest publish-ground product_pipeline/calibration/grounds/prokick.yaml \\
         --bucket <bucket> --field-spec product_pipeline/calibration/field_37_25x27_75.yaml
@@ -127,6 +128,9 @@ class IngestConfig:
     grounds_prefix: str = "grounds"
     matches_prefix: str = "matches"
     jobs_prefix: str = "jobs"
+    # Where live finish jobs go: a queue served by a machine with the memory (gpu/live_slices.py).
+    # Empty: the pipeline jobs queue, like the slices.
+    finish_queue_url: str = ""
 
 
 def _utc_now() -> str:
@@ -818,9 +822,9 @@ def _live_settings(profile: Dict[str, Any], state: Dict[str, Any]) -> Dict[str, 
     return run_settings(profile, str(state.get("session_type") or "match"))
 
 
-def _sender(sqs: Any, config: IngestConfig) -> Callable[[Dict[str, Any]], str]:
-    def send(job: Dict[str, Any]) -> str:
-        return str(enqueue_job(sqs, config.pipeline_queue_url, job))
+def _sender(sqs: Any, config: IngestConfig) -> Callable[..., str]:
+    def send(job: Dict[str, Any], queue_url: Optional[str] = None) -> str:
+        return str(enqueue_job(sqs, queue_url or config.pipeline_queue_url, job))
 
     return send
 
@@ -896,6 +900,8 @@ def _record_live_finish(
         state["finish_job"] = live_slices.finish_job(
             state, bucket, base, inputs, job_settings(profile, match), config.jobs_prefix
         )
+        # Recorded with the job, so the slice that queues the finish sends it to the same queue.
+        state["finish_queue_url"] = config.finish_queue_url or None
         state["updated_at_utc"] = _utc_now()
         _put_json(s3, bucket, live_slices.state_key(base), state)
     finish_message = live_slices.maybe_queue_finish(s3, bucket, base, _sender(sqs, config))
@@ -1353,6 +1359,8 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="consume S3 manifest events from the ingest queue")
     run.add_argument("--queue-url", required=True, help="ingest queue (S3 events)")
     run.add_argument("--pipeline-queue-url", required=True, help="queue job_worker reads")
+    finish_help = "queue for live finish jobs, served by a machine with the memory (default: the pipeline queue)"
+    run.add_argument("--finish-queue-url", default="", help=finish_help)
     run.add_argument("--region", default=region)
     run.add_argument("--work-root", type=Path, default=Path("/tmp/skillytics_ingest"))
     run.add_argument("--wait-time-seconds", type=int, default=20)
@@ -1368,6 +1376,7 @@ def build_parser() -> argparse.ArgumentParser:
     dispatch = sub.add_parser("dispatch", help="ingest one manifest by hand")
     dispatch.add_argument("manifest_s3_uri")
     dispatch.add_argument("--pipeline-queue-url", required=True)
+    dispatch.add_argument("--finish-queue-url", default="", help=finish_help)
     dispatch.add_argument("--region", default=region)
     dispatch.add_argument("--work-root", type=Path, default=Path("/tmp/skillytics_ingest"))
     dispatch.add_argument("--rerun", action="store_true", help="queue a fresh job even if one exists")
@@ -1436,13 +1445,20 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     if args.command == "dispatch":
         bucket, key = parse_s3_uri(args.manifest_s3_uri)
-        config = IngestConfig(args.pipeline_queue_url, region=args.region, work_root=args.work_root)
+        config = IngestConfig(
+            args.pipeline_queue_url,
+            region=args.region,
+            work_root=args.work_root,
+            finish_queue_url=args.finish_queue_url,
+        )
         s3 = boto3.client("s3", region_name=args.region)
         sqs = boto3.client("sqs", region_name=args.region)
         status = process_manifest(s3, sqs, bucket, key, config, rerun=args.rerun)
         print(json.dumps({k: v for k, v in status.items() if k != "job"}, indent=2))
         return 0
-    config = IngestConfig(args.pipeline_queue_url, region=args.region, work_root=args.work_root)
+    config = IngestConfig(
+        args.pipeline_queue_url, region=args.region, work_root=args.work_root, finish_queue_url=args.finish_queue_url
+    )
     return run_ingest_loop(
         args.queue_url, config, args.wait_time_seconds, args.visibility_timeout_seconds, args.once, args.join_workers
     )

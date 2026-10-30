@@ -1,0 +1,1232 @@
+{
+ "machine": {
+  "system": "Darwin",
+  "machine": "arm64",
+  "python": "3.11.15"
+ },
+ "seconds": 122.7,
+ "lifetime_max_footprint_gb": 2.43,
+ "counts": {
+  "left_frames": 17760,
+  "right_frames": 17760,
+  "aligned_frames": 17759,
+  "global_player_ids": 312,
+  "player_metrics_rows": 117
+ },
+ "stages": [
+  {
+   "stage": "merge_chunks",
+   "start_s": 0.0,
+   "footprint_before": 41960120,
+   "peak_footprint": 1432455160,
+   "depth": 0,
+   "end_s": 10.2,
+   "footprint_after": 1106904792
+  },
+  {
+   "stage": "solve_field_calibration",
+   "start_s": 10.2,
+   "footprint_before": 1099253416,
+   "peak_footprint": 1099253416,
+   "depth": 1,
+   "end_s": 10.2,
+   "footprint_after": 1098253992
+  },
+  {
+   "stage": "_load_reused_detections",
+   "start_s": 10.2,
+   "footprint_before": 1098253992,
+   "peak_footprint": 1388398344,
+   "depth": 1,
+   "end_s": 11.0,
+   "footprint_after": 1388398344
+  },
+  {
+   "stage": "run_pipeline",
+   "start_s": 10.2,
+   "footprint_before": 1099253416,
+   "peak_footprint": 2430355832,
+   "depth": 0,
+   "end_s": 132.8,
+   "footprint_after": 809765384
+  },
+  {
+   "stage": "_load_reused_detections",
+   "start_s": 11.0,
+   "footprint_before": 1388398344,
+   "peak_footprint": 1577436984,
+   "depth": 1,
+   "end_s": 11.8,
+   "footprint_after": 1577436984
+  },
+  {
+   "stage": "_load_identity_features",
+   "start_s": 11.8,
+   "footprint_before": 1577436984,
+   "peak_footprint": 1577453368,
+   "depth": 1,
+   "end_s": 11.8,
+   "footprint_after": 1577453368
+  },
+  {
+   "stage": "project_detections_to_field",
+   "start_s": 11.8,
+   "footprint_before": 1577666360,
+   "peak_footprint": 1747011480,
+   "depth": 1,
+   "end_s": 14.1,
+   "footprint_after": 1747011480
+  },
+  {
+   "stage": "project_detections_to_field",
+   "start_s": 14.1,
+   "footprint_before": 1747011480,
+   "peak_footprint": 1895778296,
+   "depth": 1,
+   "end_s": 16.0,
+   "footprint_after": 1895778296
+  },
+  {
+   "stage": "annotate_on_field_player_candidates",
+   "start_s": 16.0,
+   "footprint_before": 1895778296,
+   "peak_footprint": 2090158216,
+   "depth": 1,
+   "end_s": 16.4,
+   "footprint_after": 2090158216
+  },
+  {
+   "stage": "annotate_on_field_player_candidates",
+   "start_s": 16.4,
+   "footprint_before": 2090158216,
+   "peak_footprint": 2258323712,
+   "depth": 1,
+   "end_s": 16.7,
+   "footprint_after": 2258323712
+  },
+  {
+   "stage": "build_alignment_plan",
+   "start_s": 16.9,
+   "footprint_before": 2258323712,
+   "peak_footprint": 2258323712,
+   "depth": 1,
+   "end_s": 16.9,
+   "footprint_after": 2258323712
+  },
+  {
+   "stage": "associate_global_tracks_reid",
+   "start_s": 16.9,
+   "footprint_before": 2258323712,
+   "peak_footprint": 2430355832,
+   "depth": 1,
+   "end_s": 62.5,
+   "footprint_after": 1754106784
+  },
+  {
+   "stage": "build_field_map_timeline",
+   "start_s": 62.5,
+   "footprint_before": 1754106784,
+   "peak_footprint": 1754106784,
+   "depth": 1,
+   "end_s": 65.2,
+   "footprint_after": 1753058208
+  },
+  {
+   "stage": "filter_field_map_timeline",
+   "start_s": 65.2,
+   "footprint_before": 1753058208,
+   "peak_footprint": 1762446240,
+   "depth": 1,
+   "end_s": 65.4,
+   "footprint_after": 1762446240
+  },
+  {
+   "stage": "filter_field_map_timeline",
+   "start_s": 65.4,
+   "footprint_before": 1762446240,
+   "peak_footprint": 1902463928,
+   "depth": 1,
+   "end_s": 66.7,
+   "footprint_after": 1902463928
+  },
+  {
+   "stage": "compute_render_coverage_stats",
+   "start_s": 66.7,
+   "footprint_before": 1902463928,
+   "peak_footprint": 1903037368,
+   "depth": 1,
+   "end_s": 66.7,
+   "footprint_after": 1903037368
+  },
+  {
+   "stage": "field_map_timeline_to_track_timeline",
+   "start_s": 66.7,
+   "footprint_before": 1765673912,
+   "peak_footprint": 1912671160,
+   "depth": 1,
+   "end_s": 67.0,
+   "footprint_after": 1912671160
+  },
+  {
+   "stage": "compute_player_metrics_with_quality",
+   "start_s": 67.0,
+   "footprint_before": 1912671160,
+   "peak_footprint": 2001587152,
+   "depth": 1,
+   "end_s": 71.1,
+   "footprint_after": 1938738128
+  },
+  {
+   "stage": "annotate_ball_projection_metadata",
+   "start_s": 71.2,
+   "footprint_before": 1814531024,
+   "peak_footprint": 1825000400,
+   "depth": 1,
+   "end_s": 71.3,
+   "footprint_after": 1825000400
+  },
+  {
+   "stage": "annotate_ball_projection_metadata",
+   "start_s": 71.3,
+   "footprint_before": 1825000400,
+   "peak_footprint": 1825000400,
+   "depth": 1,
+   "end_s": 71.4,
+   "footprint_after": 1825000400
+  },
+  {
+   "stage": "_post_filter_ball_track_pair",
+   "start_s": 71.4,
+   "footprint_before": 1825000400,
+   "peak_footprint": 1830374352,
+   "depth": 1,
+   "end_s": 71.5,
+   "footprint_after": 1830374352
+  },
+  {
+   "stage": "fuse_ball_timelines",
+   "start_s": 71.5,
+   "footprint_before": 1830374352,
+   "peak_footprint": 1853049832,
+   "depth": 1,
+   "end_s": 72.8,
+   "footprint_after": 1853049832
+  },
+  {
+   "stage": "prepare_ball_timeline_for_display",
+   "start_s": 72.8,
+   "footprint_before": 1853049832,
+   "peak_footprint": 1860307944,
+   "depth": 1,
+   "end_s": 73.0,
+   "footprint_after": 1860307944
+  },
+  {
+   "stage": "compute_game_analytics",
+   "start_s": 73.0,
+   "footprint_before": 1860307944,
+   "peak_footprint": 1862044648,
+   "depth": 1,
+   "end_s": 73.4,
+   "footprint_after": 1862044648
+  },
+  {
+   "stage": "export_analytics_visuals",
+   "start_s": 73.4,
+   "footprint_before": 1862044648,
+   "peak_footprint": 1931250712,
+   "depth": 1,
+   "end_s": 74.0,
+   "footprint_after": 1885719576
+  },
+  {
+   "stage": "filter_field_map_timeline",
+   "start_s": 74.0,
+   "footprint_before": 1885719576,
+   "peak_footprint": 2021854232,
+   "depth": 1,
+   "end_s": 74.1,
+   "footprint_after": 2021854232
+  },
+  {
+   "stage": "bridge_field_map_timeline",
+   "start_s": 74.1,
+   "footprint_before": 2021854232,
+   "peak_footprint": 2057948184,
+   "depth": 1,
+   "end_s": 74.2,
+   "footprint_after": 2057948184
+  },
+  {
+   "stage": "smooth_field_map_timeline",
+   "start_s": 74.2,
+   "footprint_before": 2057948184,
+   "peak_footprint": 2284670120,
+   "depth": 1,
+   "end_s": 75.0,
+   "footprint_after": 2223590592
+  },
+  {
+   "stage": "compute_production_readiness",
+   "start_s": 75.0,
+   "footprint_before": 2218347712,
+   "peak_footprint": 2218347712,
+   "depth": 1,
+   "end_s": 75.3,
+   "footprint_after": 2214153408
+  },
+  {
+   "stage": "compute_fusion_stats",
+   "start_s": 75.3,
+   "footprint_before": 1928907920,
+   "peak_footprint": 1928907920,
+   "depth": 1,
+   "end_s": 75.4,
+   "footprint_after": 1928907920
+  },
+  {
+   "stage": "compute_render_coverage_stats",
+   "start_s": 75.4,
+   "footprint_before": 1928907920,
+   "peak_footprint": 1928907920,
+   "depth": 1,
+   "end_s": 75.5,
+   "footprint_after": 1928907920
+  },
+  {
+   "stage": "summarize_projection_support",
+   "start_s": 76.5,
+   "footprint_before": 1998507320,
+   "peak_footprint": 1998507320,
+   "depth": 1,
+   "end_s": 78.9,
+   "footprint_after": 1998507320
+  },
+  {
+   "stage": "build_post_game_report",
+   "start_s": 78.9,
+   "footprint_before": 1998507320,
+   "peak_footprint": 1998605624,
+   "depth": 1,
+   "end_s": 78.9,
+   "footprint_after": 1998605624
+  },
+  {
+   "stage": "_write_chunks_atomic:post_game_report.json",
+   "start_s": 78.9,
+   "footprint_before": 1998605624,
+   "peak_footprint": 1998605624,
+   "depth": 3,
+   "end_s": 78.9,
+   "footprint_after": 1998605624
+  },
+  {
+   "stage": "_write_json:post_game_report.json",
+   "start_s": 78.9,
+   "footprint_before": 1998605624,
+   "peak_footprint": 1998605624,
+   "depth": 2,
+   "end_s": 78.9,
+   "footprint_after": 1998605624
+  },
+  {
+   "stage": "_write_chunks_atomic:detections_left_tracks.json",
+   "start_s": 78.9,
+   "footprint_before": 1998605624,
+   "peak_footprint": 1999080760,
+   "depth": 3,
+   "end_s": 89.1,
+   "footprint_after": 1999080760
+  },
+  {
+   "stage": "_write_json:detections_left_tracks.json",
+   "start_s": 78.9,
+   "footprint_before": 1998605624,
+   "peak_footprint": 1999080760,
+   "depth": 2,
+   "end_s": 89.1,
+   "footprint_after": 1999080760
+  },
+  {
+   "stage": "export_output_bundle",
+   "start_s": 78.9,
+   "footprint_before": 1998605624,
+   "peak_footprint": 2003930424,
+   "depth": 1,
+   "end_s": 132.4,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_chunks_atomic:detections_right_tracks.json",
+   "start_s": 89.1,
+   "footprint_before": 1999080760,
+   "peak_footprint": 1999080760,
+   "depth": 3,
+   "end_s": 97.9,
+   "footprint_after": 1999080760
+  },
+  {
+   "stage": "_write_json:detections_right_tracks.json",
+   "start_s": 89.1,
+   "footprint_before": 1999080760,
+   "peak_footprint": 1999080760,
+   "depth": 2,
+   "end_s": 97.9,
+   "footprint_after": 1999080760
+  },
+  {
+   "stage": "_write_chunks_atomic:global_tracks_timeline.json",
+   "start_s": 97.9,
+   "footprint_before": 1999080760,
+   "peak_footprint": 1999162680,
+   "depth": 3,
+   "end_s": 113.4,
+   "footprint_after": 1999162680
+  },
+  {
+   "stage": "_write_json:global_tracks_timeline.json",
+   "start_s": 97.9,
+   "footprint_before": 1999080760,
+   "peak_footprint": 1999162680,
+   "depth": 2,
+   "end_s": 113.4,
+   "footprint_after": 1999162680
+  },
+  {
+   "stage": "_write_chunks_atomic:field_positions_timeline.json",
+   "start_s": 113.4,
+   "footprint_before": 1999162680,
+   "peak_footprint": 2003815736,
+   "depth": 2,
+   "end_s": 119.8,
+   "footprint_after": 2003815736
+  },
+  {
+   "stage": "_write_chunks_atomic:player_metrics.json",
+   "start_s": 119.8,
+   "footprint_before": 2003815736,
+   "peak_footprint": 2003815736,
+   "depth": 3,
+   "end_s": 119.8,
+   "footprint_after": 2003815736
+  },
+  {
+   "stage": "_write_json:player_metrics.json",
+   "start_s": 119.8,
+   "footprint_before": 2003815736,
+   "peak_footprint": 2003815736,
+   "depth": 2,
+   "end_s": 119.8,
+   "footprint_after": 2003815736
+  },
+  {
+   "stage": "_write_chunks_atomic:field_map_timeline.json",
+   "start_s": 119.8,
+   "footprint_before": 2003815736,
+   "peak_footprint": 2003815736,
+   "depth": 3,
+   "end_s": 124.8,
+   "footprint_after": 2003815736
+  },
+  {
+   "stage": "_write_json:field_map_timeline.json",
+   "start_s": 119.8,
+   "footprint_before": 2003815736,
+   "peak_footprint": 2003815736,
+   "depth": 2,
+   "end_s": 124.8,
+   "footprint_after": 2003815736
+  },
+  {
+   "stage": "_write_chunks_atomic:field_map_timeline_polished.json",
+   "start_s": 124.8,
+   "footprint_before": 2003815736,
+   "peak_footprint": 2003914040,
+   "depth": 3,
+   "end_s": 129.6,
+   "footprint_after": 2003914040
+  },
+  {
+   "stage": "_write_json:field_map_timeline_polished.json",
+   "start_s": 124.8,
+   "footprint_before": 2003815736,
+   "peak_footprint": 2003914040,
+   "depth": 2,
+   "end_s": 129.6,
+   "footprint_after": 2003914040
+  },
+  {
+   "stage": "_write_chunks_atomic:global_track_map.csv",
+   "start_s": 129.6,
+   "footprint_before": 2003914040,
+   "peak_footprint": 2003914040,
+   "depth": 3,
+   "end_s": 129.6,
+   "footprint_after": 2003914040
+  },
+  {
+   "stage": "_write_csv:global_track_map.csv",
+   "start_s": 129.6,
+   "footprint_before": 2003914040,
+   "peak_footprint": 2003914040,
+   "depth": 2,
+   "end_s": 129.6,
+   "footprint_after": 2003914040
+  },
+  {
+   "stage": "_write_chunks_atomic:player_metrics.csv",
+   "start_s": 129.6,
+   "footprint_before": 2003914040,
+   "peak_footprint": 2003930424,
+   "depth": 3,
+   "end_s": 129.6,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_csv:player_metrics.csv",
+   "start_s": 129.6,
+   "footprint_before": 2003914040,
+   "peak_footprint": 2003930424,
+   "depth": 2,
+   "end_s": 129.6,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_chunks_atomic:ball_timeline.json",
+   "start_s": 129.6,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 3,
+   "end_s": 130.2,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_json:ball_timeline.json",
+   "start_s": 129.6,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 2,
+   "end_s": 130.2,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_chunks_atomic:ball_timeline_display.json",
+   "start_s": 130.2,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 3,
+   "end_s": 130.9,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_json:ball_timeline_display.json",
+   "start_s": 130.2,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 2,
+   "end_s": 130.9,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_chunks_atomic:ball_tracks_left.json",
+   "start_s": 130.9,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 3,
+   "end_s": 131.3,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_json:ball_tracks_left.json",
+   "start_s": 130.9,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 2,
+   "end_s": 131.3,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_chunks_atomic:ball_tracks_right.json",
+   "start_s": 131.3,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 3,
+   "end_s": 131.6,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_json:ball_tracks_right.json",
+   "start_s": 131.3,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 2,
+   "end_s": 131.6,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_chunks_atomic:ball_tracks_left_raw.json",
+   "start_s": 131.6,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 3,
+   "end_s": 132.0,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_json:ball_tracks_left_raw.json",
+   "start_s": 131.6,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 2,
+   "end_s": 132.0,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_chunks_atomic:ball_tracks_right_raw.json",
+   "start_s": 132.0,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 3,
+   "end_s": 132.4,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_json:ball_tracks_right_raw.json",
+   "start_s": 132.0,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 2,
+   "end_s": 132.4,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_chunks_atomic:game_analytics.json",
+   "start_s": 132.4,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 3,
+   "end_s": 132.4,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_json:game_analytics.json",
+   "start_s": 132.4,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 2,
+   "end_s": 132.4,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_chunks_atomic:run_manifest.json",
+   "start_s": 132.4,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 3,
+   "end_s": 132.4,
+   "footprint_after": 2003930424
+  },
+  {
+   "stage": "_write_json:run_manifest.json",
+   "start_s": 132.4,
+   "footprint_before": 2003930424,
+   "peak_footprint": 2003930424,
+   "depth": 2,
+   "end_s": 132.4,
+   "footprint_after": 2003930424
+  }
+ ],
+ "census_bytes": {},
+ "samples_s_footprint_rss": [
+  [
+   0.4,
+   179634968,
+   208371712
+  ],
+  [
+   1.5,
+   398459840,
+   427081728
+  ],
+  [
+   2.5,
+   398459840,
+   427081728
+  ],
+  [
+   3.6,
+   398459840,
+   427081728
+  ],
+  [
+   5.0,
+   585188408,
+   613728256
+  ],
+  [
+   6.0,
+   508707896,
+   537247744
+  ],
+  [
+   7.0,
+   508707896,
+   537247744
+  ],
+  [
+   8.1,
+   508707896,
+   537247744
+  ],
+  [
+   9.1,
+   660899088,
+   819593216
+  ],
+  [
+   10.2,
+   1106904792,
+   1135116288
+  ],
+  [
+   11.8,
+   1577436984,
+   1606320128
+  ],
+  [
+   12.9,
+   1657882448,
+   1686962176
+  ],
+  [
+   14.1,
+   1748486040,
+   1777516544
+  ],
+  [
+   15.2,
+   1825245128,
+   1854242816
+  ],
+  [
+   16.3,
+   1944455208,
+   1973387264
+  ],
+  [
+   17.6,
+   2262124800,
+   2290909184
+  ],
+  [
+   18.7,
+   2265057536,
+   2293841920
+  ],
+  [
+   20.2,
+   2304133424,
+   2332884992
+  ],
+  [
+   21.7,
+   2342685000,
+   2371420160
+  ],
+  [
+   22.8,
+   2382350688,
+   2411069440
+  ],
+  [
+   24.1,
+   2420164984,
+   2448867328
+  ],
+  [
+   25.1,
+   2302167416,
+   2330869760
+  ],
+  [
+   26.2,
+   2302331256,
+   2331033600
+  ],
+  [
+   27.7,
+   2305263992,
+   2333966336
+  ],
+  [
+   28.8,
+   2336524664,
+   2365227008
+  ],
+  [
+   30.1,
+   2370865528,
+   2399567872
+  ],
+  [
+   31.4,
+   2310539640,
+   2339241984
+  ],
+  [
+   33.1,
+   2318944632,
+   2347679744
+  ],
+  [
+   34.1,
+   2319075896,
+   2504359936
+  ],
+  [
+   35.1,
+   1842416016,
+   2203451392
+  ],
+  [
+   36.2,
+   1987578424,
+   2504015872
+  ],
+  [
+   37.8,
+   1335150704,
+   1987772416
+  ],
+  [
+   38.8,
+   1353943272,
+   2069331968
+  ],
+  [
+   39.9,
+   1354090920,
+   2252406784
+  ],
+  [
+   40.9,
+   1354090920,
+   2401140736
+  ],
+  [
+   42.5,
+   1236847016,
+   2451062784
+  ],
+  [
+   43.5,
+   1304103360,
+   2518302720
+  ],
+  [
+   44.7,
+   1333922264,
+   2548105216
+  ],
+  [
+   45.8,
+   1481984616,
+   2696118272
+  ],
+  [
+   46.8,
+   1484442216,
+   2698706944
+  ],
+  [
+   47.9,
+   1484720744,
+   2698985472
+  ],
+  [
+   48.9,
+   1483819624,
+   2698084352
+  ],
+  [
+   49.9,
+   1484147304,
+   2698412032
+  ],
+  [
+   51.0,
+   1485720168,
+   2699984896
+  ],
+  [
+   52.1,
+   1485769320,
+   2700034048
+  ],
+  [
+   53.2,
+   1533430400,
+   2747678720
+  ],
+  [
+   54.4,
+   1555597952,
+   2769846272
+  ],
+  [
+   55.5,
+   1632504520,
+   2846703616
+  ],
+  [
+   56.6,
+   1651018464,
+   2865201152
+  ],
+  [
+   57.9,
+   1642203872,
+   2856386560
+  ],
+  [
+   59.0,
+   1828342616,
+   3042443264
+  ],
+  [
+   60.1,
+   1925155720,
+   3139223552
+  ],
+  [
+   61.2,
+   2010696656,
+   3224715264
+  ],
+  [
+   62.4,
+   1839041440,
+   3053092864
+  ],
+  [
+   64.1,
+   1754106784,
+   2968158208
+  ],
+  [
+   65.3,
+   1753058208,
+   2967109632
+  ],
+  [
+   66.6,
+   1845988256,
+   3060039680
+  ],
+  [
+   67.7,
+   2000686032,
+   3214704640
+  ],
+  [
+   68.7,
+   2001390544,
+   3215851520
+  ],
+  [
+   69.8,
+   2001570768,
+   3216031744
+  ],
+  [
+   70.8,
+   2001570768,
+   3216031744
+  ],
+  [
+   72.7,
+   1839811536,
+   3054272512
+  ],
+  [
+   73.8,
+   1931250712,
+   3148087296
+  ],
+  [
+   74.9,
+   2284670120,
+   3503128576
+  ],
+  [
+   76.0,
+   1984859448,
+   3237625856
+  ],
+  [
+   77.1,
+   1998507320,
+   3251666944
+  ],
+  [
+   78.5,
+   1998507320,
+   3251666944
+  ],
+  [
+   79.7,
+   1998458168,
+   3251650560
+  ],
+  [
+   80.7,
+   1998458168,
+   3251650560
+  ],
+  [
+   81.8,
+   1998458168,
+   3251650560
+  ],
+  [
+   82.9,
+   1998458168,
+   3251650560
+  ],
+  [
+   83.9,
+   1998458168,
+   3251650560
+  ],
+  [
+   85.0,
+   1998458168,
+   3251650560
+  ],
+  [
+   86.0,
+   1999080760,
+   3252273152
+  ],
+  [
+   87.1,
+   1999080760,
+   3252273152
+  ],
+  [
+   88.1,
+   1999080760,
+   3252273152
+  ],
+  [
+   89.2,
+   1999080760,
+   3252273152
+  ],
+  [
+   90.3,
+   1999080760,
+   3252273152
+  ],
+  [
+   91.3,
+   1999080760,
+   3252273152
+  ],
+  [
+   92.4,
+   1999080760,
+   3252273152
+  ],
+  [
+   93.5,
+   1999080760,
+   3252273152
+  ],
+  [
+   94.5,
+   1999080760,
+   3252273152
+  ],
+  [
+   95.6,
+   1999080760,
+   3252273152
+  ],
+  [
+   96.6,
+   1999080760,
+   3252273152
+  ],
+  [
+   97.7,
+   1999080760,
+   3252273152
+  ],
+  [
+   98.7,
+   1999080760,
+   3252273152
+  ],
+  [
+   99.8,
+   1999162680,
+   3252355072
+  ],
+  [
+   100.8,
+   1999162680,
+   3252355072
+  ],
+  [
+   101.9,
+   1999162680,
+   3252355072
+  ],
+  [
+   103.0,
+   1999162680,
+   3252355072
+  ],
+  [
+   104.0,
+   1999162680,
+   3252355072
+  ],
+  [
+   105.1,
+   1999162680,
+   3252355072
+  ],
+  [
+   106.1,
+   1999162680,
+   3252355072
+  ],
+  [
+   107.2,
+   1999162680,
+   3252355072
+  ],
+  [
+   108.3,
+   1999162680,
+   3252355072
+  ],
+  [
+   109.3,
+   1999162680,
+   3252355072
+  ],
+  [
+   110.4,
+   1999162680,
+   3252355072
+  ],
+  [
+   111.4,
+   1999162680,
+   3252355072
+  ],
+  [
+   112.5,
+   1999162680,
+   3252355072
+  ],
+  [
+   113.6,
+   1999424824,
+   3252617216
+  ],
+  [
+   114.7,
+   2000948536,
+   3254140928
+  ],
+  [
+   115.7,
+   2002357560,
+   3255549952
+  ],
+  [
+   116.8,
+   2002750776,
+   3255943168
+  ],
+  [
+   117.9,
+   2002750776,
+   3255943168
+  ],
+  [
+   118.9,
+   2002750776,
+   3255943168
+  ],
+  [
+   120.0,
+   2003815736,
+   3257008128
+  ],
+  [
+   121.1,
+   2003815736,
+   3257008128
+  ],
+  [
+   122.1,
+   2003815736,
+   3257008128
+  ],
+  [
+   123.2,
+   2003815736,
+   3257008128
+  ],
+  [
+   124.3,
+   2003815736,
+   3257008128
+  ],
+  [
+   125.3,
+   2003815736,
+   3257008128
+  ],
+  [
+   126.4,
+   2003815736,
+   3257008128
+  ],
+  [
+   127.4,
+   2003914040,
+   3257106432
+  ],
+  [
+   128.5,
+   2003914040,
+   3257106432
+  ],
+  [
+   129.5,
+   2003914040,
+   3257106432
+  ],
+  [
+   130.6,
+   2003930424,
+   3257122816
+  ],
+  [
+   131.7,
+   2003930424,
+   3257122816
+  ],
+  [
+   132.8,
+   809765384,
+   1471365120
+  ]
+ ]
+}

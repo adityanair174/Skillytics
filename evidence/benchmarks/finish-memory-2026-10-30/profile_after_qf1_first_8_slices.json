@@ -1,0 +1,1822 @@
+{
+ "machine": {
+  "system": "Darwin",
+  "machine": "arm64",
+  "python": "3.11.15"
+ },
+ "seconds": 253.2,
+ "lifetime_max_footprint_gb": 5.25,
+ "counts": {
+  "left_frames": 35520,
+  "right_frames": 35520,
+  "aligned_frames": 35519,
+  "global_player_ids": 546,
+  "player_metrics_rows": 179
+ },
+ "stages": [
+  {
+   "stage": "merge_chunks",
+   "start_s": 0.0,
+   "footprint_before": 42074832,
+   "peak_footprint": 2961591128,
+   "depth": 0,
+   "end_s": 21.1,
+   "footprint_after": 2182449936
+  },
+  {
+   "stage": "solve_field_calibration",
+   "start_s": 21.1,
+   "footprint_before": 2166721224,
+   "peak_footprint": 2166753992,
+   "depth": 1,
+   "end_s": 21.1,
+   "footprint_after": 2166753992
+  },
+  {
+   "stage": "run_pipeline",
+   "start_s": 21.1,
+   "footprint_before": 2166721224,
+   "peak_footprint": 5163079344,
+   "depth": 0,
+   "end_s": 274.3,
+   "footprint_after": 1889521600
+  },
+  {
+   "stage": "_load_reused_detections",
+   "start_s": 21.2,
+   "footprint_before": 2165705416,
+   "peak_footprint": 2758069104,
+   "depth": 1,
+   "end_s": 22.9,
+   "footprint_after": 2758069104
+  },
+  {
+   "stage": "_load_reused_detections",
+   "start_s": 22.9,
+   "footprint_before": 2758069104,
+   "peak_footprint": 3154037736,
+   "depth": 1,
+   "end_s": 25.0,
+   "footprint_after": 3154037736
+  },
+  {
+   "stage": "_load_identity_features",
+   "start_s": 25.0,
+   "footprint_before": 3154037736,
+   "peak_footprint": 3154054120,
+   "depth": 1,
+   "end_s": 25.0,
+   "footprint_after": 3154054120
+  },
+  {
+   "stage": "project_detections_to_field",
+   "start_s": 25.0,
+   "footprint_before": 3154299880,
+   "peak_footprint": 3492334664,
+   "depth": 1,
+   "end_s": 29.9,
+   "footprint_after": 3492334664
+  },
+  {
+   "stage": "project_detections_to_field",
+   "start_s": 29.9,
+   "footprint_before": 3492334664,
+   "peak_footprint": 3801238816,
+   "depth": 1,
+   "end_s": 34.0,
+   "footprint_after": 3801238816
+  },
+  {
+   "stage": "annotate_on_field_player_candidates",
+   "start_s": 34.0,
+   "footprint_before": 3801238816,
+   "peak_footprint": 4187803200,
+   "depth": 1,
+   "end_s": 34.7,
+   "footprint_after": 4187803200
+  },
+  {
+   "stage": "annotate_on_field_player_candidates",
+   "start_s": 34.7,
+   "footprint_before": 4187803200,
+   "peak_footprint": 4538715952,
+   "depth": 1,
+   "end_s": 35.3,
+   "footprint_after": 4538715952
+  },
+  {
+   "stage": "build_alignment_plan",
+   "start_s": 35.7,
+   "footprint_before": 4538715952,
+   "peak_footprint": 4538715952,
+   "depth": 1,
+   "end_s": 35.7,
+   "footprint_after": 4538715952
+  },
+  {
+   "stage": "associate_global_tracks_reid",
+   "start_s": 35.7,
+   "footprint_before": 4538715952,
+   "peak_footprint": 4868100128,
+   "depth": 1,
+   "end_s": 130.8,
+   "footprint_after": 3546076416
+  },
+  {
+   "stage": "build_field_map_timeline",
+   "start_s": 130.8,
+   "footprint_before": 3546076416,
+   "peak_footprint": 3546076416,
+   "depth": 1,
+   "end_s": 136.3,
+   "footprint_after": 3546076416
+  },
+  {
+   "stage": "filter_field_map_timeline",
+   "start_s": 136.3,
+   "footprint_before": 3546076416,
+   "peak_footprint": 3607860480,
+   "depth": 1,
+   "end_s": 136.6,
+   "footprint_after": 3607860480
+  },
+  {
+   "stage": "filter_field_map_timeline",
+   "start_s": 136.6,
+   "footprint_before": 3607860480,
+   "peak_footprint": 3884651776,
+   "depth": 1,
+   "end_s": 137.0,
+   "footprint_after": 3884651776
+  },
+  {
+   "stage": "compute_render_coverage_stats",
+   "start_s": 137.0,
+   "footprint_before": 3884651776,
+   "peak_footprint": 3884733696,
+   "depth": 1,
+   "end_s": 137.0,
+   "footprint_after": 3884733696
+  },
+  {
+   "stage": "field_map_timeline_to_track_timeline",
+   "start_s": 137.1,
+   "footprint_before": 3611055360,
+   "peak_footprint": 3904427264,
+   "depth": 1,
+   "end_s": 139.9,
+   "footprint_after": 3904427264
+  },
+  {
+   "stage": "compute_player_metrics_with_quality",
+   "start_s": 139.9,
+   "footprint_before": 3904427264,
+   "peak_footprint": 4079932744,
+   "depth": 1,
+   "end_s": 148.1,
+   "footprint_after": 3938473288
+  },
+  {
+   "stage": "annotate_ball_projection_metadata",
+   "start_s": 148.5,
+   "footprint_before": 3718616392,
+   "peak_footprint": 3738752328,
+   "depth": 1,
+   "end_s": 148.6,
+   "footprint_after": 3738752328
+  },
+  {
+   "stage": "annotate_ball_projection_metadata",
+   "start_s": 148.6,
+   "footprint_before": 3738752328,
+   "peak_footprint": 3738850632,
+   "depth": 1,
+   "end_s": 148.7,
+   "footprint_after": 3738850632
+  },
+  {
+   "stage": "_post_filter_ball_track_pair",
+   "start_s": 148.7,
+   "footprint_before": 3738850632,
+   "peak_footprint": 3751368008,
+   "depth": 1,
+   "end_s": 149.0,
+   "footprint_after": 3751368008
+  },
+  {
+   "stage": "fuse_ball_timelines",
+   "start_s": 149.0,
+   "footprint_before": 3751368008,
+   "peak_footprint": 3801191752,
+   "depth": 1,
+   "end_s": 149.3,
+   "footprint_after": 3801191752
+  },
+  {
+   "stage": "prepare_ball_timeline_for_display",
+   "start_s": 149.3,
+   "footprint_before": 3801191752,
+   "peak_footprint": 3813905760,
+   "depth": 1,
+   "end_s": 149.7,
+   "footprint_after": 3813905760
+  },
+  {
+   "stage": "compute_game_analytics",
+   "start_s": 149.7,
+   "footprint_before": 3813905760,
+   "peak_footprint": 3819427168,
+   "depth": 1,
+   "end_s": 153.4,
+   "footprint_after": 3817379168
+  },
+  {
+   "stage": "export_analytics_visuals",
+   "start_s": 153.4,
+   "footprint_before": 3817379168,
+   "peak_footprint": 3919893880,
+   "depth": 1,
+   "end_s": 154.4,
+   "footprint_after": 3827209592
+  },
+  {
+   "stage": "filter_field_map_timeline",
+   "start_s": 154.4,
+   "footprint_before": 3827209592,
+   "peak_footprint": 4376139128,
+   "depth": 1,
+   "end_s": 154.7,
+   "footprint_after": 4376139128
+  },
+  {
+   "stage": "bridge_field_map_timeline",
+   "start_s": 154.7,
+   "footprint_before": 4376139128,
+   "peak_footprint": 4668560784,
+   "depth": 1,
+   "end_s": 155.0,
+   "footprint_after": 4668560784
+  },
+  {
+   "stage": "smooth_field_map_timeline",
+   "start_s": 155.0,
+   "footprint_before": 4668560784,
+   "peak_footprint": 5163079344,
+   "depth": 1,
+   "end_s": 156.6,
+   "footprint_after": 5057418976
+  },
+  {
+   "stage": "compute_production_readiness",
+   "start_s": 156.7,
+   "footprint_before": 5046933216,
+   "peak_footprint": 5046933216,
+   "depth": 1,
+   "end_s": 157.3,
+   "footprint_after": 5040641760
+  },
+  {
+   "stage": "compute_fusion_stats",
+   "start_s": 157.4,
+   "footprint_before": 4450178616,
+   "peak_footprint": 4450178616,
+   "depth": 1,
+   "end_s": 157.7,
+   "footprint_after": 4450178616
+  },
+  {
+   "stage": "compute_render_coverage_stats",
+   "start_s": 157.7,
+   "footprint_before": 4450178616,
+   "peak_footprint": 4450178616,
+   "depth": 1,
+   "end_s": 157.7,
+   "footprint_after": 4450178616
+  },
+  {
+   "stage": "summarize_projection_support",
+   "start_s": 158.9,
+   "footprint_before": 4510668512,
+   "peak_footprint": 4510668512,
+   "depth": 1,
+   "end_s": 163.8,
+   "footprint_after": 4510504672
+  },
+  {
+   "stage": "build_post_game_report",
+   "start_s": 163.8,
+   "footprint_before": 4510504672,
+   "peak_footprint": 4510635744,
+   "depth": 1,
+   "end_s": 163.8,
+   "footprint_after": 4510635744
+  },
+  {
+   "stage": "_write_chunks_atomic:post_game_report.json",
+   "start_s": 163.8,
+   "footprint_before": 4510635744,
+   "peak_footprint": 4510635744,
+   "depth": 3,
+   "end_s": 163.8,
+   "footprint_after": 4510635744
+  },
+  {
+   "stage": "_write_json:post_game_report.json",
+   "start_s": 163.8,
+   "footprint_before": 4510635744,
+   "peak_footprint": 4510635744,
+   "depth": 2,
+   "end_s": 163.8,
+   "footprint_after": 4510635744
+  },
+  {
+   "stage": "_write_chunks_atomic:detections_left_tracks.json",
+   "start_s": 163.8,
+   "footprint_before": 4510635744,
+   "peak_footprint": 4510635744,
+   "depth": 3,
+   "end_s": 183.8,
+   "footprint_after": 4510635744
+  },
+  {
+   "stage": "_write_json:detections_left_tracks.json",
+   "start_s": 163.8,
+   "footprint_before": 4510635744,
+   "peak_footprint": 4510635744,
+   "depth": 2,
+   "end_s": 183.8,
+   "footprint_after": 4510635744
+  },
+  {
+   "stage": "export_output_bundle",
+   "start_s": 163.8,
+   "footprint_before": 4510635744,
+   "peak_footprint": 4514633440,
+   "depth": 1,
+   "end_s": 272.1,
+   "footprint_after": 4514617056
+  },
+  {
+   "stage": "_write_chunks_atomic:detections_right_tracks.json",
+   "start_s": 183.8,
+   "footprint_before": 4510635744,
+   "peak_footprint": 4511094496,
+   "depth": 3,
+   "end_s": 202.0,
+   "footprint_after": 4511094496
+  },
+  {
+   "stage": "_write_json:detections_right_tracks.json",
+   "start_s": 183.8,
+   "footprint_before": 4510635744,
+   "peak_footprint": 4511094496,
+   "depth": 2,
+   "end_s": 202.0,
+   "footprint_after": 4511094496
+  },
+  {
+   "stage": "_write_chunks_atomic:global_tracks_timeline.json",
+   "start_s": 202.0,
+   "footprint_before": 4511094496,
+   "peak_footprint": 4511176416,
+   "depth": 3,
+   "end_s": 233.5,
+   "footprint_after": 4511176416
+  },
+  {
+   "stage": "_write_json:global_tracks_timeline.json",
+   "start_s": 202.0,
+   "footprint_before": 4511094496,
+   "peak_footprint": 4511176416,
+   "depth": 2,
+   "end_s": 233.5,
+   "footprint_after": 4511176416
+  },
+  {
+   "stage": "_write_chunks_atomic:field_positions_timeline.json",
+   "start_s": 233.5,
+   "footprint_before": 4511176416,
+   "peak_footprint": 4514535136,
+   "depth": 2,
+   "end_s": 246.8,
+   "footprint_after": 4514535136
+  },
+  {
+   "stage": "_write_chunks_atomic:player_metrics.json",
+   "start_s": 246.8,
+   "footprint_before": 4514535136,
+   "peak_footprint": 4514535136,
+   "depth": 3,
+   "end_s": 246.8,
+   "footprint_after": 4514535136
+  },
+  {
+   "stage": "_write_json:player_metrics.json",
+   "start_s": 246.8,
+   "footprint_before": 4514535136,
+   "peak_footprint": 4514535136,
+   "depth": 2,
+   "end_s": 246.8,
+   "footprint_after": 4514535136
+  },
+  {
+   "stage": "_write_chunks_atomic:field_map_timeline.json",
+   "start_s": 246.8,
+   "footprint_before": 4514535136,
+   "peak_footprint": 4514633440,
+   "depth": 3,
+   "end_s": 256.7,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_json:field_map_timeline.json",
+   "start_s": 246.8,
+   "footprint_before": 4514535136,
+   "peak_footprint": 4514633440,
+   "depth": 2,
+   "end_s": 256.7,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_chunks_atomic:field_map_timeline_polished.json",
+   "start_s": 256.7,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 3,
+   "end_s": 266.1,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_json:field_map_timeline_polished.json",
+   "start_s": 256.7,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 2,
+   "end_s": 266.1,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_chunks_atomic:global_track_map.csv",
+   "start_s": 266.1,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 3,
+   "end_s": 266.1,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_csv:global_track_map.csv",
+   "start_s": 266.1,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 2,
+   "end_s": 266.1,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_chunks_atomic:player_metrics.csv",
+   "start_s": 266.1,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 3,
+   "end_s": 266.1,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_csv:player_metrics.csv",
+   "start_s": 266.1,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 2,
+   "end_s": 266.1,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_chunks_atomic:ball_timeline.json",
+   "start_s": 266.1,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 3,
+   "end_s": 267.3,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_json:ball_timeline.json",
+   "start_s": 266.1,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 2,
+   "end_s": 267.3,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_chunks_atomic:ball_timeline_display.json",
+   "start_s": 267.3,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 3,
+   "end_s": 268.7,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_json:ball_timeline_display.json",
+   "start_s": 267.3,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 2,
+   "end_s": 268.7,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_chunks_atomic:ball_tracks_left.json",
+   "start_s": 268.7,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 3,
+   "end_s": 269.7,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_json:ball_tracks_left.json",
+   "start_s": 268.7,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 2,
+   "end_s": 269.7,
+   "footprint_after": 4514633440
+  },
+  {
+   "stage": "_write_chunks_atomic:ball_tracks_right.json",
+   "start_s": 269.7,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 3,
+   "end_s": 270.4,
+   "footprint_after": 4514617056
+  },
+  {
+   "stage": "_write_json:ball_tracks_right.json",
+   "start_s": 269.7,
+   "footprint_before": 4514633440,
+   "peak_footprint": 4514633440,
+   "depth": 2,
+   "end_s": 270.4,
+   "footprint_after": 4514617056
+  },
+  {
+   "stage": "_write_chunks_atomic:ball_tracks_left_raw.json",
+   "start_s": 270.4,
+   "footprint_before": 4514617056,
+   "peak_footprint": 4514617056,
+   "depth": 3,
+   "end_s": 271.3,
+   "footprint_after": 4514617056
+  },
+  {
+   "stage": "_write_json:ball_tracks_left_raw.json",
+   "start_s": 270.4,
+   "footprint_before": 4514617056,
+   "peak_footprint": 4514617056,
+   "depth": 2,
+   "end_s": 271.3,
+   "footprint_after": 4514617056
+  },
+  {
+   "stage": "_write_chunks_atomic:ball_tracks_right_raw.json",
+   "start_s": 271.3,
+   "footprint_before": 4514617056,
+   "peak_footprint": 4514617056,
+   "depth": 3,
+   "end_s": 272.1,
+   "footprint_after": 4514617056
+  },
+  {
+   "stage": "_write_json:ball_tracks_right_raw.json",
+   "start_s": 271.3,
+   "footprint_before": 4514617056,
+   "peak_footprint": 4514617056,
+   "depth": 2,
+   "end_s": 272.1,
+   "footprint_after": 4514617056
+  },
+  {
+   "stage": "_write_chunks_atomic:game_analytics.json",
+   "start_s": 272.1,
+   "footprint_before": 4514617056,
+   "peak_footprint": 4514617056,
+   "depth": 3,
+   "end_s": 272.1,
+   "footprint_after": 4514617056
+  },
+  {
+   "stage": "_write_json:game_analytics.json",
+   "start_s": 272.1,
+   "footprint_before": 4514617056,
+   "peak_footprint": 4514617056,
+   "depth": 2,
+   "end_s": 272.1,
+   "footprint_after": 4514617056
+  },
+  {
+   "stage": "_write_chunks_atomic:run_manifest.json",
+   "start_s": 272.1,
+   "footprint_before": 4514617056,
+   "peak_footprint": 4514617056,
+   "depth": 3,
+   "end_s": 272.1,
+   "footprint_after": 4514617056
+  },
+  {
+   "stage": "_write_json:run_manifest.json",
+   "start_s": 272.1,
+   "footprint_before": 4514617056,
+   "peak_footprint": 4514617056,
+   "depth": 2,
+   "end_s": 272.1,
+   "footprint_after": 4514617056
+  }
+ ],
+ "census_bytes": {},
+ "samples_s_footprint_rss": [
+  [
+   0.4,
+   179798832,
+   208519168
+  ],
+  [
+   1.6,
+   510592008,
+   539164672
+  ],
+  [
+   2.6,
+   735331504,
+   763789312
+  ],
+  [
+   3.6,
+   735331504,
+   763789312
+  ],
+  [
+   4.6,
+   735331504,
+   763789312
+  ],
+  [
+   5.6,
+   735331504,
+   763789312
+  ],
+  [
+   6.7,
+   735331504,
+   763789312
+  ],
+  [
+   7.7,
+   735331504,
+   763789312
+  ],
+  [
+   9.2,
+   873268496,
+   901660672
+  ],
+  [
+   10.3,
+   1132676560,
+   1160937472
+  ],
+  [
+   11.4,
+   975029712,
+   1003290624
+  ],
+  [
+   12.4,
+   975029712,
+   1003290624
+  ],
+  [
+   13.4,
+   975029712,
+   1003290624
+  ],
+  [
+   14.5,
+   975029712,
+   1003290624
+  ],
+  [
+   15.5,
+   975029712,
+   1003290624
+  ],
+  [
+   16.5,
+   975029712,
+   1003290624
+  ],
+  [
+   17.6,
+   988775888,
+   1017036800
+  ],
+  [
+   18.6,
+   994330064,
+   1022590976
+  ],
+  [
+   19.6,
+   2038630584,
+   2066513920
+  ],
+  [
+   20.6,
+   2906443160,
+   3795206144
+  ],
+  [
+   22.8,
+   2758069104,
+   2786213888
+  ],
+  [
+   24.9,
+   3154037736,
+   3182100480
+  ],
+  [
+   26.2,
+   3213429736,
+   3241705472
+  ],
+  [
+   27.2,
+   3304344552,
+   3332620288
+  ],
+  [
+   28.3,
+   3397782528,
+   3426041856
+  ],
+  [
+   29.4,
+   3454946352,
+   3483172864
+  ],
+  [
+   30.5,
+   3547417720,
+   3575595008
+  ],
+  [
+   32.1,
+   3632516264,
+   3660660736
+  ],
+  [
+   33.1,
+   3725331696,
+   3753426944
+  ],
+  [
+   34.2,
+   3801828640,
+   3829891072
+  ],
+  [
+   35.2,
+   4466609920,
+   4494344192
+  ],
+  [
+   36.6,
+   4544352048,
+   4572053504
+  ],
+  [
+   37.8,
+   4545892144,
+   4573593600
+  ],
+  [
+   39.2,
+   4547039024,
+   4574740480
+  ],
+  [
+   40.4,
+   4569517872,
+   4597219328
+  ],
+  [
+   41.6,
+   4604186464,
+   4631855104
+  ],
+  [
+   42.6,
+   4637216632,
+   4664868864
+  ],
+  [
+   43.8,
+   4668788624,
+   4696424448
+  ],
+  [
+   44.9,
+   4701278144,
+   4728881152
+  ],
+  [
+   46.1,
+   4739076056,
+   4766662656
+  ],
+  [
+   47.2,
+   4771352560,
+   4798922752
+  ],
+  [
+   48.4,
+   4804923400,
+   4832477184
+  ],
+  [
+   49.6,
+   4841410592,
+   4868947968
+  ],
+  [
+   50.9,
+   4868100128,
+   4895637504
+  ],
+  [
+   52.1,
+   4614361120,
+   4641898496
+  ],
+  [
+   53.8,
+   4614361120,
+   4641898496
+  ],
+  [
+   55.1,
+   4614393888,
+   4641931264
+  ],
+  [
+   56.4,
+   4614459424,
+   4641996800
+  ],
+  [
+   57.6,
+   4634923040,
+   4662460416
+  ],
+  [
+   58.7,
+   4655910944,
+   4683448320
+  ],
+  [
+   59.9,
+   4696002592,
+   4723539968
+  ],
+  [
+   61.0,
+   4725985312,
+   4753522688
+  ],
+  [
+   62.2,
+   4757393440,
+   4784930816
+  ],
+  [
+   63.5,
+   4793815072,
+   4821352448
+  ],
+  [
+   65.7,
+   4637528096,
+   4665065472
+  ],
+  [
+   66.7,
+   4641591328,
+   4669161472
+  ],
+  [
+   69.2,
+   4644491296,
+   4672061440
+  ],
+  [
+   70.2,
+   3432500680,
+   3635298304
+  ],
+  [
+   71.2,
+   3432615512,
+   3820175360
+  ],
+  [
+   72.3,
+   3432746776,
+   4034854912
+  ],
+  [
+   73.3,
+   3432828792,
+   4258267136
+  ],
+  [
+   74.3,
+   3519500320,
+   4543381504
+  ],
+  [
+   75.5,
+   2576616952,
+   3867295744
+  ],
+  [
+   76.6,
+   2617495056,
+   3908354048
+  ],
+  [
+   78.7,
+   2638630416,
+   3929489408
+  ],
+  [
+   79.8,
+   2662108760,
+   3989700608
+  ],
+  [
+   80.8,
+   2662322064,
+   4159209472
+  ],
+  [
+   81.8,
+   2662338448,
+   4333043712
+  ],
+  [
+   82.8,
+   2662436872,
+   4540219392
+  ],
+  [
+   83.9,
+   2662551728,
+   4786388992
+  ],
+  [
+   85.1,
+   2391412888,
+   4847878144
+  ],
+  [
+   87.1,
+   2430996656,
+   4887445504
+  ],
+  [
+   88.2,
+   2502775008,
+   4962435072
+  ],
+  [
+   89.3,
+   2576650488,
+   5036294144
+  ],
+  [
+   90.4,
+   2621051152,
+   5080678400
+  ],
+  [
+   91.5,
+   2820280736,
+   5279825920
+  ],
+  [
+   92.5,
+   2821247392,
+   5280792576
+  ],
+  [
+   93.6,
+   2839318968,
+   5298978816
+  ],
+  [
+   94.6,
+   2839564728,
+   5299224576
+  ],
+  [
+   95.7,
+   2839810488,
+   5299470336
+  ],
+  [
+   96.7,
+   2839990712,
+   5299650560
+  ],
+  [
+   97.8,
+   2840203704,
+   5299863552
+  ],
+  [
+   98.8,
+   2840351160,
+   5300011008
+  ],
+  [
+   99.8,
+   2838286776,
+   5297946624
+  ],
+  [
+   100.9,
+   2839089592,
+   5298749440
+  ],
+  [
+   101.9,
+   2842235320,
+   5301895168
+  ],
+  [
+   102.9,
+   2845462968,
+   5305122816
+  ],
+  [
+   104.1,
+   2845561272,
+   5305221120
+  ],
+  [
+   105.1,
+   2845610424,
+   5305270272
+  ],
+  [
+   106.3,
+   2845659576,
+   5305319424
+  ],
+  [
+   107.4,
+   2845725112,
+   5305384960
+  ],
+  [
+   108.5,
+   2930233832,
+   5389860864
+  ],
+  [
+   109.7,
+   2939490792,
+   5399117824
+  ],
+  [
+   110.8,
+   2962936320,
+   5422546944
+  ],
+  [
+   111.9,
+   2998719000,
+   5458313216
+  ],
+  [
+   113.2,
+   3119632992,
+   5579210752
+  ],
+  [
+   114.3,
+   3154580088,
+   5614141440
+  ],
+  [
+   115.5,
+   3184251536,
+   5643796480
+  ],
+  [
+   116.6,
+   3371160352,
+   5830606848
+  ],
+  [
+   117.7,
+   3378451256,
+   5837881344
+  ],
+  [
+   118.8,
+   3316208440,
+   5775638528
+  ],
+  [
+   121.2,
+   3316814672,
+   5776228352
+  ],
+  [
+   122.2,
+   3606696976,
+   6065979392
+  ],
+  [
+   123.3,
+   3740193856,
+   6199443456
+  ],
+  [
+   124.4,
+   3832255600,
+   6291472384
+  ],
+  [
+   125.5,
+   3927168208,
+   6386319360
+  ],
+  [
+   126.5,
+   4024096000,
+   6483214336
+  ],
+  [
+   127.6,
+   4098708784,
+   6557794304
+  ],
+  [
+   128.7,
+   4098708784,
+   6557794304
+  ],
+  [
+   129.8,
+   3726447896,
+   6185549824
+  ],
+  [
+   134.5,
+   3546076416,
+   6005194752
+  ],
+  [
+   136.2,
+   3546076416,
+   6005194752
+  ],
+  [
+   139.4,
+   3613283584,
+   6072401920
+  ],
+  [
+   140.6,
+   4076655944,
+   6535725056
+  ],
+  [
+   141.6,
+   4078687560,
+   6537756672
+  ],
+  [
+   142.7,
+   4079555912,
+   6539067392
+  ],
+  [
+   143.7,
+   4079637832,
+   6539149312
+  ],
+  [
+   144.8,
+   4079654216,
+   6539165696
+  ],
+  [
+   145.8,
+   4079736136,
+   6539247616
+  ],
+  [
+   146.8,
+   4079768904,
+   6539280384
+  ],
+  [
+   147.9,
+   4079932744,
+   6539444224
+  ],
+  [
+   148.9,
+   3750401352,
+   6209912832
+  ],
+  [
+   152.3,
+   3815265632,
+   6274777088
+  ],
+  [
+   153.4,
+   3819427168,
+   6278938624
+  ],
+  [
+   154.5,
+   3849246072,
+   6312869888
+  ],
+  [
+   155.5,
+   4797945304,
+   6612500480
+  ],
+  [
+   156.6,
+   5057418976,
+   6799949824
+  ],
+  [
+   157.8,
+   4450227768,
+   6195101696
+  ],
+  [
+   158.9,
+   4510258912,
+   6291013632
+  ],
+  [
+   160.0,
+   4510504672,
+   6291734528
+  ],
+  [
+   161.1,
+   4510504672,
+   6291881984
+  ],
+  [
+   162.2,
+   4510504672,
+   6319144960
+  ],
+  [
+   163.4,
+   4510504672,
+   6322733056
+  ],
+  [
+   164.5,
+   4510635744,
+   6324142080
+  ],
+  [
+   165.5,
+   4510635744,
+   6324142080
+  ],
+  [
+   166.6,
+   4510635744,
+   6324142080
+  ],
+  [
+   167.7,
+   4510635744,
+   6324158464
+  ],
+  [
+   168.7,
+   4510635744,
+   6324158464
+  ],
+  [
+   169.8,
+   4510635744,
+   6324158464
+  ],
+  [
+   170.8,
+   4510635744,
+   6324158464
+  ],
+  [
+   171.9,
+   4510635744,
+   6324174848
+  ],
+  [
+   173.0,
+   4510635744,
+   6324191232
+  ],
+  [
+   174.0,
+   4510635744,
+   6324191232
+  ],
+  [
+   175.1,
+   4510635744,
+   6324191232
+  ],
+  [
+   176.2,
+   4510635744,
+   6324191232
+  ],
+  [
+   177.2,
+   4510635744,
+   6324240384
+  ],
+  [
+   178.3,
+   4510635744,
+   6324289536
+  ],
+  [
+   179.4,
+   4510635744,
+   6324355072
+  ],
+  [
+   180.4,
+   4510635744,
+   6324371456
+  ],
+  [
+   181.5,
+   4510635744,
+   6324387840
+  ],
+  [
+   182.6,
+   4510635744,
+   6324436992
+  ],
+  [
+   183.6,
+   4510635744,
+   6324518912
+  ],
+  [
+   184.7,
+   4510635744,
+   6324518912
+  ],
+  [
+   185.8,
+   4510635744,
+   6324518912
+  ],
+  [
+   186.8,
+   4510635744,
+   6324518912
+  ],
+  [
+   187.9,
+   4510635744,
+   6324518912
+  ],
+  [
+   188.9,
+   4510635744,
+   6324518912
+  ],
+  [
+   190.0,
+   4510635744,
+   6324518912
+  ],
+  [
+   191.1,
+   4510635744,
+   6324518912
+  ],
+  [
+   192.1,
+   4510635744,
+   6324518912
+  ],
+  [
+   193.2,
+   4510635744,
+   6324535296
+  ],
+  [
+   194.3,
+   4510635744,
+   6324535296
+  ],
+  [
+   195.4,
+   4510635744,
+   6324535296
+  ],
+  [
+   196.4,
+   4510635744,
+   6324535296
+  ],
+  [
+   197.5,
+   4510635744,
+   6324535296
+  ],
+  [
+   198.6,
+   4510635744,
+   6324535296
+  ],
+  [
+   199.6,
+   4510635744,
+   6324535296
+  ],
+  [
+   200.7,
+   4510635744,
+   6324535296
+  ],
+  [
+   201.8,
+   4511094496,
+   6325010432
+  ],
+  [
+   202.8,
+   4511094496,
+   6325092352
+  ],
+  [
+   203.8,
+   4511094496,
+   6325108736
+  ],
+  [
+   204.9,
+   4511094496,
+   6325108736
+  ],
+  [
+   206.0,
+   4511094496,
+   6325141504
+  ],
+  [
+   207.0,
+   4511094496,
+   6325141504
+  ],
+  [
+   208.1,
+   4511094496,
+   6325190656
+  ],
+  [
+   209.1,
+   4511094496,
+   6325223424
+  ],
+  [
+   210.2,
+   4511094496,
+   6325272576
+  ],
+  [
+   211.3,
+   4511094496,
+   6325272576
+  ],
+  [
+   212.3,
+   4511094496,
+   6325288960
+  ],
+  [
+   213.4,
+   4511176416,
+   6317178880
+  ],
+  [
+   214.5,
+   4511176416,
+   6314541056
+  ],
+  [
+   215.5,
+   4511176416,
+   6334611456
+  ],
+  [
+   216.6,
+   4511176416,
+   6354223104
+  ],
+  [
+   217.7,
+   4511176416,
+   6365151232
+  ],
+  [
+   218.7,
+   4511176416,
+   6365659136
+  ],
+  [
+   219.8,
+   4511176416,
+   6346653696
+  ],
+  [
+   220.9,
+   4511176416,
+   6320553984
+  ],
+  [
+   221.9,
+   4511176416,
+   6321061888
+  ],
+  [
+   223.0,
+   4511176416,
+   6321324032
+  ],
+  [
+   224.0,
+   4511176416,
+   6321405952
+  ],
+  [
+   225.1,
+   4511176416,
+   6192005120
+  ],
+  [
+   226.1,
+   4511176416,
+   6192005120
+  ],
+  [
+   227.2,
+   4511176416,
+   6192005120
+  ],
+  [
+   228.3,
+   4511176416,
+   6206455808
+  ],
+  [
+   229.3,
+   4511176416,
+   6230310912
+  ],
+  [
+   230.3,
+   4511176416,
+   6255165440
+  ],
+  [
+   231.4,
+   4511176416,
+   6273187840
+  ],
+  [
+   232.5,
+   4511176416,
+   6273581056
+  ],
+  [
+   233.6,
+   4511176416,
+   6296567808
+  ],
+  [
+   234.6,
+   4511962848,
+   6297894912
+  ],
+  [
+   235.7,
+   4513142496,
+   6269878272
+  ],
+  [
+   236.7,
+   4513797856,
+   6270533632
+  ],
+  [
+   237.8,
+   4513797856,
+   6161563648
+  ],
+  [
+   238.9,
+   4513797856,
+   6161563648
+  ],
+  [
+   239.9,
+   4514535136,
+   6162694144
+  ],
+  [
+   241.0,
+   4514535136,
+   6162726912
+  ],
+  [
+   242.0,
+   4514535136,
+   6162776064
+  ],
+  [
+   243.1,
+   4514535136,
+   6162825216
+  ],
+  [
+   244.2,
+   4514535136,
+   6162874368
+  ],
+  [
+   245.3,
+   4514535136,
+   6162874368
+  ],
+  [
+   246.3,
+   4514535136,
+   6162874368
+  ],
+  [
+   247.4,
+   4514535136,
+   6162874368
+  ],
+  [
+   248.5,
+   4514535136,
+   6113640448
+  ],
+  [
+   249.5,
+   4514535136,
+   6113640448
+  ],
+  [
+   250.6,
+   4514535136,
+   6113640448
+  ],
+  [
+   251.7,
+   4514535136,
+   6113640448
+  ],
+  [
+   252.8,
+   4514535136,
+   6113656832
+  ],
+  [
+   253.8,
+   4514535136,
+   6113689600
+  ],
+  [
+   254.9,
+   4514633440,
+   6084493312
+  ],
+  [
+   255.9,
+   4514633440,
+   6049366016
+  ],
+  [
+   257.0,
+   4514633440,
+   6049742848
+  ],
+  [
+   258.0,
+   4514633440,
+   6049742848
+  ],
+  [
+   259.1,
+   4514633440,
+   6036258816
+  ],
+  [
+   260.1,
+   4514633440,
+   6049333248
+  ],
+  [
+   261.1,
+   4514633440,
+   6052134912
+  ],
+  [
+   262.2,
+   4514633440,
+   5916786688
+  ],
+  [
+   263.3,
+   4514633440,
+   5838716928
+  ],
+  [
+   264.3,
+   4514633440,
+   5849415680
+  ],
+  [
+   265.4,
+   4514633440,
+   5849448448
+  ],
+  [
+   266.5,
+   4514633440,
+   5865881600
+  ],
+  [
+   267.5,
+   4514633440,
+   5881774080
+  ],
+  [
+   268.6,
+   4514633440,
+   5879971840
+  ],
+  [
+   269.6,
+   4514633440,
+   5386649600
+  ],
+  [
+   270.7,
+   4514617056,
+   1887174656
+  ],
+  [
+   271.7,
+   4514617056,
+   940752896
+  ],
+  [
+   274.3,
+   1889521600,
+   2254110720
+  ]
+ ]
+}

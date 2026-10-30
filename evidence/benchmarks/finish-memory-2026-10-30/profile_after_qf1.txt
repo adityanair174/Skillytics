@@ -1,0 +1,24 @@
+peak footprint 6.42 GB, 357.8 s
+merge_chunks                                                       0s before  0.04  peak  3.63  after  2.67 GB
+  _load_reused_detections                                           27s before  2.62  peak  3.36  after  3.36 GB
+run_pipeline                                                      27s before  2.62  peak  6.37  after  1.41 GB
+  _load_reused_detections                                           30s before  3.36  peak  3.85  after  3.85 GB
+  project_detections_to_field                                       32s before  3.85  peak  4.27  after  4.27 GB
+  project_detections_to_field                                       38s before  4.27  peak  4.65  after  4.65 GB
+  annotate_on_field_player_candidates                               43s before  4.65  peak  5.12  after  5.12 GB
+  annotate_on_field_player_candidates                               44s before  5.12  peak  5.56  after  5.56 GB
+  associate_global_tracks_reid                                      45s before  5.56  peak  5.96  after  4.49 GB
+  filter_field_map_timeline                                        173s before  4.56  peak  4.90  after  4.90 GB
+  field_map_timeline_to_track_timeline                             174s before  4.57  peak  4.93  after  4.93 GB
+  compute_player_metrics_with_quality                              177s before  4.93  peak  5.15  after  4.96 GB
+  filter_field_map_timeline                                        192s before  4.85  peak  5.19  after  5.19 GB
+  bridge_field_map_timeline                                        193s before  5.19  peak  5.78  after  5.76 GB
+  smooth_field_map_timeline                                        196s before  5.76  peak  6.37  after  6.17 GB
+census association                                1.28 GB
+census left_detections                            1.16 GB
+census right_detections                           1.07 GB
+census field_map_timeline                         0.51 GB
+census polished_field_map_timeline                0.38 GB
+census ball_camera_tracks                         0.11 GB
+census ball_display_timeline                      0.06 GB
+exit 0
