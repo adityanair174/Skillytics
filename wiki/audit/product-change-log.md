@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-24
+updated: 2026-10-30
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-30] halftime-identity | ReID identities are no longer re-dealt at half-time when the break is given
+
+- change_type: `pipeline`
+- summary: The user's QF-1 whole-match identity labels (1,896 of 2,094 crops; local `data_output/player_tracking_gt/qf1_identity_v1`) showed ids re-dealt at the break: id 2 was one player in the first half and another in the second, and the keepers changed ids. Re-running only the identity step from the AWS bundle, goal-zone links (no time limit) made 22 of the 27 unions that first joined a first-half identity to a second-half one: after the teams change ends, the same goal area holds the other team's keeper and defenders. A time limit on goal-zone links is not the fix (300 s: accuracy 0.52 -> 0.43; 12-60 s: 0.44), because the same links join one player's fragments within a half. New identity setting `period_breaks_s` (`run_game --period-breaks`, the live finish reads `period_breaks_s` from the job input): no link crosses a break, then each period's identities are paired one-to-one with the next period's by mean OSNet appearance, most similar first, within `appearance_distance_max`, only for identities with at least `period_relink_min_detections` (600). QF-1 with the break at 725 s: identity accuracy 0.52 -> 0.68, ids per player 5.6 -> 4.8, red bibs 0.68 -> 0.84, black/white kit 0.37 -> 0.52, players with a stats row holding at least 75% of their sightings 3 -> 6 (both keepers now one clean row). A cut 2 min off the real break gave 0.60. Default empty: QF-1 output identical to before. The break is not detected: a job must be told when half-time was. Mac only, from the bundle; no cloud run.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [identity](../../product_pipeline/src/product_pipeline/associate_global_reid.py), [README](../../product_pipeline/README.md)
 
 ## [2026-10-30] app-footage-old-ffmpeg | App footage encodes with the GPU image's FFmpeg 4.4
 

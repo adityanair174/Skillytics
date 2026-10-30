@@ -9,7 +9,7 @@ import time
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, List
 
 import numpy as np
 import yaml
@@ -275,6 +275,17 @@ def _resolve_projection_config(
     }
 
 
+def _seconds_list(text: str) -> List[float]:
+    """'725' or '725,1450' -> [725.0, 1450.0]; an empty string is no breaks."""
+    try:
+        values = [float(part) for part in text.split(",") if part.strip()]
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"expected comma-separated seconds, got {text!r}") from exc
+    if any(value < 0 for value in values):
+        raise argparse.ArgumentTypeError(f"seconds must not be negative: {text!r}")
+    return sorted(values)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Canonical two-camera batch pipeline")
 
@@ -399,6 +410,15 @@ def build_parser() -> argparse.ArgumentParser:
             "use --no-identity-handoff-overlap-trim to disable it."
         ),
     )
+    parser.add_argument(
+        "--period-breaks",
+        type=_seconds_list,
+        default=None,
+        help=(
+            "Comma-separated seconds from the match start where the teams change ends, such as "
+            "half-time (e.g. 725). ReID identities are not linked across them, then paired one-to-one."
+        ),
+    )
     parser.add_argument("--team-seeds", type=Path, default=None, help="Seed JSON for Team A / Team B identification.")
     parser.add_argument("--skip-team-detection", action="store_true", help="Skip jersey color team detection.")
     parser.add_argument(
@@ -440,6 +460,9 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
     identity_handoff_trim = getattr(args, "identity_handoff_overlap_trim", None)
     if identity_handoff_trim is not None:
         identity_overrides["handoff_overlap_trim_enabled"] = bool(identity_handoff_trim)
+    period_breaks = getattr(args, "period_breaks", None)
+    if period_breaks is not None:
+        identity_overrides["period_breaks_s"] = list(period_breaks)
     identity_cfg = merge_identity_config(identity_overrides)
 
     return {

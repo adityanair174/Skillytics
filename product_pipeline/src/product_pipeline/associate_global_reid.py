@@ -119,10 +119,11 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     "goal_zone_link_min_dwell_ratio": 0.5,
     "goal_zone_link_field_distance_max_m": 9.0,
     # Goal-zone links only between records at most this many seconds apart; None (default): any
-    # gap. A 300-s window regrouped a third of the player boxes on the 24-min QF-1 match for 7 s
-    # saved, unvalidated, so it is off (decision 2026-10-14). Its links grow with the square of the
-    # match length: worth setting for long sessions where people stand in the goal areas
-    # (synthetic 60-min practice: identity 11.7 -> 6.3 min, peak memory 10.5 -> 9.7 GB).
+    # gap. On the QF-1 whole-match labels a 300-s window lowered identity accuracy 0.52 -> 0.43
+    # (12-60 s: 0.44), so it stays off; the harmful links are only those across half-time, which
+    # period_breaks_s cuts. Its links grow with the square of the match length: worth setting for
+    # long sessions where people stand in the goal areas (synthetic 60-min practice: identity
+    # 11.7 -> 6.3 min, peak memory 10.5 -> 9.7 GB).
     "goal_zone_link_max_gap_s": None,
     # Greedy pair unions are transitive. Recheck every co-observed cross-camera
     # member pair before accepting a cluster union so a valid A-B edge cannot
@@ -141,6 +142,16 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     "geometry_link_near_best_margin_m": 0.15,
     # ByteTrack handoffs can duplicate the outgoing/incoming id for one frame.
     "same_camera_overlap_tolerance_frames": 1,
+    # Seconds from the match start where play stops and the teams change ends (half-time). No
+    # identity link crosses one: after the change the same goal area holds the other team's
+    # keeper and defenders, and goal-zone links joined different players' halves (QF-1 labels,
+    # 2026-10-30). Each period's identities are then paired one-to-one with the next period's by
+    # appearance, most similar first, if their distance is at most appearance_distance_max.
+    # Empty (default): one period, no change.
+    "period_breaks_s": (),
+    # Identities with fewer detections than this (600 = 20 s at 30 fps) are not paired across a
+    # break: too little appearance evidence, and a wrong pair costs more than a missed one.
+    "period_relink_min_detections": 600,
 }
 
 
@@ -1076,6 +1087,93 @@ def _count_teleport_events(
     return events
 
 
+def _record_periods(records: List[TrackRecord], breaks_s: Any, fps: float) -> List[int]:
+    """The period of each record: how many breaks lie before the middle of its aligned frames."""
+    breaks = sorted(float(value) * float(fps) for value in (breaks_s or ()))
+    return [bisect.bisect_right(breaks, (record.start_frame + record.end_frame) / 2.0) for record in records]
+
+
+def _relink_periods(
+    records: List[TrackRecord],
+    labels: List[int],
+    periods: List[int],
+    *,
+    appearance_distance_max: float,
+    min_detections: int,
+    same_camera_overlap_tolerance_frames: int,
+) -> Tuple[List[int], Dict[str, Any]]:
+    """Pair each period's identities one-to-one with the next period's by appearance.
+
+    Identities never cross a break when this runs (their links were dropped), so each label lies in
+    one period. Pairs are taken most similar first, each identity at most once per side, and only
+    within `appearance_distance_max`; a pair whose clusters share more than the tolerance of
+    same-camera frames is skipped. Returns the new labels (numbered in record order, like
+    `_merge_clusters`) and a report.
+    """
+    members: Dict[int, List[int]] = defaultdict(list)
+    for index, label in enumerate(labels):
+        members[int(label)].append(index)
+    by_period: Dict[int, Dict[int, np.ndarray]] = defaultdict(dict)
+    for label, indices in members.items():
+        usable = [i for i in indices if records[i].embedding is not None and records[i].embedding.size]
+        weight = sum(records[i].detection_count for i in usable)
+        if not usable or sum(records[i].detection_count for i in indices) < int(min_detections) or weight <= 0:
+            continue
+        mean = sum(_normalize(records[i].embedding) * float(records[i].detection_count) for i in usable)
+        by_period[periods[indices[0]]][label] = _normalize(mean)
+
+    def camera_frames(label: int) -> Dict[str, set]:
+        frames: Dict[str, set] = defaultdict(set)
+        for i in members[label]:
+            frames[records[i].camera] |= records[i].frames
+        return frames
+
+    parent = {label: label for label in members}
+
+    def find(label: int) -> int:
+        while parent[label] != label:
+            parent[label] = parent[parent[label]]
+            label = parent[label]
+        return label
+
+    linked: List[Dict[str, Any]] = []
+    for period in sorted(by_period):
+        earlier, later = by_period[period], by_period.get(period + 1, {})
+        candidates = sorted(
+            (float(max(0.0, 1.0 - float(earlier[a] @ later[b]))), a, b) for a in sorted(earlier) for b in sorted(later)
+        )
+        used_earlier: set = set()
+        used_later: set = set()
+        for distance, a, b in candidates:
+            if distance > float(appearance_distance_max):
+                break
+            if a in used_earlier or b in used_later:
+                continue
+            frames_a, frames_b = camera_frames(a), camera_frames(b)
+            if any(
+                len(frames_a[camera] & frames_b[camera]) > int(same_camera_overlap_tolerance_frames)
+                for camera in frames_b
+            ):
+                continue
+            used_earlier.add(a)
+            used_later.add(b)
+            parent[find(b)] = find(a)
+            linked.append({"period": int(period), "appearance_distance": round(distance, 4)})
+
+    new_labels: List[int] = []
+    numbering: Dict[int, int] = {}
+    for label in labels:
+        root = find(int(label))
+        numbering.setdefault(root, len(numbering) + 1)
+        new_labels.append(numbering[root])
+    report = {
+        "paired_identity_count": len(linked),
+        "candidate_identities_by_period": {str(p): len(by_period[p]) for p in sorted(by_period)},
+        "pairs": linked,
+    }
+    return new_labels, report
+
+
 def _cluster_field_positions(
     records: List[TrackRecord],
 ) -> Dict[int, Tuple[float, float]]:
@@ -1349,6 +1447,9 @@ def associate_global_tracks_reid(
     # Only pairs that passed the goal-zone linker's dwell, appearance, and
     # co-occurrence rules are eligible for its relaxed 9 m keeper ceiling.
     relaxed_goal_zone_member_pairs = {(min(int(i), int(j)), max(int(i), int(j))) for _cost, i, j in goal_zone_pairs}
+    periods = _record_periods(records, cfg["period_breaks_s"], float(cfg["fps"]))
+    linked_pair_count = len(pairs)
+    pairs = [(cost, i, j) for cost, i, j in pairs if periods[i] == periods[j]]
     merge_diagnostics: Dict[str, Any] = {}
     labels = _merge_clusters(
         records,
@@ -1362,6 +1463,17 @@ def associate_global_tracks_reid(
         relaxed_cross_camera_member_pairs=relaxed_goal_zone_member_pairs,
         diagnostics=merge_diagnostics,
     )
+    period_relink: Dict[str, Any] = {"paired_identity_count": 0}
+    if max(periods, default=0) > 0:
+        labels, period_relink = _relink_periods(
+            records,
+            labels,
+            periods,
+            appearance_distance_max=float(cfg["appearance_distance_max"]),
+            min_detections=int(cfg["period_relink_min_detections"]),
+            same_camera_overlap_tolerance_frames=int(cfg["same_camera_overlap_tolerance_frames"]),
+        )
+    period_relink["cut_link_count"] = linked_pair_count - len(pairs)
 
     clusters: Dict[int, Dict[str, List[TrackRecord]]] = defaultdict(lambda: defaultdict(list))
     left_to_global: Dict[int, int] = {}
@@ -1420,6 +1532,7 @@ def associate_global_tracks_reid(
         "candidate_pair_count": int(len(pairs)),
         "physics_rejected_pair_count": int(physics_rejected_pairs),
         "goal_zone_link_pair_count": int(len(goal_zone_pairs)),
+        "period_relink": period_relink,
         "geometry_link_pair_count": int(len(geometry_pairs)),
         "cluster_consistency_rejected_pair_count": int(merge_diagnostics.get("cross_camera_distance_rejections", 0)),
         "cluster_consistency_tail_rejected_pair_count": int(merge_diagnostics.get("cross_camera_tail_rejections", 0)),

@@ -1160,3 +1160,148 @@ def test_bounded_goal_zone_links_are_the_unbounded_links_within_the_gap(max_gap_
     bounded = _goal_zone_link_pairs(records, 37.25, **settings, max_gap_s=max_gap_s, fps=30.0)
     assert bounded == [pair for pair in unbounded if gap_s(pair[1], pair[2]) <= max_gap_s]
     assert unbounded and len(bounded) < len(unbounded)
+
+
+def _period_record(camera: str, local_id: int, frames: range, embedding: list, detections: int | None = None):
+    from product_pipeline.merge_player_tracklets_reid import TrackRecord
+
+    return TrackRecord(
+        key=(camera, local_id),
+        clip_id=camera,
+        camera=camera,
+        frames=set(frames),
+        start_frame=min(frames),
+        end_frame=max(frames),
+        embedding=np.asarray(embedding, dtype=np.float32),
+        field_xy_by_frame={},
+        detection_count=len(frames) if detections is None else detections,
+    )
+
+
+def _relink(records, periods, **overrides):
+    from product_pipeline.associate_global_reid import _relink_periods
+
+    settings = dict(appearance_distance_max=0.5, min_detections=50, same_camera_overlap_tolerance_frames=1)
+    settings.update(overrides)
+    return _relink_periods(records, list(range(1, len(records) + 1)), periods, **settings)
+
+
+def test_record_periods_count_the_breaks_before_each_record_middle() -> None:
+    from product_pipeline.associate_global_reid import _record_periods
+
+    records = [
+        _period_record("left", 1, range(0, 300), [1.0, 0.0]),  # middle 149.5 frames = 5 s
+        _period_record("left", 2, range(250, 400), [1.0, 0.0]),  # middle 324.5 = 10.8 s: straddles 10 s
+        _period_record("left", 3, range(700, 800), [1.0, 0.0]),  # 25 s
+    ]
+    assert _record_periods(records, (), 30.0) == [0, 0, 0]
+    assert _record_periods(records, [20.0, 10.0], 30.0) == [0, 1, 2]
+
+
+def test_relink_periods_pairs_the_most_similar_first_one_to_one() -> None:
+    records = [
+        _period_record("left", 1, range(0, 100), [1.0, 0.0, 0.0]),  # A, first half
+        _period_record("left", 2, range(0, 100), [0.0, 1.0, 0.0]),  # B, first half
+        _period_record("left", 3, range(200, 300), [0.2, 1.0, 0.0]),  # B, second half
+        _period_record("left", 4, range(200, 300), [1.0, 0.3, 0.0]),  # A, second half
+        _period_record("right", 5, range(200, 300), [0.7, 0.7, 0.0]),  # near both, but both are taken
+    ]
+    labels, report = _relink(records, [0, 0, 1, 1, 1])
+
+    assert labels == [1, 2, 2, 1, 3]  # numbered in record order, like _merge_clusters
+    assert report["paired_identity_count"] == 2
+
+
+def test_relink_periods_leaves_unlike_small_and_overlapping_identities_apart() -> None:
+    records = [
+        _period_record("left", 1, range(0, 100), [1.0, 0.0]),
+        _period_record("left", 2, range(200, 300), [0.0, 1.0]),  # different appearance
+    ]
+    assert len(set(_relink(records, [0, 1])[0])) == 2
+
+    records = [
+        _period_record("left", 1, range(0, 100), [1.0, 0.0]),
+        _period_record("left", 2, range(200, 300), [1.0, 0.0], detections=20),  # too little evidence
+    ]
+    assert len(set(_relink(records, [0, 1])[0])) == 2
+
+    records = [
+        _period_record("left", 1, range(0, 100), [1.0, 0.0]),
+        _period_record("left", 2, range(90, 300), [1.0, 0.0]),  # same camera at the same time: 10 frames
+    ]
+    assert len(set(_relink(records, [0, 1])[0])) == 2
+
+
+def test_relink_periods_chains_through_every_break() -> None:
+    records = [
+        _period_record("left", 1, range(0, 100), [1.0, 0.0]),
+        _period_record("right", 2, range(200, 300), [0.9, 0.1]),
+        _period_record("left", 3, range(400, 500), [1.0, 0.05]),
+    ]
+    labels, report = _relink(records, [0, 1, 2])
+    assert labels == [1, 1, 1]
+    assert [pair["period"] for pair in report["pairs"]] == [0, 1]
+
+
+def test_period_break_cuts_links_then_pairs_the_halves(tmp_path: Path) -> None:
+    # The break at 0.5 s (frame 15) separates the second red fragment (frames 20-29) from the first
+    # red fragment and the right camera's red track (middle 14.5): the link is cut, then re-paired
+    # by appearance unless the fragment has too few detections to be paired.
+    for min_detections, rejoined in ((5, True), (1000, False)):
+        left_detections, left_video = _build_left(tmp_path)
+        right_detections, right_video = _build_right(tmp_path)
+        alignment = AlignmentPlan(left_start_frame=0, right_start_frame=0, aligned_frames=30, right_offset_frames=0)
+        result = associate_global_tracks_reid(
+            left_detections,
+            right_detections,
+            alignment,
+            left_video=left_video,
+            right_video=right_video,
+            config={
+                "split_feature": "torso",
+                "merge_feature": "torso",
+                "stride": 1,
+                "min_track_frames": 5,
+                "period_breaks_s": [0.5],
+                "period_relink_min_detections": min_detections,
+            },
+        )
+        left_gids = _gids_by_source(left_detections)
+        red_a, red_b, blue = left_gids[0].pop(), left_gids[5].pop(), left_gids[1].pop()
+        right_red = _gids_by_source(right_detections)[7].pop()
+        relink = result["identity_summary"]["period_relink"]
+
+        assert relink["cut_link_count"] >= 1
+        assert relink["paired_identity_count"] == int(rejoined)
+        assert red_a == right_red and (red_a == red_b) is rejoined
+        assert blue not in (red_a, red_b)
+
+
+def test_no_period_breaks_cut_nothing(tmp_path: Path) -> None:
+    left_detections, left_video = _build_left(tmp_path)
+    right_detections, right_video = _build_right(tmp_path)
+    alignment = AlignmentPlan(left_start_frame=0, right_start_frame=0, aligned_frames=30, right_offset_frames=0)
+    result = associate_global_tracks_reid(
+        left_detections,
+        right_detections,
+        alignment,
+        left_video=left_video,
+        right_video=right_video,
+        config={"split_feature": "torso", "merge_feature": "torso", "stride": 1, "min_track_frames": 5},
+    )
+    assert result["identity_summary"]["period_relink"] == {"paired_identity_count": 0, "cut_link_count": 0}
+
+
+def test_run_game_cli_passes_period_breaks_to_identity() -> None:
+    from product_pipeline.run_game import _resolve_settings, build_parser
+
+    base = ["--left-video", "l.mp4", "--right-video", "r.mp4", "--calibration-points", "c.yaml"]
+    base += ["--field-spec", "f.yaml", "--output-dir", "out", "--identity-mode", "reid"]
+    parser = build_parser()
+
+    assert _resolve_settings(parser.parse_args(base), {})["identity"]["period_breaks_s"] == ()
+    args = parser.parse_args(base + ["--period-breaks", "1450,725"])
+    assert _resolve_settings(args, {})["identity"]["period_breaks_s"] == [725.0, 1450.0]
+    for bad in ("12:05", "-3"):
+        with pytest.raises(SystemExit):
+            parser.parse_args(base + ["--period-breaks", bad])
