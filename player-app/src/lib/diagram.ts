@@ -2,6 +2,7 @@ import { bandSpan } from "../data/analysis";
 import type { NextEdge } from "../data/edge";
 import type { Overlay } from "../data/insights";
 import type { Field } from "../data/types";
+import { drawMatchDay, runTarget, targetStrips } from "./matchday";
 import { COLORS, type PitchView, drawPitch, fitPitch, lightPool, px, py, youMark } from "./pitch";
 
 // The edge as a clean pitch diagram: where you were, where the next edge wants you to go.
@@ -134,9 +135,15 @@ export async function missionImage(o: Omit<DiagramOptions, "progress" | "ghost">
   if (!ctx) return null;
   ctx.fillStyle = COLORS.dusk;
   ctx.fillRect(0, 0, W, H);
+  // the plan on the 3D pitch, finished: the cameras on, the strip lit, the run drawn (as in the app)
+  const strips = targetStrips(o.overlay);
+  const panel = { x: 60, y: 270, w: W - 120, h: 900 };
   ctx.save();
-  ctx.translate(0, 300);
-  drawEdgeDiagram(ctx, W, 820, { ...o, progress: 1, pad: 70 });
+  ctx.beginPath();
+  ctx.roundRect(panel.x, panel.y, panel.w, panel.h, 44);
+  ctx.clip();
+  ctx.translate(panel.x, panel.y);
+  drawMatchDay(ctx, panel.w, panel.h, o.field, { strips, you: o.avg, target: runTarget(o.avg, strips, o.field), lit: 1, glow: 1, run: 1, tilt: 0.88, figure: 1.7 });
   ctx.restore();
 
   const wrap = (text: string, x: number, y: number, max: number, lh: number) => {

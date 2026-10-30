@@ -233,13 +233,14 @@ export function drawMast(ctx: CanvasRenderingContext2D, view: View, field: Field
   camera(cameras[1], x + third);
 }
 
-/** A player standing on the pitch: a shadow, a body and a head (lit for "you"). */
-export function drawFigure(ctx: CanvasRenderingContext2D, view: View, x: number, y: number, colour: RGB, lit = false) {
+/** A player standing on the pitch: a shadow, a body and a head (lit for "you"). `size` draws them
+ *  larger than life where the picture is small next to its words (the saved mission card). */
+export function drawFigure(ctx: CanvasRenderingContext2D, view: View, x: number, y: number, colour: RGB, lit = false, size = 1) {
   const [fx, fy] = view.at(x, y, 0);
-  const r = Math.max(2.4, view.scale * 0.27);
-  const [, hips] = view.at(x, y, 0.28);
-  const [, shoulders] = view.at(x, y, 1.12);
-  const [, head] = view.at(x, y, 1.6);
+  const r = Math.max(2.4, view.scale * 0.27) * size;
+  const [, hips] = view.at(x, y, 0.28 * size);
+  const [, shoulders] = view.at(x, y, 1.12 * size);
+  const [, head] = view.at(x, y, 1.6 * size);
   ctx.fillStyle = rgba(SHADOW, 0.5);
   ctx.beginPath();
   ctx.ellipse(fx, fy, r * 1.6, r * 1.6 * Math.sin(view.tilt), 0, 0, Math.PI * 2);

@@ -374,3 +374,19 @@ The homepage was also visually verified in Chrome.
   Game, Train, Today's match-day card, the mission sheet and the Passport were checked
   at 390×844 with no console errors.
 - Roll back: Workers & Pages → `skillytics-app` → Deployments → `70347dcb` → Rollback.
+
+## Update: the saved mission card on the 3D pitch (app), 25 October
+
+- Deployed `85709b4` (PR #32, stacked on #31) from `feature/mission-card-3d` on a clean
+  tree. Production deployment `5188431e` (project `skillytics-app`, branch `main`).
+- "Save mission card" now draws the same match-day plan as the app on the 3D pitch,
+  finished (cameras on, strip lit, run drawn), with a steeper camera to fill the tall
+  card and the player drawn larger than life. The plan's lines scale with the picture.
+- `npm run deploy` ran in the user's terminal and the user typed `deploy` at the consent
+  prompt. 5 files were new; the other 105 were already uploaded.
+- The lock check passed first time: `app.skillytics.pro` and `skillytics-app.pages.dev`
+  (with their data) at the Access sign-in, and `5188431e.skillytics-app.pages.dev` (with
+  its data) at the app's locked page.
+- Validation before the deploy: 305 app tests and the production build passed; the
+  saved card was generated through the sheet in headless Chrome with no console errors.
+- Roll back: Workers & Pages → `skillytics-app` → Deployments → `79786346` → Rollback.

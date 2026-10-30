@@ -48,6 +48,10 @@ export interface MatchDayFrame {
   run: number;
   /** 0..1: the strip lighting up */
   glow: number;
+  /** how far the camera looks down (radians); steeper fills a tall picture */
+  tilt?: number;
+  /** how much larger than life to draw you (1 = true size) */
+  figure?: number;
 }
 
 function extentOf(field: Field): Point3[] {
@@ -57,9 +61,9 @@ function extentOf(field: Field): Point3[] {
   return [...ground.map(([x, y]): Point3 => [x, y, 0]), ...ground.map(([x, y]): Point3 => [x, y, -TURF_DEPTH]), [mast.x, mast.y, mast.height + 0.5], [0, 0, 2], [field.length_m, 0, 2]];
 }
 
-export function matchDayView(field: Field, width: number, height: number): View {
+export function matchDayView(field: Field, width: number, height: number, tilt = 0.62): View {
   const pad = Math.max(8, width * 0.04);
-  return isoView(field, { x: pad, y: pad, w: width - pad * 2, h: height - pad * 2 }, extentOf(field), 0.66, 0.62);
+  return isoView(field, { x: pad, y: pad, w: width - pad * 2, h: height - pad * 2 }, extentOf(field), 0.66, tilt);
 }
 
 const quad = (a: Pt, c: Pt, b: Pt, t: number): Pt => ({
@@ -68,7 +72,9 @@ const quad = (a: Pt, c: Pt, b: Pt, t: number): Pt => ({
 });
 
 export function drawMatchDay(ctx: CanvasRenderingContext2D, width: number, height: number, field: Field, frame: MatchDayFrame) {
-  const view = matchDayView(field, width, height);
+  const view = matchDayView(field, width, height, frame.tilt);
+  // line widths and dashes grow with the picture (the saved mission card is 960 px wide)
+  const unit = Math.max(1, width / 360);
   ctx.clearRect(0, 0, width, height);
   // the mast stands on the turf in front of the near touchline
   drawSlab(ctx, view, field, width, height, 0.8, NEAR);
@@ -79,9 +85,9 @@ export function drawMatchDay(ctx: CanvasRenderingContext2D, width: number, heigh
     ctx.closePath();
     ctx.fillStyle = rgba(LIME, 0.1 * frame.glow);
     ctx.fill();
-    ctx.setLineDash([3, 5]);
+    ctx.setLineDash([3 * unit, 5 * unit]);
     ctx.strokeStyle = rgba(LIME, 0.45 * frame.glow);
-    ctx.lineWidth = 1;
+    ctx.lineWidth = unit;
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -93,10 +99,10 @@ export function drawMatchDay(ctx: CanvasRenderingContext2D, width: number, heigh
     const count = Math.max(2, Math.round(32 * frame.run));
     const points = Array.from({ length: count + 1 }, (_, i) => quad(you, control, target, (i / count) * frame.run));
     ctx.save();
-    ctx.setLineDash([7, 7]);
+    ctx.setLineDash([7 * unit, 7 * unit]);
     ctx.lineCap = "round";
     ctx.strokeStyle = rgba(LIME, 0.9);
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2 * unit;
     shape(ctx, view, points.map((p) => [p.x, p.y] as const));
     ctx.stroke();
     ctx.setLineDash([]);
@@ -107,9 +113,10 @@ export function drawMatchDay(ctx: CanvasRenderingContext2D, width: number, heigh
       const angle = Math.atan2(ey - py, ex - px);
       ctx.fillStyle = rgba(LIME, 0.9);
       ctx.beginPath();
-      ctx.moveTo(ex + Math.cos(angle) * 9, ey + Math.sin(angle) * 9);
-      ctx.lineTo(ex + Math.cos(angle + 2.5) * 9, ey + Math.sin(angle + 2.5) * 9);
-      ctx.lineTo(ex + Math.cos(angle - 2.5) * 9, ey + Math.sin(angle - 2.5) * 9);
+      const head = 9 * unit;
+      ctx.moveTo(ex + Math.cos(angle) * head, ey + Math.sin(angle) * head);
+      ctx.lineTo(ex + Math.cos(angle + 2.5) * head, ey + Math.sin(angle + 2.5) * head);
+      ctx.lineTo(ex + Math.cos(angle - 2.5) * head, ey + Math.sin(angle - 2.5) * head);
       ctx.fill();
     }
     ctx.restore();
@@ -122,12 +129,12 @@ export function drawMatchDay(ctx: CanvasRenderingContext2D, width: number, heigh
     { depth: view.depth(field.length_m, field.goal_centre_y_m), draw: () => drawGoal(ctx, view, field, 1) },
     { depth: view.depth(mast.x, mast.y), draw: () => drawMast(ctx, view, field, frame.lit) },
   ];
-  if (you) standing.push({ depth: view.depth(you.x, you.y), draw: () => drawFigure(ctx, view, you.x, you.y, LIME, true) });
+  if (you) standing.push({ depth: view.depth(you.x, you.y), draw: () => drawFigure(ctx, view, you.x, you.y, LIME, true, frame.figure ?? 1) });
   standing.sort((a, b) => a.depth - b.depth).forEach(({ draw }) => draw());
   // a quiet ring where the run ends
   if (target && frame.run >= 0.98) {
     ctx.strokeStyle = rgba(PAPER, 0.5);
-    ctx.lineWidth = 1;
+    ctx.lineWidth = unit;
     shape(ctx, view, Array.from({ length: 33 }, (_, i) => [target.x + 0.9 * Math.cos((i / 32) * Math.PI * 2), target.y + 0.9 * Math.sin((i / 32) * Math.PI * 2)] as const));
     ctx.stroke();
   }
