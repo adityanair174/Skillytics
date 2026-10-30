@@ -115,7 +115,8 @@ def test_qf1_profile_is_runtime_launchable() -> None:
     assert profile["run_name_prefix"] == "qf1_fisheye"
     assert cfg["mode"] == "fisheye"
     assert cfg["explicit_mode"] is True
-    assert cfg["intrinsics_path"] == CAL_DIR / "camera_intrinsics_fisheye_checkerboard_runtime.json"
+    # QF-era files label the cameras the other way round from the bodies; this file holds their lenses.
+    assert cfg["intrinsics_path"] == CAL_DIR / "camera_intrinsics_qf_era.json"
     assert cfg["fisheye_balance"] == 0.0
     transform = make_image_point_transform(
         cfg["mode"],

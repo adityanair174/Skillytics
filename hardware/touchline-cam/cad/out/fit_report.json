@@ -1,0 +1,271 @@
+{
+  "interference": [],
+  "part_vs_part": [],
+  "fov": {
+    "cam0": {
+      "yaw_deg": -30.0,
+      "vignetting_mm3": {},
+      "clear": true
+    },
+    "cam1": {
+      "yaw_deg": 30.0,
+      "vignetting_mm3": {},
+      "clear": true
+    }
+  },
+  "parts": {
+    "chassis": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 33.2,
+      "mass_g": 18.4,
+      "print_bbox_mm": [
+        104.2,
+        110.0,
+        13.5
+      ],
+      "fits_220_bed": true,
+      "overhang_over_50deg_mm2": 0.0,
+      "flat_ceiling_mm2": 25.1,
+      "orientation": "bottom face down",
+      "supports": "no",
+      "walls": 3,
+      "infill_pct": 25,
+      "colour": "white",
+      "qty": 1
+    },
+    "cover": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 47.8,
+      "mass_g": 24.3,
+      "print_bbox_mm": [
+        108.0,
+        110.0,
+        44.0
+      ],
+      "fits_220_bed": true,
+      "overhang_over_50deg_mm2": 4.7,
+      "flat_ceiling_mm2": 432.5,
+      "orientation": "roof down (flip it)",
+      "supports": "no",
+      "walls": 3,
+      "infill_pct": 20,
+      "colour": "white",
+      "qty": 1
+    },
+    "bench": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 36.2,
+      "mass_g": 21.8,
+      "print_bbox_mm": [
+        104.2,
+        45.0,
+        33.9
+      ],
+      "fits_220_bed": true,
+      "overhang_over_50deg_mm2": 85.2,
+      "flat_ceiling_mm2": 186.3,
+      "orientation": "foot down",
+      "supports": "no (13 mm bridge over each lens window)",
+      "walls": 3,
+      "infill_pct": 30,
+      "colour": "black",
+      "qty": 1
+    },
+    "cap": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 40.5,
+      "mass_g": 20.6,
+      "print_bbox_mm": [
+        113.0,
+        122.5,
+        9.2
+      ],
+      "fits_220_bed": true,
+      "overhang_over_50deg_mm2": 0.0,
+      "flat_ceiling_mm2": 166.1,
+      "orientation": "top down (flip it)",
+      "supports": "no",
+      "walls": 3,
+      "infill_pct": 20,
+      "colour": "white",
+      "qty": 1
+    },
+    "foot": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 23.2,
+      "mass_g": 20.6,
+      "print_bbox_mm": [
+        38.0,
+        64.0,
+        12.0
+      ],
+      "fits_220_bed": true,
+      "overhang_over_50deg_mm2": 0.0,
+      "flat_ceiling_mm2": 92.2,
+      "orientation": "wide face down",
+      "supports": "no",
+      "walls": 5,
+      "infill_pct": 60,
+      "colour": "black",
+      "qty": 1
+    },
+    "halo": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 0.5,
+      "mass_g": 0.6,
+      "print_bbox_mm": [
+        107.8,
+        69.3,
+        1.8
+      ],
+      "fits_220_bed": true,
+      "overhang_over_50deg_mm2": 0.0,
+      "flat_ceiling_mm2": 0.0,
+      "orientation": "flat, as exported",
+      "supports": "no",
+      "walls": 2,
+      "infill_pct": 100,
+      "colour": "clear / natural PETG",
+      "qty": 1
+    },
+    "saddle": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 198.2,
+      "mass_g": 147.9,
+      "print_bbox_mm": [
+        140.0,
+        50.0,
+        111.0
+      ],
+      "fits_220_bed": true,
+      "overhang_over_50deg_mm2": 228.5,
+      "flat_ceiling_mm2": 125.0,
+      "orientation": "pole face down",
+      "supports": "no",
+      "walls": 5,
+      "infill_pct": 45,
+      "colour": "white",
+      "qty": 1
+    },
+    "bar": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 71.9,
+      "mass_g": 53.6,
+      "print_bbox_mm": [
+        140.0,
+        40.0,
+        14.0
+      ],
+      "fits_220_bed": true,
+      "overhang_over_50deg_mm2": 0.0,
+      "flat_ceiling_mm2": 190.4,
+      "orientation": "back face down",
+      "supports": "no",
+      "walls": 5,
+      "infill_pct": 45,
+      "colour": "white",
+      "qty": 1
+    },
+    "knob": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 15.4,
+      "mass_g": 10.7,
+      "print_bbox_mm": [
+        37.5,
+        38.7,
+        22.0
+      ],
+      "fits_220_bed": true,
+      "overhang_over_50deg_mm2": 0.0,
+      "flat_ceiling_mm2": 97.9,
+      "orientation": "flat, print 2",
+      "supports": "no",
+      "walls": 4,
+      "infill_pct": 40,
+      "colour": "black",
+      "qty": 2
+    },
+    "coupon": {
+      "valid": true,
+      "solids": 1,
+      "volume_cm3": 19.3,
+      "mass_g": 9.8,
+      "print_bbox_mm": [
+        80.0,
+        49.0,
+        33.4
+      ],
+      "fits_220_bed": true,
+      "overhang_over_50deg_mm2": 23.7,
+      "flat_ceiling_mm2": 13.4,
+      "orientation": "flat - print this first",
+      "supports": "no",
+      "walls": 3,
+      "infill_pct": 20,
+      "colour": "any",
+      "qty": 1
+    }
+  },
+  "checks": {
+    "camera_lift_out": {
+      "mm": 45,
+      "bench_overlap_mm3": {
+        "cam0": 0.0,
+        "cam1": 0.0
+      },
+      "pass": true
+    },
+    "cover_drop": {
+      "mm": 60,
+      "blocked_by": {},
+      "pass": true
+    },
+    "screw_access": {
+      "blocked": {},
+      "pass": true
+    },
+    "pole_range": {
+      "poles": {
+        "30x30": {
+          "rods_vs_pole_mm3": 0.0,
+          "plates_vs_pole_mm3": 0.0,
+          "pass": true
+        },
+        "60x40": {
+          "rods_vs_pole_mm3": 0.0,
+          "plates_vs_pole_mm3": 0.0,
+          "pass": true
+        },
+        "102x140": {
+          "rods_vs_pole_mm3": 0.0,
+          "plates_vs_pole_mm3": 0.0,
+          "pass": true
+        }
+      },
+      "pass": true
+    },
+    "head_vs_pole": {
+      "min_gap_mm": 4.6,
+      "worst_pan_tilt_deg": [
+        -30,
+        0
+      ],
+      "yaw_range": 30.0,
+      "tilt_range": 35.0,
+      "pass": true
+    },
+    "parts_valid": {
+      "pass": true
+    }
+  },
+  "ok": true
+}
