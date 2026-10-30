@@ -70,7 +70,7 @@ def price(records: Iterable[Dict[str, Any]], small_traces: bool = False) -> Dict
 
 
 def compare(runs_root: Path, proposer_ms: float, clips: Sequence[str] | None = None) -> Dict[str, Any]:
-    clips = list(clips or sorted(p.name for p in (runs_root / "baseline").iterdir() if p.is_dir()))
+    clips = list(clips or sorted(p.parent.name for p in (runs_root / "candidate").glob("*/sweep_log_candidate.jsonl")))
     rows = []
     totals: Dict[str, float] = defaultdict(float)
     for clip in clips:

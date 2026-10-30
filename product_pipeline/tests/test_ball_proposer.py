@@ -288,3 +288,45 @@ def test_a_still_ball_found_by_a_full_sweep_is_confirmed_by_the_last_seen_crop()
 
     assert seen(track_tile=True) >= 50
     assert seen(track_tile=False) < 20
+
+
+def test_searches_are_priced_at_t4_trace_times() -> None:
+    from product_pipeline.research.ball_proposer_cost import price, search_ms
+
+    assert search_ms(0) == 0.0  # a proposal search with nothing to search
+    assert search_ms(1) == 10.0 and search_ms(5) == 61.0 and search_ms(28) == 236.0
+    assert search_ms(3, small_traces=True) < search_ms(3)
+    log = [
+        {"trigger": "local", "tiles": 1},
+        {"trigger": "idle_global", "tiles": 28},
+        {"trigger": "idle_global", "tiles": 4, "proposals": True},
+        {"trigger": "survey", "tiles": 15},
+    ]
+    cost = price(log)
+    assert cost["model_ms"] == 10.0 + 236.0 + 61.0 + 118.0
+    assert cost["broad_ms"] == 236.0 + 61.0 and cost["local_ms"] == 10.0 and cost["survey_ms"] == 118.0
+    assert cost["broad_searches_on_proposals"] == 1 and cost["broad_searches_full"] == 1
+
+
+def test_pseudo_labels_keep_confident_moving_tracks_only() -> None:
+    from product_pipeline.research.ball_proposer_data import pseudo_labels
+
+    def det(frame, x, y, track, score=0.8, source="detection"):
+        return {
+            "frame_index": frame,
+            "ball_detected": True,
+            "source": source,
+            "score": score,
+            "center_px": [x, y],
+            "track_id": track,
+            "bbox_xyxy": [x - 4, y - 4, x + 4, y + 4],
+        }
+
+    frames = [det(f, 100 + 5 * f, 50, 1) for f in range(20)]  # a moving ball
+    frames += [det(f, 300, 80, 2) for f in range(20)]  # a still object
+    frames += [det(f, 400 + 5 * f, 90, 3) for f in range(5)]  # too short a track
+    frames[3]["score"] = 0.2  # unsure
+    frames[7]["source"] = "prediction"
+    labels = pseudo_labels(frames)
+    assert set(labels) == set(range(20)) - {3, 7}
+    assert labels[10] == (150.0, 50.0, 8.0)
