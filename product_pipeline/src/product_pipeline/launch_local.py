@@ -13,7 +13,9 @@ from typing import Any
 import yaml
 
 from . import brain_writer, run_game
+from .compute_profile import COMPUTE_PROFILES, STANDARD
 from .field_map_export import validate_product_team_render_info
+from .practice_session import MATCH, PRACTICE, SESSION_TYPES
 from .team_detection import (
     GOALKEEPER,
     TEAM_A,
@@ -53,6 +55,8 @@ class LaunchConfig:
     run_name_prefix: str | None
     output_root: Path
     post_run_brain: bool
+    session_type: str = MATCH
+    compute_profile: str = STANDARD
 
 
 def repo_root_for(path: Path | None = None) -> Path:
@@ -218,6 +222,12 @@ def load_launch_config(
     fisheye_balance_value = merged.get("fisheye_balance")
     fisheye_balance = float(fisheye_balance_value) if fisheye_balance_value is not None else None
     identity_mode = str(merged.get("identity_mode", "geometry")).strip().lower()
+    session_type = str(merged.get("session_type") or MATCH).strip().lower()
+    if session_type not in SESSION_TYPES:
+        raise SystemExit(f"session_type must be one of {', '.join(SESSION_TYPES)}; got {session_type!r}.")
+    compute_profile = str(merged.get("compute_profile") or STANDARD).strip().lower()
+    if compute_profile not in COMPUTE_PROFILES:
+        raise SystemExit(f"compute_profile must be one of {', '.join(COMPUTE_PROFILES)}; got {compute_profile!r}.")
     return LaunchConfig(
         left_video=_resolve_repo_path(resolved_root, merged.get("left_video")) or Path(),
         right_video=_resolve_repo_path(resolved_root, merged.get("right_video")) or Path(),
@@ -225,6 +235,8 @@ def load_launch_config(
         field_spec=_resolve_repo_path(resolved_root, merged.get("field_spec")) or Path(),
         right_offset_frames=int(merged.get("right_offset_frames", 0)),
         identity_mode=identity_mode,
+        session_type=session_type,
+        compute_profile=compute_profile,
         team_seeds=_resolve_repo_path(resolved_root, merged.get("team_seeds")),
         reuse_detections_from=_resolve_repo_path(resolved_root, merged.get("reuse_detections_from")),
         ball_weights=_resolve_repo_path(resolved_root, merged.get("ball_weights")),
@@ -240,6 +252,12 @@ def load_launch_config(
 
 
 def validate_launch_inputs(config: LaunchConfig) -> None:
+    if config.session_type == PRACTICE and config.team_seeds is not None:
+        raise SystemExit(
+            "Conflicting session settings: team_seeds is configured for a practice "
+            "session. A practice has no sides; remove team_seeds, or set "
+            "session_type: match for a seeded team run."
+        )
     if config.skip_team_detection and config.team_seeds is not None:
         raise SystemExit(
             "Conflicting team settings: team_seeds is configured while "
@@ -253,7 +271,7 @@ def validate_launch_inputs(config: LaunchConfig) -> None:
             "while skip_team_detection is true. The identity-discovery pass must "
             "produce fresh detections; remove reuse_detections_from."
         )
-    if not config.skip_team_detection and config.team_seeds is None:
+    if config.session_type == MATCH and not config.skip_team_detection and config.team_seeds is None:
         raise SystemExit(
             "The canonical product launcher requires match-local team_seeds "
             "when skip_team_detection is false, so it cannot silently export "
@@ -480,6 +498,10 @@ def build_run_game_argv(config: LaunchConfig, output_dir: Path) -> list[str]:
         str(config.right_offset_frames),
         "--identity-mode",
         config.identity_mode,
+        "--session-type",
+        config.session_type,
+        "--compute-profile",
+        config.compute_profile,
         "--output-dir",
         str(output_dir),
     ]
@@ -524,7 +546,7 @@ def _validate_team_output_contract(
 ) -> None:
     """Refuse to label a seeded local run successful without team surfaces."""
 
-    if config.skip_team_detection:
+    if config.skip_team_detection or config.session_type == PRACTICE:
         return
 
     team_summary = manifest.get("team_identification")

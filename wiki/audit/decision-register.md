@@ -2,7 +2,7 @@
 title: Decision Register
 page_type: log
 status: canonical
-updated: 2026-07-19
+updated: 2026-10-12
 summary: Master register of major Skillytics decisions and their current status.
 source_paths:
   - wiki/audit/decisions/ADR-0001-canonical-two-camera-batch-no-stitching.md
@@ -12,6 +12,9 @@ source_paths:
   - wiki/audit/decisions/ADR-0005-seeded-guidance-calibration-workflow.md
   - wiki/audit/decisions/ADR-0006-review-gated-auto-audit-drafts.md
   - wiki/audit/decisions/ADR-0007-validated-opt-in-reid-recipe.md
+  - wiki/audit/decisions/ADR-0008-per-game-pose-check-and-corrected-pose-inheritance.md
+  - wiki/audit/decisions/ADR-0009-practice-sessions-and-off-pitch-support.md
+  - wiki/audit/decisions/ADR-0010-ball-static-spots-and-pitch-filter-default.md
 ---
 
 # Decision Register
@@ -31,6 +34,9 @@ This page answers which decisions currently govern Skillytics and where their du
 | ADR-0005 | Seeded-guidance calibration workflow | `process` | `accepted` | [[wiki/audit/decisions/ADR-0005-seeded-guidance-calibration-workflow]] |
 | ADR-0006 | Review-gated auto audit drafts | `process` | `accepted` | [[wiki/audit/decisions/ADR-0006-review-gated-auto-audit-drafts]] |
 | ADR-0007 | Validated opt-in ReID recipe | `model` | `accepted` | [[wiki/audit/decisions/ADR-0007-validated-opt-in-reid-recipe]] |
+| ADR-0008 | Per-game pose check and corrected-pose inheritance | `calibration` | `accepted` | [[wiki/audit/decisions/ADR-0008-per-game-pose-check-and-corrected-pose-inheritance]] |
+| ADR-0009 | Practice sessions and off-pitch projection support | `product` | `accepted` | [[wiki/audit/decisions/ADR-0009-practice-sessions-and-off-pitch-support]] |
+| ADR-0010 | Ball tracker default with learned static spots and a pitch filter | `model` | `accepted` | [[wiki/audit/decisions/ADR-0010-ball-static-spots-and-pitch-filter-default]] |
 
 ## Superseded Or Rejected Decisions
 

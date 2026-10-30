@@ -1053,9 +1053,10 @@ def test_export_field_map_overlay_breaks_trail_at_uncertain_ball_but_draws_marke
     assert stats["ball_trail_resets"] == 1
     assert stats["ball_trail_reset_reasons"] == {"trail_ineligible": 1}
     assert stats["ball_uncertainty_reasons"] == {"uncertain_edge": 1}
-    # Even product rendering keeps an excluded measurement visible, but hollow.
+    # Even product rendering keeps an excluded measurement visible, but hollow (positive thickness),
+    # and at least as large as the trusted ball marker so it is never hidden under a player.
     assert any(
-        radius == 7 and color == (0, 165, 255) and thickness == 2 for _center, radius, color, thickness in circle_calls
+        radius >= 10 and color == (0, 165, 255) and thickness > 0 for _center, radius, color, thickness in circle_calls
     )
 
 
@@ -1241,3 +1242,34 @@ def test_reid_physics_filter_rejects_impossible_temporal_merge() -> None:
     assert (0.1, 0, 1) in kept
     assert (0.1, 0, 2) not in kept
     assert rejected == 1
+
+
+def test_practice_readiness_skips_continuity_but_still_catches_teleports() -> None:
+    from product_pipeline.field_map_export import compute_production_readiness
+
+    def _timeline(positions_by_frame):
+        return {
+            "frames": [
+                {
+                    "aligned_frame_index": idx,
+                    "players": [{"global_player_id": g, "x_m": x, "y_m": y} for g, x, y in players],
+                }
+                for idx, players in enumerate(positions_by_frame)
+            ]
+        }
+
+    # Player 1 steps off for 4 s and comes back: fails match continuity, fine for a practice.
+    stepped_off = _timeline([[(1, 10.0, 5.0)] if not 100 <= i < 220 else [] for i in range(300)])
+    match = compute_production_readiness(stepped_off, fps=30.0, calibration_validated=True)
+    practice = compute_production_readiness(stepped_off, fps=30.0, calibration_validated=True, continuity_gates=False)
+    assert match["passes"] is False
+    assert practice["passes"] is True
+    assert practice["gates"]["presence"] is None and practice["gates"]["max_gap"] is None
+    assert practice["continuity_gates"] == "not_applicable_practice_session"
+
+    # A 20 m jump within a second is still a teleport, practice or not.
+    jumped = _timeline([[(1, 10.0 if i < 50 else 30.0, 5.0)] for i in range(100)])
+    assert (
+        compute_production_readiness(jumped, fps=30.0, calibration_validated=True, continuity_gates=False)["passes"]
+        is False
+    )

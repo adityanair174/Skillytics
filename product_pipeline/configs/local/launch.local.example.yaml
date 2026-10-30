@@ -24,7 +24,7 @@ reuse_detections_from:
 # Copy or symlink the promoted Phase2i checkpoint here, or replace this with a
 # different repo-relative/absolute compatible RF-DETR Base checkpoint path.
 ball_weights: models/ball-rfdetr-base-phase2i.pth
-ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.json
+ball_config: product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json
 # Set true only for the first identity-discovery/player-only pass used to make
 # the seed contact sheet. false requires team_seeds and is the product default.
 skip_team_detection: false

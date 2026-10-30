@@ -99,6 +99,14 @@ so it is fast.
 
 Seeds are match-local. Never reuse a seed file across matches.
 
+## Running a practice
+
+A kickabout without sides needs no seeds and runs in **one step**: set
+`session_type: practice`, leave `team_seeds` empty, then
+`./scripts/run_skillytics.sh`. Players are decided by presence on the pitch and
+movement, so spectators and passers-by drop out; possession and passing are
+marked not applicable.
+
 Output lands in `output/<run_name_prefix>__<timestamp>/`.
 
 ## Validate before a pilot run

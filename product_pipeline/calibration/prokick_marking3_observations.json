@@ -1,0 +1,750 @@
+{
+ "description": "Pro Kick Marking-3 cone grid, labelled. Raw (distorted) pixel coordinates in each camera's median frame (every 60th frame of the 16 s clip). Disc cones: colour-blob centroid; tall far-edge cones: base (silhouette bottom-centre), placed by hand on 4x zooms.",
+ "recorded_on": "2026-10-10",
+ "pi_clock_filename_stamp": "2026-06-27_20-33-24 (Pi clock wrong)",
+ "videos": {
+  "cam0": "Marking-3/cam0_2026-06-27_20-33-24.mp4",
+  "cam1": "Marking-3/cam1_2026-06-27_20-33-24.mp4"
+ },
+ "layout": {
+  "length": "taped every 5 m from the left goal line (0..35) + right goal line 37.25",
+  "width": "far-edge row W=0 and near touchline W=27.75 fixed; interior rows laid by eye (estimated by the solve)",
+  "rows": {
+   "R0": "far edge, tall cones, W=0",
+   "R1": "white discs (~4.1 m)",
+   "R2": "~9.0 m",
+   "R3": "centre row (~13.9 m)",
+   "R4": "~23.6 m",
+   "R5": "painted near touchline, W=27.75"
+  }
+ },
+ "coordinate_space": "raw_image_space",
+ "observations": [
+  {
+   "id": "F0",
+   "L": 0,
+   "row": "R0",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     628.75,
+     315.5
+    ],
+    "cam1": [
+     130.0,
+     277.0
+    ]
+   },
+   "note": "tall cone base, manual"
+  },
+  {
+   "id": "F5",
+   "L": 5,
+   "row": "R0",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     751.3,
+     298.8
+    ],
+    "cam1": [
+     257.5,
+     264.8
+    ]
+   },
+   "note": "tall cone base, manual"
+  },
+  {
+   "id": "F10",
+   "L": 10,
+   "row": "R0",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     885.8,
+     284.0
+    ],
+    "cam1": [
+     400.5,
+     256.0
+    ]
+   },
+   "note": "tall cone base, manual"
+  },
+  {
+   "id": "F15",
+   "L": 15,
+   "row": "R0",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1036.3,
+     271.8
+    ],
+    "cam1": [
+     558.8,
+     253.5
+    ]
+   },
+   "note": "tall cone base, manual"
+  },
+  {
+   "id": "F20",
+   "L": 20,
+   "row": "R0",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1187.5,
+     263.5
+    ],
+    "cam1": [
+     714.5,
+     255.5
+    ]
+   },
+   "note": "tall cone base, manual"
+  },
+  {
+   "id": "F25",
+   "L": 25,
+   "row": "R0",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1342.0,
+     259.8
+    ],
+    "cam1": [
+     867.0,
+     263.5
+    ]
+   },
+   "note": "tall cone base, manual"
+  },
+  {
+   "id": "F30",
+   "L": 30,
+   "row": "R0",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1486.3,
+     259.0
+    ],
+    "cam1": [
+     1007.5,
+     272.3
+    ]
+   },
+   "note": "tall cone base, manual"
+  },
+  {
+   "id": "F35",
+   "L": 35,
+   "row": "R0",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1620.0,
+     264.8
+    ],
+    "cam1": [
+     1137.0,
+     284.0
+    ]
+   },
+   "note": "tall cone base, manual"
+  },
+  {
+   "id": "F37.25",
+   "L": 37.25,
+   "row": "R0",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1667.0,
+     267.3
+    ],
+    "cam1": [
+     1181.3,
+     289.0
+    ]
+   },
+   "note": "tall cone base, manual"
+  },
+  {
+   "id": "A0",
+   "L": 0,
+   "row": "R1",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     569.5,
+     352.5
+    ],
+    "cam1": [
+     67.0,
+     318.75
+    ]
+   },
+   "note": "faint disc on goal line, manual"
+  },
+  {
+   "id": "A5",
+   "L": 5,
+   "row": "R1",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     701.23,
+     335.59
+    ],
+    "cam1": [
+     201.81,
+     303.1
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "A10",
+   "L": 10,
+   "row": "R1",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     851.92,
+     318.15
+    ],
+    "cam1": [
+     360.39,
+     290.19
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "A15",
+   "L": 15,
+   "row": "R1",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1022.83,
+     306.23
+    ],
+    "cam1": [
+     541.03,
+     287.11
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "A20",
+   "L": 20,
+   "row": "R1",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1194.29,
+     296.12
+    ],
+    "cam1": [
+     717.29,
+     288.26
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "A25",
+   "L": 25,
+   "row": "R1",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1371.39,
+     292.87
+    ],
+    "cam1": [
+     892.2,
+     296.66
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "A30",
+   "L": 30,
+   "row": "R1",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1539.56,
+     291.64
+    ],
+    "cam1": [
+     1054.93,
+     305.17
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "A37.25",
+   "L": 37.25,
+   "row": "R1",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1737.5,
+     303.13
+    ],
+    "cam1": [
+     1246.0,
+     323.7
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "A35",
+   "L": 35,
+   "row": "R1",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1683.5,
+     299.5
+    ],
+    "cam1": [
+     1192.0,
+     318.0
+    ]
+   },
+   "note": "blue disc; cam1 faint, manual"
+  },
+  {
+   "id": "B0",
+   "L": 0,
+   "row": "R2",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     480.25,
+     411.0
+    ]
+   },
+   "note": "disc on goal line, manual"
+  },
+  {
+   "id": "B10",
+   "L": 10,
+   "row": "R2",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     794.5,
+     381.31
+    ],
+    "cam1": [
+     293.41,
+     357.22
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "B20",
+   "L": 20,
+   "row": "R2",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1209.84,
+     353.38
+    ],
+    "cam1": [
+     728.61,
+     346.97
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "B25",
+   "L": 25,
+   "row": "R2",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1433.68,
+     347.97
+    ],
+    "cam1": [
+     948.32,
+     352.44
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "B37.25",
+   "L": 37.25,
+   "row": "R2",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1829.41,
+     359.37
+    ],
+    "cam1": [
+     1332.5,
+     375.0
+    ]
+   },
+   "note": "cam1 manual (auto picked dirt)"
+  },
+  {
+   "id": "C15",
+   "L": 15,
+   "row": "R3",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     971.16,
+     452.58
+    ],
+    "cam1": [
+     476.29,
+     441.4
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "C20",
+   "L": 20,
+   "row": "R3",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1234.34,
+     447.99
+    ],
+    "cam1": [
+     748.88,
+     442.49
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "C25",
+   "L": 25,
+   "row": "R3",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1521.61,
+     435.89
+    ],
+    "cam1": [
+     1027.46,
+     436.35
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "CS",
+   "L": null,
+   "row": null,
+   "role": "centre_stack",
+   "cams": {
+    "cam0": [
+     1122.77,
+     446.92
+    ],
+    "cam1": [
+     635.31,
+     438.43
+    ]
+   },
+   "note": "3 stacked yellow discs (centroid)"
+  },
+  {
+   "id": "D0",
+   "L": 0,
+   "row": "R4",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     76.0,
+     737.0
+    ]
+   },
+   "note": "disc on goal line, manual"
+  },
+  {
+   "id": "D5",
+   "L": 5,
+   "row": "R4",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     181.85,
+     785.55
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "D10",
+   "L": 10,
+   "row": "R4",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     382.36,
+     848.56
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "D15",
+   "L": 15,
+   "row": "R4",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     780.35,
+     914.73
+    ],
+    "cam1": [
+     308.5,
+     956.25
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "D20",
+   "L": 20,
+   "row": "R4",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1339.61,
+     935.16
+    ],
+    "cam1": [
+     876.66,
+     912.61
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "D25",
+   "L": 25,
+   "row": "R4",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     1801.8,
+     874.36
+    ],
+    "cam1": [
+     1321.68,
+     818.4
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "D30",
+   "L": 30,
+   "row": "R4",
+   "role": "grid",
+   "cams": {
+    "cam1": [
+     1578.32,
+     741.86
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "D35",
+   "L": 35,
+   "row": "R4",
+   "role": "grid",
+   "cams": {
+    "cam1": [
+     1722.0,
+     687.48
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "D37.25",
+   "L": 37.25,
+   "row": "R4",
+   "role": "grid",
+   "cams": {
+    "cam1": [
+     1755.07,
+     672.33
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "N5",
+   "L": 5,
+   "row": "R5",
+   "role": "grid",
+   "cams": {
+    "cam0": [
+     22.64,
+     967.81
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "N30",
+   "L": 30,
+   "row": "R5",
+   "role": "grid",
+   "cams": {
+    "cam1": [
+     1772.87,
+     947.17
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "N37.25",
+   "L": 37.25,
+   "row": "R5",
+   "role": "grid",
+   "cams": {
+    "cam1": [
+     1896.71,
+     802.03
+    ]
+   },
+   "note": ""
+  },
+  {
+   "id": "X39",
+   "L": null,
+   "row": null,
+   "role": "unknown",
+   "cams": {
+    "cam1": [
+     1719.5,
+     1002.0
+    ]
+   },
+   "note": "faint blue on near line, not a grid spot"
+  },
+  {
+   "id": "DL_top",
+   "L": null,
+   "row": null,
+   "role": "dbox",
+   "cams": {
+    "cam0": [
+     547.5,
+     431.44
+    ],
+    "cam1": [
+     38.4,
+     411.5
+    ]
+   },
+   "note": "left D-box corner (far side)"
+  },
+  {
+   "id": "PL",
+   "L": null,
+   "row": null,
+   "role": "penalty_spot",
+   "cams": {
+    "cam0": [
+     491.31,
+     498.46
+    ]
+   },
+   "note": "left penalty spot"
+  },
+  {
+   "id": "DL_bot",
+   "L": null,
+   "row": null,
+   "role": "dbox",
+   "cams": {
+    "cam0": [
+     353.94,
+     592.06
+    ]
+   },
+   "note": "left D-box corner (near side)"
+  },
+  {
+   "id": "DR_top",
+   "L": null,
+   "row": null,
+   "role": "dbox",
+   "cams": {
+    "cam0": [
+     1736.67,
+     369.18
+    ],
+    "cam1": [
+     1238.73,
+     381.49
+    ]
+   },
+   "note": "right D-box corner (far side)"
+  },
+  {
+   "id": "PR",
+   "L": null,
+   "row": null,
+   "role": "penalty_spot",
+   "cams": {
+    "cam0": [
+     1800.13,
+     438.98
+    ],
+    "cam1": [
+     1297.69,
+     442.69
+    ]
+   },
+   "note": "right penalty spot"
+  },
+  {
+   "id": "DR_bot",
+   "L": null,
+   "row": null,
+   "role": "dbox",
+   "cams": {
+    "cam1": [
+     1429.26,
+     516.79
+    ]
+   },
+   "note": "right D-box corner (near side)"
+  }
+ ]
+}

@@ -505,6 +505,95 @@ def test_reid_association_merges_fragments_and_cross_camera(tmp_path: Path) -> N
     assert summary["feature_extraction_passes"] == 2
 
 
+def test_reid_association_splits_both_cameras_at_once_with_the_same_results(tmp_path: Path) -> None:
+    import copy
+
+    left_detections, left_video = _build_left(tmp_path)
+    right_detections, right_video = _build_right(tmp_path)
+    alignment = AlignmentPlan(left_start_frame=0, right_start_frame=0, aligned_frames=30, right_offset_frames=0)
+    config = {"split_feature": "torso", "merge_feature": "torso", "stride": 1, "min_track_frames": 5}
+    runs = {}
+    for parallel in (False, True):
+        left, right = copy.deepcopy(left_detections), copy.deepcopy(right_detections)
+        result = associate_global_tracks_reid(
+            left,
+            right,
+            alignment,
+            left_video=left_video,
+            right_video=right_video,
+            config=config,
+            parallel_cameras=parallel,
+        )
+        runs[parallel] = (result, left, right)
+    assert runs[True] == runs[False]
+    assert runs[True][0]["identity_summary"]["feature_extraction_passes"] == 2
+
+
+def _store_for(payload: dict, video: Path, frames: range):
+    from product_pipeline.identity_features import compute_feature_store, person_boxes_by_frame
+    from product_pipeline.split_player_impure_tracklets import _torso_featurizer
+
+    boxes = person_boxes_by_frame(payload, frames.start, frames.stop)
+    return compute_feature_store(video, boxes, frames.start, frames.stop, _torso_featurizer, "torso")
+
+
+def test_feature_store_gives_the_features_the_video_pass_samples(tmp_path: Path) -> None:
+    from product_pipeline.identity_features import FeatureStore
+    from product_pipeline.split_player_impure_tracklets import _collect_features, _torso_featurizer, _track_boxes
+
+    payload, video = _build_left(tmp_path)
+    tracks = _track_boxes(payload)
+    from_video = _collect_features(tracks, video, stride=3, min_valid_fraction=0.1, featurizer=_torso_featurizer)
+    # As match chunks store them: two stretches of the video, saved, loaded and joined.
+    halves = [_store_for(payload, video, range(0, 14)), _store_for(payload, video, range(14, 30))]
+    for index, half in enumerate(halves):
+        half.save(tmp_path / f"half_{index}")
+    store = FeatureStore.concatenate([FeatureStore.load(tmp_path / f"half_{index}") for index in range(2)])
+    assert len(store) == sum(len(frame["tracks"]) for frame in payload["frames"])
+    from_store = store.collect(tracks, stride=3, min_valid_fraction=0.1)
+    assert from_store.keys() == from_video.keys()
+    for local_id, samples in from_video.items():
+        assert [f for f, _ in from_store[local_id]] == [f for f, _ in samples]
+        assert all(np.array_equal(a, b) for (_, a), (_, b) in zip(from_store[local_id], samples))
+    with pytest.raises(KeyError):
+        store.lookup(3, [0.0, 0.0, 1.0, 1.0])
+
+
+def test_reid_association_reads_chunk_features_without_touching_the_video(tmp_path: Path, monkeypatch) -> None:
+    import copy
+
+    import product_pipeline.associate_global_reid as reid_module
+
+    left_detections, left_video = _build_left(tmp_path)
+    right_detections, right_video = _build_right(tmp_path)
+    alignment = AlignmentPlan(left_start_frame=0, right_start_frame=0, aligned_frames=30, right_offset_frames=0)
+    config = {"split_feature": "torso", "merge_feature": "torso", "stride": 1, "min_track_frames": 5}
+    stores = {
+        "left": _store_for(left_detections, left_video, range(0, 30)),
+        "right": _store_for(right_detections, right_video, range(0, 30)),
+    }
+    runs = {}
+    for name, features_from in (("video", None), ("stores", stores)):
+        left, right = copy.deepcopy(left_detections), copy.deepcopy(right_detections)
+        if features_from is not None:  # no featurizer is built and no video is read
+            monkeypatch.setattr(reid_module, "_make_featurizer", lambda *a, **k: pytest.fail("featurizer built"))
+            monkeypatch.setattr(reid_module, "_merge_featurizer", lambda *a, **k: pytest.fail("featurizer built"))
+            monkeypatch.setattr(reid_module, "_collect_features", lambda *a, **k: pytest.fail("video read"))
+        result = associate_global_tracks_reid(
+            left,
+            right,
+            alignment,
+            left_video=left_video,
+            right_video=right_video,
+            config=config,
+            features_from=features_from,
+        )
+        runs[name] = (result, left, right)
+    assert runs["stores"][0]["identity_summary"].pop("feature_passes_from_match_chunks") == 2
+    assert runs["video"][0]["identity_summary"].pop("feature_passes_from_match_chunks") == 0
+    assert runs["stores"] == runs["video"]
+
+
 def test_reid_association_applies_nondefault_sustained_tail_gate(
     tmp_path: Path,
 ) -> None:

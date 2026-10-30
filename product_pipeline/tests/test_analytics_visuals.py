@@ -342,3 +342,58 @@ def test_leaderboard_coverage_gates_scale_with_match_duration(tmp_path: Path) ->
     assert summary["coverage_gates"]["analyzed_duration_s"] == 60.0
     assert summary["coverage_gates"]["gates_pct"]["distance"] == 70.0
     assert summary["coverage_gates"]["fallback_min_observed_s"] is None
+
+
+def test_practice_core_players_get_charts_and_a_heatmap_each(tmp_path: Path) -> None:
+    timeline = _field_map_timeline()
+    for frame in timeline["frames"]:
+        for player in frame["players"]:
+            player["team_id"] = None
+        frame["players"].append({"global_player_id": 7, "team_id": None, "x_m": 30.0, "y_m": 2.0})
+
+    def practice_row(gid: int, distance: float, core: bool, reason: str | None = None) -> dict:
+        return {
+            "global_player_id": gid,
+            "team_id": None,
+            "team_assignment_source": "practice_session",
+            "is_core_player": core,
+            "practice_filtered_reason": reason,
+            "distance_m": distance,
+            "duration_s": 60.0,
+            "distance_per_min_m": distance,
+            "sustained_top_speed_mps": 3.0,
+        }
+
+    player_metrics = [
+        practice_row(1, 100.0, True),
+        practice_row(2, 90.0, True),
+        practice_row(7, 300.0, False, "stationary_not_playing"),  # a spectator walking the sideline
+    ]
+    result = export_analytics_visuals(
+        output_dir=tmp_path,
+        field_spec=FieldSpec(length_m=37.25, width_m=27.75),
+        field_map_timeline=timeline,
+        player_metrics=player_metrics,
+        game_analytics=None,
+        ball_timeline=None,
+    )
+    summary = json.loads((tmp_path / "analytics_visuals" / "analytics_visuals_manifest.json").read_text())["summary"]
+    assert [row["global_player_id"] for row in summary["distance_leaderboard"]] == [1, 2]
+    assert summary["trusted_player_count"] == 2
+    assert summary["excluded_identity_counts"] == {"stationary_not_playing": 1}
+    assert {"player_1_heatmap_png", "player_2_heatmap_png"} <= set(result["files"])
+    assert "player_7_heatmap_png" not in result["files"]
+
+
+def test_every_team_player_gets_a_heatmap(tmp_path: Path) -> None:
+    timeline = _field_map_timeline()
+    player_metrics = [{"global_player_id": gid, "team_id": "team_a", "distance_m": 100.0 - gid} for gid in range(1, 10)]
+    result = export_analytics_visuals(
+        output_dir=tmp_path,
+        field_spec=FieldSpec(length_m=37.25, width_m=27.75),
+        field_map_timeline=timeline,
+        player_metrics=player_metrics,
+        game_analytics=None,
+        ball_timeline=None,
+    )
+    assert {f"player_{gid}_heatmap_png" for gid in range(1, 10)} <= set(result["files"])

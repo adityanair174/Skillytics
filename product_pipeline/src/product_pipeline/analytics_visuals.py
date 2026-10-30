@@ -579,14 +579,21 @@ def _write_csv(path: Path, rows: Sequence[Dict[str, Any]], preferred: Sequence[s
             writer.writerow({key: row.get(key) for key in keys})
 
 
-def _trusted_metric_rows(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Rows eligible for consumer leaderboards: confirmed team players only.
+def _is_trusted_player(row: Dict[str, Any]) -> bool:
+    """A confirmed team player, or in a practice session (no sides) a confirmed core player."""
+    if str(row.get("team_id")) in TEAM_ANALYTICS_IDS:
+        return True
+    return row.get("team_assignment_source") == "practice_session" and row.get("is_core_player") is True
 
-    Referees/staff (non_player), goalkeepers, and identities the team
-    classifier could not assign rank high on raw movement metrics but must not
-    appear on player-facing charts.
+
+def _trusted_metric_rows(rows: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Rows eligible for consumer leaderboards: confirmed players only.
+
+    Referees/staff (non_player), goalkeepers, identities the team classifier
+    could not assign, and practice spectators or passers-by rank high on raw
+    movement metrics but must not appear on player-facing charts.
     """
-    return [row for row in rows if str(row.get("team_id")) in TEAM_ANALYTICS_IDS]
+    return [row for row in rows if _is_trusted_player(row)]
 
 
 def _coverage_time_s(row: Dict[str, Any]) -> float:
@@ -615,9 +622,13 @@ def _coverage_gate_label(analyzed_duration_s: float | None, gate_pct: float) -> 
 def _excluded_identity_counts(rows: Sequence[Dict[str, Any]]) -> Dict[str, int]:
     counts: Counter[str] = Counter()
     for row in rows:
+        if _is_trusted_player(row):
+            continue
+        if row.get("team_assignment_source") == "practice_session":
+            counts[str(row.get("practice_filtered_reason") or "not_core_player")] += 1
+            continue
         team_id = row.get("team_id")
-        if str(team_id) not in TEAM_ANALYTICS_IDS:
-            counts[str(team_id) if team_id is not None else "unassigned"] += 1
+        counts[str(team_id) if team_id is not None else "unassigned"] += 1
     return {key: int(value) for key, value in sorted(counts.items())}
 
 
@@ -642,7 +653,7 @@ def export_analytics_visuals(
     player_metrics: Sequence[Dict[str, Any]],
     game_analytics: Dict[str, Any] | None = None,
     ball_timeline: Sequence[Dict[str, Any]] | None = None,
-    max_player_heatmaps: int = 6,
+    max_player_heatmaps: int | None = None,
     analyzed_duration_s: float | None = None,
 ) -> Dict[str, Any]:
     out_dir = output_dir / "analytics_visuals"
@@ -680,12 +691,15 @@ def export_analytics_visuals(
 
     # Individual heatmaps are a product surface for PLAYERS: refs, keepers and
     # unlabeled fragments rank high on raw distance but do not belong here.
+    # Every confirmed player gets one, because the post-game report links each
+    # player's heatmap by id (a cap left later players "available" with no image).
     for stale in out_dir.glob("player_*_heatmap.png"):
         stale.unlink()
+    practice = any(row.get("team_assignment_source") == "practice_session" for row in metrics_rows)
     top_players = [
         int(row["global_player_id"])
         for row in sorted(metrics_rows, key=lambda item: float(item.get("distance_m", 0.0) or 0.0), reverse=True)
-        if row.get("global_player_id") is not None and str(row.get("team_id")) in TEAM_ANALYTICS_IDS
+        if row.get("global_player_id") is not None and _is_trusted_player(row)
     ][:max_player_heatmaps]
     for gid in top_players:
         path = out_dir / f"player_{gid}_heatmap.png"
@@ -696,7 +710,7 @@ def export_analytics_visuals(
             field_spec,
             points,
             title=f"Player G:{gid} Heatmap",
-            subtitle=f"{team_id} - {len(points)} trusted positions",
+            subtitle=f"{team_id or 'Practice'} - {len(points)} trusted positions",
         )
         files[f"player_{gid}_heatmap_png"] = str(path)
 
@@ -708,9 +722,11 @@ def export_analytics_visuals(
     )
     low_coverage_total = len(trusted_rows) - len(distance_rows)
     distance_gate_label = _coverage_gate_label(analyzed_duration_s, LEADERBOARD_COVERAGE_GATE_PCT["distance"])
+    players_label = "Practice players" if practice else "Team players"
+    hidden_label = "spectators/passers-by" if practice else "refs/keepers/unassigned"
     trust_subtitle = (
-        f"Team players {distance_gate_label} - "
-        f"{excluded_total} untrusted identities hidden (refs/keepers/unassigned)"
+        f"{players_label} {distance_gate_label} - "
+        f"{excluded_total} untrusted identities hidden ({hidden_label})"
         + (f", {low_coverage_total} low-coverage" if low_coverage_total else "")
     )
 
@@ -744,7 +760,7 @@ def export_analytics_visuals(
         unit="m/s",
         metrics_by_gid=metrics_by_gid,
         subtitle=(
-            f"Team players {speed_gate_label}, capped values withheld - {excluded_total} untrusted identities hidden"
+            f"{players_label} {speed_gate_label}, capped values withheld - {excluded_total} untrusted identities hidden"
         ),
     )
     files["max_speed_leaderboard_png"] = str(speed_path)

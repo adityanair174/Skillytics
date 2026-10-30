@@ -5,7 +5,9 @@ from product_pipeline.ball_track_manager_v2 import (
     BallTrackManagerV2,
     RoiDetection,
     TrackMode,
+    frames_on_static_spots,
 )
+from product_pipeline.field_of_play import FieldOfPlayMask
 
 
 class FakeDetector:
@@ -1018,3 +1020,195 @@ def test_continuity_gate_low_score_resets_high_score_streak():
     assert obs.confirmed is True
     assert manager.state.consecutive_high_score_hits == 0
     assert manager.stats["continuity_score_streak_resets"] == 1
+
+
+class ScriptedSceneDetector:
+    """Returns every scripted object whose centre lies inside the searched ROI (absolute boxes)."""
+
+    def __init__(self, objects_at):
+        self.objects_at = objects_at
+        self.frame_index = 0
+
+    def detect(self, frame_bgr, roi_xyxy, upscale, raw_threshold):
+        x0, y0, x1, y1 = [float(v) for v in roi_xyxy]
+        out = []
+        for cx, cy, score in self.objects_at(self.frame_index):
+            if x0 <= cx <= x1 and y0 <= cy <= y1:
+                out.append(
+                    RoiDetection(bbox_xyxy=np.asarray([cx - 4, cy - 4, cx + 4, cy + 4], np.float32), score=score)
+                )
+        return out
+
+
+def _disc_then_ball(frame_index):
+    """A marker disc that never moves (always confident) and, from frame 10, a ball rolling to and fro."""
+    objects = [(60.0, 60.0, 0.92)]
+    if frame_index >= 10:
+        phase = (frame_index - 10) % 120
+        x = 160.0 + (phase if phase < 60 else 120 - phase) * 2.0
+        objects.append((x, 150.0, 0.6))
+    return objects
+
+
+def _run(detector, manager, frames):
+    centres = []
+    for frame_index in range(frames):
+        detector.frame_index = frame_index
+        obs, _ = manager.step(_frame(), frame_index)
+        centres.append(None if obs is None else (float(obs.center_xy[0]), float(obs.center_xy[1])))
+    return centres
+
+
+def _static_manager(detector, **overrides):
+    return _manager(
+        detector,
+        local_roi_half_w_px=30.0,
+        local_roi_half_h_px=30.0,
+        global_sweep_interval=1000,
+        full_frame_fallback_enabled=True,
+        full_frame_reacquire_after_misses=1,
+        full_frame_tile_rows=1,
+        full_frame_tile_cols=1,
+        full_frame_tile_upscale=1.0,
+        full_frame_score_min=0.27,
+        fallback_probation_frames=1,
+        static_spot_survey_interval=5,
+        static_spot_min_frames=30,
+        static_spot_min_hits=3,
+        static_spot_competitor_window_frames=15,
+        **overrides,
+    )
+
+
+def test_confident_static_disc_locks_the_tracker_without_static_spot_memory():
+    detector = ScriptedSceneDetector(_disc_then_ball)
+    centres = _run(detector, _static_manager(detector), 200)
+    tail = [c for c in centres[100:] if c is not None]
+    assert tail and all(abs(x - 60.0) < 5 and abs(y - 60.0) < 5 for x, y in tail)
+
+
+def test_static_spot_memory_releases_the_disc_and_follows_the_moving_ball():
+    detector = ScriptedSceneDetector(_disc_then_ball)
+    manager = _static_manager(detector, static_spot_memory_enabled=True)
+    centres = _run(detector, manager, 200)
+    tail = [c for c in centres[100:] if c is not None]
+    assert len(tail) >= 80
+    assert all(abs(y - 150.0) < 5 for _x, y in tail), "after release the tracker must follow the rolling ball"
+    assert manager.stats["static_spots_created"] >= 1
+    assert manager.stats["static_spot_suppressed_candidates"] > 0
+
+
+def test_static_spot_memory_keeps_a_ball_resting_alone():
+    detector = ScriptedSceneDetector(lambda frame_index: [(60.0, 60.0, 0.92)])
+    manager = _static_manager(detector, static_spot_memory_enabled=True)
+    centres = _run(detector, manager, 200)
+    assert sum(c is not None for c in centres[100:]) >= 95
+    assert manager.stats["static_spot_suppressed_candidates"] == 0
+
+
+def test_static_spots_can_be_dropped_without_a_competitor():
+    detector = ScriptedSceneDetector(lambda frame_index: [(60.0, 60.0, 0.92)])
+    manager = _static_manager(detector, static_spot_memory_enabled=True, static_spot_require_competitor=False)
+    centres = _run(detector, manager, 200)
+    assert sum(c is not None for c in centres[100:]) <= 5, "a spot static for min_frames is never the ball"
+    assert manager.stats["static_spot_suppressed_candidates"] > 0
+
+
+class RecordingSceneDetector(ScriptedSceneDetector):
+    def __init__(self, objects_at):
+        super().__init__(objects_at)
+        self.rois = []
+
+    def detect(self, frame_bgr, roi_xyxy, upscale, raw_threshold):
+        self.rois.append([float(v) for v in roi_xyxy])
+        return super().detect(frame_bgr, roi_xyxy, upscale, raw_threshold)
+
+
+def _pitch_from_row(y_px, cell_px=8):
+    """A 300 x 200 frame whose pitch starts at y_px; everything above it is the next ground over."""
+    inside = np.zeros((int(np.ceil(200 / cell_px)), int(np.ceil(300 / cell_px))), dtype=bool)
+    inside[int(y_px // cell_px) :, :] = True
+    return FieldOfPlayMask(inside=inside, cell_px=cell_px, margin_m=3.0)
+
+
+def _two_games(frame_index):
+    """The next ground's ball (confident) above the fence and ours (less so) on the pitch, both moving."""
+    sway = 40.0 * np.sin(frame_index / 8.0)
+    return [(150.0 + sway, 20.0, 0.9), (150.0 - sway, 130.0, 0.6)]
+
+
+def _fop_manager(detector, field_of_play=None, **overrides):
+    config = BallTrackConfig(
+        base_roi_x0=0.0,
+        base_roi_y0=0.0,
+        base_roi_x1=1.0,
+        base_roi_y1=1.0,
+        tile_rows=4,
+        tile_cols=1,
+        tile_overlap_x=0.0,
+        tile_overlap_y=0.0,
+        global_tile_upscale=1.0,
+        local_roi_upscale=1.0,
+        local_roi_half_w_px=60.0,
+        local_roi_half_h_px=40.0,
+        min_confirm_hits=2,
+        global_sweep_interval=1,
+        **overrides,
+    )
+    return BallTrackManagerV2(
+        detector=detector, frame_width=300, frame_height=200, config=config, field_of_play=field_of_play
+    )
+
+
+def test_without_the_field_of_play_filter_the_next_grounds_ball_wins():
+    detector = RecordingSceneDetector(_two_games)
+    centres = _run(detector, _fop_manager(detector), 120)
+    tail = [c for c in centres[60:] if c is not None]
+    assert tail and all(y < 30 for _x, y in tail)
+
+
+def test_field_of_play_filter_follows_our_ball_and_never_searches_the_next_ground():
+    detector = RecordingSceneDetector(_two_games)
+    manager = _fop_manager(detector, _pitch_from_row(56), field_of_play_filter_enabled=True)
+    centres = _run(detector, manager, 120)
+    tail = [c for c in centres[60:] if c is not None]
+    assert len(tail) >= 55 and all(abs(y - 130.0) < 5 for _x, y in tail)
+    assert not any(roi[3] <= 50 for roi in detector.rois), "the tile above the fence must be skipped"
+    assert manager.stats["field_of_play_tiles_skipped"] > 0
+
+
+def test_field_of_play_filter_keeps_a_ball_in_the_air_above_the_fence():
+    def lofted(frame_index):  # rises from the pitch to above the fence line, still followed locally
+        return [(150.0, max(20.0, 150.0 - 3.0 * frame_index), 0.8)]
+
+    detector = RecordingSceneDetector(lofted)
+    manager = _fop_manager(detector, _pitch_from_row(56), field_of_play_filter_enabled=True)
+    centres = _run(detector, manager, 80)
+    assert all(c is not None and c[1] < 30 for c in centres[50:80])
+
+
+def test_field_of_play_filter_needs_a_mask():
+    try:
+        _fop_manager(ScriptedSceneDetector(_two_games), field_of_play_filter_enabled=True)
+    except ValueError as exc:
+        assert "FieldOfPlayMask" in str(exc)
+    else:
+        raise AssertionError("enabling the filter without a mask must fail")
+
+
+def test_frames_on_static_spots_respects_radius_and_lifetime():
+    spots = [{"x": 100.0, "y": 100.0, "first": 10, "last": 50}]
+    centres = {5: (100.0, 100.0), 20: (104.0, 103.0), 30: (120.0, 100.0), 60: (100.0, 100.0)}
+    assert frames_on_static_spots(centres, spots, 10.0) == [20]
+
+
+def test_a_learned_spot_also_drops_what_was_reported_there_before_it_was_learned():
+    detector = ScriptedSceneDetector(_disc_then_ball)
+    manager = _static_manager(detector, static_spot_memory_enabled=True)
+    centres = _run(detector, manager, 200)
+    reported = {i: c for i, c in enumerate(centres) if c is not None}
+    on_disc = [i for i, (x, y) in reported.items() if abs(x - 60.0) < 5 and abs(y - 60.0) < 5]
+    assert on_disc, "the tracker sat on the disc before it learned the disc was static"
+    dropped = frames_on_static_spots(reported, manager.static_spot_history, manager.config.static_spot_radius_px)
+    assert set(on_disc) <= set(dropped)
+    assert all(abs(reported[i][1] - 150.0) > 5 for i in dropped), "the rolling ball is never dropped"

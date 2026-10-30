@@ -1,12 +1,32 @@
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Protocol, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Protocol, Tuple
 
 import cv2
 import numpy as np
+
+if TYPE_CHECKING:
+    from .field_of_play import FieldOfPlayMask
+
+
+def frames_on_static_spots(
+    centres_by_frame: Dict[int, Tuple[float, float]],
+    static_spots: List[Dict[str, float]],
+    radius_px: float,
+) -> List[int]:
+    """Frames whose reported ball sat on a spot later learned to be static, within its lifetime."""
+    dropped = []
+    for frame_index, (x, y) in centres_by_frame.items():
+        if any(
+            spot["first"] <= frame_index <= spot["last"] and float(np.hypot(x - spot["x"], y - spot["y"])) <= radius_px
+            for spot in static_spots
+        ):
+            dropped.append(int(frame_index))
+    return sorted(dropped)
 
 
 def clip_box_xyxy(box_xyxy: np.ndarray, width: int, height: int) -> np.ndarray:
@@ -140,6 +160,46 @@ class BallTrackConfig:
     static_invalid_max_mean_score: float = 0.36
     static_invalid_history: int = 20
 
+    # Optional static-spot memory (disabled by default; enable via experiment config JSON).
+    # A confident static object (marker disc, spare ball, bottle) is never lost, so the local
+    # search never yields to the broad search that would find the real ball, and the
+    # static_invalid gate above exempts it for scoring over its 0.36 ceiling. When enabled, a
+    # full-frame survey runs every static_spot_survey_interval frames while a track is held;
+    # candidates that stay within static_spot_max_wander_px for static_spot_min_frames become
+    # static spots, dropped from every candidate list while a non-static candidate has been seen
+    # within static_spot_competitor_window_frames. A ball resting alone is therefore still kept.
+    # With static_spot_require_competitor off they are dropped unconditionally, and a ball resting
+    # alone for static_spot_min_frames is not followed while it rests. Turn it off together with
+    # the field-of-play filter: that filter removes the off-pitch activity which otherwise counts
+    # as a competitor, so a static spot would come back whenever nothing else moves on the pitch.
+    static_spot_memory_enabled: bool = False
+    static_spot_survey_interval: int = 15
+    static_spot_cell_px: float = 12.0
+    static_spot_min_frames: int = 90
+    static_spot_min_hits: int = 4
+    static_spot_max_wander_px: float = 6.0
+    static_spot_radius_px: float = 10.0
+    static_spot_ttl_frames: int = 600
+    static_spot_competitor_window_frames: int = 45
+    static_spot_require_competitor: bool = True
+    # A spot is only known once it has been static for static_spot_min_frames, but the tracker
+    # may have reported it as the ball all along. With static_spot_retroactive_drop the runners
+    # drop, after the run, every reported position within static_spot_radius_px of a learned
+    # spot during that spot's lifetime (first sighting to last). Without it, releasing a lock
+    # early shortens the object's presence below the product static filter's half-clip span,
+    # and the frames before the release survive it (paired benchmark night_cam0, 2026-10-11).
+    static_spot_retroactive_drop: bool = False
+
+    # Optional field-of-play filter (disabled by default). It needs the camera's calibration, so
+    # the caller builds a FieldOfPlayMask and hands it to the manager. On a ground with another
+    # pitch behind the fence the broad searches find that game's ball and follow it. When
+    # enabled, the broad searches (global, full-frame, static-spot survey) skip tiles lying wholly
+    # off the pitch and drop candidates more than field_of_play_margin_m outside it, so a track
+    # can only start on the pitch. The local search is not filtered: a ball in the air near the
+    # far touchline projects metres beyond it, and an existing track must survive that.
+    field_of_play_filter_enabled: bool = False
+    field_of_play_margin_m: float = 3.0
+
     motion_norm: float = 20.0
     acquire_min_motion: float = 2.0
     trace_history: int = 45
@@ -171,7 +231,14 @@ class RoiBallDetector(Protocol):
 class RFDETRRoiBallDetector:
     """ROI detector adapter for RF-DETR checkpoints."""
 
-    def __init__(self, model_name: str, pretrain_weights: Optional[str] = None):
+    def __init__(
+        self,
+        model_name: str,
+        pretrain_weights: Optional[str] = None,
+        gpu_inference: bool = False,
+        half_precision: bool = False,
+        batch_size: int = 1,
+    ):
         import supervision as sv
         from rfdetr import RFDETRBase, RFDETRLarge, RFDETRNano
 
@@ -194,11 +261,57 @@ class RFDETRRoiBallDetector:
 
         self._sv = sv
         self._model = cls(num_classes=1, **kwargs)
-        if hasattr(self._model, "optimize_for_inference"):
+        self._on_gpu = bool(gpu_inference)
+        self._batch_size = max(1, int(batch_size))
+        self._batch_model = None
+        # One model call at a time, so cameras tracked at the same time can share the detector.
+        self._predict_lock = threading.Lock()
+        if gpu_inference:
+            import torch
+
+            # GPU compute profile: TorchScript traces of a fixed batch size on CUDA, one for the
+            # single local ROI and one for broad-search tiles (short batches are padded).
+            dtype = torch.float16 if half_precision else torch.float32
+            self._model.optimize_for_inference(compile=True, batch_size=1, dtype=dtype)
+            if self._batch_size > 1:
+                self._batch_model = cls(num_classes=1, **kwargs)
+                self._batch_model.optimize_for_inference(compile=True, batch_size=self._batch_size, dtype=dtype)
+            # TorchScript profiles a trace's first calls before optimising it, and the optimised
+            # trace may round differently: warm both up so that every search uses the optimised
+            # ones, whichever camera reaches the detector first.
+            blank = self._model_input(np.zeros((64, 64, 3), np.uint8))
+            for _ in range(3):
+                self._model.predict(blank, threshold=0.5)
+                if self._batch_model is not None:
+                    self._batch_model.predict([blank] * self._batch_size, threshold=0.5)
+        elif hasattr(self._model, "optimize_for_inference"):
             try:
                 self._model.optimize_for_inference()
             except Exception:
                 pass
+
+    def _model_input(self, crop_rgb: np.ndarray):
+        if not self._on_gpu:
+            return crop_rgb
+        import torch
+
+        # Convert on the GPU: the same [0, 1] CHW tensor F.to_tensor builds on the CPU.
+        return torch.from_numpy(crop_rgb).to("cuda", non_blocking=True).permute(2, 0, 1).float().div_(255.0)
+
+    def _roi_detections(self, detections, x1: int, y1: int, upscale: float) -> List[RoiDetection]:
+        if detections is None:
+            return []
+        if not isinstance(detections, self._sv.Detections):
+            detections = self._sv.Detections.from_transformers(detections)
+        if len(detections) == 0:
+            return []
+
+        xyxy = np.asarray(detections.xyxy, dtype=np.float32)
+        xyxy /= float(upscale)
+        xyxy[:, [0, 2]] += float(x1)
+        xyxy[:, [1, 3]] += float(y1)
+        conf = np.asarray(detections.confidence, dtype=np.float32)
+        return [RoiDetection(bbox_xyxy=box, score=float(score)) for box, score in zip(xyxy, conf)]
 
     def detect(
         self,
@@ -215,20 +328,44 @@ class RFDETRRoiBallDetector:
             return []
 
         crop_up = cv2.resize(crop, None, fx=float(upscale), fy=float(upscale), interpolation=cv2.INTER_CUBIC)
-        detections = self._model.predict(crop_up[:, :, ::-1].copy(), threshold=float(raw_threshold))
-        if detections is None:
-            return []
-        if not isinstance(detections, self._sv.Detections):
-            detections = self._sv.Detections.from_transformers(detections)
-        if len(detections) == 0:
-            return []
+        image = self._model_input(crop_up[:, :, ::-1].copy())
+        with self._predict_lock:
+            detections = self._model.predict(image, threshold=float(raw_threshold))
+        return self._roi_detections(detections, x1, y1, upscale)
 
-        xyxy = np.asarray(detections.xyxy, dtype=np.float32)
-        xyxy /= float(upscale)
-        xyxy[:, [0, 2]] += float(x1)
-        xyxy[:, [1, 3]] += float(y1)
-        conf = np.asarray(detections.confidence, dtype=np.float32)
-        return [RoiDetection(bbox_xyxy=box, score=float(score)) for box, score in zip(xyxy, conf)]
+    def detect_batch(
+        self,
+        frame_bgr: np.ndarray,
+        rois_xyxy: List[np.ndarray],
+        upscale: float,
+        raw_threshold: float,
+    ) -> List[List[RoiDetection]]:
+        """`detect` for several ROIs of one frame, `batch_size` ROIs per model call (GPU compute profile)."""
+        height, width = frame_bgr.shape[:2]
+        results: List[List[RoiDetection]] = [[] for _ in rois_xyxy]
+        crops, origins, slots = [], [], []
+        for slot, roi_xyxy in enumerate(rois_xyxy):
+            x1, y1, x2, y2 = [int(v) for v in clip_box_xyxy(roi_xyxy, width, height)]
+            crop = frame_bgr[y1:y2, x1:x2]
+            if crop.size == 0:
+                continue
+            crop_up = cv2.resize(crop, None, fx=float(upscale), fy=float(upscale), interpolation=cv2.INTER_CUBIC)
+            crops.append(self._model_input(crop_up[:, :, ::-1].copy()))
+            origins.append((x1, y1))
+            slots.append(slot)
+        model = self._batch_model or self._model
+        size = self._batch_size if self._batch_model is not None else 1
+        for start in range(0, len(crops), size):
+            chunk = crops[start : start + size]
+            real = len(chunk)
+            chunk = chunk + [chunk[-1]] * (size - real)  # the trace takes exactly `size` images
+            with self._predict_lock:
+                batch = model.predict(chunk if size > 1 else chunk[0], threshold=float(raw_threshold))
+            if not isinstance(batch, list):
+                batch = [batch]
+            for detections, (x1, y1), slot in zip(batch[:real], origins[start:], slots[start:]):
+                results[slot] = self._roi_detections(detections, x1, y1, upscale)
+        return results
 
 
 @dataclass
@@ -340,11 +477,21 @@ class BallTrackManagerV2:
         frame_width: int,
         frame_height: int,
         config: Optional[BallTrackConfig] = None,
+        field_of_play: Optional[FieldOfPlayMask] = None,
+        batch_tiles: bool = False,
     ):
         self.detector = detector
         self.frame_width = int(frame_width)
         self.frame_height = int(frame_height)
         self.config = config or BallTrackConfig()
+        if self.config.field_of_play_filter_enabled and field_of_play is None:
+            raise ValueError("field_of_play_filter_enabled needs a FieldOfPlayMask built from the camera calibration")
+        self.field_of_play = field_of_play if self.config.field_of_play_filter_enabled else None
+        # GPU compute profile: send all tiles of a broad search to the detector in one call. The
+        # tiles, thresholds and candidate handling are the same as tile by tile.
+        if batch_tiles and not hasattr(detector, "detect_batch"):
+            raise ValueError("batch_tiles needs a detector with detect_batch")
+        self.batch_tiles = bool(batch_tiles)
         self.state: Optional[BallTrackState] = None
         self.pending_fallback: Optional[PendingFallbackCandidate] = None
         self.pending_commit_context: Optional[PendingCommitContext] = None
@@ -354,6 +501,11 @@ class BallTrackManagerV2:
         self.frames_since_confirmed_ball = 0
         self.frame_exit_cooldown_until = -1
         self.post_track_loss_broad_search_cooldown_until = -1
+        self.current_frame_index = 0
+        self.static_cells: List[Dict[str, float]] = []
+        self.static_spots: List[Dict[str, float]] = []
+        # Every spot ever learned, expired ones included (same dicts, so "last" keeps updating).
+        self.static_spot_history: List[Dict[str, float]] = []
         self.stats = {
             "frames_with_detection": 0,
             "frames_with_prediction": 0,
@@ -381,6 +533,12 @@ class BallTrackManagerV2:
             "post_track_loss_high_conf_overrides": 0,
             "continuity_jump_rejects": 0,
             "continuity_score_streak_resets": 0,
+            "static_spot_surveys": 0,
+            "static_spots_created": 0,
+            "static_spots_expired": 0,
+            "static_spot_suppressed_candidates": 0,
+            "field_of_play_tiles_skipped": 0,
+            "field_of_play_candidates_dropped": 0,
             "max_local_half_w_px": float(self.config.local_roi_half_w_px),
             "max_local_half_h_px": float(self.config.local_roi_half_h_px),
         }
@@ -489,8 +647,18 @@ class BallTrackManagerV2:
         source: str,
         tile_id: str,
     ) -> List[BallCandidate]:
+        raw = self.detector.detect(frame_bgr, roi_xyxy, float(upscale), float(self.config.raw_threshold))
+        return self._candidates_from_detections(frame_bgr, raw, score_min, source, tile_id)
+
+    def _candidates_from_detections(
+        self,
+        frame_bgr: np.ndarray,
+        raw: List[RoiDetection],
+        score_min: float,
+        source: str,
+        tile_id: str,
+    ) -> List[BallCandidate]:
         cfg = self.config
-        raw = self.detector.detect(frame_bgr, roi_xyxy, float(upscale), float(cfg.raw_threshold))
         out: List[BallCandidate] = []
         for det in raw:
             box_xyxy = clip_box_xyxy(det.bbox_xyxy, self.frame_width, self.frame_height)
@@ -540,36 +708,154 @@ class BallTrackManagerV2:
         score_min: float,
     ) -> List[BallCandidate]:
         all_candidates: List[BallCandidate] = []
+        searched: List[Tuple[str, np.ndarray]] = []
         for tile_id, tile_xyxy in tiles:
-            all_candidates.extend(
-                self._detect_in_roi(
-                    frame_bgr,
-                    tile_xyxy,
-                    upscale,
-                    score_min,
-                    "detection",
-                    tile_id,
-                )
+            if self.field_of_play is not None and not self.field_of_play.overlaps_box(tile_xyxy):
+                self.stats["field_of_play_tiles_skipped"] += 1
+                continue
+            searched.append((tile_id, tile_xyxy))
+        if self.batch_tiles and searched:
+            raw_by_tile = self.detector.detect_batch(
+                frame_bgr, [tile for _, tile in searched], float(upscale), float(self.config.raw_threshold)
             )
+            for (tile_id, _), raw in zip(searched, raw_by_tile):
+                all_candidates.extend(self._candidates_from_detections(frame_bgr, raw, score_min, "detection", tile_id))
+        else:
+            for tile_id, tile_xyxy in searched:
+                all_candidates.extend(
+                    self._detect_in_roi(
+                        frame_bgr,
+                        tile_xyxy,
+                        upscale,
+                        score_min,
+                        "detection",
+                        tile_id,
+                    )
+                )
+        if self.field_of_play is not None:
+            # Before NMS, so an off-pitch box cannot suppress an overlapping on-pitch one.
+            on_pitch = [c for c in all_candidates if self.field_of_play.contains(*map(float, c.center_xy))]
+            self.stats["field_of_play_candidates_dropped"] += len(all_candidates) - len(on_pitch)
+            all_candidates = on_pitch
         return self._nms(all_candidates)
 
     def _global_candidates(self, frame_bgr: np.ndarray) -> List[BallCandidate]:
         self.stats["global_sweeps"] += 1
-        return self._tiled_candidates(
-            frame_bgr,
-            self._build_tiles(),
-            self.config.global_tile_upscale,
-            self.config.global_score_min,
+        return self._static_spot_filter(
+            self._tiled_candidates(
+                frame_bgr,
+                self._build_tiles(),
+                self.config.global_tile_upscale,
+                self.config.global_score_min,
+            )
         )
 
     def _full_frame_candidates(self, frame_bgr: np.ndarray) -> List[BallCandidate]:
         self.stats["full_frame_sweeps"] += 1
         self.stats["fallback_frames"] += 1
-        return self._tiled_candidates(
-            frame_bgr,
-            self._build_full_frame_tiles(),
-            self.config.full_frame_tile_upscale,
-            self.config.full_frame_score_min,
+        return self._static_spot_filter(
+            self._tiled_candidates(
+                frame_bgr,
+                self._build_full_frame_tiles(),
+                self.config.full_frame_tile_upscale,
+                self.config.full_frame_score_min,
+            )
+        )
+
+    # --- static-spot memory (config.static_spot_memory_enabled) ---
+
+    def _static_spot_at(self, x: float, y: float) -> Optional[Dict[str, float]]:
+        radius = float(self.config.static_spot_radius_px)
+        for spot in self.static_spots:
+            if float(np.hypot(x - spot["x"], y - spot["y"])) <= radius:
+                return spot
+        return None
+
+    def _observe_static_candidates(self, candidates: List[BallCandidate]) -> None:
+        """Accumulate where candidates appear; promote spots that never move to static spots."""
+        cfg = self.config
+        frame_index = int(self.current_frame_index)
+        for candidate in candidates:
+            x, y = float(candidate.center_xy[0]), float(candidate.center_xy[1])
+            spot = self._static_spot_at(x, y)
+            if spot is not None:
+                spot["last"] = frame_index
+                continue
+            cell = next(
+                (
+                    c
+                    for c in self.static_cells
+                    if float(np.hypot(x - c["cx"], y - c["cy"])) <= float(cfg.static_spot_cell_px)
+                ),
+                None,
+            )
+            if cell is None:
+                self.static_cells.append(
+                    {
+                        "cx": x,
+                        "cy": y,
+                        "x0": x,
+                        "x1": x,
+                        "y0": y,
+                        "y1": y,
+                        "first": frame_index,
+                        "last": frame_index,
+                        "hits": 1,
+                    }
+                )
+                continue
+            x0, x1 = min(cell["x0"], x), max(cell["x1"], x)
+            y0, y1 = min(cell["y0"], y), max(cell["y1"], y)
+            if max(x1 - x0, y1 - y0) > float(cfg.static_spot_max_wander_px):
+                # It moved: start this cell over from the new position.
+                cell.update({"cx": x, "cy": y, "x0": x, "x1": x, "y0": y, "y1": y, "first": frame_index, "hits": 0})
+                x0, x1, y0, y1 = x, x, y, y
+            cell.update({"x0": x0, "x1": x1, "y0": y0, "y1": y1, "last": frame_index, "hits": cell["hits"] + 1})
+            if cell["last"] - cell["first"] >= int(cfg.static_spot_min_frames) and cell["hits"] >= int(
+                cfg.static_spot_min_hits
+            ):
+                spot = {"x": (x0 + x1) / 2.0, "y": (y0 + y1) / 2.0, "first": cell["first"], "last": frame_index}
+                self.static_spots.append(spot)
+                self.static_spot_history.append(spot)
+                self.static_cells.remove(cell)
+                self.stats["static_spots_created"] += 1
+
+    def _expire_static_state(self, frame_index: int) -> None:
+        ttl = int(self.config.static_spot_ttl_frames)
+        kept = [spot for spot in self.static_spots if frame_index - spot["last"] <= ttl]
+        self.stats["static_spots_expired"] += len(self.static_spots) - len(kept)
+        self.static_spots = kept
+        self.static_cells = [cell for cell in self.static_cells if frame_index - cell["last"] <= ttl]
+
+    def _has_recent_competitor(self) -> bool:
+        """A non-static candidate seen recently. Cells are only the not-yet-static places, so a spot
+        promoted from its own cell cannot count as its own competitor."""
+        window = int(self.config.static_spot_competitor_window_frames)
+        return any(int(self.current_frame_index) - int(cell["last"]) <= window for cell in self.static_cells)
+
+    def _static_spot_filter(self, candidates: List[BallCandidate]) -> List[BallCandidate]:
+        if not self.config.static_spot_memory_enabled:
+            return candidates
+        self._observe_static_candidates(candidates)
+        if not self.static_spots or (self.config.static_spot_require_competitor and not self._has_recent_competitor()):
+            return candidates
+        kept = [c for c in candidates if self._static_spot_at(float(c.center_xy[0]), float(c.center_xy[1])) is None]
+        self.stats["static_spot_suppressed_candidates"] += len(candidates) - len(kept)
+        return kept
+
+    def _static_spot_survey(self, frame_bgr: np.ndarray, frame_index: int) -> None:
+        """While a track is held, look at the whole frame now and then so static locks can be seen."""
+        interval = max(1, int(self.config.static_spot_survey_interval))
+        if self.state is None or frame_index % interval != 0:
+            return
+        self.stats["static_spot_surveys"] += 1
+        self._observe_static_candidates(
+            self._tiled_candidates(
+                frame_bgr,
+                self._build_full_frame_tiles(),
+                self.config.full_frame_tile_upscale,
+                self.config.full_frame_score_min,
+            )
         )
 
     def _local_candidates(
@@ -594,7 +880,7 @@ class BallTrackManagerV2:
             "detection",
             "local",
         )
-        return self._nms(candidates), roi_xyxy, (half_w, half_h)
+        return self._static_spot_filter(self._nms(candidates)), roi_xyxy, (half_w, half_h)
 
     def _append_trace(self) -> None:
         if self.state is None:
@@ -1434,6 +1720,10 @@ class BallTrackManagerV2:
 
     def step(self, frame_bgr: np.ndarray, frame_index: int) -> Tuple[Optional[BallTrackObservation], Dict[str, object]]:
         self.pending_commit_context = None
+        self.current_frame_index = int(frame_index)
+        if self.config.static_spot_memory_enabled:
+            self._expire_static_state(int(frame_index))
+            self._static_spot_survey(frame_bgr, int(frame_index))
         if self.pending_fallback is not None and int(frame_index) - int(self.pending_fallback.frame_index) > 1:
             self._clear_pending_fallback()
         self._prune_recoverable_track(frame_index)

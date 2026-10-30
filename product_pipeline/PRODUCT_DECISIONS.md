@@ -13,6 +13,22 @@ These decisions are intentionally explicit and should be treated as default prod
 4. Player distance is computed in meters on field-plane coordinates.
 5. Output contract is JSON + CSV + overlay MP4 (+ field positions timeline).
 6. Team identification is seeded and match-local when a seed JSON is supplied; no-seed runs skip team ID instead of silently falling back to unsupervised clustering.
+7. Practice sessions (`--session-type practice`, no sides) decide players by
+   presence on the pitch and movement instead of Team A / Team B, publish
+   individual metrics and touches without team labels, and mark possession and
+   passing not applicable. Their readiness skips the presence and longest-gap
+   continuity gates (people step off and come back; teleport and calibration
+   gates still apply), and the 80% exact-projection publish gate is graded on
+   the confirmed players' positions only. Match semantics are unchanged.
+   Approved by adityanair174, 2026-10-10 and 2026-10-11.
+8. Ball tracking uses the phase2i weights with the
+   `ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json`
+   config: an object that stays still for 30 s is never the ball (and what was
+   reported on it earlier is dropped), and broad searches ignore everything more
+   than 3 m outside the pitch, from the game's calibration. A ball resting
+   untouched for 30 s or more is not shown while it rests. Approved by
+   adityanair174, 2026-10-12. See
+   [the promotion record](BALL_TRACKER_STATIC_SPOTS_PITCH_FILTER_2026_10_12.md).
 
 ## Distance and Mapping
 
@@ -28,6 +44,17 @@ These decisions are intentionally explicit and should be treated as default prod
    held-out evidence earns `held_out_validated` under the versioned project
    policy. See the
    [Calibration Quality Evidence Contract](calibration/README.md#calibration-quality-evidence-contract).
+8. A ground's validated calibration is reused for a game only through the
+   per-game pose check (`calibration_drift_gate`). A camera that turned is
+   corrected from the measured rotation and keeps the reference's held-out
+   validation only when every window passes the rotation fit (>=150 inliers,
+   median <=1.0 px), the pose is steady within the game (spread p90 <= 0.25 m)
+   and the correction is under 2 m (p90). Otherwise metres-based metrics stay
+   withheld until re-validated. Approved by adityanair174, 2026-10-10. See
+   [Ground registry and drift gate](calibration/GROUND_REGISTRY_AND_DRIFT_GATE.md).
+9. Projection-support percentages exclude detections more than 3 m outside the
+   pitch (people on a neighbouring ground); they are reported separately as
+   `off_pitch_excluded_count`.
 
 ## Deployment Path
 

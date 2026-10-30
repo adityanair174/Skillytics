@@ -165,6 +165,7 @@ Common optional inputs:
 - `ball_weights`, `ball_model_name`, `ball_config`
 - `team_seeds` JSON
 - `skip_team_detection`
+- `session_type` (`match` default; `practice` for a session without sides, no seeds)
 
 Canonical e2e output location:
 - Root `output/<run_slug>/...`

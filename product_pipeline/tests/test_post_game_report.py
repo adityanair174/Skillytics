@@ -824,11 +824,107 @@ def test_schema_and_gate_policy_versions_record_the_new_semantics() -> None:
     """Consumers must be able to detect that gating semantics changed."""
     from product_pipeline.post_game_report import GATE_POLICY_VERSION, SCHEMA_VERSION
 
-    assert SCHEMA_VERSION == "post_game_report/0.4.0"
-    assert GATE_POLICY_VERSION == "post_game_report_gates/0.4.0"
+    assert SCHEMA_VERSION == "post_game_report/0.5.0"
+    assert GATE_POLICY_VERSION == "post_game_report_gates/0.5.0"
 
     report = build_post_game_report(
         _metric_manifest({"calibration_gate_passed": True}), _metric_players(), None, _visuals()
     )
     assert report["schema_version"] == SCHEMA_VERSION
     assert report["gate_policy_version"] == GATE_POLICY_VERSION
+    assert report["match"]["session_type"] == "match"
+
+
+def _validated_manifest(session_type: str) -> dict:
+    manifest = _metric_manifest(
+        {
+            "calibration_gate_passed": True,
+            "calibration_accuracy_validation": {"status": "held_out_validated", "validated": True},
+        }
+    )
+    manifest["settings"]["session_type"] = session_type
+    return manifest
+
+
+def _practice_players() -> list[dict]:
+    playing = dict(_metric_players()[0], team_id=None, is_core_player=True)
+    sitting = dict(
+        _metric_players()[0],
+        global_player_id=2,
+        team_id=None,
+        is_core_player=False,
+        practice_filtered_reason="stationary_not_playing",
+    )
+    return [playing, sitting]
+
+
+def test_practice_session_confirms_players_without_teams() -> None:
+    report = build_post_game_report(_validated_manifest("practice"), _practice_players(), None, _visuals())
+    assert report["match"]["session_type"] == "practice"
+    assert report["player_filter"]["confirmed_player_count"] == 1
+    assert report["player_filter"]["excluded_by_reason"] == {"stationary_not_playing": 1}
+    assert report["metric_eligibility"]["distance"]["status"] != "withheld"
+    assert [player["global_player_id"] for player in report["players"]] == [1]
+
+
+def test_match_session_still_requires_teams() -> None:
+    report = build_post_game_report(_validated_manifest("match"), _practice_players(), None, _visuals())
+    assert report["player_filter"]["confirmed_player_count"] == 0
+    assert "confirmed_players_unavailable" in report["metric_eligibility"]["distance"]["reason_codes"]
+
+
+def test_practice_touches_ignore_team_labels_and_team_stats_do_not_apply() -> None:
+    analytics = {
+        "quality": {"low_confidence": False, "team_stats_suppressed": True},
+        "summary": {"total_touches": 120, "total_passes": 30, "labeled_touch_events": 0, "ball_coverage_pct": 90.0},
+        "team_stats": {},
+    }
+    report = build_post_game_report(_validated_manifest("practice"), _practice_players(), analytics, _visuals())
+    eligibility = report["metric_eligibility"]
+    assert eligibility["touches"]["status"] == "available"
+    for name in ("possession", "passing"):
+        assert eligibility[name]["reason_codes"] == ["not_applicable_practice_session"]
+
+    match_report = build_post_game_report(_validated_manifest("match"), _practice_players(), analytics, _visuals())
+    assert "touch_team_labels_incomplete" in match_report["metric_eligibility"]["touches"]["reason_codes"]
+
+
+def test_practice_projection_gate_grades_confirmed_players_only() -> None:
+    manifest = _validated_manifest("practice")
+    manifest["projection_support"] = {"exact_pct": 72.0}  # sideline spectators drag the overall figure
+    manifest["projection_support_confirmed_players"] = {"exact_pct": 89.0}
+    report = build_post_game_report(manifest, _practice_players(), None, _visuals())
+    assert "projection_support_incomplete" not in report["metric_eligibility"]["distance"]["reason_codes"]
+    assert report["data_quality"]["projection"]["publish_gate_basis"] == "confirmed_players"
+
+    match = _validated_manifest("match")
+    match["projection_support"] = {"exact_pct": 72.0}
+    match["projection_support_confirmed_players"] = {"exact_pct": 89.0}
+    match_report = build_post_game_report(match, _metric_players(), None, _visuals())
+    assert "projection_support_incomplete" in match_report["metric_eligibility"]["distance"]["reason_codes"]
+
+
+def test_practice_touches_ignore_team_and_pass_warnings_only() -> None:
+    def analytics(warnings):
+        return {
+            "quality": {"low_confidence": bool(warnings), "warnings": warnings, "team_stats_suppressed": True},
+            "summary": {"total_touches": 64, "total_passes": 18, "labeled_touch_events": 0},
+            "team_stats": {},
+        }
+
+    team_and_pass = ["implausible_pass_candidates_rejected", "team_labels_missing_on_touches"]
+    report = build_post_game_report(
+        _validated_manifest("practice"), _practice_players(), analytics(team_and_pass), _visuals()
+    )
+    assert report["metric_eligibility"]["touches"]["status"] == "available"
+
+    unknown = team_and_pass + ["ball_track_unstable"]
+    report = build_post_game_report(
+        _validated_manifest("practice"), _practice_players(), analytics(unknown), _visuals()
+    )
+    assert "analytics_low_confidence" in report["metric_eligibility"]["touches"]["reason_codes"]
+
+    match = build_post_game_report(
+        _validated_manifest("match"), _metric_players(), analytics(team_and_pass), _visuals()
+    )
+    assert "analytics_low_confidence" in match["metric_eligibility"]["touches"]["reason_codes"]

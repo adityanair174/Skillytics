@@ -890,6 +890,61 @@ Use `Next Target` to reclick only recommended visible cones and avoid far-field 
 
 Primary runtime target is AWS GPU instances. Default model is `rfdetr-large`.
 
+### GPU machines: the compute profile
+
+`run_game` runs unchanged on an NVIDIA GPU (the RF-DETR detectors pick CUDA themselves), but the
+validated default (`--compute-profile standard`) drives the models one image at a time from
+Python. A cloud GPU machine has few, slow CPU cores, and that launch overhead (not the GPU) then
+sets the speed: on 2026-10-13 a T4 sat at 0% use and found players at 0.55 frames/s against a
+MacBook's 8.7. On a GPU, pass `--compute-profile gpu`:
+
+- player detector: 8 frames per call (tracking still runs frame by frame);
+- ball tracker: broad-search tiles 32 per call, the local search one ROI per call;
+- both detectors as half-precision TorchScript traces of that fixed batch size (short batches
+  padded), image conversion on the GPU (full precision was 30% slower, no more accurate, and did not
+  fit a T4's 16 GB);
+- the ReID appearance model (OSNet) on the GPU;
+- both cameras' player detection, identity split and ball tracking at the same time, sharing each
+  model one call at a time, so GPU memory stays that of one camera. Player track ids are renumbered to what one
+  camera after the other gives, so the outputs are the same byte for byte (`--sequential-cameras`
+  runs the cameras one after the other, for comparisons).
+
+It changes how the models run, never what the pipeline decides (same frames, tiles, thresholds and
+tracking steps; `tests/test_compute_profile.py`). CUDA and Apple GPUs round differently, so a `gpu`
+run is close to, not identical with, a Mac run. Without CUDA the profile refuses to start. The run
+manifest records the effective profile and the GPU's peak memory (`runtime.compute_profile`,
+`runtime.cuda_peak_memory_gb`). The launcher takes `compute_profile: gpu`; a worker job takes
+`"settings": {"compute_profile": "gpu"}`. The default stays `standard` everywhere, so the Mac path
+is unchanged.
+
+GPU image: `docker build -f Dockerfile.gpu -t skillytics-gpu .` (PyTorch 2.8 + CUDA 12.8, defaults
+to the gpu profile; cv2 pinned to 4.10 like the Mac). Weights are not baked in: mount them,
+e.g. `-v ~/skillytics/models:/models`.
+
+### Splitting a match across GPUs
+
+One GPU is held back by per-frame tracking logic, not by its own speed, so a long match finishes
+sooner on several GPUs, each tracking a stretch of it (`match_chunks.py`):
+
+```bash
+# one per chunk, each on its own GPU machine (same run_game inputs everywhere)
+python -m product_pipeline.match_chunks chunk --chunk-index 0 --chunks 4 <run_game inputs> --output-dir chunks/chunk_0
+# when all chunks are done, anywhere (CPU only)
+python -m product_pipeline.match_chunks merge --chunks-dir chunks --output-dir bundle
+# the whole-match stages (identity, statistics, renders) on the stitched bundle, without --ball-weights
+python -m product_pipeline.run_game <run_game inputs> --reuse-detections-from bundle --output-dir game
+```
+
+A chunk tracks players and the ball on both cameras over its stretch plus a warm-up before it
+(players 120 frames, longer than a lost track is kept; ball 960 frames, longer than the 30-s
+static-spot rule), keeping each frame's index in the whole video. Chunk boundaries fall on whole
+player batches, so the detections two chunks share in a warm-up are identical: `merge` links
+player tracks across each boundary through them and numbers ids as one whole run does, joins the
+ball frames, and drops positions on spots any chunk learned to be static across the whole match.
+With ReID identity a chunk also stores an appearance feature for every tracked person box
+(`identity_features.py`); the finish's identity stage samples them from the bundle instead of
+reading the video. `match_chunks.json` in the bundle reports how many tracks each boundary linked.
+
 ### S3 + SQS Worker
 
 Run the EC2 worker:
