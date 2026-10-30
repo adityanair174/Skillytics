@@ -79,7 +79,11 @@ A ground published with `--processing live` ([../ground/README.md](../ground/REA
 4. The last slice to finish queues the **finish job** (once: a conditional S3 write): it joins
    the slices, runs identity, statistics and reports over the whole match
    (`run_game --reuse-detections-from`), draws no review videos (`--videos none`, the ground
-   default) and joins the app's footage pieces (`replay/left.mp4`, `replay/right.mp4`).
+   default) and joins the app's footage pieces (`replay/left.mp4`, `replay/right.mp4`). It runs no
+   model (the slices carry the identity features and the ball tracks), so it runs with the
+   standard profile on a CPU machine with the memory, from its own queue (`skillytics-finish-jobs`,
+   `product-ground-ingest run --finish-queue-url`): a T4 machine's 16 GB is not enough
+   ([../aws/pilot/README.md](../aws/pilot/README.md), "Finish memory").
 
 Expected time after the final whistle for a 60-min match, from the QF-1 run (1080p at 30 fps) with
 the 2026-10-15 ball speed-ups, not yet measured live: about 43 min on 10 T4s (P95 48) and about 52
@@ -103,8 +107,12 @@ min after the whistle (median / P95) if the CPUs keep up and 58 / 65 if not, on 
 with slices set to 2.5 min of match, 36 / 39 to 48 / 54 on 10 T4s. The 1080p numbers above also leave
 out the app's footage each slice encodes: with it, 8 T4s give 55.5 / 61.0.
 
-Run the GPU workers with `--visibility-timeout-seconds 900`: `job_worker` keeps extending a running
-job's message, so a worker that dies hands its slice to another within 15 min.
+Run the GPU workers (and the finish worker) with `--visibility-timeout-seconds 900`: `job_worker`
+extends a running job's message every 5 min, so a worker that dies hands its slice to another within
+15 min. A worker that cannot extend it (the first AWS run's finish, thrashing for memory, stopped
+extending it, and a second machine started the same finish) retries every 15 s and, a minute before
+the message would become visible again, stops the job (`ABANDONED` in its log): it records no
+failure, leaves the message for SQS to hand on, and clears the job's work directory.
 
 A slice that fails 3 times (the queue's `maxReceiveCount`) goes to the dead-letter queue and its
 match cannot finish. The worker records each attempt in the slice's `failed.json` (attempt,

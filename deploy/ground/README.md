@@ -268,7 +268,15 @@ keyframe. `session_type` is `match` or `practice`; it decides how the cloud runs
 
    For a live ground, run one ingest consumer (it keeps each match's slice plan) and 8-10 GPU
    workers for a 60-min match (about 10 slices are in flight and more barely help;
-   [../gpu/README.md](../gpu/README.md), "Live"), with `--visibility-timeout-seconds 900`.
+   [../gpu/README.md](../gpu/README.md), "Live"), with `--visibility-timeout-seconds 900`. Give the
+   ingest `--finish-queue-url <FinishJobsQueueUrl>` and serve that queue with one worker on a CPU
+   machine with the memory (an r7i.xlarge, 32 GiB; the finish runs no model):
+
+   ```bash
+   product-ground-ingest run --queue-url <GroundIngestQueueUrl> --pipeline-queue-url <PipelineJobsQueueUrl> \
+     --finish-queue-url <FinishJobsQueueUrl>
+   product-worker --queue-url <FinishJobsQueueUrl> --region ap-south-1 --visibility-timeout-seconds 900
+   ```
 
    The ingest joins a match's whole videos on threads of their own (`--join-workers`, default 2),
    so a join (minutes for a full match) does not hold up other grounds' segment events. Each join
@@ -292,6 +300,9 @@ What the cloud does with a match:
 - **Live grounds:** every segment's sidecar event records the segment and queues the slices both
   cameras now cover; the manifest queues the rest as 40-s slices and joins the whole videos; the
   last slice to finish queues the finish. The plan is in `matches/<ground>/<match>/live/state.json`.
+- **The finish** goes to `skillytics-finish-jobs` when the ingest has `--finish-queue-url` (the
+  queue is recorded in `live/state.json`, so the last slice's worker sends it there too); it fails
+  over to `skillytics-finish-jobs-dlq`, with its own alarm, after 3 attempts.
 - **A slice that fails on every attempt** (3, the queue's `maxReceiveCount`) goes to
   `skillytics-pipeline-jobs-dlq`, and the finish, which waits for every slice, is never queued.
   The worker's `failed.json` reaches the ingest, which marks the slice failed in `state.json` and

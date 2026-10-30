@@ -119,10 +119,11 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     "goal_zone_link_min_dwell_ratio": 0.5,
     "goal_zone_link_field_distance_max_m": 9.0,
     # Goal-zone links only between records at most this many seconds apart; None (default): any
-    # gap. A 300-s window regrouped a third of the player boxes on the 24-min QF-1 match for 7 s
-    # saved, unvalidated, so it is off (decision 2026-10-14). Its links grow with the square of the
-    # match length: worth setting for long sessions where people stand in the goal areas
-    # (synthetic 60-min practice: identity 11.7 -> 6.3 min, peak memory 10.5 -> 9.7 GB).
+    # gap. On the QF-1 whole-match labels a 300-s window lowered identity accuracy 0.52 -> 0.43
+    # (12-60 s: 0.44), so it stays off; the harmful links are only those across half-time, which
+    # period_breaks_s cuts. Its links grow with the square of the match length: worth setting for
+    # long sessions where people stand in the goal areas (synthetic 60-min practice: identity
+    # 11.7 -> 6.3 min, peak memory 10.5 -> 9.7 GB).
     "goal_zone_link_max_gap_s": None,
     # Greedy pair unions are transitive. Recheck every co-observed cross-camera
     # member pair before accepting a cluster union so a valid A-B edge cannot
@@ -141,7 +142,35 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     "geometry_link_near_best_margin_m": 0.15,
     # ByteTrack handoffs can duplicate the outgoing/incoming id for one frame.
     "same_camera_overlap_tolerance_frames": 1,
+    # Seconds from the match start where play stops and the teams change ends (half-time). No
+    # identity link crosses one: after the change the same goal area holds the other team's
+    # keeper and defenders, and goal-zone links joined different players' halves (QF-1 labels,
+    # 2026-10-30). Each period's identities are then paired one-to-one with the next period's by
+    # appearance, most similar first, if their distance is at most appearance_distance_max.
+    # Empty (default): one period, no change. "auto": find the end change from the footage
+    # (_detect_end_change: goal-area appearance swaps sides) and cut there if found.
+    "period_breaks_s": (),
+    "period_break_span_s": 240.0,
+    "period_break_min_swap_score": 0.0,
+    # Identities with fewer detections than this (600 = 20 s at 30 fps) are not paired across a
+    # break: too little appearance evidence, and a wrong pair costs more than a missed one.
+    "period_relink_min_detections": 600,
+    # Player tags (identity seeds: a few boxes per player, spread over the match) name the
+    # identities, _apply_identity_seeds. A player's appearance is the mean of their tagged tracks.
+    # A cluster whose detections are at least seed_cluster_share_min one player's (tracks within
+    # seed_record_distance_max) is named that player, member by member: kept when within
+    # seed_member_distance_max of them, moved to another player who is seed_override_margin closer
+    # and within seed_record_distance_max. Tracks of other clusters are named only when within
+    # seed_record_distance_max. QF-1 labels, 5 tags per player: 0.68 -> 0.84, black/white kit 0.81.
+    "seed_record_distance_max": 0.2,
+    "seed_cluster_share_min": 0.8,
+    "seed_member_distance_max": 0.35,
+    "seed_override_margin": 0.06,
+    # A tag names the person track whose box overlaps it at least this much (IoU) in its frame.
+    "seed_tag_iou_min": 0.3,
 }
+
+IDENTITY_SEEDS_SCHEMA = "identity_seeds/1"
 
 
 # Settings where an explicit null is a value, not "unset": a null goal-zone window means any gap.
@@ -1076,6 +1105,364 @@ def _count_teleport_events(
     return events
 
 
+def _detect_end_change(
+    records: List[TrackRecord],
+    field_length_m: float | None,
+    *,
+    depth_m: float,
+    fps: float,
+    span_s: float,
+    min_score: float,
+) -> Dict[str, Any]:
+    """Find where the teams changed ends (half-time), if they did.
+
+    Whoever stands in a goal area (the keeper, mostly) looks like the same team for the whole half;
+    after an end change each goal area looks like the other goal area did before. For a time t the
+    swap score compares the mean appearance in each goal area over `span_s` before and after t:
+    cos(left before, right after) + cos(right before, left after) - cos(left before, left after) -
+    cos(right before, right after). It sits near -0.2 within a half and turns positive only across
+    an end change (QF-1: +0.08 at 11:20; its first 10 minutes alone: at most -0.16). Above
+    `min_score`, the cut goes to the middle of the slowest minute within two minutes of the best t,
+    when players stand around during the break.
+    """
+    report: Dict[str, Any] = {"detected": False, "break_s": None, "swap_at_s": None, "swap_score": None}
+    usable = [r for r in records if r.embedding is not None and r.embedding.size and r.field_xy_by_frame]
+    if field_length_m is None or not usable:
+        return report
+    fps = max(float(fps), 1e-6)
+    seconds = int(max(max(r.field_xy_by_frame) for r in usable) / fps) + 1
+    span = int(span_s)
+    if seconds < 2 * span + 1:
+        return report
+    dim = usable[0].embedding.shape[0]
+    zone = np.zeros((2, seconds, dim))
+    speed_sum = np.zeros(seconds)
+    speed_count = np.zeros(seconds)
+    for record in usable:
+        if record.embedding.shape[0] != dim:
+            continue
+        frames = np.asarray(sorted(record.field_xy_by_frame), dtype=np.int64)
+        xy = np.asarray([record.field_xy_by_frame[int(f)] for f in frames], dtype=np.float64)
+        second = np.clip((frames / fps).astype(np.int64), 0, seconds - 1)
+        embedding = _normalize(record.embedding)
+        for goal, inside in enumerate((xy[:, 0] < depth_m, xy[:, 0] > float(field_length_m) - depth_m)):
+            if inside.any():
+                where, count = np.unique(second[inside], return_counts=True)
+                zone[goal, where] += count[:, None] * embedding[None, :]
+        step = 15  # half a second at 30 fps: speed over a step, not frame-to-frame jitter
+        if len(frames) > step:
+            elapsed = (frames[step:] - frames[:-step]) / fps
+            speed = np.hypot(*(xy[step:] - xy[:-step]).T) / np.maximum(elapsed, 1e-6)
+            keep = (elapsed <= 2.0) & (speed < 10.0)
+            np.add.at(speed_sum, second[step:][keep], speed[keep])
+            np.add.at(speed_count, second[step:][keep], 1)
+
+    total = np.concatenate([np.zeros((2, 1, dim)), np.cumsum(zone, axis=1)], axis=1)
+
+    def mean(goal: int, start: int, end: int) -> np.ndarray:  # seconds [start, end)
+        return _normalize(total[goal, end] - total[goal, start])
+
+    best_t, best_score = None, -np.inf
+    for t in range(span, seconds - span + 1, 10):
+        left_before, right_before = mean(0, t - span, t), mean(1, t - span, t)
+        left_after, right_after = mean(0, t, t + span), mean(1, t, t + span)
+        score = float(
+            left_before @ right_after
+            + right_before @ left_after
+            - left_before @ left_after
+            - right_before @ right_after
+        )
+        if score > best_score:
+            best_t, best_score = t, score
+    report.update(swap_at_s=best_t, swap_score=round(best_score, 4))
+    if best_t is None or best_score <= float(min_score):
+        return report
+    speed_total = np.concatenate([[0.0], np.cumsum(speed_sum)])
+    count_total = np.concatenate([[0.0], np.cumsum(speed_count)])
+    slowest = None
+    for centre in range(max(best_t - 120, 30), min(best_t + 120, seconds - 30) + 1, 5):
+        count = count_total[centre + 30] - count_total[centre - 30]
+        if count > 0:
+            mean_speed = (speed_total[centre + 30] - speed_total[centre - 30]) / count
+            if slowest is None or mean_speed < slowest[0]:
+                slowest = (mean_speed, centre)
+    report.update(detected=True, break_s=float(slowest[1] if slowest else best_t))
+    return report
+
+
+def load_identity_seeds(payload: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
+    """Validate an identity seeds file: {"schema": "identity_seeds/1", "players": [{"player": id,
+    "tags": [{"camera": "left"|"right", "frame_index": n, "bbox_xyxy": [x1, y1, x2, y2]}]}]}.
+    Returns player -> tags."""
+    if not isinstance(payload, dict) or payload.get("schema") != IDENTITY_SEEDS_SCHEMA:
+        raise ValueError(f"identity seeds must have schema {IDENTITY_SEEDS_SCHEMA!r}")
+    seeds: Dict[str, List[Dict[str, Any]]] = {}
+    for row in payload.get("players") or []:
+        player = str(row.get("player") or "").strip() if isinstance(row, dict) else ""
+        if not player or player in seeds:
+            raise ValueError(f"identity seeds need one entry per player id, got {row!r}")
+        tags = []
+        for tag in row.get("tags") or []:
+            box = tag.get("bbox_xyxy") if isinstance(tag, dict) else None
+            if (
+                not isinstance(tag, dict)
+                or tag.get("camera") not in ("left", "right")
+                or not isinstance(tag.get("frame_index"), int)
+                or tag["frame_index"] < 0
+                or not isinstance(box, list)
+                or len(box) != 4
+                or not all(isinstance(v, (int, float)) for v in box)
+                or box[2] <= box[0]
+                or box[3] <= box[1]
+            ):
+                raise ValueError(f"bad identity seed tag for {player}: {tag!r}")
+            tags.append({"camera": tag["camera"], "frame_index": int(tag["frame_index"]), "bbox_xyxy": box})
+        seeds[player] = tags
+    return seeds
+
+
+def _box_iou(a: List[float], b: List[float]) -> float:
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _resolve_seed_tags(
+    seeds: Dict[str, List[Dict[str, Any]]],
+    payloads: Dict[str, Dict[str, Any]],
+    record_index: Dict[Tuple[str, int], int],
+    *,
+    iou_min: float,
+) -> Tuple[Dict[str, List[int]], int]:
+    """player -> indices of the records their tags fall on, and how many tags found no record (no
+    person box overlapping enough, or a track too short to be a merge record)."""
+    wanted: Dict[str, set] = defaultdict(set)
+    for tags in seeds.values():
+        for tag in tags:
+            wanted[tag["camera"]].add(tag["frame_index"])
+    tracks_at: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
+    for camera, frames in wanted.items():
+        for frame in payloads[camera].get("frames", []):
+            if isinstance(frame, dict) and frame.get("frame_index") in frames:
+                tracks_at[(camera, int(frame["frame_index"]))] = [
+                    track
+                    for track in frame.get("tracks", [])
+                    if isinstance(track, dict)
+                    and str(track.get("class_name", "")).lower() == "person"
+                    and track.get("bbox_xyxy") is not None
+                    and track.get("local_track_id") is not None
+                ]
+    resolved: Dict[str, List[int]] = defaultdict(list)
+    unresolved = 0
+    for player, tags in seeds.items():
+        for tag in tags:
+            best = max(
+                (
+                    (_box_iou(tag["bbox_xyxy"], track["bbox_xyxy"]), track)
+                    for track in tracks_at.get((tag["camera"], tag["frame_index"]), [])
+                ),
+                key=lambda pair: pair[0],
+                default=(0.0, None),
+            )
+            index = None
+            if best[1] is not None and best[0] >= float(iou_min):
+                index = record_index.get((tag["camera"], int(best[1]["local_track_id"])))
+            if index is None:
+                unresolved += 1
+            else:
+                resolved[player].append(index)
+    return dict(resolved), unresolved
+
+
+def _apply_identity_seeds(
+    records: List[TrackRecord],
+    labels: List[int],
+    seed_records: Dict[str, List[int]],
+    *,
+    record_distance_max: float,
+    cluster_share_min: float,
+    member_distance_max: float,
+    override_margin: float,
+    same_camera_overlap_tolerance_frames: int,
+) -> Tuple[List[int], Dict[int, str], Dict[str, Any]]:
+    """Name identities after tagged players (settings: DEFAULT_IDENTITY_CONFIG seed_*).
+
+    Each player's appearance is the mean of their tagged records. A cluster whose detections are
+    mostly one player's (`cluster_share_min` of them on records within `record_distance_max` of
+    that player; tagged records count tenfold) is named that player member by member: a member
+    within `override_margin` closer to another player (and within `record_distance_max`) is named
+    them instead, else it is named the cluster's player if within `member_distance_max`. In other
+    clusters a member is named only when within `record_distance_max` of its nearest player.
+    Tagged records are always their player. A player is never on one camera twice at once: of
+    overlapping records the farther one keeps its cluster. Returns the new labels (numbered in
+    record order), label -> player for the named identities, and a report.
+    """
+    tagged: Dict[int, str] = {}
+    for player in sorted(seed_records):
+        for index in seed_records[player]:
+            tagged.setdefault(index, player)  # a record tagged as two players keeps the first
+    usable = lambda i: records[i].embedding is not None and records[i].embedding.size  # noqa: E731
+    players = sorted(p for p, indices in seed_records.items() if any(usable(i) for i in indices))
+    report: Dict[str, Any] = {"players": len(players), "named_record_count": 0, "overlap_unnamed_count": 0}
+    if not players:
+        return list(labels), {}, report
+    prototypes = np.stack(
+        [_normalize(sum(_normalize(records[i].embedding) for i in seed_records[p] if usable(i))) for p in players]
+    ).astype(np.float64)
+    distances: Dict[int, np.ndarray] = {
+        i: 1.0 - prototypes @ _normalize(records[i].embedding).astype(np.float64)
+        for i in range(len(records))
+        if usable(i)
+    }
+
+    members: Dict[int, List[int]] = defaultdict(list)
+    for index, label in enumerate(labels):
+        members[int(label)].append(index)
+    named: Dict[int, Tuple[str, float]] = {}  # record -> (player, distance to them)
+    for label, indices in members.items():
+        votes: Dict[str, float] = defaultdict(float)
+        for i in indices:
+            if i in tagged:
+                votes[tagged[i]] += 10.0 * records[i].detection_count
+            elif i in distances and float(distances[i].min()) <= record_distance_max:
+                votes[players[int(np.argmin(distances[i]))]] += records[i].detection_count
+        total = float(sum(records[i].detection_count for i in indices))
+        top = max(votes, key=votes.get) if votes else None
+        whole = top is not None and votes[top] >= cluster_share_min * total
+        for i in indices:
+            if i in tagged:
+                named[i] = (tagged[i], 0.0)
+            elif i not in distances:
+                continue
+            else:
+                nearest = players[int(np.argmin(distances[i]))]
+                nearest_distance = float(distances[i].min())
+                if whole:
+                    top_distance = float(distances[i][players.index(top)])
+                    if (
+                        nearest != top
+                        and nearest_distance <= record_distance_max
+                        and (top_distance - nearest_distance >= override_margin)
+                    ):
+                        named[i] = (nearest, nearest_distance)
+                    elif top_distance <= member_distance_max:
+                        named[i] = (top, top_distance)
+                elif nearest_distance <= record_distance_max:
+                    named[i] = (nearest, nearest_distance)
+
+    kept_frames: Dict[Tuple[str, str], set] = defaultdict(set)
+    for i in sorted(named, key=lambda i: (named[i][1], i)):  # tagged first, then the closest
+        player, _distance = named[i]
+        frames = kept_frames[(player, records[i].camera)]
+        if len(frames & records[i].frames) > int(same_camera_overlap_tolerance_frames):
+            del named[i]
+            report["overlap_unnamed_count"] += 1
+        else:
+            frames |= records[i].frames
+
+    new_labels: List[int] = []
+    numbering: Dict[Tuple[str, Any], int] = {}
+    player_by_label: Dict[int, str] = {}
+    for i, label in enumerate(labels):
+        key = ("player", named[i][0]) if i in named else ("cluster", int(label))
+        if key not in numbering:
+            numbering[key] = len(numbering) + 1
+            if key[0] == "player":
+                player_by_label[numbering[key]] = str(key[1])
+        new_labels.append(numbering[key])
+    report["named_record_count"] = len(named)
+    return new_labels, player_by_label, report
+
+
+def _record_periods(records: List[TrackRecord], breaks_s: Any, fps: float) -> List[int]:
+    """The period of each record: how many breaks lie before the middle of its aligned frames."""
+    breaks = sorted(float(value) * float(fps) for value in (breaks_s or ()))
+    return [bisect.bisect_right(breaks, (record.start_frame + record.end_frame) / 2.0) for record in records]
+
+
+def _relink_periods(
+    records: List[TrackRecord],
+    labels: List[int],
+    periods: List[int],
+    *,
+    appearance_distance_max: float,
+    min_detections: int,
+    same_camera_overlap_tolerance_frames: int,
+) -> Tuple[List[int], Dict[str, Any]]:
+    """Pair each period's identities one-to-one with the next period's by appearance.
+
+    Identities never cross a break when this runs (their links were dropped), so each label lies in
+    one period. Pairs are taken most similar first, each identity at most once per side, and only
+    within `appearance_distance_max`; a pair whose clusters share more than the tolerance of
+    same-camera frames is skipped. Returns the new labels (numbered in record order, like
+    `_merge_clusters`) and a report.
+    """
+    members: Dict[int, List[int]] = defaultdict(list)
+    for index, label in enumerate(labels):
+        members[int(label)].append(index)
+    by_period: Dict[int, Dict[int, np.ndarray]] = defaultdict(dict)
+    for label, indices in members.items():
+        usable = [i for i in indices if records[i].embedding is not None and records[i].embedding.size]
+        weight = sum(records[i].detection_count for i in usable)
+        if not usable or sum(records[i].detection_count for i in indices) < int(min_detections) or weight <= 0:
+            continue
+        mean = sum(_normalize(records[i].embedding) * float(records[i].detection_count) for i in usable)
+        by_period[periods[indices[0]]][label] = _normalize(mean)
+
+    def camera_frames(label: int) -> Dict[str, set]:
+        frames: Dict[str, set] = defaultdict(set)
+        for i in members[label]:
+            frames[records[i].camera] |= records[i].frames
+        return frames
+
+    parent = {label: label for label in members}
+
+    def find(label: int) -> int:
+        while parent[label] != label:
+            parent[label] = parent[parent[label]]
+            label = parent[label]
+        return label
+
+    linked: List[Dict[str, Any]] = []
+    for period in sorted(by_period):
+        earlier, later = by_period[period], by_period.get(period + 1, {})
+        candidates = sorted(
+            (float(max(0.0, 1.0 - float(earlier[a] @ later[b]))), a, b) for a in sorted(earlier) for b in sorted(later)
+        )
+        used_earlier: set = set()
+        used_later: set = set()
+        for distance, a, b in candidates:
+            if distance > float(appearance_distance_max):
+                break
+            if a in used_earlier or b in used_later:
+                continue
+            frames_a, frames_b = camera_frames(a), camera_frames(b)
+            if any(
+                len(frames_a[camera] & frames_b[camera]) > int(same_camera_overlap_tolerance_frames)
+                for camera in frames_b
+            ):
+                continue
+            used_earlier.add(a)
+            used_later.add(b)
+            parent[find(b)] = find(a)
+            linked.append({"period": int(period), "appearance_distance": round(distance, 4)})
+
+    new_labels: List[int] = []
+    numbering: Dict[int, int] = {}
+    for label in labels:
+        root = find(int(label))
+        numbering.setdefault(root, len(numbering) + 1)
+        new_labels.append(numbering[root])
+    report = {
+        "paired_identity_count": len(linked),
+        "candidate_identities_by_period": {str(p): len(by_period[p]) for p in sorted(by_period)},
+        "pairs": linked,
+    }
+    return new_labels, report
+
+
 def _cluster_field_positions(
     records: List[TrackRecord],
 ) -> Dict[int, Tuple[float, float]]:
@@ -1146,6 +1533,7 @@ def associate_global_tracks_reid(
     featurizer_device: str = "cpu",
     parallel_cameras: bool = False,
     features_from: Dict[str, Any] | None = None,
+    seeds: Dict[str, List[Dict[str, Any]]] | None = None,
 ) -> Dict[str, Any]:
     """Drop-in alternative to `associate_global_tracks` (adds `identity_summary`).
 
@@ -1154,6 +1542,8 @@ def associate_global_tracks_reid(
     each camera's split depends only on its own tracks and video, so the results are the same.
     `features_from` maps a camera to an `identity_features.FeatureStore` computed in match chunks:
     a feature pass it covers samples the same boxes from the store instead of reading the video.
+    `seeds` (load_identity_seeds) are player tags that name the identities; the summary's
+    `identity_seeds.player_global_ids` maps each named player to their global id.
 
     Mutates the detections payloads: local track ids are rewritten by the
     de-cross split (originals preserved per-track as `source_local_track_id`)
@@ -1349,6 +1739,24 @@ def associate_global_tracks_reid(
     # Only pairs that passed the goal-zone linker's dwell, appearance, and
     # co-occurrence rules are eligible for its relaxed 9 m keeper ceiling.
     relaxed_goal_zone_member_pairs = {(min(int(i), int(j)), max(int(i), int(j))) for _cost, i, j in goal_zone_pairs}
+    breaks_s = cfg["period_breaks_s"] or ()
+    break_detection = None
+    if isinstance(breaks_s, str):
+        if breaks_s != "auto":
+            raise ValueError(f"period_breaks_s must be a list of seconds or 'auto', got {breaks_s!r}")
+        break_detection = _detect_end_change(
+            records,
+            field_length_m,
+            depth_m=float(cfg["goal_zone_depth_m"]),
+            fps=float(cfg["fps"]),
+            span_s=float(cfg["period_break_span_s"]),
+            min_score=float(cfg["period_break_min_swap_score"]),
+        )
+        breaks_s = [break_detection["break_s"]] if break_detection["detected"] else []
+    breaks_s = sorted(float(value) for value in breaks_s)
+    periods = _record_periods(records, breaks_s, float(cfg["fps"]))
+    linked_pair_count = len(pairs)
+    pairs = [(cost, i, j) for cost, i, j in pairs if periods[i] == periods[j]]
     merge_diagnostics: Dict[str, Any] = {}
     labels = _merge_clusters(
         records,
@@ -1362,6 +1770,44 @@ def associate_global_tracks_reid(
         relaxed_cross_camera_member_pairs=relaxed_goal_zone_member_pairs,
         diagnostics=merge_diagnostics,
     )
+    period_relink: Dict[str, Any] = {"paired_identity_count": 0}
+    if max(periods, default=0) > 0:
+        labels, period_relink = _relink_periods(
+            records,
+            labels,
+            periods,
+            appearance_distance_max=float(cfg["appearance_distance_max"]),
+            min_detections=int(cfg["period_relink_min_detections"]),
+            same_camera_overlap_tolerance_frames=int(cfg["same_camera_overlap_tolerance_frames"]),
+        )
+    period_relink["cut_link_count"] = linked_pair_count - len(pairs)
+    period_relink["breaks_s"] = breaks_s
+    if break_detection is not None:
+        period_relink["break_detection"] = break_detection
+    identity_seeds: Dict[str, Any] | None = None
+    player_by_label: Dict[int, str] = {}
+    if seeds:
+        seed_records, unresolved_tags = _resolve_seed_tags(
+            seeds,
+            {"left": left_detections, "right": right_detections},
+            {(record.camera, int(record.key[1])): index for index, record in enumerate(records)},
+            iou_min=float(cfg["seed_tag_iou_min"]),
+        )
+        labels, player_by_label, identity_seeds = _apply_identity_seeds(
+            records,
+            labels,
+            seed_records,
+            record_distance_max=float(cfg["seed_record_distance_max"]),
+            cluster_share_min=float(cfg["seed_cluster_share_min"]),
+            member_distance_max=float(cfg["seed_member_distance_max"]),
+            override_margin=float(cfg["seed_override_margin"]),
+            same_camera_overlap_tolerance_frames=int(cfg["same_camera_overlap_tolerance_frames"]),
+        )
+        identity_seeds.update(
+            tag_count=sum(len(tags) for tags in seeds.values()),
+            unresolved_tag_count=int(unresolved_tags),
+            player_global_ids={player: int(label) for label, player in sorted(player_by_label.items())},
+        )
 
     clusters: Dict[int, Dict[str, List[TrackRecord]]] = defaultdict(lambda: defaultdict(list))
     left_to_global: Dict[int, int] = {}
@@ -1420,6 +1866,8 @@ def associate_global_tracks_reid(
         "candidate_pair_count": int(len(pairs)),
         "physics_rejected_pair_count": int(physics_rejected_pairs),
         "goal_zone_link_pair_count": int(len(goal_zone_pairs)),
+        "period_relink": period_relink,
+        "identity_seeds": identity_seeds,
         "geometry_link_pair_count": int(len(geometry_pairs)),
         "cluster_consistency_rejected_pair_count": int(merge_diagnostics.get("cross_camera_distance_rejections", 0)),
         "cluster_consistency_tail_rejected_pair_count": int(merge_diagnostics.get("cross_camera_tail_rejections", 0)),

@@ -7,7 +7,10 @@ becomes short slices so that little work is left after the final whistle. A slic
 fetches only the segments it needs, tracks its frames (match_chunks slice) and encodes its stretch
 of the app's footage (app_replay.py). Once the manifest has landed and every slice is done, the
 finish job joins the slices (match_chunks merge), runs the whole-match stages
-(run_game --reuse-detections-from) and joins the footage.
+(run_game --reuse-detections-from) and joins the footage. The finish runs no model (the slices carry
+the identity features and ball tracks) but needs memory: 6.4 GB at peak for a 24-min match, about
+16 GB for 60 min (deploy/aws/pilot/README.md, "Finish memory"). The ingest can send it to a queue of
+its own (`--finish-queue-url`), served by a CPU machine with the memory.
 
 S3, under matches/<ground>/<match>/:
 
@@ -15,7 +18,8 @@ S3, under matches/<ground>/<match>/:
     live/slices/slice_KKKK/...      a slice's results; done.json is written last
     live/slices/slice_KKKK/failed.json  its last failed attempt; the ingest marks the match stalled
                                     once a slice has failed on every attempt (record_failure)
-    live/finish_queued.json         written once (a conditional put), so the finish is queued once
+    live/finish_queued.json         written once (a conditional put), so the finish is queued once,
+                                    to state.json's finish_queue_url if the ingest set one
     video/<camera>.mp4              the whole recordings, joined when the manifest lands
 
 Only the ingest writes state.json (run one ingest consumer); slice jobs read it to queue the finish.
@@ -31,6 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from ..compute_profile import STANDARD
 from .match_chunks import CHUNK_ALIGN_FRAMES, Chunk
 
 STATE_SCHEMA = "skillytics.live.state/1"
@@ -274,9 +279,13 @@ def _read_json(s3: Any, bucket: str, key: str) -> Optional[Dict[str, Any]]:
         raise
 
 
-def maybe_queue_finish(s3: Any, bucket: str, base: str, send: Callable[[Dict[str, Any]], str]) -> Optional[str]:
+def maybe_queue_finish(
+    s3: Any, bucket: str, base: str, send: Callable[[Dict[str, Any], Optional[str]], str]
+) -> Optional[str]:
     """Queue the finish job once: when the manifest has landed, every slice is done and the whole
-    videos exist. Safe to call from every slice job and from the ingest; returns the message id."""
+    videos exist. Safe to call from every slice job and from the ingest; returns the message id.
+    `send(job, queue_url)` sends to the queue the ingest chose for the finish (state.json's
+    finish_queue_url), or to the caller's own jobs queue when that is None."""
     state = _read_json(s3, bucket, state_key(base))
     if not state or not state.get("finish_job") or not state["slices"] or not state["slices"][-1].get("final"):
         return None
@@ -291,7 +300,7 @@ def maybe_queue_finish(s3: Any, bucket: str, base: str, send: Callable[[Dict[str
         if code in ("PreconditionFailed", "ConditionalRequestConflict", "412"):
             return None  # another slice job queued it first
         raise
-    return send(state["finish_job"])
+    return send(state["finish_job"], state.get("finish_queue_url") or None)
 
 
 def record_failure(
@@ -387,7 +396,11 @@ def _upload_dir(s3: Any, source: Path, bucket: str, prefix: str) -> List[str]:
 
 
 def process_live_slice(
-    job: Dict[str, Any], s3: Any, work_root: Path, send: Callable[[Dict[str, Any]], str], encode_footage: bool = True
+    job: Dict[str, Any],
+    s3: Any,
+    work_root: Path,
+    send: Callable[[Dict[str, Any], Optional[str]], str],
+    encode_footage: bool = True,
 ) -> Dict[str, Any]:
     """Run one slice job: fetch its segments, track it, encode its footage, upload, then maybe the finish."""
     from ..job_worker import parse_s3_uri
@@ -461,13 +474,18 @@ def finish_job(
     state: Dict[str, Any], bucket: str, base: str, inputs: Dict[str, Any], settings: Dict[str, Any], jobs_prefix: str
 ) -> Dict[str, Any]:
     job_id = f"{state['ground_id']}_{state['match_id']}"
+    # The bundle holds the ball, and the slices the identity features (match_chunks computes a feature
+    # for every person box under --identity-mode reid): the finish runs no model, so it runs with the
+    # standard profile and needs no GPU. A profile changes how models run, never the results.
+    finish_settings = {k: v for k, v in settings.items() if k != "ball_weights"}
+    finish_settings["compute_profile"] = STANDARD
     return {
         "job_id": job_id,
         "kind": FINISH_KIND,
         "match": {"bucket": bucket, "base": base},
         "slices": len(state["slices"]),
         "input": dict(inputs),
-        "settings": {k: v for k, v in settings.items() if k != "ball_weights"},  # the bundle holds the ball
+        "settings": finish_settings,
         "output": {"s3_uri": f"s3://{bucket}/{jobs_prefix.rstrip('/')}/{job_id}"},
         "created_at_utc": _utc_now(),
     }
@@ -519,6 +537,12 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
                 "--frame-times",
                 str(_download(s3, inputs["frame_times_s3_uri"], work / "inputs" / "frame_times.json")),
             ]
+        if inputs.get("identity_seeds_s3_uri"):  # player tags that name the identities
+            seeds = _download(s3, inputs["identity_seeds_s3_uri"], work / "inputs" / "identity_seeds.json")
+            argv += ["--identity-seeds", str(seeds)]
+        breaks = inputs.get("period_breaks_s")  # half-time in seconds, or "auto" to find it
+        if breaks:
+            argv += ["--period-breaks", breaks if isinstance(breaks, str) else ",".join(str(float(s)) for s in breaks)]
         argv += _common_inputs(s3, job, work / "inputs")
         argv += ["--reuse-detections-from", str(work / "bundle"), "--output-dir", str(out)]
         t0 = time.time()

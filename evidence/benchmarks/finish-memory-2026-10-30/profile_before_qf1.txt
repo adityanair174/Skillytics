@@ -1,0 +1,36 @@
+peak footprint 16.21 GB, 379.2 s
+merge_chunks                                                       0s before  0.04  peak  6.19  after  5.22 GB
+run_pipeline                                                      30s before  5.18  peak 16.21  after  1.75 GB
+  _load_reused_detections                                           30s before  5.18  peak  5.92  after  5.92 GB
+  _load_reused_detections                                           32s before  5.92  peak  6.41  after  6.41 GB
+  project_detections_to_field                                       37s before  6.41  peak  6.83  after  6.83 GB
+  project_detections_to_field                                       42s before  6.83  peak  7.21  after  7.21 GB
+  annotate_on_field_player_candidates                               47s before  7.21  peak  7.68  after  7.68 GB
+  annotate_on_field_player_candidates                               48s before  7.68  peak  8.12  after  8.12 GB
+  associate_global_tracks_reid                                      49s before  8.12  peak  8.65  after  7.25 GB
+  filter_field_map_timeline                                        171s before  7.25  peak  7.46  after  7.46 GB
+  filter_field_map_timeline                                        171s before  7.46  peak  7.80  after  7.80 GB
+  field_map_timeline_to_track_timeline                             172s before  7.80  peak  8.17  after  8.17 GB
+  compute_player_metrics_with_quality                              176s before  8.17  peak  8.40  after  8.21 GB
+  filter_field_map_timeline                                        190s before  8.47  peak  8.81  after  8.81 GB
+  smooth_field_map_timeline                                        196s before  8.86  peak  9.48  after  9.26 GB
+    _write_json:detections_left_tracks.json                          207s before  9.33  peak 13.63  after 11.63 GB
+  export_output_bundle                                             207s before  9.33  peak 16.21  after 11.73 GB
+    _write_json:detections_right_tracks.json                         231s before 11.63  peak 12.60  after 10.78 GB
+    _write_json:global_tracks_timeline.json                          254s before 10.78  peak 16.21  after 13.00 GB
+    _write_json:field_positions_timeline.json                        297s before 11.81  peak 12.77  after 11.18 GB
+    _write_json:field_map_timeline.json                              315s before 10.73  peak 12.61  after 11.09 GB
+    _write_json:field_map_timeline_polished.json                     327s before 11.09  peak 12.90  after 11.46 GB
+census identity_features                          2.37 GB
+census association                                1.28 GB
+census left_detections                            1.16 GB
+census right_detections                           1.07 GB
+census field_map_timeline                         0.51 GB
+census render_field_map_timeline                  0.45 GB
+census exact_track_timeline                       0.44 GB
+census bridged_render_timeline                    0.42 GB
+census debug_field_map_timeline                   0.39 GB
+census polished_field_map_timeline                0.38 GB
+census ball_camera_tracks                         0.11 GB
+census ball_display_timeline                      0.06 GB
+exit 0

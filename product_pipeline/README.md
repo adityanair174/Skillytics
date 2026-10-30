@@ -211,6 +211,8 @@ Optional additive flags:
 - `--identity-split-feature torso|cnn|osnet` (optional override; ReID default is `osnet`)
 - `--identity-split-change-threshold VALUE` (optional override; OSNet default is `0.20`)
 - `--no-identity-handoff-overlap-trim` (optional rollback; guarded refinement is enabled)
+- `--period-breaks SECONDS[,SECONDS]|auto` (when the teams change ends, e.g. half-time; ReID only)
+- `--identity-seeds TAGS.json` (player tags that name the ReID identities; ReID only)
 
 The human-facing local launcher supplies the promoted Phase2i checkpoint alias
 and the `hybrid_moderate` 4x8 exit-gate tracker recipe by default. The low-level
@@ -249,11 +251,54 @@ catches sustained track-tail identity swaps whose overall median still looks saf
 candidates that pass the goal-zone dwell, appearance, and geometry checks may use the relaxed
 9 m keeper ceiling. This prevents a valid cross-camera edge from transitively pulling a
 different same-kit fragment into the identity. Goal-zone links have no time
-limit by default (`goal_zone_link_max_gap_s: null`). A window in seconds is optional: 300 s
-regrouped a third of the player boxes on the 24-min QF-1 match for 7 s saved, with no ground truth
-to say which grouping is right, so it is off (`MATCH_CHUNKS_2026_10_13.md`). Consider it only for
-long sessions where people stand in the goal areas, whose goal-zone links grow with the square of
-their length.
+limit by default (`goal_zone_link_max_gap_s: null`). A window in seconds is optional, and the
+QF-1 whole-match identity labels (local `data_output/player_tracking_gt/qf1_identity_v1`, tools on
+`feature/qf1-identity-labelling`) say keep
+it off: 300 s took identity accuracy from 0.52 to 0.43 and 12-60 s to 0.44, because the same links
+also join one player's fragments within a half. Consider it only for long sessions where people
+stand in the goal areas, whose goal-zone links grow with the square of their length.
+
+Where those links do harm is across half-time. When the teams change ends, the same goal area holds
+the other team's keeper and defenders, and on QF-1 goal-zone links made 22 of the 27 unions that
+first joined a first-half identity to a second-half one: the ids were re-dealt at the break.
+`--period-breaks 725` (seconds from the match start; the live finish reads `period_breaks_s` from
+the job input) drops every link across the break, then pairs each half's identities one-to-one by
+mean OSNet appearance, most similar first, within `appearance_distance_max` and only for identities
+with at least `period_relink_min_detections` (600) detections. On QF-1 with the break at 12:05:
+identity accuracy 0.52 -> 0.68, ids per player 5.6 -> 4.8, red bibs 0.68 -> 0.84, black/white kit
+0.37 -> 0.52. A cut two minutes off the real break still gave 0.60. Without breaks nothing changes
+(QF-1 output identical).
+
+`--period-breaks auto` finds the end change from the footage: whoever stands in a goal area (mostly
+the keeper) looks like the same team for a whole half, and after the change each goal area looks like
+the other did before. The swap score compares the goal areas' mean OSNet appearance over 4 minutes
+before and after each moment; it sits near -0.2 within a half and turns positive only across an end
+change. Above 0, the cut goes to the slowest minute within two minutes of the best moment, when
+players stand around. On QF-1 it scored +0.08 at 11:20 and cut at 12:20, inside the real break
+(about 11:10-13:00): accuracy 0.66, against 0.68 with the break given by hand. On the first 10
+minutes of QF-1 alone it scored at most -0.22 and cut nothing (identical output). It needs 4 minutes
+of play on each side of a break (`period_break_span_s`), finds at most one break, and is checked on
+one match only, so it is opt-in. Diagnostics, including the score, are under
+`run_manifest.json -> identity.period_relink`.
+
+Look-alike kits are where identity breaks most: on the QF-1 labels the black/white numbered kit
+scored 0.55 against 0.84 for the red bibs. The tracker's fragments are clean (1 of 187 labelled
+black/white crops off) and OSNet tells those players apart about as well as the red bibs (a
+fragment's nearest true player mean is right 93% of the time, 96% for red bibs); the damage is the
+greedy merge chaining two look-alikes' clusters through one close pair of fragments, within a half.
+Tighter link limits, a cluster-mean gate and a long-gap re-join each traded red-bib accuracy for
+black/white and lost overall. What works is naming identities after a few tagged boxes per player,
+`--identity-seeds` (schema `identity_seeds/1`: `{"players": [{"player": id, "tags": [{"camera":
+"left"|"right", "frame_index": n, "bbox_xyxy": [...]}]}]}`; the live finish reads
+`identity_seeds_s3_uri` from the job input). A tag names the person track it overlaps (IoU at least
+`seed_tag_iou_min`); a player's appearance is the mean of their tagged tracks; a cluster mostly one
+player's is named that player member by member, others only where a fragment is close to one
+player (`seed_*` settings in `associate_global_reid.py`); a player is never on one camera twice at
+once. On QF-1, scored only on untagged crops, 5 tags per player spread over the match took accuracy
+0.68 -> 0.85 (three draws 0.82-0.87; black/white 0.55 -> 0.81, red bibs 0.84 -> 0.89), 3 tags 0.78.
+Tags from only the first minutes of a match do much worse (offline: 0.60-0.64), so they need to
+span the match. The thresholds were chosen on QF-1. Without tags nothing changes. The names and
+global ids are under `run_manifest.json -> identity.identity_seeds`.
 Candidate-union rejection count, tail-only rejection count, distinct tail-member-pair count,
 and rejected-distance/run diagnostics are recorded under `run_manifest.json -> identity`.
 

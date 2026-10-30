@@ -113,7 +113,11 @@ def test_every_dead_letter_queue_raises_an_alarm() -> None:
         for queue in queues.values()
         if "RedrivePolicy" in queue["Properties"]
     }
-    assert dead_letter_queues == {"PipelineJobsDeadLetterQueue", "GroundIngestDeadLetterQueue"}
+    assert dead_letter_queues == {
+        "PipelineJobsDeadLetterQueue",
+        "GroundIngestDeadLetterQueue",
+        "FinishJobsDeadLetterQueue",
+    }
     watched = set()
     for alarm in _resources(template, "AWS::CloudWatch::Alarm").values():
         props = alarm["Properties"]
@@ -126,3 +130,18 @@ def test_every_dead_letter_queue_raises_an_alarm() -> None:
     assert watched == {f"{name}.QueueName" for name in dead_letter_queues}
     topic = template["Resources"]["DeadLetterAlarmTopic"]["Properties"]
     assert topic["Subscription"]["If"][0] == "HasAlarmEmail"  # an email only when one is given
+
+
+def test_live_finishes_have_a_queue_of_their_own_that_the_workers_can_use() -> None:
+    template = _template()
+    finish = template["Resources"]["FinishJobsQueue"]["Properties"]
+    assert finish["VisibilityTimeout"] == 900  # job_worker extends a running finish's message
+    assert finish["RedrivePolicy"]["maxReceiveCount"] == 3
+    assert template["Outputs"]["FinishJobsQueueUrl"]["Value"] == {"Ref": "FinishJobsQueue"}
+    statements = {
+        statement["Sid"]: statement
+        for statement in template["Resources"]["WorkerPolicy"]["Properties"]["PolicyDocument"]["Statement"]
+    }
+    assert {"GetAtt": "FinishJobsQueue.Arn"} in statements["ConsumeQueues"]["Resource"]
+    # The ingest queues a finish whose slices were already done; otherwise the last slice's worker does.
+    assert {"GetAtt": "FinishJobsQueue.Arn"} in statements["QueueJobs"]["Resource"]
