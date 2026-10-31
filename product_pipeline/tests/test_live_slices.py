@@ -256,6 +256,57 @@ def test_the_finish_passes_frame_times_half_time_and_tags_only_when_given(tmp_pa
     ]
 
 
+def test_the_finish_puts_the_match_in_the_app_after_its_outputs_are_safe(tmp_path: Path, monkeypatch) -> None:
+    import product_pipeline.app_publish as app_publish_module
+    import product_pipeline.gpu.app_replay as app_replay_module
+    from product_pipeline.gpu.live_slices import finish_job, seeded_finish_job
+
+    s3 = FakeS3()
+    published = []
+
+    def run_pipeline(args):
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        (args.output_dir / "post_game_report.json").write_text("{}", encoding="utf-8")
+        return {"counts": {}}
+
+    def publish_run(**kwargs):
+        # The outputs are in S3 before anything goes to the app.
+        assert f"{BUCKET}/jobs/prokick_m1/outputs/post_game_report.json" in s3.objects
+        published.append(kwargs)
+        return {"status": "published", "match": "prokick-m1"}
+
+    monkeypatch.setattr(match_chunks_module, "merge_chunks", lambda slices_dir, bundle_dir: {})
+    monkeypatch.setattr(app_replay_module, "join_pieces", lambda pieces, dest: None)
+    monkeypatch.setattr(run_game_module, "run_pipeline", run_pipeline)
+    monkeypatch.setattr(app_publish_module, "publish_run", publish_run)
+    monkeypatch.setattr(app_publish_module, "open_store", lambda uri: f"store at {uri}")
+    names = {"left_video": "cam0.mp4", "right_video": "cam1.mp4", "calibration_points": "calibration_points.yaml"}
+    names.update(field_spec="field_spec.yaml")
+    for name in names.values():
+        s3.put_object(Bucket=BUCKET, Key=f"matches/prokick/m1/{name}", Body=name.encode())
+    inputs = {f"{label}_s3_uri": f"s3://{BUCKET}/matches/prokick/m1/{name}" for label, name in names.items()}
+    state = {"ground_id": "prokick", "match_id": "m1", "slices": []}
+    agreed = {"publish": True, "consent": "Ground + players, 1 Nov", "venue": "Pro Kick"}
+
+    job = finish_job(state, BUCKET, "matches/prokick/m1", inputs, {"detection_mode": "mock"}, "jobs")
+    assert "app" not in job  # a ground without an app block
+    process_live_finish(job, s3, tmp_path / "work")
+    status = s3.json("jobs/prokick_m1/job_status.json")
+    assert status["status"] == "SUCCEEDED" and status["detail"]["app"]["status"] == "skipped" and not published
+
+    job = finish_job(state, BUCKET, "matches/prokick/m1", inputs, {"detection_mode": "mock"}, "jobs", app=agreed)
+    assert job["app"] == {**agreed, "ground": "prokick", "match_id": "m1", "match": "prokick-m1"}
+    process_live_finish(job, s3, tmp_path / "work")
+    status = s3.json("jobs/prokick_m1/job_status.json")
+    assert status["detail"]["app"] == {"status": "published", "match": "prokick-m1", "consent": agreed["consent"]}
+    assert published[0]["ground_id"] == "prokick" and published[0]["match_id"] == "m1"
+    assert published[0]["venue"] == "Pro Kick" and published[0]["run_name"] == "prokick_m1"
+    assert published[0]["store"] == "store at ssm:/skillytics/app-store"
+    assert set(published[0]["videos"]) == {"left", "right"}
+    # A re-run with player tags publishes the same match again, under its own run.
+    assert seeded_finish_job(job, "s3://x/seeds.json", "t1")["app"] == job["app"]
+
+
 # ---- end to end ----------------------------------------------------------------------------------
 def _encode_h264(path: Path, pattern: str, seconds: int) -> bytes:
     """Like the Pi's stream: a keyframe every 30 frames, the headers repeated before each one."""

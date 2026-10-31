@@ -17,3 +17,11 @@ APP_ORIGIN = "https://app.skillytics.pro"
 # [[r2_buckets]]
 # binding = "TAGS"
 # bucket_name = "skillytics-player-tags"
+
+# Published matches (edge/store.ts): the cloud finish writes each match here
+# (product_pipeline/app_publish.py) and the app lists it with no deploy. Create the bucket first
+# (docs/launch/skillytics-pro.md, "Matches without a deploy"), then uncomment. Until then the app
+# shows the matches it ships with.
+# [[r2_buckets]]
+# binding = "MATCHES"
+# bucket_name = "skillytics-app-matches"

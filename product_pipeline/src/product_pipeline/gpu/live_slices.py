@@ -471,15 +471,25 @@ def process_live_slice(
 
 
 def finish_job(
-    state: Dict[str, Any], bucket: str, base: str, inputs: Dict[str, Any], settings: Dict[str, Any], jobs_prefix: str
+    state: Dict[str, Any],
+    bucket: str,
+    base: str,
+    inputs: Dict[str, Any],
+    settings: Dict[str, Any],
+    jobs_prefix: str,
+    app: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    """`app`: the ground profile's app block; with consent recorded there, the finish publishes the
+    match to the player app (app_publish.py)."""
+    from ..app_publish import finish_app
+
     job_id = f"{state['ground_id']}_{state['match_id']}"
     # The bundle holds the ball, and the slices the identity features (match_chunks computes a feature
     # for every person box under --identity-mode reid): the finish runs no model, so it runs with the
     # standard profile and needs no GPU. A profile changes how models run, never the results.
     finish_settings = {k: v for k, v in settings.items() if k != "ball_weights"}
     finish_settings["compute_profile"] = STANDARD
-    return {
+    job = {
         "job_id": job_id,
         "kind": FINISH_KIND,
         "match": {"bucket": bucket, "base": base},
@@ -489,6 +499,10 @@ def finish_job(
         "output": {"s3_uri": f"s3://{bucket}/{jobs_prefix.rstrip('/')}/{job_id}"},
         "created_at_utc": _utc_now(),
     }
+    target = finish_app(app, state["ground_id"], state["match_id"])
+    if target:
+        job["app"] = target
+    return job
 
 
 def seeded_finish_job(finish: Dict[str, Any], seeds_s3_uri: str, label: str) -> Dict[str, Any]:
@@ -531,8 +545,10 @@ def requeue_finish_with_seeds(
 
 
 def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[str, Any]:
-    """Join the slices, run the whole-match stages and join the app's footage; returns run_game's manifest."""
+    """Join the slices, run the whole-match stages and join the app's footage, then put the match in the
+    player app (when the ground allows it); returns run_game's manifest."""
     from .. import run_game
+    from ..app_publish import publish_finish
     from ..job_worker import parse_s3_uri
     from .app_replay import join_pieces
     from .match_chunks import merge_chunks
@@ -563,11 +579,14 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
 
         inputs = job["input"]
         out = work / "outputs"
+        videos = {
+            side: _download(s3, inputs[f"{side}_video_s3_uri"], work / "inputs" / f"{side}.mp4") for side in CAMERAS
+        }
         argv = [
             "--left-video",
-            str(_download(s3, inputs["left_video_s3_uri"], work / "inputs" / "left.mp4")),
+            str(videos["left"]),
             "--right-video",
-            str(_download(s3, inputs["right_video_s3_uri"], work / "inputs" / "right.mp4")),
+            str(videos["right"]),
             "--right-offset-frames",
             str(int(inputs.get("right_offset_frames", 0))),
         ]
@@ -597,6 +616,10 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
 
         out_bucket, prefix = parse_s3_uri(job["output"]["s3_uri"])
         uploaded = _upload_dir(s3, out, out_bucket, f"{prefix}/outputs")
+        # Once the outputs are safe in S3; a failed publish is recorded, never fails the finish.
+        t0 = time.time()
+        app = publish_finish(job, out, videos, work / "app")
+        app_s = time.time() - t0
         _put_json(
             s3,
             out_bucket,
@@ -609,11 +632,13 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
                     "kind": FINISH_KIND,
                     "uploaded_outputs": len(uploaded),
                     "counts": manifest.get("counts", {}),
+                    "app": app,
                     "timings_s": {
                         "fetch_slices": round(fetched_s, 1),
                         "merge": round(merged_s, 1),
                         "run_game": round(game_s, 1),
                         "app_footage": round(footage_s, 1),
+                        "app_publish": round(app_s, 1),
                     },
                 },
             },

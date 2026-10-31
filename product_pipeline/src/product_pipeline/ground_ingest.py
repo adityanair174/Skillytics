@@ -531,6 +531,24 @@ def _git_commit(repo_root: Path) -> Optional[str]:
     return out.stdout.strip() or None
 
 
+def app_settings(entry: Dict[str, Any], ground_id: str) -> Dict[str, Any]:
+    """Whether this ground's finished matches go into the player app by themselves (app_publish.py).
+    They show frames, crops and footage of real players, so `publish: true` needs `consent`: who
+    agreed (the ground, the players or their guardians) and when. Without it, nothing is published."""
+    app = entry.get("app") or {}
+    if not isinstance(app, dict):
+        raise IngestError("app must be a mapping (publish, consent)")
+    publish = app.get("publish", False)
+    if not isinstance(publish, bool):
+        raise IngestError("app.publish must be true or false")
+    consent = str(app.get("consent") or "").strip()
+    if publish and not consent:
+        raise IngestError(
+            "app.publish needs app.consent: who agreed to the app showing this ground's matches, and when"
+        )
+    return {"publish": publish, "consent": consent or None, "venue": entry.get("display_name") or ground_id}
+
+
 def publish_ground(
     s3: Any,
     bucket: str,
@@ -592,6 +610,7 @@ def publish_ground(
         "cameras": {"left": _valid_id(cameras[0], "camera"), "right": _valid_id(cameras[1], "camera")},
         "inputs": inputs,
         "settings": run_settings,
+        "app": app_settings(entry, ground_id),
         "right_offset_frames": int(right_offset_frames),
         "pair_frames_by": _pair_frames_by(pair_frames_by),
         "processing": {"mode": _processing_mode(processing)},
@@ -898,7 +917,7 @@ def _record_live_finish(
         if frame_times_uri:
             inputs["frame_times_s3_uri"] = frame_times_uri
         state["finish_job"] = live_slices.finish_job(
-            state, bucket, base, inputs, job_settings(profile, match), config.jobs_prefix
+            state, bucket, base, inputs, job_settings(profile, match), config.jobs_prefix, app=profile.get("app")
         )
         # Recorded with the job, so the slice that queues the finish sends it to the same queue.
         state["finish_queue_url"] = config.finish_queue_url or None
