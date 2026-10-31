@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-30
+updated: 2026-10-31
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-31] qf-era-heldout-calibration | QF-era Pro Kick calibration with held-out evidence; QF-1 inherits it, QF-2 does not
+
+- change_type: `calibration`
+- summary: Added `calibration_qf_era_heldout.yaml`, the lens-fixed camera model of qf-era-camera-model-calibration fitted to the QF-1 line clicks (far touchline, near touchline, halfway) and one full point per camera, the goal-post base at the camera's own goal nearer the cameras (W = 15.625 m); the other four full points per camera are held out of the fit. Held out: `cam0` (right half) n=4 mean `0.359m` / max `0.604m`, `cam1` (left half) n=4 mean `0.309m` / max `0.368m`; fits start from the Marking-3 pose and the January pose gives the same answer, so no withheld point enters through the starting values; decision `pass` (adityanair, 2026-10-31, after reviewing the two evidence images). At the clicks this fit differs from the all-clicks fit by 0.15 / 0.37 m (`cam0`, median / p90) and 0.07 / 0.10 m (`cam1`). No line was clicked along a goal line, so folds that keep the camera's own far corner or the halfway point on the far touchline leave camera height and tilt free (held-out means 2.2-172 m); this is an identifiability limit of the click set, recorded with every fold in `heldout_report.json`; the shipped fold was chosen after the table was seen and the far-post fold passes too. Also adds the ground entry `grounds/prokick_qf_era.yaml` with QF-1 reference frames. Drift gate over each whole match against this pose: QF-1 both cameras unchanged (shift p90 <= 0.09 / 0.21 m), so it inherits the validation; QF-2 `cam1` corrected from 0.57 m at kick-off to 0.13 m by the end (inlier ratio 0.92-0.95, a real camera creep), within-game spread p90 0.35 m > 0.25 m, so QF-2 stays unvalidated under `corrected_pose_inheritance/1.0.0`. QF-1 re-run from its AWS bundle with the gate's game calibration: calibration `held_out_validated`; heatmap, distance, work rate, sustained speed, speed zones and physical efforts move from withheld to directional (match-mode readiness gates presence/max gap/teleports, projection support 76.6% < 80%, speed clamps and per-player coverage keep them from available); touches, possession and passing stay withheld for ball confidence; identity 0.66 -> 0.69, total distance +0.2%. Limitations: one frame of one session (interpolation within the pose), one full point in each fit, `cam1`'s near band checked by line clicks only. No runtime default or profile references the new file yet: `qf1-fisheye` still uses `calibration_qf_era_camera_model.yaml`.
+- affected_areas: [[wiki/core/calibration]], [[wiki/research/calibration-evolution]]
+- decision_refs: none
+- evidence: [record](../../product_pipeline/calibration/QF_ERA_HELDOUT_VALIDATION_2026_10_31.md), [calibration](../../product_pipeline/calibration/calibration_qf_era_heldout.yaml), [cam0 held-out image](../../product_pipeline/calibration/evidence/qf_era_heldout/qf1_cam0_heldout.jpg), [cam1 held-out image](../../product_pipeline/calibration/evidence/qf_era_heldout/qf1_cam1_heldout.jpg), [report](../../product_pipeline/calibration/evidence/qf_era_heldout/heldout_report.json), [ground entry](../../product_pipeline/calibration/grounds/prokick_qf_era.yaml), [script](../../scripts/validate_qf_era_calibration_heldout.py), [tests](../../product_pipeline/tests/test_qf_era_heldout_calibration.py)
 
 ## [2026-10-30] finish-memory | The live finish peaks at 6.4 GB instead of 16.2 GB on QF-1, with the same outputs
 
