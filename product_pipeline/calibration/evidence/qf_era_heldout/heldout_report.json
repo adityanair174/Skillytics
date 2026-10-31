@@ -1,0 +1,362 @@
+{
+  "output_yaml": "product_pipeline/calibration/calibration_qf_era_heldout.yaml",
+  "ground": "product_pipeline/calibration/grounds/prokick_qf_era.yaml",
+  "evidence_artifacts": [
+    "product_pipeline/calibration/evidence/qf_era_heldout/qf1_cam0_heldout.jpg",
+    "product_pipeline/calibration/evidence/qf_era_heldout/qf1_cam1_heldout.jpg"
+  ],
+  "contract_verdict": {
+    "accepted": true,
+    "attempted": true,
+    "rejections": [],
+    "policy": {
+      "version": "calibration_accuracy_policy/2.1.0",
+      "owner": "project",
+      "acceptance_statistic": "mean_m",
+      "max_accepted_mean_error_m": 1.0,
+      "source": "scripts/calibration_audit.py --fail-mean-error-m; product_pipeline/calibration/CALIBRATION_AUDIT_WORKFLOW.md",
+      "min_observations_per_camera": 4,
+      "unapproved_statistic_thresholds": {
+        "median_m": null,
+        "p90_m": null,
+        "max_m": null,
+        "rmse_m": null
+      },
+      "physical_plausibility_ceiling_m": 46.450242195278165,
+      "physical_plausibility_basis": "field_diagonal_m",
+      "payload_declared_bound_ignored": null
+    }
+  },
+  "per_file": {
+    "cam0": {
+      "file": "cam0",
+      "slot": "left_camera",
+      "view": "right half",
+      "kept_full_point": [
+        37.25,
+        15.625
+      ],
+      "training": {
+        "full_points": 1,
+        "line_clicks": 33
+      },
+      "held_out_points": [
+        {
+          "L": 37.25,
+          "W": 0,
+          "raw_px": [
+            1055.0,
+            226.0
+          ],
+          "error_m": 0.1687
+        },
+        {
+          "L": 37.25,
+          "W": 27.75,
+          "raw_px": [
+            1789.0,
+            711.0
+          ],
+          "error_m": 0.604
+        },
+        {
+          "L": 18.625,
+          "W": 0,
+          "raw_px": [
+            537.0,
+            194.0
+          ],
+          "error_m": 0.4802
+        },
+        {
+          "L": 37.25,
+          "W": 12.125,
+          "raw_px": [
+            1271.0,
+            343.0
+          ],
+          "error_m": 0.1828
+        }
+      ],
+      "camera": {
+        "length_m": 18.37,
+        "width_m": 27.73,
+        "height_m": 5.42
+      },
+      "same_fit_from_january_start": true,
+      "in_sample": {
+        "point_residuals_m": [
+          0.08409424066081937
+        ],
+        "line_deviations_m": [
+          0.04907586096857486,
+          0.00918186721288805,
+          0.006903311569629977,
+          0.052288258577085855,
+          0.05344744359415898,
+          0.12287105346788607,
+          0.012581956283673954,
+          0.07996068473652317,
+          0.14646076361042562,
+          0.07917393321999688,
+          0.16697741479359468,
+          0.08470808106730142,
+          0.0782410844540534,
+          0.3767538483941133,
+          0.17043474094192007,
+          0.09763976612842226,
+          0.2658659514775751,
+          0.050779601415578864,
+          0.0937319213677266,
+          0.15288977011321803,
+          0.17741158115097025,
+          0.23143090190909865,
+          0.21896944263164286,
+          0.024838922494279103,
+          0.0550053583831982,
+          0.10804701416106965,
+          0.11986641145892207,
+          0.10225679957854794,
+          0.07603183284754778,
+          0.006187627044536015,
+          0.032123549786657435,
+          0.0638402668892688,
+          0.1383401962510291
+        ]
+      },
+      "shift_vs_full_fit_at_clicks": {
+        "median_m": 0.1511,
+        "p90_m": 0.3685
+      },
+      "folds_k4": [
+        {
+          "kept": [
+            37.25,
+            0
+          ],
+          "held_out_mean_m": 27.8576,
+          "held_out_max_m": 49.9081,
+          "camera": {
+            "length_m": 18.71,
+            "width_m": 27.38,
+            "height_m": -1.45
+          }
+        },
+        {
+          "kept": [
+            37.25,
+            27.75
+          ],
+          "held_out_mean_m": 0.2861,
+          "held_out_max_m": 0.4164,
+          "camera": {
+            "length_m": 18.4,
+            "width_m": 27.74,
+            "height_m": 5.6
+          }
+        },
+        {
+          "kept": [
+            18.625,
+            0
+          ],
+          "held_out_mean_m": 172.2816,
+          "held_out_max_m": 560.6563,
+          "camera": {
+            "length_m": 18.94,
+            "width_m": 25.36,
+            "height_m": -5.29
+          }
+        },
+        {
+          "kept": [
+            37.25,
+            12.125
+          ],
+          "held_out_mean_m": 0.5291,
+          "held_out_max_m": 1.0559,
+          "camera": {
+            "length_m": 18.37,
+            "width_m": 27.75,
+            "height_m": 5.28
+          }
+        },
+        {
+          "kept": [
+            37.25,
+            15.625
+          ],
+          "held_out_mean_m": 0.3589,
+          "held_out_max_m": 0.604,
+          "camera": {
+            "length_m": 18.37,
+            "width_m": 27.73,
+            "height_m": 5.42
+          }
+        }
+      ]
+    },
+    "cam1": {
+      "file": "cam1",
+      "slot": "right_camera",
+      "view": "left half",
+      "kept_full_point": [
+        0.0,
+        15.625
+      ],
+      "training": {
+        "full_points": 1,
+        "line_clicks": 27
+      },
+      "held_out_points": [
+        {
+          "L": 37.25,
+          "W": 0,
+          "raw_px": [
+            1761.0,
+            305.0
+          ],
+          "error_m": 0.3684
+        },
+        {
+          "L": 0,
+          "W": 0,
+          "raw_px": [
+            720.0,
+            359.0
+          ],
+          "error_m": 0.2809
+        },
+        {
+          "L": 0,
+          "W": 12.125,
+          "raw_px": [
+            497.0,
+            481.0
+          ],
+          "error_m": 0.2637
+        },
+        {
+          "L": 18.625,
+          "W": 0,
+          "raw_px": [
+            1236.0,
+            311.0
+          ],
+          "error_m": 0.3237
+        }
+      ],
+      "camera": {
+        "length_m": 18.4,
+        "width_m": 28.1,
+        "height_m": 5.8
+      },
+      "same_fit_from_january_start": true,
+      "in_sample": {
+        "point_residuals_m": [
+          0.09117428900370766
+        ],
+        "line_deviations_m": [
+          0.07804258296192461,
+          0.03470399103219345,
+          0.03831223517957904,
+          0.00928387558404512,
+          0.20671523894273827,
+          0.23199065296758942,
+          0.2502415013124172,
+          0.26043787247848155,
+          0.04745823632150604,
+          0.2352727044756707,
+          0.10567360769191896,
+          0.013250813617226465,
+          0.1467939914806592,
+          0.20785491311318213,
+          0.3058940659602147,
+          0.00661279208374192,
+          0.2545927978673319,
+          0.02783624380569094,
+          0.01816556625667687,
+          0.012357242243684396,
+          0.021017965267077443,
+          0.011786910157404407,
+          0.015775100765644368,
+          6.955037959244237e-05,
+          0.031214070219252932,
+          0.02775572473318988,
+          0.016123854457653408
+        ]
+      },
+      "shift_vs_full_fit_at_clicks": {
+        "median_m": 0.0704,
+        "p90_m": 0.1052
+      },
+      "folds_k4": [
+        {
+          "kept": [
+            37.25,
+            0
+          ],
+          "held_out_mean_m": 0.4186,
+          "held_out_max_m": 0.6704,
+          "camera": {
+            "length_m": 18.41,
+            "width_m": 28.03,
+            "height_m": 6.06
+          }
+        },
+        {
+          "kept": [
+            0,
+            0
+          ],
+          "held_out_mean_m": 2.2072,
+          "held_out_max_m": 4.474,
+          "camera": {
+            "length_m": 18.34,
+            "width_m": 27.53,
+            "height_m": 8.25
+          }
+        },
+        {
+          "kept": [
+            0,
+            12.125
+          ],
+          "held_out_mean_m": 0.2894,
+          "held_out_max_m": 0.4252,
+          "camera": {
+            "length_m": 18.44,
+            "width_m": 28.07,
+            "height_m": 5.69
+          }
+        },
+        {
+          "kept": [
+            0,
+            15.625
+          ],
+          "held_out_mean_m": 0.3092,
+          "held_out_max_m": 0.3684,
+          "camera": {
+            "length_m": 18.4,
+            "width_m": 28.1,
+            "height_m": 5.8
+          }
+        },
+        {
+          "kept": [
+            18.625,
+            0
+          ],
+          "held_out_mean_m": 8.0334,
+          "held_out_max_m": 12.773,
+          "camera": {
+            "length_m": 17.32,
+            "width_m": 8.59,
+            "height_m": 19.22
+          }
+        }
+      ]
+    }
+  }
+}

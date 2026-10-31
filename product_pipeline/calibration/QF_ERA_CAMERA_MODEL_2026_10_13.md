@@ -76,7 +76,8 @@ either a paint change between the visits or the Marking-3 measurement; it is not
 - **No held-out evidence.** Every click constrains the fit, so `held_out_validation` is
   `unavailable` and metres-based metrics stay withheld on these games, as before. Leave-one-out is
   cross-validation, not independent truth. Independent check points clicked on a QF-era frame
-  (with positions measured on the pitch) would be needed.
+  (with positions measured on the pitch) would be needed. **Update 2026-10-31:** a fit that holds four
+  full points per camera out has that evidence; see `QF_ERA_HELDOUT_VALIDATION_2026_10_31.md`.
 - One frame's clicks; the near band has only the near-touchline clicks.
 - Game 2 and QF-2 use this calibration on the strength of the September same-day pose check
   (field displacement 0.02-0.32 m), not their own clicks.
