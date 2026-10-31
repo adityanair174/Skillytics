@@ -573,6 +573,9 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
                     "counts": manifest.get("counts", {}),
                     # Whether the calibration's held-out evidence holds for this match (calibration_pose_check).
                     "calibration_pose_check": pose_check.get("status"),
+                    # Which calibration the finish projected with: the given one, or the gate's corrected one.
+                    # Slices projected the ball with the given one; the finish re-projects it from pixels.
+                    "calibration_projection": pose_check.get("projection"),
                     "timings_s": {
                         "fetch_slices": round(fetched_s, 1),
                         "merge": round(merged_s, 1),

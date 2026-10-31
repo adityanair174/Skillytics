@@ -169,3 +169,41 @@ def test_team_rerun_keeps_the_runs_own_pose_check() -> None:
     assert status({"status": FAILED, "calibration_sha256": sha, "reasons": ["cam1 moved"]}) == "in_sample_only"
     # A run from before the per-run pose check recorded none: its evidence is not carried over.
     assert status(None) == "in_sample_only"
+
+
+def test_team_rerun_re_solves_the_corrected_calibration_the_run_projected_with(tmp_path) -> None:
+    """A run that projected with the gate's corrected pose is re-judged from that file, checksum-bound."""
+    import yaml
+    from product_pipeline.calibration_pose_check import PASSED, PROJECTION_CORRECTED, RUN_SUBDIR, file_sha256
+
+    from scripts.rerun_team_identification import REPO_ROOT, _reevaluate_calibration_validation
+
+    calibration = "product_pipeline/calibration/calibration_prokick_marking3.yaml"
+    corrected = yaml.safe_load((REPO_ROOT / calibration).read_text(encoding="utf-8"))
+    corrected["left_camera"]["image_points"] = [[x + 3.0, y - 2.0] for x, y in corrected["left_camera"]["image_points"]]
+    corrected["pose_check"] = {"decisions": {"cam0": "corrected", "cam1": "unchanged"}}
+    written = tmp_path / RUN_SUBDIR / "game_calibration.yaml"
+    written.parent.mkdir()
+    written.write_text(yaml.safe_dump(corrected, sort_keys=False), encoding="utf-8")
+    record = {
+        "status": PASSED,
+        "calibration_sha256": file_sha256(REPO_ROOT / calibration),
+        "projection": PROJECTION_CORRECTED,
+        "projection_calibration_sha256": file_sha256(written),
+    }
+    manifest = {
+        "inputs": {
+            "calibration_points": calibration,
+            "field_spec": "product_pipeline/calibration/field_37_25x27_75.yaml",
+        },
+        "distance_quality": {"calibration_pose_check": record},
+    }
+
+    def status(run_dir):
+        return _reevaluate_calibration_validation(manifest, run_dir)["calibration_accuracy_validation"]["status"]
+
+    assert status(tmp_path) == "held_out_validated"
+    # Without the run directory the corrected file cannot be found, and the given file is not what it projected.
+    assert status(None) == "in_sample_only"
+    written.write_text(written.read_text(encoding="utf-8") + "# edited\n", encoding="utf-8")
+    assert status(tmp_path) == "in_sample_only"
