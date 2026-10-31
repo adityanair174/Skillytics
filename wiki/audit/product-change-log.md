@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-31
+updated: 2026-11-01
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,18 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-11-01] crowded-ball-pack | Ball labelling pack of crowded ball-lost moments, with a last-seen hint and zoom
+
+- change_type: `benchmark`
+- summary: On labelled touches, most of the ball the tracker loses is lost among players: about a quarter of QF-2's touches leave no contact in the ball track. This adds the material for retraining the ball detector on those moments.
+  - New `build_crowded_ball_pack`: in each camera's own post-filtered ball track, it finds gaps of 5-90 frames that start right after a detection with at least 2 players within 2 m. Held-out touch windows (plus 5 s either side) are excluded. It samples up to 3 frames per gap and writes them with a `hard_mining_manifest.json`. Each frame carries `hint_px`, where that camera last saw the ball.
+  - `serve_ball_hard_mining_labeler` now draws a dashed circle at `hint_px` and zooms 4x around it with `z`. Its canvas follows its container on narrow screens. Labels keep their format, and `export_ball_training_coco` exports them unchanged (checked on a test label).
+  - Pack built locally from QF-1 and QF-2: `data_output/ball_track_v2_gt/ball_crowded_mining_v1`, 574 frames from 223 crowded gaps (QF-1 left 147, right 183; QF-2 left 190, right 54). It is unlabelled.
+  - No pipeline code or defaults change.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [build_crowded_ball_pack.py](../../product_pipeline/src/product_pipeline/research/build_crowded_ball_pack.py), [serve_ball_hard_mining_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_ball_hard_mining_labeler.py), [tests](../../product_pipeline/tests/test_build_crowded_ball_pack.py)
 
 ## [2026-10-31] qf1-heldout-profile | QF-1 runs with the held-out QF-era calibration (`--profile qf1-heldout`); QF-2 and Game 2 do not
 
