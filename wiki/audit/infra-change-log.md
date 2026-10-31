@@ -2,7 +2,7 @@
 title: Infra Change Log
 page_type: log
 status: canonical
-updated: 2026-10-30
+updated: 2026-10-31
 summary: Append-only log of major backend, storage, queue, worker, deployment, and operational changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -18,6 +18,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major infrastructure and operational truths changed, when they changed, and where the evidence lives.
+
+## [2026-10-31] cloud-autoscale | Machines start themselves for any match: two Auto Scaling groups and a scaler
+
+- change_type: `infra`
+- summary: Track B of the Pro Kick pilot plan: nobody runs `2_launch.sh` for a match. A new stack, `skillytics-compute`, sits beside `skillytics-ground` and changes nothing in it. (1) Two Auto Scaling groups, on demand only. `skillytics-slice-workers` runs g4dn.xlarge, 0 to `MaxSliceWorkers` (10), booting `user_data.sh` in mode `slice` (a GPU `job_worker` on the jobs queue). `skillytics-match` runs one r7i.xlarge at most, booting mode `match` (the ingest and a CPU `job_worker` on the finish queue); one at most keeps the ingest the single writer of each match's state, and it is up from the first upload, so the finish never waits for a launch. Launch templates fetch `deploy/user_data.sh` from S3, which `1_setup.sh` now uploads; they set no desired count, have no update policy and protect every machine from scale-in. `1_setup.sh` suspends AZRebalance on both groups. (2) `skillytics-scaler`, a Lambda run every minute by an EventBridge rule. Slice workers = min(the group's max, GPU quota vCPUs // 4, slices waiting + running + ingest events waiting); match machine = 1 if any queue has a message waiting or running. It reads the quota live (`L-DB2E81BA`, 8 vCPUs today = 2 T4s), so a raised quota needs no redeploy. It only raises counts. Its role may read `skillytics-*` queue attributes, describe groups, read the quota and set the count of the two groups only. An alarm on its errors posts to `skillytics-dead-letters`. (3) Machines leave by themselves through `autostop.sh`, with `terminate-instance-in-auto-scaling-group --should-decrement-desired-capacity`, which an inline policy `skillytics-leave-group` on `skillytics-gpu-worker` allows for the two groups only; shutdown is the fallback. A slice worker leaves when `job_worker --exit-when-idle-seconds 600` (new, default off) has exited after 10 min without a message, its container restarting only on failure. The match machine leaves after all three queues read 0 waiting and 0 running for 15 checks in a row. Either leaves after 9 h less 10 min, or at once if its boot fails, with the boot log. Manual modes are unchanged, except that logs now go to `deploy/pilot-logs/<UTC date>/`. (4) Scripts: `1_setup.sh` packages and deploys the stack and turns the scaler on; `4_teardown.sh` pauses it (disables the rule), sets both groups to 0 and terminates their machines; `status.sh` shows the scaler, groups, last scaling activity and queue depths; `2_launch.sh` refuses the ingest machine while the scaler is on (`FORCE=1`). Standing cost about $0; per match about +$0.60 for the r7i running the whole match, and +$0.10 per T4 for its idle 10 min. Machines still build the image at boot (~15 min); building it once is a follow-up. Checked offline: tests, cfn-lint, `validate-template` (read-only), zones and default subnets, quota. Not deployed and not run on AWS.
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: [[wiki/audit/decisions/ADR-0002-thin-s3-api-sqs-worker-backend]]
+- evidence: [compute template](../../deploy/aws/autoscale/compute.cloudformation.yaml), [scaler](../../deploy/aws/autoscale/scaler/scaler.py), [boot script](../../deploy/aws/pilot/user_data.sh), [autostop](../../deploy/aws/pilot/autostop.sh), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [pilot README](../../deploy/aws/pilot/README.md), [tests](../../product_pipeline/tests/test_cloud_autoscale.py)
 
 ## [2026-10-30] auto-team-seeds | A ground can turn on automatic team identification for its match jobs
 

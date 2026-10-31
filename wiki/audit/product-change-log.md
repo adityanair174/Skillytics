@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-31] worker-idle-exit | `job_worker` can exit once it has had no message for a while
+
+- change_type: `infra`
+- summary: `job_worker --exit-when-idle-seconds N` (default 0: never) returns with status 0 once no message has come for N seconds, counted from the end of the last job rather than its start. The autoscaled slice workers run it with 600 and then switch themselves off (infra log, cloud-autoscale). A job's handling, its message, its status files and the outputs are unchanged, and without the option the loop runs as before. Checked with a fake queue and clock.
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [tests](../../product_pipeline/tests/test_cloud_autoscale.py)
+
 ## [2026-10-31] qf1-heldout-profile | QF-1 runs with the held-out QF-era calibration (`--profile qf1-heldout`); QF-2 and Game 2 do not
 
 - change_type: `calibration`
