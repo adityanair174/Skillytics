@@ -174,6 +174,7 @@ HTML = r"""<!doctype html>
   #team { font-weight:700; padding:3px 10px; border-radius:6px; }
   #team.A { background:var(--a); color:#111; } #team.B { background:var(--b); color:#111; } #team.none { background:#444; }
   main { display:grid; grid-template-columns: 1fr 320px; gap:10px; padding:10px; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } aside { max-height: 40vh; } }
   #stage { position:relative; width:100%; }
   video { width:100%; display:block; background:#000; cursor:crosshair; }
   canvas { position:absolute; left:0; top:0; pointer-events:none; }
