@@ -1,12 +1,12 @@
 """Score a run's touches, passes and possession against a person's touch labels (see ``serve_touch_labeler``).
 
-The labels hold, for a few windows of the match, every moment a player starts a spell on the ball (frame, camera,
-the point clicked on that player, team A/B) and every stoppage. From them:
+The labels hold, for a few windows of the match, every moment a player starts a spell on the ball (frame and team
+A/B; for touches the person also clicked, the camera and the point on that player) and every stoppage. From them:
 
 - **touches**: each labelled touch is paired with the run's touch (the start of a possession segment) nearest in
   time, one to one, within a tolerance;
-- **right player**: the clicked point is resolved to the person box the run had at that frame on that camera,
-  and the run's touch must name that box's global id;
+- **right player** (clicked touches only): the point is resolved to the person box the run had at that frame on
+  that camera, and the run's touch must name that box's global id;
 - **passes**: consecutive labelled touches with no stoppage between them are a pass if both teams are the same
   and a turnover if not, compared with the run's pass events by both ends' times;
 - **possession**: each labelled touch holds the ball for its team until the next touch or stoppage, at most
@@ -177,15 +177,15 @@ def score_touch_labels(
     if boxes_by_camera is None:
         boxes_by_camera = {}
         for camera, name in DETECTIONS_FILES.items():
-            frames = [t["aligned_frame"] + starts[camera] for t in touches if t["camera"] == camera]
+            frames = [t["aligned_frame"] + starts[camera] for t in touches if t.get("camera") == camera]
             boxes_by_camera[camera] = person_boxes_at(_load_json(run_dir / name), frames) if frames else {}
 
     run_touches_all = analytics.get("touch_events", [])
     run_passes_all = analytics.get("pass_events", [])
-    rows = {"touch": [], "pass": [], "possession_gt": {"A": 0, "B": 0}, "possession_run": {}, "window_frames": 0}
+    rows = {"possession_gt": {"A": 0, "B": 0}, "possession_run": {}, "window_frames": 0}
     team_pairs: List[Tuple[str, Optional[str]]] = []
     offsets: List[int] = []
-    counts = {"labelled": 0, "run": 0, "matched": 0, "resolved": 0, "right_player": 0, "unresolved": 0}
+    counts = {"labelled": 0, "run": 0, "matched": 0, "clicked": 0, "resolved": 0, "right_player": 0}
     pass_counts = {"labelled": 0, "labelled_completed": 0, "run": 0, "run_completed": 0, "run_unknown_team": 0}
     pass_counts |= {"matched": 0, "outcome_agrees": 0}
     for window in chosen:
@@ -208,13 +208,14 @@ def score_touch_labels(
         for i, j in pairs:
             gt, run = gt_touches[i], run_touches[j]
             offsets.append(int(run["aligned_frame_index"]) - gt["aligned_frame"])
-            camera_frame = gt["aligned_frame"] + starts[gt["camera"]]
-            clicked = resolve_click(boxes_by_camera[gt["camera"]].get(camera_frame, []), gt["x"], gt["y"])
             run_player = int(run["player_id"])
             team_pairs.append((gt["team"], team_of.get(run_player)))
-            if clicked is None:
-                counts["unresolved"] += 1
-            else:
+            if gt.get("camera") is None:  # tapped, not clicked: no player to check
+                continue
+            counts["clicked"] += 1
+            camera_frame = gt["aligned_frame"] + starts[gt["camera"]]
+            clicked = resolve_click(boxes_by_camera[gt["camera"]].get(camera_frame, []), gt["x"], gt["y"])
+            if clicked is not None:
                 counts["resolved"] += 1
                 counts["right_player"] += int(clicked == run_player)
         gt_passes = labelled_passes(own)
@@ -260,8 +261,9 @@ def score_touch_labels(
         },
         "player": {
             "matched_touches": counts["matched"],
+            "clicked": counts["clicked"],
             "clicks_resolved_to_a_run_id": counts["resolved"],
-            "unresolved": counts["unresolved"],
+            "unresolved": counts["clicked"] - counts["resolved"],
             "right_player": counts["right_player"],
             "right_player_rate": _rate(counts["right_player"], counts["resolved"]),
         },
@@ -333,11 +335,15 @@ def proposed_bar(report: Dict[str, Any]) -> Dict[str, Any]:
         "pass_recall": at_least(report["passes"]["recall"], bar["pass_recall_min"]),
         "completion_gap_points": None if gap is None else gap <= bar["completion_points_max"],
     }
+    # A check with nothing to measure (e.g. right player when every touch was tapped, none clicked) is reported,
+    # not failed; the measured ones must all pass.
+    measured = [v for v in checks.values() if v is not None]
     return {
         "thresholds": bar,
         "completion_gap_points": gap,
         "checks": checks,
-        "all_pass": all(v is True for v in checks.values()),
+        "not_measured": sorted(k for k, v in checks.items() if v is None),
+        "all_pass": bool(measured) and all(measured),
     }
 
 

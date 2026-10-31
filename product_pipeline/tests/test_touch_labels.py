@@ -45,6 +45,11 @@ def stoppage(event_id, frame):
     return {"id": event_id, "window": "w1", "kind": "stoppage", "aligned_frame": frame}
 
 
+def tap(event_id, frame, team):
+    """A touch marked with the team key while the clip plays: no click, so no camera or point."""
+    return {"id": event_id, "window": "w1", "kind": "touch", "aligned_frame": frame, "team": team}
+
+
 def test_windows_and_clip_seek_each_camera_to_its_own_first_frame():
     assert parse_window("03:00-08:00") == (180.0, 480.0)
     with pytest.raises(ValueError):
@@ -68,8 +73,13 @@ def test_windows_and_clip_seek_each_camera_to_its_own_first_frame():
 
 
 def test_labels_are_validated_and_sorted():
-    labels = validate_labels({"events": [touch("e2", 300, "B"), stoppage("e1", 100)], "done_windows": ["w1"]}, PACK)
-    assert [e["id"] for e in labels["events"]] == ["e1", "e2"]
+    labels = validate_labels(
+        {"events": [touch("e2", 300, "B"), stoppage("e1", 100), tap("e3", 400, "A")], "done_windows": ["w1"]}, PACK
+    )
+    assert [e["id"] for e in labels["events"]] == ["e1", "e2", "e3"]
+    assert labels["events"][2] == tap("e3", 400, "A")
+    with pytest.raises(ValueError):
+        validate_labels({"events": [dict(tap("e1", 100, "A"), camera="left")]}, PACK)  # a click needs its point
     for bad in (
         touch("e1", 600, "A"),  # the window's end is exclusive
         touch("e1", 100, "C"),
@@ -149,6 +159,7 @@ def test_score_on_a_small_run(tmp_path):
     touches = [
         {"aligned_frame_index": 102, "segment_end_frame": 125, "player_id": 7},  # e1, right player
         {"aligned_frame_index": 133, "segment_end_frame": 155, "player_id": 9},  # e2, wrong player
+        {"aligned_frame_index": 162, "segment_end_frame": 170, "player_id": 9},  # e3, tapped: no player check
         {"aligned_frame_index": 400, "segment_end_frame": 420, "player_id": 7},  # nothing labelled here
     ]
     passes = [{"from_frame": 102, "to_frame": 133, "from_team": "team_b", "to_team": "team_b", "success": True}]
@@ -157,7 +168,7 @@ def test_score_on_a_small_run(tmp_path):
         json.dumps([{"global_player_id": 7, "team_id": "team_b"}, {"global_player_id": 9, "team_id": "team_a"}])
     )
     labels = {
-        "events": [touch("e1", 100, "A"), touch("e2", 130, "A", x=700.0), touch("e3", 160, "B")],
+        "events": [touch("e1", 100, "A"), touch("e2", 130, "A", x=700.0), tap("e3", 160, "B")],
         "done_windows": ["w1"],
     }
     # Clicks are on the left camera; aligned frame f is left frame f + 1.
@@ -171,15 +182,22 @@ def test_score_on_a_small_run(tmp_path):
     report = score_touch_labels(PACK, labels, run, tolerance_frames=15, boxes_by_camera=boxes)
     assert report["touches"] == {
         "labelled": 3,
-        "run": 3,
-        "matched": 2,
-        "recall": 0.6667,
-        "precision": 0.6667,
-        "median_run_minus_labelled_frames": 2.5,
+        "run": 4,
+        "matched": 3,
+        "recall": 1.0,
+        "precision": 0.75,
+        "median_run_minus_labelled_frames": 2,
     }
-    assert report["player"]["right_player"] == 1 and report["player"]["right_player_rate"] == 0.5
-    # Team A touches were credited to team_b's player 7 and team_a's player 9: a tie keeps A = team_a.
-    assert report["team"]["mapping"] == {"A": "team_a", "B": "team_b"}
+    # Only the two clicked touches are checked for the player: e1 right (7), e2 wrong (8, not 9).
+    assert {k: report["player"][k] for k in ("matched_touches", "clicked", "right_player", "right_player_rate")} == {
+        "matched_touches": 3,
+        "clicked": 2,
+        "right_player": 1,
+        "right_player_rate": 0.5,
+    }
+    # Run teams of the matched touches: A -> team_b, A -> team_a, B -> team_a. Pairing A with team_b agrees twice.
+    assert report["team"]["mapping"] == {"A": "team_b", "B": "team_a"}
+    assert report["team"]["right"] == 2 and report["team"]["scored"] == 3
     assert report["passes"]["labelled"] == 2 and report["passes"]["labelled_completed"] == 1
     assert report["passes"]["matched"] == 1 and report["passes"]["outcome_agreement"] == 1.0
     assert report["proposed_bar"]["all_pass"] is False

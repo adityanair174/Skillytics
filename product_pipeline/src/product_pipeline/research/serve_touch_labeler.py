@@ -1,8 +1,9 @@
 """Serve a local page for marking every touch in a touch labelling pack (see ``build_touch_label_pack``).
 
-The page plays one window's side-by-side clip. Pausing on the moment a player plays the ball and clicking on that
-player marks a touch (frame, camera, point, team); ``x`` marks a stoppage (ball out, foul, goal), which ends a
-passing move. Labels are saved to ``labels.json`` beside ``pack.json`` on every change: written atomically, the
+The page plays one window's side-by-side clip. While it plays, ``1`` / ``2`` mark a touch by team A / B at the
+current frame and ``x`` a stoppage (ball out, foul, goal), which ends a passing move. Clicking on the player is
+optional: it adds who touched the ball (camera and point) to the nearest unclicked touch of that team, or marks a
+new touch. Labels are saved to ``labels.json`` beside ``pack.json`` on every change: written atomically, the
 previous version kept as ``labels.json.bak``, and a snapshot under ``labels_history/`` at most every ten minutes.
 """
 
@@ -65,17 +66,22 @@ def validate_labels(payload: Any, pack: Dict[str, Any]) -> Dict[str, Any]:
             raise ValueError(f"Event {event_id} frame {frame} is outside window {window['id']}")
         clean: Dict[str, Any] = {"id": event_id, "window": window["id"], "kind": kind, "aligned_frame": frame}
         if kind == "touch":
-            camera = str(event.get("camera", ""))
             team = str(event.get("team", ""))
-            if camera not in SIDES:
-                raise ValueError(f"Touch {event_id} camera must be left or right")
             if team not in TEAMS:
                 raise ValueError(f"Touch {event_id} team must be A or B")
-            width, height = pack["source_size"][camera]
-            x, y = float(event.get("x")), float(event.get("y"))
-            if not (0 <= x <= width and 0 <= y <= height):
-                raise ValueError(f"Touch {event_id} point is outside the {camera} frame")
-            clean.update({"camera": camera, "x": round(x, 1), "y": round(y, 1), "team": team})
+            clean["team"] = team
+            # Tapped touches carry only the team; a click on the player adds the camera and the point.
+            if event.get("camera") is not None:
+                camera = str(event["camera"])
+                if camera not in SIDES:
+                    raise ValueError(f"Touch {event_id} camera must be left or right")
+                width, height = pack["source_size"][camera]
+                if event.get("x") is None or event.get("y") is None:
+                    raise ValueError(f"Touch {event_id} names a camera but no point")
+                x, y = float(event["x"]), float(event["y"])
+                if not (0 <= x <= width and 0 <= y <= height):
+                    raise ValueError(f"Touch {event_id} point is outside the {camera} frame")
+                clean.update({"camera": camera, "x": round(x, 1), "y": round(y, 1)})
         seen.add(event_id)
         events.append(clean)
     events.sort(key=lambda e: (e["window"], e["aligned_frame"], e["id"]))
@@ -184,7 +190,7 @@ HTML = r"""<!doctype html>
 <header>
   <span id="windows"></span>
   <span id="clock">--:--.--</span>
-  <span>team <span id="team" class="none">press 1 / 2</span></span>
+  <span>last <span id="team" class="none">press 1 / 2</span></span>
   <span>speed <button data-rate="0.25">¼</button><button data-rate="0.5">½</button><button data-rate="1">1</button></span>
   <label><input type="checkbox" id="done"> window done</label>
   <span id="status"></span>
@@ -193,12 +199,15 @@ HTML = r"""<!doctype html>
   <div>
     <div id="stage"><video id="video" preload="auto" playsinline></video><canvas id="overlay"></canvas></div>
     <p class="help">
-      <b>Touch</b> = a player starts a spell on the ball: receives it, passes, shoots, tackles, clears, heads, or the
-      keeper handles it. Mark only the first touch of a dribble. Pause on the frame the ball is played, then
-      <b>click on that player</b> (either camera). <b>1</b> / <b>2</b> set the team (it stays until changed).
-      <b>x</b> = stoppage (ball out, foul, goal, restart). <b>Space</b> play/pause, <b>,</b> / <b>.</b> one
-      frame, <b>←</b> / <b>→</b> one second (<b>Shift</b>: five), <b>z</b> undo, <b>Delete</b> remove the
-      selected mark.
+      Let it play (½ speed). Each time a player plays the ball, press <b>1</b> (team A) or <b>2</b> (team B).
+      Press <b>x</b> when the ball goes dead (out, foul, goal). No need to pause.
+      <b>Touch</b> = receives it, passes, shoots, tackles, intercepts, clears, heads, a deflection, or the keeper
+      handles it; only the first touch of a dribble.
+    </p>
+    <p class="help">
+      <b>Space</b> play/pause, <b>←</b> / <b>→</b> back / forward one second (<b>Shift</b>: five), <b>,</b> /
+      <b>.</b> one frame, <b>z</b> undo the last mark, <b>Delete</b> remove the selected mark (click it in the
+      list). Optional: pause and click on the player to record who it was.
     </p>
     <p class="help" id="teamnotes"></p>
   </div>
@@ -237,6 +246,7 @@ function openWindow(w) {
   win = w; selected = null;
   document.querySelectorAll("#windows button").forEach(b => b.classList.toggle("on", b.dataset.win === w.id));
   video.src = "/clips/" + w.clip.split("/").pop();
+  video.playbackRate = 0.5; video.defaultPlaybackRate = 0.5;
   document.getElementById("done").checked = labels.done_windows.includes(w.id);
   render();
 }
@@ -269,13 +279,21 @@ function panelGeometry() {
   return { rect, n, w: rect.width / n, h: rect.height };
 }
 video.addEventListener("click", ev => {
-  if (!team) { alert("Press 1 or 2 to choose the team first."); return; }
+  // Optional: who touched it. The click goes to the nearest unclicked touch within half a second, else a new touch.
+  if (!team) { alert("Press 1 or 2 first: the click records who made that touch."); return; }
   video.pause();
   const g = panelGeometry(), x = ev.clientX - g.rect.left, y = ev.clientY - g.rect.top;
   const i = Math.min(g.n - 1, Math.floor(x / g.w)), camera = pack.panels[i];
   const [sw, sh] = pack.source_size[camera];
-  addEvent({ kind: "touch", aligned_frame: win.start_aligned + currentFrame(), camera, team,
-             x: (x - i * g.w) / g.w * sw, y: y / g.h * sh });
+  const point = { camera, x: (x - i * g.w) / g.w * sw, y: y / g.h * sh };
+  const aligned = win.start_aligned + currentFrame();
+  const open = winEvents().filter(e => e.kind === "touch" && !e.camera && Math.abs(e.aligned_frame - aligned) <= 15);
+  if (open.length) {
+    const near = open.reduce((a, b) => Math.abs(a.aligned_frame - aligned) <= Math.abs(b.aligned_frame - aligned) ? a : b);
+    Object.assign(near, point); selected = near.id; render(); save();
+  } else {
+    addEvent(Object.assign({ kind: "touch", aligned_frame: aligned, team }, point));
+  }
 });
 function render() {
   frame = currentFrame();
@@ -291,6 +309,10 @@ function render() {
     if (e.kind === "stoppage") {
       ctx.fillStyle = "#f2c14e"; ctx.font = "bold 28px system-ui"; ctx.fillText("STOPPAGE", 20, 40); continue;
     }
+    if (!e.camera) {
+      ctx.fillStyle = e.team === "A" ? "#ff5a5a" : "#4ea3ff"; ctx.font = "bold 28px system-ui";
+      ctx.fillText("TOUCH " + e.team, g.rect.width - 150, 40); continue;
+    }
     const i = pack.panels.indexOf(e.camera), [sw, sh] = pack.source_size[e.camera];
     const cx = i * g.w + e.x / sw * g.w, cy = e.y / sh * g.h;
     ctx.strokeStyle = e.team === "A" ? "#ff5a5a" : "#4ea3ff"; ctx.lineWidth = e.id === selected ? 4 : 2;
@@ -301,7 +323,7 @@ function render() {
   for (const e of winEvents()) {
     const row = document.createElement("div");
     row.className = "ev" + (e.id === selected ? " sel" : "");
-    const what = e.kind === "stoppage" ? '<span class="stop">stoppage</span>' : '<span class="t' + e.team + '">touch ' + e.team + "</span> " + e.camera;
+    const what = e.kind === "stoppage" ? '<span class="stop">stoppage</span>' : '<span class="t' + e.team + '">touch ' + e.team + "</span> " + (e.camera ? "· " + e.camera : "");
     row.innerHTML = "<span>" + clock(e.aligned_frame) + "</span>" + what;
     row.onclick = () => { selected = e.id; seekFrame(e.aligned_frame - win.start_aligned); render(); };
     list.appendChild(row);
@@ -315,9 +337,11 @@ document.addEventListener("keydown", ev => {
   else if (ev.key === ".") { video.pause(); seekFrame(f + 1); }
   else if (ev.key === "ArrowLeft") { ev.preventDefault(); seekFrame(f - step * pack.fps); }
   else if (ev.key === "ArrowRight") { ev.preventDefault(); seekFrame(f + step * pack.fps); }
-  else if (ev.key === "1") setTeam("A");
-  else if (ev.key === "2") setTeam("B");
-  else if (ev.key === "x") { video.pause(); addEvent({ kind: "stoppage", aligned_frame: win.start_aligned + f }); }
+  else if (ev.key === "1" || ev.key === "2") {
+    const t = ev.key === "1" ? "A" : "B"; setTeam(t);
+    addEvent({ kind: "touch", aligned_frame: win.start_aligned + f, team: t });
+  }
+  else if (ev.key === "x") { addEvent({ kind: "stoppage", aligned_frame: win.start_aligned + f }); }
   else if (ev.key === "z") { const own = winEvents(); if (own.length) removeEvent(own.reduce((a, b) => (parseInt(a.id.slice(1)) > parseInt(b.id.slice(1)) ? a : b)).id); }
   else if ((ev.key === "Delete" || ev.key === "Backspace") && selected) { ev.preventDefault(); removeEvent(selected); }
 });

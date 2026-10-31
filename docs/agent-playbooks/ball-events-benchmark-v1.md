@@ -39,27 +39,29 @@ PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.
 Open http://127.0.0.1:8791. The desktop app's preview list also has it, as `touch-labeller`.
 
 **A touch is the moment a player starts a spell on the ball.** That means receiving it, passing, shooting,
-tackling, clearing, heading, or the keeper handling it. Mark only the first touch of a dribble.
+tackling, intercepting, clearing, heading, a deflection, or the keeper handling it. Mark only the first touch of a
+dribble.
 
-To mark one:
-1. Pause on the frame the ball is played.
-2. Press `1` or `2` to choose the team (it stays until you change it).
-3. Click on the player, in either camera.
-
-Other keys:
+The clip plays at ½ speed. There is no need to pause:
 
 | Key | Action |
 |---|---|
-| `x` | stoppage: ball out, foul, goal, restart |
-| `,` / `.` | back / forward one frame |
+| `1` / `2` | a team A / B player plays the ball |
+| `x` | the ball goes dead: out, foul, goal |
+| `Space` | play / pause |
 | `←` / `→` | one second (Shift: five) |
-| `z` | undo |
-| `Delete` | remove the selected mark |
+| `,` / `.` | one frame |
+| `z` | undo the last mark |
+| `Delete` | remove the selected mark (click it in the list first) |
+
+Clicking is optional. Pause and click on the player to record who made a touch: the click goes to the nearest
+unclicked touch within half a second, or marks a new touch. Only clicked touches are checked for the right
+player. Who-is-who over the whole match is measured by the identity labels.
 
 Tick "window done" when a window is finished. Labels autosave to `labels.json`, with a `.bak` copy and
 ten-minute snapshots.
 
-Expect about 1-2 h for the two windows.
+One 5-minute window takes about 10-15 minutes.
 
 ## Scoring
 
