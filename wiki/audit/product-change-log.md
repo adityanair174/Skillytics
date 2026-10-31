@@ -24,6 +24,19 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-01] phase2j-dataset | Ball detector training set phase2j (phase2i + 166 crowded balls) and a training script with phase2i's call
+
+- change_type: `benchmark`
+- summary: adityanair labelled the crowded pack: 166 balls boxed (33 partial slivers where only part is visible) and 408 fully hidden.
+  - New `build_ball_phase2j_dataset` copies phase2i's dataset unchanged and adds each box as a 960x960 crop. Crops are placed (seeded) so that no resting spot from the tracker's static-object filter falls inside them. When that is impossible (39 crops, 69 spots: spare balls by the fence and junk alike), the spots are inpainted out, so the crop teaches neither "ignore this ball" nor "this junk is a ball". A spot on the labelled ball itself is kept.
+  - 16 crops (10 of 69 gaps, split by gap) go to valid. Totals: train 1,757 images / 1,394 boxes, valid 195 / 157.
+  - New `train_ball_rfdetr` repeats phase2i's notebook call exactly (Colab Tesla T4, rfdetr 1.4.3: `RFDETRBase(pretrain_weights=phase1_hardneg20_best_ema, num_classes=1)`, `train(epochs=6, batch_size=1, grad_accum_steps=8, lr=2e-5, resolution=728)`).
+  - A 1-epoch probe on this Mac's M5 GPU (`mps`) works at about 2.3 s per image, against 0.58 s on a T4. A full phase2j run would take about 7 h here or about 1.7 h on a T4.
+  - Nothing trained yet. The dataset and a Colab notebook are local (`data_output/ball_track_v2_gt/phase2j_colab`).
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [build_ball_phase2j_dataset.py](../../product_pipeline/src/product_pipeline/research/build_ball_phase2j_dataset.py), [train_ball_rfdetr.py](../../product_pipeline/src/product_pipeline/research/train_ball_rfdetr.py), [tests](../../product_pipeline/tests/test_build_ball_phase2j_dataset.py)
+
 ## [2026-11-01] crowded-ball-pack | Ball labelling pack of crowded ball-lost moments, with a last-seen hint and zoom
 
 - change_type: `benchmark`
