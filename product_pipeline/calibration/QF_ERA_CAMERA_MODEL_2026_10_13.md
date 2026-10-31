@@ -11,7 +11,8 @@ Calibration for the 2025-07-05 afternoon at Pro Kick: Game 2, QF-1 and QF-2 shar
 | `scripts/solve_qf_era_calibration.py` | regenerates all of the above |
 
 Run with `--profile qf1-fisheye`, which pairs the two files; as before, `left_video` is the `cam0`
-file and `right_video` the `cam1` file.
+file and `right_video` the `cam1` file. Since 2026-10-31 QF-1 alone runs with `--profile qf1-heldout`
+(`QF_ERA_HELDOUT_VALIDATION_2026_10_31.md`).
 
 ## Why not reuse Marking-3
 
