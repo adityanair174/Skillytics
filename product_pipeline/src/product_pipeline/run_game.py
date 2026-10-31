@@ -431,7 +431,12 @@ def build_parser() -> argparse.ArgumentParser:
             "linked across them, then paired one-to-one."
         ),
     )
-    parser.add_argument("--team-seeds", type=Path, default=None, help="Seed JSON for Team A / Team B identification.")
+    parser.add_argument(
+        "--team-seeds",
+        type=Path,
+        default=None,
+        help="Seed JSON for Team A / Team B identification, or 'auto' to split the kits without a person.",
+    )
     parser.add_argument("--skip-team-detection", action="store_true", help="Skip jersey color team detection.")
     parser.add_argument(
         "--videos",
@@ -588,7 +593,7 @@ def _validate_inputs(
     for path_arg in (args.left_video, args.right_video, args.calibration_points, args.field_spec):
         if not path_arg.exists():
             raise FileNotFoundError(f"Missing required input: {path_arg}")
-    if args.team_seeds is not None and not args.team_seeds.exists():
+    if args.team_seeds is not None and str(args.team_seeds) != "auto" and not args.team_seeds.exists():
         raise FileNotFoundError(f"Missing team seeds input: {args.team_seeds}")
     if args.camera_intrinsics is not None and not args.camera_intrinsics.exists():
         raise FileNotFoundError(f"Missing camera intrinsics input: {args.camera_intrinsics}")

@@ -40,6 +40,22 @@ This page answers what major product-facing truths changed, when they changed, a
 - decision_refs: none
 - evidence: [record](../../product_pipeline/calibration/QF_ERA_HELDOUT_VALIDATION_2026_10_31.md), [calibration](../../product_pipeline/calibration/calibration_qf_era_heldout.yaml), [cam0 held-out image](../../product_pipeline/calibration/evidence/qf_era_heldout/qf1_cam0_heldout.jpg), [cam1 held-out image](../../product_pipeline/calibration/evidence/qf_era_heldout/qf1_cam1_heldout.jpg), [report](../../product_pipeline/calibration/evidence/qf_era_heldout/heldout_report.json), [ground entry](../../product_pipeline/calibration/grounds/prokick_qf_era.yaml), [script](../../scripts/validate_qf_era_calibration_heldout.py), [tests](../../product_pipeline/tests/test_qf_era_heldout_calibration.py)
 
+## [2026-10-30] auto-team-seeds | Teams can be identified without a person (`--team-seeds auto`)
+
+- change_type: `pipeline`
+- summary: Cloud match runs skipped team identification (a person had to pick seeds), so no player was "confirmed" and the report withheld every metric for it. `--team-seeds auto` splits the core outfield players' kit features in two (weighted 2-means, keepers left out; refused when the halves are closer than 0.1 or one has under 3 players), seeds each team with its most typical members and runs the seeded method; an inferred player whose kit is further from its team than max(0.04, 3x the team's seed spread) gets no team (a referee in a near-team kit). The ingest keeps team identification on for a ground with `"team_seeds": "auto"` (the pilot's `prokick-qf` now has it). Found on the way: over a whole match the keeper test (elected to a goal slot for 90 frames) marked 20 of QF-1's 23 core identities as goalkeepers; an identity is now a keeper only when elected for at least half the frames it was seen (QF-1 keepers 0.74 and 0.85, outfield 0.10 or less). QF-1 against the labels: 93% of outfield sightings get a team, 97.9% right (red bibs 96.6%, black/white 99.3%), referee none (0 of 142), keepers goalkeeper, 19 confirmed players. QF-2 checked by eye: all 18 team-labelled identities in the right kit, the fluorescent referee none, 18 confirmed players; 4 player identities left without a team. The reports now withhold metrics only for calibration accuracy (and low ball confidence for touches). The QF-1 referee cleared the kit gate narrowly (0.050 against 0.040). Mac only, from the AWS bundles.
+- affected_areas: [[wiki/core/team-identification]], [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [team identification](../../product_pipeline/src/product_pipeline/team_detection.py), [README](../../product_pipeline/README.md)
+
+## [2026-10-30] ground-auto-halftime | A ground can turn on automatic half-time for its live finishes
+
+- change_type: `pipeline`
+- summary: The live finish took half-time only from a match's job input, which nothing fills. It now also reads `period_breaks_s` from the job's settings, which come from the ground profile (`publish-ground --settings-json`), so a ground where teams change ends can set `"period_breaks_s": "auto"` once. The pilot's `prokick-qf` profile does (`deploy/aws/pilot/1_setup.sh`), for the QF-2 run. Slices ignore the setting (job_worker maps only known settings to run_game). A match's own `period_breaks_s` input still wins. Tested with fakes on the Mac; not run on AWS yet.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [live finish](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [pilot setup](../../deploy/aws/pilot/1_setup.sh)
+
 ## [2026-10-30] finish-memory | The live finish peaks at 6.4 GB instead of 16.2 GB on QF-1, with the same outputs
 
 - change_type: `pipeline`

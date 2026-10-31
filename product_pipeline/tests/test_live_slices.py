@@ -247,11 +247,15 @@ def test_the_finish_passes_frame_times_half_time_and_tags_only_when_given(tmp_pa
     process_live_finish(job, s3, tmp_path / "work")
     job["input"]["identity_seeds_s3_uri"] = tags_uri  # players tagged themselves
     process_live_finish(job, s3, tmp_path / "work")
+    del job["input"]["period_breaks_s"]
+    job["settings"]["period_breaks_s"] = "auto"  # the ground's setting, when the match gives none
+    process_live_finish(job, s3, tmp_path / "work")
     assert seen == [
         ("frame_times.json", None, None),
         (None, None, None),
         (None, [725.0], None),
         (None, "auto", None),
+        (None, "auto", "seeds.json"),
         (None, "auto", "seeds.json"),
     ]
 
