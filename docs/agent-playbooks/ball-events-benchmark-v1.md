@@ -220,3 +220,39 @@ paid for in precision and team. F1 is flat on both windows.
 Ball tracking is not the main limit any more: only 5 of 23 tracking-related misses are balls the model never saw.
 The remaining gap is precision. Extra contacts within 1.5 s of a real touch (control touches, bounces,
 deflections) break passes.
+
+### Round 4 (2026-11-01): a second match, and a learned touch classifier
+
+**QF-2 labels** (adityanair, tap-along) are in `data_output/ball_events_gt/qf2_touches_v1`:
+- 05:00-10:00, yellow (A) against white (B);
+- 191 touches and 13 stoppages, with every long gap after a stoppage;
+- busier than QF-1: 38 touches a minute against about 25.
+
+The clip was checked frame-exact.
+
+The contact rules were never tuned on QF-2. On it:
+
+| | Pipeline | Contact rules (round 3) | **Classifier** |
+|---|---|---|---|
+| Touches found | 43% | 59% | **72%** |
+| Its touches that are real | 61% | 73% | 67% |
+| Right team | 69% | 91% | 90% |
+| Passes found | 18% | 21% | **27%** |
+| Completion (labels 83.6%) | 30% | 59% | 52% |
+| Yellow possession share (labels 62.6%) | 70.6% | 68.8% | 66.8% (official scorer, threshold 0.2 run) |
+
+**Classifier** (`research/touch_classifier.py`):
+- Generous contact candidates: 1 m/s, a 3-frame peak window, 3 m reach.
+- 14 features, an L2 logistic regression in numpy, trained on QF-1 w1 + w2.
+- The threshold (0.15) is chosen by swapping QF-1's two windows; QF-2 is never looked at.
+- The largest weights: ball speed after the contact (+0.42), distance to the nearest player (-0.30), how much of
+  the second the ball was tracked (+0.27), the player's speed (+0.26), the gap to the next candidate (+0.22).
+- Velocity change itself carries little weight (+0.12).
+
+**Candidate ceiling.** Of the labelled touches, the share with any generous candidate within 0.5 s is 95% (QF-1
+w1), 89% (QF-1 w2) and **77% (QF-2)**. In QF-2's quicker, more crowded play, almost a quarter of touches leave
+no contact in the ball track, so no rule or classifier on top of it can find them. That share is the ceiling of
+this approach until ball tracking in crowds improves; the recording-format test, at higher resolution, is one
+lever.
+
+Every line still misses the proposed bar. Passes found are 27% on the unseen match, against a 70% bar.
