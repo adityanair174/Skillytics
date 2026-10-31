@@ -44,7 +44,7 @@ def test_ball_track_fills_short_gaps_only():
     xs = [float(i) for i in range(40)]
     for f in (10, 11, 12):  # 3-frame gap
         xs[f] = None
-    for f in range(20, 35):  # 15-frame gap
+    for f in range(17, 37):  # 20-frame gap: longer than the 15 frames filled
         xs[f] = None
     xy = ball_track(ball_frames(xs), 0, 40, replace(ContactSettings(), smooth_frames=1))
     np.testing.assert_allclose(xy[10:13, 0], [10.0, 11.0, 12.0])
@@ -134,3 +134,26 @@ def test_dead_ball_triggers_name_the_line_and_restarts_need_their_place():
     assert restart_spot_ok("goal", 18.6, 13.9, s, pitch) and not restart_spot_ok("goal", 3.0, 10.0, s, pitch)
     assert restart_spot_ok("goal_line", 4.0, 20.0, s, pitch) and not restart_spot_ok("goal_line", 18.0, 13.0, s, pitch)
     assert restart_spot_ok("touchline", 10.0, 27.0, s, pitch) and not restart_spot_ok("touchline", 10.0, 13.0, s, pitch)
+
+
+def test_rejected_detections_and_median_smoothing_are_opt_in():
+    frames = ball_frames([float(i) for i in range(10)])
+    frames[4] = {
+        "ball_detected": False,
+        "ball_xy_m": [4.0, 10.0],
+        "source": "rejected_velocity",
+        "source_before_rejection": "detection",
+    }
+    frames[5] = {
+        "ball_detected": False,
+        "ball_xy_m": [50.0, 10.0],
+        "source": "rejected_velocity",
+        "source_before_rejection": "prediction",
+    }
+    plain = replace(ContactSettings(), gap_fill_frames=0, smooth_frames=1)
+    assert np.isnan(ball_track(frames, 0, 10, plain)[4, 0])
+    kept = ball_track(frames, 0, 10, replace(plain, use_rejected=True))
+    assert kept[4, 0] == 4.0 and np.isnan(kept[5, 0])  # only rejected detections, never rejected predictions
+    spike = ball_frames([0.0, 1.0, 2.0, 30.0, 4.0, 5.0, 6.0])
+    median = ball_track(spike, 0, 7, replace(ContactSettings(), smooth_frames=3, smooth_median=True))
+    assert median[3, 0] == 4.0  # a one-frame jump does not move the median

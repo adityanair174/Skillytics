@@ -28,8 +28,12 @@ FPS = 30.0
 @dataclass(frozen=True)
 class ContactSettings:
     # Defaults tuned on QF-1 window w1 (03:00-08:00) only; w2 (16:00-21:00) is the unseen check.
-    gap_fill_frames: int = 6  # ball gaps up to this long are interpolated
+    gap_fill_frames: int = 15  # ball gaps up to this long (half a second) are interpolated: it hides at feet
     smooth_frames: int = 3  # moving average over the ball's position
+    # The fused timeline rejects real detections it judges too fast or clamped to a line (source
+    # rejected_velocity / rejected_projection_clamp); they can be put back, with a median smooth for the jitter.
+    use_rejected: bool = False
+    smooth_median: bool = False
     lag_frames: int = 5  # velocity before / after a frame over this many frames
     min_velocity_change_mps: float = 2.0  # |v_after - v_before|
     peak_window_frames: int = 6  # a contact is the largest change within +- this
@@ -42,9 +46,8 @@ class ContactSettings:
     # Dead ball: play stops when the ball crosses a line (or goes unseen) and restarts with a kick from rest at
     # the place the laws give: the centre spot after a goal, the keeper's area after the goal line, the touchline
     # after a touchline, anywhere after the ball went unseen.
-    dead_ball: bool = (
-        False  # off: on QF-1 neither line crossings nor unseen ball found the stoppages (see the playbook)
-    )
+    # Off: on QF-1 neither line crossings nor the unseen ball found the stoppages (see the playbook).
+    dead_ball: bool = False
     out_margin_m: float = 0.35  # the unclamped ball this far past a line is out of play
     out_frames: int = 2  # ... for this many detections in a row
     unseen_dead_s: float = 2.5  # the ball unseen this long (picked up, off the pitch) is dead
@@ -66,7 +69,12 @@ def ball_track(ball_frames: Sequence[Dict[str, Any]], start: int, end: int, sett
     xy = np.full((n, 2), np.nan)
     for i in range(n):
         frame = ball_frames[start + i]
-        if frame.get("ball_detected") and frame.get("ball_xy_m") is not None:
+        usable = bool(frame.get("ball_detected")) or (
+            settings.use_rejected
+            and str(frame.get("source", "")).startswith("rejected_")
+            and frame.get("source_before_rejection") == "detection"
+        )
+        if usable and frame.get("ball_xy_m") is not None:
             xy[i] = frame["ball_xy_m"]
     known = ~np.isnan(xy[:, 0])
     idx = np.flatnonzero(known)
@@ -80,7 +88,7 @@ def ball_track(ball_frames: Sequence[Dict[str, Any]], start: int, end: int, sett
         for i in range(n):
             window = xy[max(0, i - k // 2) : i + k // 2 + 1]
             if not np.isnan(window[:, 0]).any():
-                out[i] = window.mean(axis=0)
+                out[i] = np.median(window, axis=0) if settings.smooth_median else window.mean(axis=0)
         xy = out
     return xy
 

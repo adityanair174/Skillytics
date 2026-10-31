@@ -180,3 +180,43 @@ The bar is still far for passes found (70%):
 - reaching the bar needs touches found and real both near 90%.
 
 Most remaining misses in w1 are the ball not being tracked. That is the ball detector, not the touch rule.
+
+### Round 3 (2026-11-01): where the ball is lost at missed touches
+
+Round-2 misses with the ball unknown around the touch (w1: 14, w2: 9), split by the stage where the ball
+disappeared. Each camera's raw and post-filtered tracks were checked against the fused timeline over the second
+around each touch.
+
+| Stage | w1 | w2 |
+|---|---|---|
+| The model and tracker never saw it (raw < 20% of the second) | 4 | 1 |
+| A camera saw it, the post-filter removed it | 0 | 0 |
+| A camera saw it (70-100%), fusion dropped it | 3 | 3 |
+| Seen only 20-40% of the second (at the feet), so the 6-frame gap fill could not bridge it | 7 | 5 |
+
+**Fusion drops real detections.** In the two windows, 1,493 frames have a camera's post-filtered ball while the
+fused timeline marks it rejected:
+- `rejected_projection_clamp`: about 980, the ball near or just past a line;
+- `rejected_velocity`: about 410, frame-to-frame jitter of about 1 m even when the cameras agree within 0.3 m.
+
+Putting the rejected detections back (`use_rejected`, with or without a median smooth) made touches worse: real
+touches fell to about 56%, because the jitter makes velocity changes. **Not adopted.** For touches, fusion is
+right to drop them, although the minimap loses the ball near the lines.
+
+**Adopted: gap fill 6 -> 15 frames** (the best of 6/10/15/20/30/45 on w1).
+
+| | w1 round 2 -> **round 3** | w2 round 2 -> **round 3** |
+|---|---|---|
+| Touches found | 74% -> **83%** | 65% -> **68%** |
+| Its touches that are real | 69% -> **64%** | 58% -> **54%** |
+| Right team | 78% -> **73%** | 80% -> **79%** |
+| Passes found | 35% -> **42%** | 23% -> **28%** |
+| Completion (labels 79.5% / 71.6%) | 51% -> **49%** | 57% -> **53%** |
+| Red-bib possession share (labels 43.6% / 35.5%) | 45.3% -> **50.4%** | 43.6% -> **43.3%** |
+
+Touches found now clears the 80% bar on w1. Passes found, the line furthest from the bar, rises on both windows,
+paid for in precision and team. F1 is flat on both windows.
+
+Ball tracking is not the main limit any more: only 5 of 23 tracking-related misses are balls the model never saw.
+The remaining gap is precision. Extra contacts within 1.5 s of a real touch (control touches, bounces,
+deflections) break passes.
