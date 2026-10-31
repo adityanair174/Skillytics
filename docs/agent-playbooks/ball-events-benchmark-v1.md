@@ -96,3 +96,42 @@ Proposed bar for showing these stats as directional (in `PRO_KICK_PILOT_PLAN_202
 - One match, ten minutes.
 - One person's marks.
 - A player who loses the ball and wins it back with no touch in between reads as a pass to himself.
+
+## Results: QF-1 labels (adityanair, 2026-10-31, tap-along)
+
+| Window | Touches | Stoppages | Clicked |
+|---|---|---|---|
+| w1 | 124 | 13 | 0 |
+| w2 | 95 | 13 | 3 |
+
+Two long w2 gaps, 18:42-19:09 and 20:15-20:46, are dead balls. The labeller confirmed them: play before the
+whistle, and the ball being set for a restart.
+
+Scored at a 0.5 s tolerance:
+- the run is `output/aws_pilot/qf1_heldout_validated`, the pipeline's proximity touches;
+- the contact detector is `research/contact_touches.py`, tuned on w1 only;
+- **w2 is the unseen check.**
+
+| | w1 run | w1 contact | **w2 run** | **w2 contact** |
+|---|---|---|---|---|
+| Touches found | 61% | 77% | 56% | **69%** |
+| Its touches that are real | 46% | 67% | 32% | **58%** |
+| Right team | 59% | 80% | 71% | **82%** |
+| Passes found | 31% | 36% | 21% | **28%** |
+| Completion (labels: w1 79.5%, w2 71.6%) | 30% | 34% | 19% | **41%** |
+| Red-bib possession share (labels: w1 43.6%, w2 35.5%) | 45.8% | 45.8% | 51.5% | **46.0%** |
+
+What the misses show, in w1:
+- With the proximity rule, the ball was visible for 40 of the 48 missed touches.
+- 50 of the 91 extra touches were 0.2-s flickers within 1 s of a real touch, as the ball passed a player.
+- Wrong-team touches were short (6 frames against 15) with the ball clearly detected.
+- Dropping short possessions does not fix it: right team rises to about 80%, but touches found falls to 22%.
+
+Contact settings (`ContactSettings` defaults):
+- a velocity change of at least 2 m/s over 5-frame lags, after a 3-frame smooth;
+- the nearest player within 2 m;
+- the same player's next contact counts as a new touch after 0.25 s (receive and pass are two).
+
+Settings around these give w1 F1 0.70-0.72 and w2 F1 about 0.635: the result is flat, not finely tuned.
+Every line still misses the proposed bar. Completion compounds every error, because a pass needs two found
+touches on the right team.

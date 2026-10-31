@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-31
+updated: 2026-11-01
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-11-01] contact-touches | Touches from ball contact beat the proximity rule on QF-1's labelled touches (research)
+
+- change_type: `benchmark`
+- summary: First scores against real touch labels: adityanair tap-labelled two 5-minute QF-1 windows (w1 124 touches, w2 95). The pipeline's touches, which start whenever a player is closest to the ball, do poorly against them. Over both windows they find 59% of real touches, 39% of them are real, 64% go to the right team, and completion reads 25% against 76% labelled. In w1, the ball was visible for 40 of the 48 missed touches, and the wrong-team touches are short flickers next to opponents, so the touch rule is the problem, not the ball detector. New research prototype `contact_touches`: a touch is a velocity change of at least 2 m/s in the smoothed ball track with the nearest player within 2 m. Settings were tuned on w1 only. On the unseen w2, touches found go 56% -> 69%, real 32% -> 58%, right team 71% -> 82%, completion 19% -> 41% (labels 72%), and red-bib possession share 51.5% -> 46.0% (labels 35.5%). It still misses every line of the proposed bar. The pipeline and its defaults are unchanged; the prototype runs offline from a run's ball and position timelines.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [contact_touches.py](../../product_pipeline/src/product_pipeline/research/contact_touches.py), [test_contact_touches.py](../../product_pipeline/tests/test_contact_touches.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
 
 ## [2026-10-31] touch-labels | Touch labelling pack, labeller and scorer for touches, passes and possession
 
