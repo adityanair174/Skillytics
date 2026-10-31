@@ -15,6 +15,8 @@ export SLICE_GROUP=skillytics-slice-workers # its T4 slice workers (one per slic
 export MATCH_GROUP=skillytics-match         # its match machine: the ingest and the finish (FINISH_INSTANCE_TYPE)
 export SCALER=skillytics-scaler             # the Lambda (and its every-minute rule) that starts them
 export MAX_SLICE_WORKERS=10                 # most T4s at once; the scaler also keeps under the GPU quota (8 vCPUs = 2)
+export IMAGE_REPO=skillytics-gpu            # the worker image in ECR, one per code version (machines pull it)
+export IMAGE_BUILD=skillytics-gpu-image     # the CodeBuild project that builds it (1_setup.sh step 6)
 export REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 export MODELS=${MODELS:-/Users/adityanair/Dev/skillytics/models}
 export PILOT=${PILOT:-/Users/adityanair/Dev/skillytics/output/aws_pilot}

@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Step 1 (run by Aditya): create (or update) the storage, queues and permissions, upload the code and
-# models, publish the QF-era ground profile, and turn on the machines that start themselves (the
-# scaler, deploy/aws/autoscale). From the end of this script an upload starts machines: CHARGES START
-# with the next match, and stop as the machines leave by themselves; 4_teardown.sh pauses the scaler.
-# Standing cost: about $0.40 a month for the four alarms (the scaler's runs are in the free tiers).
+# models, publish the QF-era ground profile, build the worker image for this code (CodeBuild to ECR),
+# and turn on the machines that start themselves (the scaler, deploy/aws/autoscale). From the end of
+# this script an upload starts machines: CHARGES START with the next match, and stop as the machines
+# leave by themselves; 4_teardown.sh pauses the scaler.
+# Standing cost: about $0.40 a month for the four alarms (the scaler's runs are in the free tiers) and
+# about $0.55 a month for the images in ECR. Each image build: $0.01 a minute, ~$0.05-0.20.
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 
-echo "== 1/5 storage, queues, alarms and the worker policy (CloudFormation, ~2 min)"
+echo "== 1/6 storage, queues, alarms and the worker policy (CloudFormation, ~2 min)"
 # Creates the stack, or updates it to this template (2026-10-30: the finish queue); no change, no-op.
 aws cloudformation deploy --stack-name "$STACK" \
   --template-file "$REPO/deploy/ground/aws/ground-uplink.cloudformation.yaml" \
@@ -17,7 +19,7 @@ aws cloudformation deploy --stack-name "$STACK" \
 WORKER_POLICY=$(stack_output WorkerPolicyArn)
 echo "   stack ready; worker policy $WORKER_POLICY"
 
-echo "== 2/5 the machines' role (worker policy + Session Manager, no SSH keys or open ports)"
+echo "== 2/6 the machines' role (worker policy + Session Manager, no SSH keys or open ports)"
 if ! aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
   aws iam create-role --role-name "$ROLE" --tags Key=project,Value=skillytics \
     --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}' >/dev/null
@@ -28,8 +30,9 @@ if ! aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then
 fi
 echo "   role ready"
 
-echo "== 3/5 code, models and boot scripts to s3://$BUCKET/deploy/"
-( cd "$REPO" && git archive --format=tar.gz -o "$PILOT/code.tar.gz" HEAD product_pipeline deploy )
+echo "== 3/6 code, models and boot scripts to s3://$BUCKET/deploy/"
+# Only what the image is built from: its tag is this file's hash (step 6), so other edits keep the image.
+( cd "$REPO" && git archive --format=tar.gz -o "$PILOT/code.tar.gz" HEAD product_pipeline deploy/gpu )
 aws s3 cp --quiet "$PILOT/code.tar.gz" "s3://$BUCKET/deploy/code.tar.gz"
 for m in ball-rfdetr-base-phase2i.pth osnet-ibn-x1-0-msmt17.pth rf-detr-large-2026.pth; do
   aws s3 cp --quiet "$MODELS/$m" "s3://$BUCKET/deploy/models/$m"
@@ -39,7 +42,7 @@ aws s3 cp --quiet "$(dirname "$0")/autostop.sh" "s3://$BUCKET/deploy/autostop.sh
 aws s3 cp --quiet "$(dirname "$0")/user_data.sh" "s3://$BUCKET/deploy/user_data.sh"
 echo "   uploaded (code at $(cd "$REPO" && git rev-parse --short HEAD))"
 
-echo "== 4/5 the ground profile for $GROUND_ID (QF-era calibration, live processing)"
+echo "== 4/6 the ground profile for $GROUND_ID (QF-era calibration, live processing)"
 PYTHONPATH="$REPO/product_pipeline/src" "${PYTHON:-/Users/adityanair/Dev/skillytics/.vision/bin/python}" -m product_pipeline.ground_ingest \
   publish-ground "$PILOT/ground_$GROUND_ID.yaml" --bucket "$BUCKET" \
   --field-spec "$REPO/product_pipeline/calibration/field_37_25x27_75.yaml" \
@@ -48,7 +51,7 @@ PYTHONPATH="$REPO/product_pipeline/src" "${PYTHON:-/Users/adityanair/Dev/skillyt
   > "$PILOT/ground_profile.json"
 echo "   published"
 
-echo "== 5/5 the machines that start themselves (stack $COMPUTE_STACK: two Auto Scaling groups and the scaler, ~3 min)"
+echo "== 5/6 the machines that start themselves (stack $COMPUTE_STACK: two Auto Scaling groups, the scaler and the image build, ~3 min)"
 # `package` zips the scaler's folder to S3 and points the template at it (a new zip on every change).
 aws cloudformation package --template-file "$REPO/deploy/aws/autoscale/compute.cloudformation.yaml" \
   --s3-bucket "$BUCKET" --s3-prefix deploy/cfn --output-template-file "$PILOT/compute.packaged.yaml" >/dev/null
@@ -63,6 +66,29 @@ aws cloudformation deploy --stack-name "$COMPUTE_STACK" --template-file "$PILOT/
 for g in "$SLICE_GROUP" "$MATCH_GROUP"; do
   aws autoscaling suspend-processes --auto-scaling-group-name "$g" --scaling-processes AZRebalance
 done
+
+echo "== 6/6 the worker image for this code (CodeBuild to ECR $IMAGE_REPO: first build ~20 min, a code change ~5)"
+# A machine pulls the image tagged with the hash of the code.tar.gz it downloads, or builds it at boot
+# (~15 min) when there is none: a failed build here only slows the boots down.
+TAG=code-$(shasum -a 256 "$PILOT/code.tar.gz" | cut -c1-16)
+if aws ecr describe-images --repository-name "$IMAGE_REPO" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+  echo "   $TAG is already built"
+else
+  STATUS=NOT_STARTED
+  BUILD=$(aws codebuild start-build --project-name "$IMAGE_BUILD" \
+    --environment-variables-override name=IMAGE_TAG,value="$TAG",type=PLAINTEXT --query build.id --output text) &&
+    STATUS=IN_PROGRESS && echo "   building $TAG ($BUILD)"
+  while [ "$STATUS" = IN_PROGRESS ]; do
+    sleep 30
+    STATUS=$(aws codebuild batch-get-builds --ids "$BUILD" --query 'builds[0].buildStatus' --output text) || STATUS=UNKNOWN
+  done
+  if [ "$STATUS" = SUCCEEDED ]; then
+    echo "   built $TAG"
+  else
+    echo "   WARNING: the image build ended $STATUS (log group /aws/codebuild/$IMAGE_BUILD). Machines build"
+    echo "   the image at boot (~15 min each) until a build succeeds: run 1_setup.sh again."
+  fi
+fi
 aws events enable-rule --name "$SCALER"
 echo "   the scaler is on. Messages waiting and running in each queue (above 0 starts machines within a minute):"
 for q in GroundIngestQueueUrl PipelineJobsQueueUrl FinishJobsQueueUrl; do

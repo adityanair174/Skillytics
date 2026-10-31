@@ -3,9 +3,10 @@ Description: >-
   Skillytics compute: the machines that process uploaded matches start themselves. Two Auto Scaling
   groups (slice workers on T4s, one match machine for the ingest and the finish) and a Lambda, run
   every minute, that raises their counts to the work in the queues of the skillytics-ground stack.
-  Machines leave by themselves when idle (deploy/aws/pilot/autostop.sh). Deploy with
-  deploy/aws/pilot/1_setup.sh (`cloudformation package` uploads the scaler's code); deleting this
-  stack switches the automation off and touches no data.
+  Machines leave by themselves when idle (deploy/aws/pilot/autostop.sh). The worker image is built
+  once per code version (CodeBuild to ECR) and pulled at boot. Deploy with deploy/aws/pilot/1_setup.sh
+  (`cloudformation package` uploads the scaler's code); deleting this stack switches the automation
+  off and touches no data (the images are rebuilt from the code).
 
 Parameters:
   BucketName:
@@ -210,6 +211,150 @@ Resources:
               - !Sub "arn:${AWS::Partition}:autoscaling:${AWS::Region}:${AWS::AccountId}:autoScalingGroup:*:autoScalingGroupName/skillytics-slice-workers"
               - !Sub "arn:${AWS::Partition}:autoscaling:${AWS::Region}:${AWS::AccountId}:autoScalingGroup:*:autoScalingGroupName/skillytics-match"
 
+  # The worker image, built once per code version instead of at every boot (~15 min). 1_setup.sh
+  # uploads deploy/code.tar.gz and starts ImageBuild, which tags the image code-<first 16 hex of the
+  # tarball's sha256>. A machine computes the same tag from the tarball it downloads and pulls that
+  # image, or builds it itself when there is none (user_data.sh), so it never runs other code.
+  ImageRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: skillytics-gpu
+      ImageTagMutability: MUTABLE  # `latest` moves with each build: the next build's layer cache
+      EmptyOnDelete: true  # the images are rebuilt from the code
+      LifecyclePolicy:
+        LifecyclePolicyText: >-
+          {"rules": [{"rulePriority": 1, "description": "Keep the 5 newest code versions",
+          "selection": {"tagStatus": "tagged", "tagPrefixList": ["code-"],
+          "countType": "imageCountMoreThan", "countNumber": 5}, "action": {"type": "expire"}}]}
+      Tags:
+        - Key: project
+          Value: skillytics
+
+  ImageBuildLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/codebuild/skillytics-gpu-image
+      RetentionInDays: 14
+
+  ImageBuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: skillytics-image-build
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: skillytics-image-build
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadTheCode
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${BucketName}/deploy/code.tar.gz"
+              # Cannot be limited to a resource.
+              - Sid: SignInToTheRegistry
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: PushTheImage
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                Resource: !GetAtt ImageRepository.Arn
+              - Sid: WriteTheBuildLog
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt ImageBuildLogs.Arn
+
+  # Docker Hub limits anonymous pulls per address, and CodeBuild shares its addresses with other
+  # accounts: the first build copies the Dockerfile's base image into the repository (tag base-...)
+  # and every build starts from that copy. --cache-from latest keeps the apt and pip layers, so a
+  # change of code only rebuilds the code's layers (~5 min).
+  ImageBuild:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: skillytics-gpu-image
+      Description: Builds the worker image from s3://<bucket>/deploy/code.tar.gz and pushes it to skillytics-gpu
+      ServiceRole: !GetAtt ImageBuildRole.Arn
+      ConcurrentBuildLimit: 1
+      TimeoutInMinutes: 60
+      Artifacts:
+        Type: NO_ARTIFACTS
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_MEDIUM  # 4 vCPUs, 7 GB; on demand, $0.01 a minute in ap-south-1
+        Image: aws/codebuild/standard:7.0
+        PrivilegedMode: true  # runs Docker
+        EnvironmentVariables:
+          - Name: BUCKET
+            Value: !Ref BucketName
+          - Name: REPOSITORY_URI
+            Value: !GetAtt ImageRepository.RepositoryUri
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref ImageBuildLogs
+      Source:
+        Type: NO_SOURCE
+        # IMAGE_TAG (1_setup.sh passes it) is the tag of the tarball it uploaded: the build stops if
+        # the tarball in S3 is another one.
+        BuildSpec: |
+          version: 0.2
+          env:
+            shell: bash
+          phases:
+            build:
+              commands:
+                - aws s3 cp --quiet "s3://$BUCKET/deploy/code.tar.gz" code.tar.gz
+                - TAG=code-$(sha256sum code.tar.gz | cut -c1-16)
+                - if [ -n "${IMAGE_TAG:-}" ] && [ "$IMAGE_TAG" != "$TAG" ]; then echo "the code in S3 is $TAG, not $IMAGE_TAG"; exit 1; fi
+                - mkdir code && tar -xzf code.tar.gz -C code
+                - aws ecr get-login-password | docker login --username AWS --password-stdin "${REPOSITORY_URI%%/*}"
+                - BASE=$(sed -n 's/^ARG BASE_IMAGE=//p' code/deploy/gpu/Dockerfile) && MIRROR="$REPOSITORY_URI:base-${BASE##*:}"
+                - docker pull "$MIRROR" || { docker pull "$BASE" && docker tag "$BASE" "$MIRROR" && docker push "$MIRROR"; }
+                - DOCKER_BUILDKIT=1 docker build --build-arg BASE_IMAGE="$MIRROR" --build-arg BUILDKIT_INLINE_CACHE=1 --cache-from "$REPOSITORY_URI:latest" -f code/deploy/gpu/Dockerfile -t "$REPOSITORY_URI:$TAG" -t "$REPOSITORY_URI:latest" code/product_pipeline
+                - docker push "$REPOSITORY_URI:$TAG"
+                - docker push "$REPOSITORY_URI:latest"
+      Tags:
+        - Key: project
+          Value: skillytics
+
+  # The machines pull the image (and fall back to building it when they cannot).
+  WorkerPullImagePolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: skillytics-pull-image
+      Roles:
+        - !Ref WorkerRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # Cannot be limited to a resource.
+          - Sid: SignInToTheRegistry
+            Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: "*"
+          - Sid: PullTheImage
+            Effect: Allow
+            Action:
+              - ecr:BatchCheckLayerAvailability
+              - ecr:BatchGetImage
+              - ecr:GetDownloadUrlForLayer
+            Resource: !GetAtt ImageRepository.Arn
+
   ScalerRole:
     Type: AWS::IAM::Role
     Properties:
@@ -328,3 +473,7 @@ Outputs:
     Value: !Ref Scaler
   ScalerRule:
     Value: !Ref ScalerSchedule
+  ImageRepositoryUri:
+    Value: !GetAtt ImageRepository.RepositoryUri
+  ImageBuildProject:
+    Value: !Ref ImageBuild
