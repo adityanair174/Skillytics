@@ -3,6 +3,7 @@ import { Grain, Nav, TopBar } from "./components/Chrome";
 import { IdentityProvider, LinkedIdentity, useIdentity } from "./data/identity";
 import { MAIN_MATCH, MATCHES, matchMeta } from "./data/matches";
 import { MatchProvider, useMatchState } from "./data/match";
+import { useTagSync } from "./data/tags";
 import { Router, useRouter } from "./router";
 import { Cut } from "./screens/Cut";
 import { FindYourself } from "./screens/FindYourself";
@@ -14,6 +15,7 @@ import { Story } from "./screens/Story";
 import { Passport } from "./screens/Passport";
 import { Replay } from "./screens/Replay";
 import { Today } from "./screens/Today";
+import { TagMoments } from "./components/TagMoments";
 import { Train } from "./screens/Train";
 
 const DrillGallery = import.meta.env.DEV ? lazy(() => import("./dev/DrillGallery")) : null;
@@ -32,6 +34,7 @@ const TITLES: Record<string, string> = {
   "/passport": "Passport",
   "/how": "How sure are we?",
   "/find": "Find yourself",
+  "/follow": "Help us follow you",
 };
 
 function titleFor(path: string): string {
@@ -100,8 +103,9 @@ function useNightMode(night: boolean) {
 
 function Shell() {
   const { data, error } = useMatchState();
-  const { path } = useRouter();
+  const { path, navigate } = useRouter();
   const { claim } = useIdentity();
+  useTagSync(data);
 
   useEffect(() => {
     document.title = `${titleFor(path)} · Skillytics`;
@@ -109,7 +113,7 @@ function Shell() {
 
   const claimed = !!data && !!claim && data.bundle.players.some((p) => p.key === claim.playerKey);
   const finding = !!data && (path === "/find" || (!claimed && path !== "/how"));
-  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/film/") || path.startsWith("/ghost") || path.startsWith("/find/") || path === "/proof" || path === "/dev/proof");
+  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/film/") || path.startsWith("/ghost") || path.startsWith("/find/") || path === "/follow" || path === "/proof" || path === "/dev/proof");
 
   if (error) return <Boot>We couldn't load your match. Try refreshing.</Boot>;
   if (!data) return <Boot />;
@@ -140,6 +144,15 @@ function Shell() {
         />
         <Grain />
       </OtherMatch>
+    );
+  }
+
+  // The moments to tap yourself in, for when you chose "Later" after finding yourself.
+  if (path === "/follow" && claim) {
+    return (
+      <main className="follow-page">
+        <TagMoments data={data} playerKey={claim.playerKey} onDone={() => navigate("/game")} />
+      </main>
     );
   }
 

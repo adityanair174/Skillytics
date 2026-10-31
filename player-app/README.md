@@ -55,13 +55,39 @@ Five pillars, each answering one question in one glance:
 
 | Surface | Answers | Vision doc | What it does |
 |---|---|---|---|
-| **Find yourself** (`/find`) | Which one is you? | MOMENT, roster `player_confirmed` | The opening ritual. "We found your game." The real Game 4 camera frame rises out of black and a floodlight sweeps across it, finding each player as it passes. Then the light is yours: players inside it resolve to full colour. Tap yourself and confirm against three real moments of that player, and everything else falls dark, the camera pushes in, and a lime trail leaves your feet in the real frame. The turf then folds flat into the top-down pitch, the trail still drawing, until your whole game is laid out: "There you are." |
+| **Find yourself** (`/find`) | Which one is you? | MOMENT, roster `player_confirmed` | The opening ritual. "We found your game." The real Game 4 camera frame rises out of black and a floodlight sweeps across it, finding each player as it passes. Then the light is yours: players inside it resolve to full colour. Tap yourself and confirm against three real moments of that player, then tap yourself in a few more moments spread over the match (**Player tags**, below), and everything else falls dark, the camera pushes in, and a lime trail leaves your feet in the real frame. The turf then folds flat into the top-down pitch, the trail still drawing, until your whole game is laid out: "There you are." |
 | **Today** (`/`) | What do I do now? | §8 Today / Your Next Edge | One edge as a headline and a pitch diagram, last match vs next match ("0 of 3 → once"), and the week as four steps: watch your story, two sessions, match day. The next step is lit; each has one button. |
 | **My Game** (`/game`, `/game/game4`) | What happened? | §9 Match Story | Three blocks, each fact once. **Watch**: your story (the big tile, the real match frame, new until watched), **your match film** (your real path drawing itself) and **the full match story** (the night scrollytelling, chapter by chapter). **Moments**: a swipeable row of cards (the turn, your busiest fifteen seconds, your fastest second, the ball spells behind your edge); a pattern that came back is one card ("Three times") that plays every instance in the real footage, and each card can be saved. **Your numbers**: one sentence in the story's own words, then where you played (heat with the share written on each band of the pitch) and your pace second by second (busiest stretch and fastest second open the footage), then top speed on the walk / jog / run / sprint scale, work rate, ground covered and strong efforts. Once you've found yourself in an earlier match, every number shows that match too (**you vs you**, never other players); until then the section asks you to find yourself in it. Held-back numbers stay held back, in one line. |
 | **Train** (`/train`) | What do I practise? | §10 Development Block | **Your week**: set the next match day and the sessions spread themselves before it (rest day when there's room), shown as a day strip; move any session to another day. **Sessions** show the kit you need and the drills, each opening an animated demo. The **runner** shows the demo, a big clock, chimes and vibrates when a drill ends and keeps the screen awake; afterwards one tap for how it felt (and an optional line) goes into the **practice log**, alongside team training or kickabouts. **Match day** under the lights: the cue, your own words for it (also on the mission card), a five-minute primer. No streaks. |
 | **Journey** (`/journey`, `/cut`) | Am I getting better? | §11–13 | **Proof of transfer as a loop**: the question your match asked (0 of 3), the work you've logged, the match that tests it (your planned day), the answer; the current step is lit with one button (Train for it, Set match day, Mission card). **Who you're becoming**: a few evidence-gated lines (where you play, what you do when the ball goes wide, your rhythm, when the game turns), each with its evidence; they firm up over three matches, and no role is suggested before then. Your fingerprint, **moments you kept** (saved in My Game), and **your season** (Game 4, your next match, the slots ahead) next to The Cut. |
 | **Passport** (`/passport`) | Who am I as a player? | §15 | The card from skillytics.pro, filled with your match: its level (Beginner, Amateur at 10 matches, Rising at 50, Advanced at 100) and colours come only from matches on camera; its picture is where you played, built up as a contour model that gains a plate with every match; a big mark you choose (shirt number, or your initial), your signature line, and counts from your record (matches, moments kept, sessions); tilt, flip, save or send it. **Your record** (matches on camera, seconds in view, team, self-chosen position, sessions done, practice logged). **On the card you save**: switches for team, where you play, signature and numbers (numbers start off); the card counts your moments and sessions, but what's in them, and your edge, never go on it. **Your football history**: Game 4, Block 1 and its sessions, your next match. Private by default. |
 | **How sure are we?** (`/how`) | Can I trust this? | trust contract | Light levels explained, this match's limits, the preview assumption. |
+
+## Player tags
+
+Who is who over a whole match is the pipeline's weakest part: one of its identities can be two
+look-alike players, half a match each. So after "Yes, that's me" a player taps themselves in a
+few moments, one per stretch of the match (`src/components/TagMoments.tsx`). Each moment is the
+camera picture around the player we think is them, everyone outlined and our guess lit: they tap
+themselves (the lit one, or whoever is really them) or say they're not in it, and a back-up
+moment from the same stretch comes up. "Later" leaves it for a card on My Game (`/follow`).
+
+- **The moments** come with the bundle: `tag_moments.json` and a crop per moment under `tags/`,
+  written by `scripts/export_match_bundle.py` with `product_pipeline.player_tags.select_tag_moments`
+  (5 stretches, up to 2 back-ups each, clear boxes on the identity's longest tracks first).
+- **A tap is a tag**: the camera, the frame index and the tapped person's box, all the
+  pipeline's own (`src/data/tags.ts`). The answers stay on the device and go to the tag store,
+  `PUT /api/tags/<match>` (`functions/api/tags/[match].ts`, `edge/tags.ts`): one `player_tags/1`
+  file per player per match in R2, under a salted hash of the sign-in email. No photo, name or
+  email. If the store can't take them, they're sent again on the next visit.
+- **The next run** (`python -m product_pipeline.player_tags seeds`, then the finish with
+  `--identity-seeds`) names identities after the tags. A run renumbers everyone, so the bundle
+  says which run its keys belong to (`identity.run`) and who it named after their tags
+  (`identity.tagged`, tag store id -> key). Your claim follows your tags to your new key; a
+  claim from another run without tags is dropped, and you find yourself again
+  (`resolveClaim`). Other matches (You vs you) don't ask for tags yet.
+
+Setting up the store and using the tags: `docs/launch/skillytics-pro.md`, "Player tags".
 
 ## The arrival, in detail
 

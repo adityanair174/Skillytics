@@ -491,6 +491,45 @@ def finish_job(
     }
 
 
+def seeded_finish_job(finish: Dict[str, Any], seeds_s3_uri: str, label: str) -> Dict[str, Any]:
+    """The match's finish job again, naming the identities after player tags (identity_seeds/1 at
+    `seeds_s3_uri`). Its outputs go next to the first finish's, under `<job id>_tags_<label>`, so the
+    first outputs stay. It reads the same slices and videos and runs no model."""
+    job = json.loads(json.dumps(finish))
+    job["job_id"] = f"{finish['job_id']}_tags_{label}"
+    job["input"] = {**finish.get("input", {}), "identity_seeds_s3_uri": seeds_s3_uri}
+    job["output"] = {**finish["output"], "s3_uri": f"{finish['output']['s3_uri'].rstrip('/')}_tags_{label}"}
+    job["created_at_utc"] = _utc_now()
+    return job
+
+
+def requeue_finish_with_seeds(
+    s3: Any,
+    bucket: str,
+    base: str,
+    seeds: Dict[str, Any],
+    send: Optional[Callable[[Dict[str, Any], Optional[str]], str]] = None,
+    label: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Re-run a finished live match's finish with player tags (player_tags.py). Reads the finish job
+    from state.json; with `send`, uploads the seeds to `<base>/identity_seeds/<label>.json` and sends
+    the job to the ingest's finish queue (state.json's finish_queue_url, or the caller's when None).
+    Without `send` nothing is written: the job is returned to look at."""
+    state = _read_json(s3, bucket, state_key(base))
+    if not state or not state.get("finish_job"):
+        raise ValueError(f"s3://{bucket}/{state_key(base)} has no finish job")
+    if not _exists(s3, bucket, f"{base}/live/finish_queued.json"):
+        raise ValueError("the match's first finish was never queued: wait for it before re-running with tags")
+    label = label or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    seeds_key = f"{base}/identity_seeds/{label}.json"
+    job = seeded_finish_job(state["finish_job"], f"s3://{bucket}/{seeds_key}", label)
+    result: Dict[str, Any] = {"job": job, "seeds_s3_uri": f"s3://{bucket}/{seeds_key}", "sent": False}
+    if send is not None:
+        _put_json(s3, bucket, seeds_key, seeds)
+        result.update(sent=True, message_id=send(job, state.get("finish_queue_url") or None))
+    return result
+
+
 def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[str, Any]:
     """Join the slices, run the whole-match stages and join the app's footage; returns run_game's manifest."""
     from .. import run_game

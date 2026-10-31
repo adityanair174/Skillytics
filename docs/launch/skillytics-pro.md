@@ -153,6 +153,52 @@ Once skillytics.pro shows the new site, cancel the Framer plan.
 | Update the website | `cd website && npm run deploy` |
 | Update the app | `cd player-app && npm run deploy` (always from your Mac: `public/data/` isn't in git) |
 | Check the lock | `cd player-app && npm run check:lock -- https://skillytics-app.pages.dev` |
+| Use players' tags | see [Player tags](#player-tags): `player_tags seeds`, then `refinish` or a local finish, then export and deploy |
+
+## Player tags
+
+After "Yes, that's me", players tap themselves in a few moments of the match, one per
+stretch of it (`src/components/TagMoments.tsx`). The answers stay on the phone and go to
+`/api/tags/<match>` (`edge/tags.ts`), which keeps one file per player per match in an R2
+bucket: the camera, frame and box of each tap, under a salted hash of the player's email.
+No photo, name or email is stored. The pipeline turns a match's files into identity seeds
+and runs the match's finish again, so each tagged player's numbers are theirs.
+
+Until the bucket and the salt exist, `/api/tags` answers 503 and the answers wait on the
+phone; the app sends them again on the next visit.
+
+**One-time setup**
+
+1. `cd player-app && npx wrangler r2 bucket create skillytics-player-tags`
+2. Uncomment the `[[r2_buckets]]` block in `player-app/wrangler.toml`.
+3. `openssl rand -hex 32`, then `npx wrangler pages secret put TAGS_SALT --project-name skillytics-app`
+   with that value. Keep it: the same email has to give the same player id in every match.
+4. `npm run deploy`.
+5. To read the tags from your Mac: R2 → Manage API tokens → a token with Object Read on this
+   bucket, saved as a profile `r2` in `~/.aws/credentials`.
+
+**Once per match**, when tagging closes (say 48 hours after the match, or once half the
+roster has tagged). `<match>` is the app's match id (its `public/data/<match>/` folder).
+
+```bash
+python -m product_pipeline.player_tags seeds \
+  --tags s3://skillytics-player-tags/tags/<match>/ \
+  --endpoint-url https://<account-id>.r2.cloudflarestorage.com --profile r2 \
+  --duration-s <match seconds> --out seeds.json
+```
+
+It prints who tagged, boxes two players both tagged (dropped from both) and players with
+few tags or tags within one half. Then either send the live match's finish job again with
+the seeds (prints the job; `--send` uploads the seeds and sends it, CPU only, outputs next to
+the first finish's under `<job id>_tags_<stamp>`):
+
+```bash
+python -m product_pipeline.player_tags refinish --match s3://<data bucket>/matches/<ground>/<match id> --seeds seeds.json
+```
+
+or run the finish on your Mac: `run_game ... --reuse-detections-from <bundle> --identity-seeds seeds.json`.
+Then export the app bundle from the new outputs and deploy. A run renumbers everyone: tagged
+players follow their tags to their new key, and anyone who didn't tag finds themselves again.
 
 ## How the lock works
 
