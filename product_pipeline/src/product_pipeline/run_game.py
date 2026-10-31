@@ -31,9 +31,10 @@ from .calibrate_field import (
     build_calibration_trust_block,
     load_calibration_points_payload,
     load_field_spec,
-    solve_field_calibration,
+    solve_field_calibration_payload,
 )
 from .calibration_guidance import validate_candidate_calibration_points
+from .calibration_pose_check import check_run_pose
 from .compute_profile import COMPUTE_PROFILES, STANDARD, ComputeProfile, resolve_compute_profile
 from .detect_track import VideoDetectorTracker
 from .distance_metrics import compute_player_metrics_with_quality
@@ -971,8 +972,18 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
 
     t0 = time.time()
     field_spec = load_field_spec(args.field_spec)
-    calibration = solve_field_calibration(args.calibration_points, args.field_spec)
     calibration_points_payload = load_calibration_points_payload(args.calibration_points)
+    # Held-out evidence belongs to the ground's reference camera pose: it counts for this match only if
+    # both cameras still hold that pose (calibration_pose_check). The projection itself is unchanged.
+    checked_points_payload, calibration_pose_check = check_run_pose(
+        calibration_points_payload,
+        args.calibration_points,
+        {"cam0": args.left_video, "cam1": args.right_video},
+        out_dir=args.output_dir / "pose_check",
+    )
+    timings["calibration_pose_check"] = time.time() - t0
+    t0 = time.time()
+    calibration = solve_field_calibration_payload(checked_points_payload, field_spec)
     timings["calibration_solve"] = time.time() - t0
     left_rmse = float(calibration["left_camera"]["reprojection_rmse_m"])
     right_rmse = float(calibration["right_camera"]["reprojection_rmse_m"])
@@ -1647,6 +1658,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             # calibration_accuracy_validation for that.
             "calibration_gate_passed": True,
             **build_calibration_trust_block(calibration_quality),
+            "calibration_pose_check": calibration_pose_check,
             "left_rmse_m": left_rmse,
             "right_rmse_m": right_rmse,
             "rmse_threshold_m": rmse_threshold,

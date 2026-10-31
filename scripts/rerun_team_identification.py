@@ -32,6 +32,7 @@ from product_pipeline.calibrate_field import (
     load_field_spec,
     solve_field_calibration_payload,
 )
+from product_pipeline.calibration_pose_check import apply_pose_check, file_sha256
 from product_pipeline.field_map_export import (
     bridge_field_map_timeline,
     compute_production_readiness,
@@ -146,12 +147,17 @@ def _reevaluate_calibration_validation(manifest: dict) -> dict:
     if not calibration_path or not field_spec_ref:
         return unvalidated
     try:
-        payload = load_calibration_points_payload(_resolve_repo_path(str(calibration_path)))
+        calibration_file = _resolve_repo_path(str(calibration_path))
+        payload = load_calibration_points_payload(calibration_file)
         field_spec = load_field_spec(_resolve_repo_path(str(field_spec_ref)))
+        # Held-out evidence counts only with the run's own passing pose check
+        # for this exact file; the rerun has the same videos, so it reuses it.
+        pose_check = (manifest.get("distance_quality") or {}).get("calibration_pose_check")
+        payload = apply_pose_check(payload, pose_check, file_sha256(calibration_file))
         # One canonical solve produces the verdict, the evidence, and the field
         # geometry together, exactly as a fresh run does.
         solve = solve_field_calibration_payload(payload, field_spec)
-        return build_calibration_trust_block(solve.get("quality") or {})
+        return {**build_calibration_trust_block(solve.get("quality") or {}), "calibration_pose_check": pose_check}
     except (OSError, ValueError, KeyError):
         # An unreadable or malformed source cannot support a claim.
         return unvalidated

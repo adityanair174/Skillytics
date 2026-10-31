@@ -548,6 +548,7 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
         t0 = time.time()
         manifest = run_game.run_pipeline(run_game.build_parser().parse_args(argv))
         game_s = time.time() - t0
+        pose_check = (manifest.get("distance_quality") or {}).get("calibration_pose_check") or {}
 
         t0 = time.time()
         for side in CAMERAS:
@@ -570,10 +571,13 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
                     "kind": FINISH_KIND,
                     "uploaded_outputs": len(uploaded),
                     "counts": manifest.get("counts", {}),
+                    # Whether the calibration's held-out evidence holds for this match (calibration_pose_check).
+                    "calibration_pose_check": pose_check.get("status"),
                     "timings_s": {
                         "fetch_slices": round(fetched_s, 1),
                         "merge": round(merged_s, 1),
                         "run_game": round(game_s, 1),
+                        "of_which_pose_check": round(float(pose_check.get("elapsed_s") or 0.0), 1),
                         "app_footage": round(footage_s, 1),
                     },
                 },

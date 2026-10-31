@@ -61,6 +61,11 @@ QF-1's reference frames come from QF-1 itself, so its window at 120 s is nearly 
 artefact. Under the approved inheritance policy (`corrected_pose_inheritance/1.0.0`) one pose per game
 cannot describe it, and QF-2's game calibration is written with `held_out_validation` unavailable.
 
+Since the per-run pose check (`calibration_pose_check`, GROUND_REGISTRY_AND_DRIFT_GATE.md) a run makes
+this decision itself: given `calibration_qf_era_heldout.yaml`, `run_game` finds `grounds/prokick_qf_era.yaml`,
+checks the run's own videos and keeps the evidence only when both cameras are unchanged. QF-1 reads
+`held_out_validated`, QF-2 `in_sample_only`, with no profile choosing between them.
+
 ## Limits
 
 - One frame of one session: this is interpolation within the pose, not drift across days.

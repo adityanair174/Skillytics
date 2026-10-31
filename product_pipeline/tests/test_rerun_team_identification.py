@@ -144,3 +144,28 @@ def test_team_rerun_has_report_builder_available_at_runtime() -> None:
     import scripts.rerun_team_identification as rerun
 
     assert callable(rerun.build_post_game_report)
+
+
+def test_team_rerun_keeps_the_runs_own_pose_check() -> None:
+    """Re-solving a held-out calibration keeps its validation only with the run's passing pose check."""
+    from product_pipeline.calibration_pose_check import FAILED, PASSED, file_sha256
+
+    from scripts.rerun_team_identification import REPO_ROOT, _reevaluate_calibration_validation
+
+    calibration = "product_pipeline/calibration/calibration_prokick_marking3.yaml"
+    sha = file_sha256(REPO_ROOT / calibration)
+
+    def status(pose_check):
+        manifest = {
+            "inputs": {
+                "calibration_points": calibration,
+                "field_spec": "product_pipeline/calibration/field_37_25x27_75.yaml",
+            },
+            "distance_quality": {"calibration_pose_check": pose_check},
+        }
+        return _reevaluate_calibration_validation(manifest)["calibration_accuracy_validation"]["status"]
+
+    assert status({"status": PASSED, "calibration_sha256": sha}) == "held_out_validated"
+    assert status({"status": FAILED, "calibration_sha256": sha, "reasons": ["cam1 moved"]}) == "in_sample_only"
+    # A run from before the per-run pose check recorded none: its evidence is not carried over.
+    assert status(None) == "in_sample_only"
