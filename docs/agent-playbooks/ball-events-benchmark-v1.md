@@ -135,3 +135,48 @@ Contact settings (`ContactSettings` defaults):
 Settings around these give w1 F1 0.70-0.72 and w2 F1 about 0.635: the result is flat, not finely tuned.
 Every line still misses the proposed bar. Completion compounds every error, because a pass needs two found
 touches on the right team.
+
+### Round 2 (2026-11-01): dead balls, keepers, teamless ids
+
+What the round-1 errors were made of:
+
+| | w1 | w2 |
+|---|---|---|
+| Extra touches during a labelled dead ball | 21 | 30 |
+| Extra touches 0.5-1.5 s from a real touch (not timing: widening the tolerance to 1 s adds about 3 points) | 24 | 15 |
+| Extra touches in open play with no touch near | 1 | 2 |
+| Missed: ball unknown | 14 | 9 |
+| Missed: nearest player beyond 2 m | 5 | 9 |
+| Missed: merged or suppressed | 8 | 6 |
+| Missed: velocity change too small | 2 | 5 |
+
+Dead-ball detection: **tried, did not help; off by default.**
+- *Ball over a line, then a kick from rest at the restart's place:* centre spot after a goal, keeper's area after
+  the goal line, the touchline after a touchline.
+  - The cage keeps the ball near the lines and the pitch filter drops it beyond about 0.75 m.
+  - The 19:22 goal sat only 0.15-0.5 m past the goal line before it was picked up.
+  - So the trigger misses most stoppages: w1 F1 0.717 -> 0.707, w2 unchanged.
+- *Skipping contacts while the players are at walking pace:* this trades recall for precision. Real touches go
+  w2 58% -> 75%, but touches found go 70% -> 63% and passes found fall; w1 is flat. Not adopted.
+
+Adopted:
+- Each goal's keeper takes the team that most often plays the ball just before and after them. Keepers carried
+  the role, not a team, so every keeper touch broke its passes.
+- Only players with a team or the keeper role can be credited; referees and unassigned fragments took 10-15
+  touches per window.
+
+| | w1 pipeline -> round 1 -> **round 2** | w2 pipeline -> round 1 -> **round 2** |
+|---|---|---|
+| Touches found | 61% -> 77% -> **74%** | 56% -> 69% -> **65%** |
+| Its touches that are real | 46% -> 67% -> **69%** | 32% -> 58% -> **58%** |
+| Right team | 59% -> 80% -> **78%** | 71% -> 82% -> **80%** |
+| Passes found | 31% -> 36% -> **35%** | 21% -> 28% -> **23%** |
+| Completion (labels 79.5% / 71.6%) | 30% -> 34% -> **51%** | 19% -> 41% -> **57%** |
+| Red-bib possession share (labels 43.6% / 35.5%) | 45.8% -> 45.8% -> **45.3%** | 51.5% -> 46.0% -> **43.6%** |
+
+The bar is still far for passes found (70%):
+- a pass needs both touches found and no extra touch between them;
+- at 74% found and 69% real, about a third of passes survive;
+- reaching the bar needs touches found and real both near 90%.
+
+Most remaining misses in w1 are the ball not being tracked. That is the ball detector, not the touch rule.

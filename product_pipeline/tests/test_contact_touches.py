@@ -5,7 +5,15 @@ from __future__ import annotations
 from dataclasses import replace
 
 import numpy as np
-from product_pipeline.research.contact_touches import ContactSettings, ball_track, detect_touches, passes_from
+from product_pipeline.research.contact_touches import (
+    ContactSettings,
+    ball_track,
+    dead_ball_triggers,
+    detect_touches,
+    passes_from,
+    resolve_keeper_teams,
+    restart_spot_ok,
+)
 
 V = 1.0 / 6.0  # 5 m/s at 30 fps
 
@@ -76,3 +84,53 @@ def test_passes_follow_consecutive_touches():
         (90, 120, False),
     ]
     assert passes[-1]["from_team"] is None  # a pass to a player with no team is unknown, not a turnover
+
+
+def test_only_players_with_a_team_or_the_keeper_role_are_credited():
+    # An unassigned id (a referee or a fragment) stands on the reversal point; a team_a player is 1.5 m away.
+    players = [(7, 10 + 50 * V, 10.0, "unassigned"), (8, 10 + 50 * V, 11.5, "team_a")]
+    first = detect_touches(ball_frames(bounce_path()), positions(120, players), 0, 120, ContactSettings())[0]
+    assert first["player_id"] == 8
+    loose = replace(ContactSettings(), credit_teamless=True)
+    assert detect_touches(ball_frames(bounce_path()), positions(120, players), 0, 120, loose)[0]["player_id"] == 7
+
+
+def test_each_keeper_takes_the_team_that_plays_with_them():
+    def t(frame, player, team, x):
+        return {"aligned_frame_index": frame, "player_id": player, "team_id": team, "player_xy_m": [x, 13.0]}
+
+    touches = [
+        t(0, 3, "team_a", 8.0),
+        t(30, 26, "goalkeeper", 1.0),  # left keeper, between two team_a touches
+        t(60, 4, "team_a", 9.0),
+        t(90, 9, "team_b", 30.0),
+        t(120, 17, "goalkeeper", 36.0),  # right keeper: team_b plays the ball just before it
+        t(150, 17, "goalkeeper", 36.0),
+    ]
+    resolve_keeper_teams(touches, (37.25, 27.75))
+    assert touches[1]["team_id"] == "team_a" and touches[1]["keeper"]
+    assert touches[4]["team_id"] == touches[5]["team_id"] == "team_b"
+
+
+def test_dead_ball_triggers_name_the_line_and_restarts_need_their_place():
+    def frames(points):
+        return [
+            {"ball_detected": p is not None, "ball_xy_m": p, "ball_xy_m_unclamped": p}
+            if p
+            else {"ball_detected": False}
+            for p in points
+        ]
+
+    s = replace(ContactSettings(), dead_ball=True, out_frames=2, unseen_dead_s=0.1)
+    pitch = (37.25, 27.75)
+    goal = [[20.0, 13.0]] * 3 + [[-0.6, 13.9]] * 3
+    goal_line = [[20.0, 13.0]] * 3 + [[-0.6, 5.0]] * 3
+    touchline = [[20.0, 13.0]] * 3 + [[10.0, -0.6]] * 3
+    unseen = [[20.0, 13.0]] * 3 + [None] * 5
+    assert dead_ball_triggers(frames(goal), 0, 6, s, pitch) == [(3, "goal")]
+    assert dead_ball_triggers(frames(goal_line), 0, 6, s, pitch) == [(3, "goal_line")]
+    assert dead_ball_triggers(frames(touchline), 0, 6, s, pitch) == [(3, "touchline")]
+    assert dead_ball_triggers(frames(unseen), 0, 8, s, pitch) == [(3, "unseen")]
+    assert restart_spot_ok("goal", 18.6, 13.9, s, pitch) and not restart_spot_ok("goal", 3.0, 10.0, s, pitch)
+    assert restart_spot_ok("goal_line", 4.0, 20.0, s, pitch) and not restart_spot_ok("goal_line", 18.0, 13.0, s, pitch)
+    assert restart_spot_ok("touchline", 10.0, 27.0, s, pitch) and not restart_spot_ok("touchline", 10.0, 13.0, s, pitch)
