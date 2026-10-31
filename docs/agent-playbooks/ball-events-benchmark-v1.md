@@ -1,0 +1,96 @@
+# Ball events benchmark v1: touches, passes, possession
+
+Touches, possession and passing are withheld on every report (`analytics_low_confidence`). Nothing has measured
+how wrong they are. This benchmark is a person's marks of every touch in a few stretches of a real match, plus a
+scorer for any run over the same videos.
+
+QF-1 baseline from the run (`output/aws_pilot/qf1_heldout_validated`, whole match):
+- ball found in 73% of frames;
+- a player holds the ball 37% of the match;
+- 807 pass candidates, of which 461 rejected as implausible;
+- 346 passes kept, 26% completed, 107 with no team.
+
+## Pack
+
+`data_output/ball_events_gt/qf1_touches_v1` (local, not in git). Two windows of the QF-1 run:
+
+| Window | Match clock |
+|---|---|
+| w1 | 03:00-08:00 |
+| w2 | 16:00-21:00 (after half-time) |
+
+Both cameras are side by side, the run's right camera first, because it films the left half. Clip frame k is
+aligned frame `start + k`: checked against the source videos, the best-matching source frame is the expected one
+on both cameras.
+
+```bash
+PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.build_touch_label_pack \
+  --run-dir output/aws_pilot/qf1_heldout_validated --out-dir data_output/ball_events_gt/qf1_touches_v1 \
+  --window 03:00-08:00 --window 16:00-21:00 --panels right,left --team-a "red bibs" --team-b "black/white kit"
+```
+
+## Labelling
+
+```bash
+PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.serve_touch_labeler \
+  --pack-dir data_output/ball_events_gt/qf1_touches_v1
+```
+
+Open http://127.0.0.1:8791. The desktop app's preview list also has it, as `touch-labeller`.
+
+**A touch is the moment a player starts a spell on the ball.** That means receiving it, passing, shooting,
+tackling, clearing, heading, or the keeper handling it. Mark only the first touch of a dribble.
+
+To mark one:
+1. Pause on the frame the ball is played.
+2. Press `1` or `2` to choose the team (it stays until you change it).
+3. Click on the player, in either camera.
+
+Other keys:
+
+| Key | Action |
+|---|---|
+| `x` | stoppage: ball out, foul, goal, restart |
+| `,` / `.` | back / forward one frame |
+| `←` / `→` | one second (Shift: five) |
+| `z` | undo |
+| `Delete` | remove the selected mark |
+
+Tick "window done" when a window is finished. Labels autosave to `labels.json`, with a `.bak` copy and
+ten-minute snapshots.
+
+Expect about 1-2 h for the two windows.
+
+## Scoring
+
+```bash
+PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.evaluate_touch_labels \
+  --pack-dir data_output/ball_events_gt/qf1_touches_v1 [--run-dir <later run over the same videos>]
+```
+
+It scores the windows marked done, with a tolerance of 15 frames (0.5 s). It takes about 20 s and 4 GB of memory
+on QF-1.
+
+- **Touches**: labelled touches are paired one to one with the run's touches (starts of possession segments),
+  nearest in time first.
+- **Right player**: each click is resolved to the run's person box at that frame and camera; the run's touch must
+  name that box's global id.
+- **Team**: A/B are paired with the run's `team_a`/`team_b`, whichever way more touches agree.
+- **Passes**: consecutive touches with no stoppage between them. Same team means a completed pass, different
+  teams mean a turnover. They are matched to the run's pass events at both ends.
+- **Possession**: each touch holds the ball for its team until the next touch or stoppage, at most 10 s.
+
+Proposed bar for showing these stats as directional (in `PRO_KICK_PILOT_PLAN_2026_11.md`; not yet decided):
+
+| Check | Bar |
+|---|---|
+| Touches found | >= 80% |
+| Right player | >= 80% |
+| Passes found | >= 70% |
+| Completion rate | within 10 points of the labels |
+
+## Limits
+
+- One match, ten minutes.
+- One person's marks.
+- A player who loses the ball and wins it back with no touch in between reads as a pass to himself.
