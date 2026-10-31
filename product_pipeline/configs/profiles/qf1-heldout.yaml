@@ -1,0 +1,9 @@
+# QF-1 only (Pro Kick, 2025-07-05): the QF-era camera model fitted with four full points per camera held
+# out (QF_ERA_HELDOUT_VALIDATION_2026_10_31.md). QF-1 passes the drift gate against this pose; QF-2 does not
+# (its left camera creeps within the match) and Game 2 was never checked, so run those with qf1-fisheye.
+# Same lens file and file labels as qf1-fisheye: left_video = the cam0 file, right_video = the cam1 file.
+calibration_points: product_pipeline/calibration/calibration_qf_era_heldout.yaml
+camera_intrinsics: product_pipeline/calibration/camera_intrinsics_qf_era.json
+undistort_mode: fisheye
+fisheye_balance: 0.0
+run_name_prefix: qf1_heldout

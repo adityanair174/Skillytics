@@ -12,6 +12,7 @@ both matches against its pose.
 | `grounds/prokick_qf_era.yaml` | ground entry for the drift gate: this calibration + QF-1 reference frames |
 | `reference_frames/prokick_qf_era_cam{0,1}_reference.png` | median of QF-1 frames around 3600 (the click frame) |
 | `scripts/validate_qf_era_calibration_heldout.py` | regenerates all of the above |
+| `configs/profiles/qf1-heldout.yaml` | runs QF-1 with this calibration (QF-1 only; below) |
 
 ## Held-out check
 
@@ -60,6 +61,10 @@ QF-1's reference frames come from QF-1 itself, so its window at 120 s is nearly 
 0.92-0.95, 0.32-0.40 px) and turns back smoothly over the match, so the motion is real, not a matching
 artefact. Under the approved inheritance policy (`corrected_pose_inheritance/1.0.0`) one pose per game
 cannot describe it, and QF-2's game calibration is written with `held_out_validation` unavailable.
+
+**Which runs use it.** `run_game` and the cloud jobs do not run the drift gate; they trust whatever
+calibration they are given. So only QF-1 gets this calibration directly: `--profile qf1-heldout`.
+QF-2 and Game 2 (never checked) stay on `qf1-fisheye`, whose metres-based metrics stay withheld.
 
 ## Limits
 

@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-31] qf1-heldout-profile | QF-1 runs with the held-out QF-era calibration (`--profile qf1-heldout`); QF-2 and Game 2 do not
+
+- change_type: `calibration`
+- summary: New launch profile `qf1-heldout`: the `qf1-fisheye` tuple (QF-era lens file, fisheye, balance 0.0, `left_video` = the `cam0` file) with `calibration_qf_era_heldout.yaml` (qf-era-heldout-calibration) in place of the all-clicks fit, so a QF-1 run reads `held_out_validated` and its physical metrics can leave withheld. Neither `run_game` nor the cloud jobs run the drift gate, so a calibration is trusted for every match it is given; the held-out evidence carries over to QF-1 only (QF-2's left camera creeps within the match, Game 2 was never checked), so `qf1-fisheye` is unchanged and stays the profile for QF-2 and Game 2 (in_sample_only, metrics withheld). The untracked AWS pilot ground entry (`output/aws_pilot/ground_prokick-qf.yaml`) now names the held-out calibration by its repo path, with a note that it is for QF-1 only; it takes effect at the next `1_setup.sh`, from a checkout whose code includes PR #41 (the evidence images resolve against the code's own root). Checked: the launcher dry-run passes the held-out calibration with the same lens tuple; `publish_ground` against a stub S3 picks up the held-out file.
+- affected_areas: [[wiki/core/calibration]]
+- decision_refs: none
+- evidence: [profile](../../product_pipeline/configs/profiles/qf1-heldout.yaml), [record](../../product_pipeline/calibration/QF_ERA_HELDOUT_VALIDATION_2026_10_31.md), [profiles README](../../product_pipeline/configs/profiles/README.md), [tests](../../product_pipeline/tests/test_qf_era_heldout_calibration.py)
+
 ## [2026-10-31] qf-era-heldout-calibration | QF-era Pro Kick calibration with held-out evidence; QF-1 inherits it, QF-2 does not
 
 - change_type: `calibration`
