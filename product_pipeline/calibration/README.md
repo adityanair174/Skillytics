@@ -23,6 +23,13 @@ calibration is a lens-fixed camera model fitted to the QF-1 clicks
 wrong lenses). Its clicks constrained the solve, so its accuracy state is
 `in_sample_only` and `validated: false`.
 
+For QF-1 alone, [qf1-heldout.yaml](../configs/profiles/qf1-heldout.yaml) swaps
+in [calibration_qf_era_heldout.yaml](calibration_qf_era_heldout.yaml), the same
+camera model with four full points per camera held out of the fit; it is
+`held_out_validated` ([record](QF_ERA_HELDOUT_VALIDATION_2026_10_31.md)). The
+drift gate keeps that evidence for QF-1 only (QF-2's left camera creeps within
+the match; Game 2 was never checked), so QF-2 and Game 2 stay on `qf1-fisheye`.
+
 [calibration_points.yaml](calibration_points.yaml) is the historical 10-point
 comparison/reference set. The opt-in
 [calibration-b profile](../configs/profiles/calibration-b.yaml) remains useful

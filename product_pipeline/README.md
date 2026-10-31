@@ -407,6 +407,20 @@ QF-1 clicks
 click residuals are `in_sample_only`; `validated` remains false until independent
 held-out truth is supplied and accepted.
 
+For QF-1 alone, use the `qf1-heldout` profile instead:
+
+```bash
+./scripts/run_skillytics.sh --profile qf1-heldout
+```
+
+It differs from `qf1-fisheye` only in its calibration,
+[calibration_qf_era_heldout.yaml](calibration/calibration_qf_era_heldout.yaml): the same
+camera model with four full points per camera held out of the fit (mean 0.36 / 0.31 m),
+signed off as `held_out_validated`
+([record](calibration/QF_ERA_HELDOUT_VALIDATION_2026_10_31.md)). The drift gate keeps that
+evidence for QF-1 only: QF-2's left camera creeps within the match and Game 2 was never
+checked, so both stay on `qf1-fisheye`.
+
 [calibration_points.yaml](calibration/calibration_points.yaml) is the historical
 10-point comparison/reference set, and
 [calibration_b_fisheye_10pt.yaml](calibration/calibration_b_fisheye_10pt.yaml)
@@ -415,7 +429,7 @@ Do not use
 [calibration_points_16pt.yaml](calibration/calibration_points_16pt.yaml) for
 runtime; it is a known degraded solve.
 
-None of the checked-in default A, QF-1, historical 10-point, or calibration-B
+None of the checked-in default A, `qf1-fisheye`, historical 10-point, or calibration-B
 artifacts currently earns `held_out_validated`. Passing the solve-time RMSE
 guard or looking plausible on a minimap does not change that status. See the
 [Calibration Quality Evidence Contract](calibration/README.md#calibration-quality-evidence-contract).
