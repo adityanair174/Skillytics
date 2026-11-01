@@ -24,6 +24,22 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-02] ball-move-definitions | Passes, interceptions and tackles counted as football stats count them (ADR-0011)
+
+- change_type: `model`
+- summary: adityanair set the definitions; `game_analytics.classify_ball_moves` applies them to the touch-label scorer (labels and runs) and to the pipeline's classifier passes.
+  - To a teammate: a completed pass. To the other team after the ball moved at least 3 m: intercepted.
+  - To the other team where the ball moved under 3 m: a tackle, not a failed pass.
+  - Before the other team's restart: out of play, unsuccessful.
+  - A player's own next touch: not a pass.
+  - Classifier passes lose the plausibility filter, so `implausible_pass_candidates_rejected` no longer fires on them. New `tackle_events`, and per-player `tackles_won` / `tackles_lost`.
+  - Against the labels, the classifier's passes pass the bar on QF-2, never trained on: counts 0% / -2%, completion 3.6 / 7.0 points off. QF-1 fails: counts +44% / +57%, completion 12.9 / 15.2 points off, from extra touches.
+  - "Touches close in time and place are the same player's" was tried and left off: it changed little, and the right player fell with wider settings.
+  - Passing stays withheld (`ball_events_unvalidated`).
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [game_analytics.py](../../product_pipeline/src/product_pipeline/game_analytics.py), [evaluate_touch_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_touch_labels.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
 ## [2026-11-01] touch-picks-rescore | Who-touched-it answers scored: team possession holds, per-player ball stats miss their bars (research)
 
 - change_type: `benchmark`

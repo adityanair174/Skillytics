@@ -35,7 +35,10 @@ These decisions are intentionally explicit and should be treated as default prod
    10 s. Team possession is shown as a directional estimate: on four labelled
    windows of two matches it was within 10 points of the true split each time.
    Touches and passing stay withheld until their own labelled checks pass.
-   Practice sessions keep the proximity rule. Approved by adityanair174,
+   A pass goes to a teammate; to the other team after the ball moved at least
+   3 m it was intercepted; a change of team where the ball barely moved is a
+   tackle, not a failed pass; a pass before the other team's restart went out
+   of play (approved 2026-11-02). Practice sessions keep the proximity rule. Approved by adityanair174,
    2026-11-01. See ADR-0011 and
    [the benchmark playbook](../docs/agent-playbooks/ball-events-benchmark-v1.md).
 

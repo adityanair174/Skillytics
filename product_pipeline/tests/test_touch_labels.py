@@ -6,12 +6,13 @@ import json
 from pathlib import Path
 
 import pytest
+from product_pipeline.game_analytics import classify_ball_moves
 from product_pipeline.research.build_touch_label_pack import clip_command, parse_window, window_frames
 from product_pipeline.research.evaluate_touch_labels import (
     labelled_passes,
     labelled_players,
     labelled_possession,
-    labelled_real_passes,
+    labelled_sequence,
     match_in_time,
     resolve_click,
     score_touch_labels,
@@ -157,22 +158,31 @@ def test_passes_turnovers_and_possession_from_the_labels():
     assert labelled_possession(events, 300, max_hold_frames=40) == {"A": 100, "B": 30}
 
 
-def test_players_and_real_passes_leave_out_a_players_own_next_touch():
+def test_passes_interceptions_and_tackles_from_the_labels():
     events = [
         touch("e1", 100, "A"),  # player 1
         dict(tap("e2", 120, "A"), same_as_previous=True),  # player 1 again: control, then pass
         touch("e3", 150, "A", x=500.0),  # player 2: a completed pass from player 1
-        touch("e4", 170, "B", x=900.0),  # player 3: a turnover
-        dict(tap("e5", 190, "B"), unseen=True),  # unknown: the pair 3 -> ? is not guessed
-        stoppage("e6", 200),
-        dict(tap("e7", 250, "A"), same_as_previous=True),  # after a stoppage: no previous touch
+        touch("e4", 170, "B", x=900.0),  # player 3, 10 m on: the pass was intercepted
+        touch("e5", 180, "A", x=950.0),  # player 4, 1 m away: a tackle, not a pass
+        dict(tap("e6", 190, "A"), unseen=True),  # unknown: the pair 4 -> ? is not guessed
+        stoppage("e7", 200),
+        touch("e8", 250, "B", x=900.0),  # the other team restarts: team A's last pass went out of play
     ]
-    ids = {100.0: 1, 500.0: 2, 900.0: 3}
+    ids = {100.0: 1, 500.0: 2, 900.0: 3, 950.0: 4}
+    where = {100.0: [5.0, 5.0], 500.0: [15.0, 5.0], 900.0: [25.0, 5.0], 950.0: [26.0, 5.0]}
     players = labelled_players(events, lambda e: ids[e["x"]])
-    assert players == {"e1": 1, "e2": 1, "e3": 2, "e4": 3, "e5": None, "e7": None}
-    passes, counts = labelled_real_passes(events, players)
-    assert [(p["from_frame"], p["to_frame"], p["completed"]) for p in passes] == [(120, 150, True), (150, 170, False)]
-    assert counts == {"pairs": 4, "same_player": 1, "unknown_player": 1}
+    assert players == {"e1": 1, "e2": 1, "e3": 2, "e4": 3, "e5": 4, "e6": None, "e8": 3}
+    sequence = labelled_sequence(events, players, labelled_players(events, lambda e: where[e["x"]]))
+    assert [t["restart"] for t in sequence] == [False] * 6 + [True]
+    moves, counts = classify_ball_moves(sequence)
+    assert [(m["kind"], m["outcome"], m["from_frame"], m["to_frame"]) for m in moves] == [
+        ("pass", "completed", 120, 150),
+        ("pass", "intercepted", 150, 170),
+        ("tackle", "won", 170, 180),
+        ("pass", "out_of_play", 190, 250),
+    ]
+    assert counts == {"pairs": 6, "same_player": 1, "unknown": 1}
 
 
 def test_click_resolves_to_the_smallest_box_holding_it_or_the_nearest_box():
@@ -253,10 +263,10 @@ def test_score_with_who_touched_it_answers(tmp_path):
     # Player 7 controls then passes to 9 (team_b); 9 loses it to 5 (team_a). The run finds every touch, with the
     # right players, and one completed pass and one turnover.
     touches = [
-        {"aligned_frame_index": 101, "segment_end_frame": 115, "player_id": 7},
-        {"aligned_frame_index": 121, "segment_end_frame": 135, "player_id": 7},
-        {"aligned_frame_index": 151, "segment_end_frame": 165, "player_id": 9},
-        {"aligned_frame_index": 181, "segment_end_frame": 195, "player_id": 5},
+        {"aligned_frame_index": 101, "segment_end_frame": 115, "player_id": 7, "ball_xy_m": [5.0, 10.0]},
+        {"aligned_frame_index": 121, "segment_end_frame": 135, "player_id": 7, "ball_xy_m": [6.0, 10.0]},
+        {"aligned_frame_index": 151, "segment_end_frame": 165, "player_id": 9, "ball_xy_m": [10.0, 10.0]},
+        {"aligned_frame_index": 181, "segment_end_frame": 195, "player_id": 5, "ball_xy_m": [20.0, 10.0]},
     ]
     passes = [
         {"from_frame": 121, "to_frame": 151, "from_team": "team_b", "to_team": "team_b", "success": True},
@@ -283,18 +293,20 @@ def test_score_with_who_touched_it_answers(tmp_path):
     }
     boxes = {  # left camera: aligned frame f is left frame f + 1
         "left": {
-            101: [{"bbox_xyxy": [80, 150, 140, 300], "global_player_id": 7}],
-            161: [{"bbox_xyxy": [480, 150, 540, 300], "global_player_id": 9}],
-            181: [{"bbox_xyxy": [880, 150, 940, 300], "global_player_id": 5}],
+            101: [{"bbox_xyxy": [80, 150, 140, 300], "global_player_id": 7, "field_xy_m": [5.0, 10.0]}],
+            161: [{"bbox_xyxy": [480, 150, 540, 300], "global_player_id": 9, "field_xy_m": [10.0, 10.0]}],
+            181: [{"bbox_xyxy": [880, 150, 940, 300], "global_player_id": 5, "field_xy_m": [20.0, 10.0]}],
         },
         "right": {},
     }
     report = score_touch_labels(PACK, labels, run, tolerance_frames=15, boxes_by_camera=boxes)
     assert report["player"]["same_as_previous"] == 1 and report["player"]["right_player_rate"] == 1.0
-    real = report["real_passes"]
-    assert (real["labelled_pairs"], real["same_player_pairs"], real["labelled"], real["matched"]) == (3, 1, 2, 2)
-    assert real["labelled_completion_pct"] == 50.0 and real["run_completion_pct_known_team"] == 50.0
-    assert real["count_error"] == 0.0
+    moves = report["passes_and_tackles"]
+    assert (moves["labelled_pairs"], moves["same_player_pairs"], moves["labelled_passes"]) == (3, 1, 2)
+    # 9 -> 5 is a change of team 10 m on, in the labels and the run alike: an intercepted pass.
+    assert moves["labelled"] == moves["run"] == {"completed": 1, "intercepted": 1, "out_of_play": 0, "tackles": 0}
+    assert moves["matched_passes"] == 2 and moves["pass_count_error"] == 0.0
+    assert moves["labelled_completion_pct"] == 50.0 and moves["run_completion_pct"] == 50.0
     # Every-pair diagnostics still count the control-then-pass as a pass the run never reports.
     assert report["passes"]["labelled"] == 3 and report["passes"]["matched"] == 2
     # Fewer than MIN_PLAYER_TOUCHES each: no player is scored, so that check is not measured.

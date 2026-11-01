@@ -205,12 +205,19 @@
   },
   "passing": {
    "passes": false,
-   "why": "Real passes (two different players): completion 8-28 points off, counts 20-41% off (round 9 of the benchmark playbook).",
+   "definition": "game_analytics.classify_ball_moves: teammate = completed; other team >= 3 m = intercepted; other team < 3 m = tackle (not a pass); labels' pass before the other team's restart = out of play",
+   "why": "QF-2 passes the bar (counts 0% / -2%, completion 3.6 / 7.0 points) but QF-1 does not (counts +44% / +57%, completion 12.9 / 15.2 points): extra touches.",
    "completion_gap_points": [
-    null,
-    7.6,
-    null,
-    13.9
+    12.9,
+    15.2,
+    3.6,
+    7.0
+   ],
+   "pass_count_error": [
+    0.444,
+    0.568,
+    0.0,
+    -0.021
    ]
   },
   "labels": "who-touched-it answers of 2026-11-01 (626 touches, all clicked; 3 team corrections on QF-1)"

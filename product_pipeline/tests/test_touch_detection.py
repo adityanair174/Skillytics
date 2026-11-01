@@ -103,22 +103,29 @@ def test_game_analytics_counts_possession_and_passes_from_classifier_touches():
         # A keeper whose team was resolved from their touches: their possession counts for team_b.
         {"aligned_frame_index": 60, "player_id": 9, "team_id": "team_b", "keeper": True, "ball_xy_m": [20.0, 10.0]},
         {"aligned_frame_index": 100, "player_id": 3, "team_id": "team_b", "ball_xy_m": [25.0, 10.0]},
+        # Player 4 takes it off player 3 where it stood: a tackle, not a pass.
+        {"aligned_frame_index": 130, "player_id": 4, "team_id": "team_a", "ball_xy_m": [26.0, 10.5]},
     ]
-    for event, length in zip(events, (30, 30, 40, 300)):
+    for event, length in zip(events, (30, 30, 40, 30, 270)):
         event["segment_length_frames"] = length
         event["player_xy_m"] = event["ball_xy_m"]
     touches = {"touch_events": events, "model": {"detector": "classifier", "model": "test"}}
-    team_map = {1: "team_a", 2: "team_a", 3: "team_b", 9: "goalkeeper"}
+    team_map = {1: "team_a", 2: "team_a", 3: "team_b", 4: "team_a", 9: "goalkeeper"}
     out = compute_game_analytics(ball, {"frames": []}, team_map, fps=30.0, touches=touches)
-    assert out["team_stats"]["team_a"]["possession_frames"] == 60
-    assert out["team_stats"]["team_b"]["possession_frames"] == 340
+    assert out["team_stats"]["team_a"]["possession_frames"] == 330
+    assert out["team_stats"]["team_b"]["possession_frames"] == 70
     assert out["player_analytics"][9]["possession_frames"] == 40
     assert out["summary"]["ball_detected_frames"] == 200
-    # 1 -> 2 completed; 2 -> keeper 9 (team_b by their touches) a turnover; 9 -> 3 completed.
-    assert [(p["from_player"], p["to_player"], p["success"]) for p in out["pass_events"]] == [
-        (1, 2, True),
-        (2, 9, False),
-        (9, 3, True),
+    # 1 -> 2 completed; 2 -> keeper 9 (team_b by their touches) 5 m on, intercepted; 9 -> 3 completed.
+    assert [(p["from_player"], p["to_player"], p["outcome"]) for p in out["pass_events"]] == [
+        (1, 2, "completed"),
+        (2, 9, "intercepted"),
+        (9, 3, "completed"),
     ]
+    assert [(t["won_by_player"], t["lost_by_player"]) for t in out["tackle_events"]] == [(4, 3)]
+    assert out["player_analytics"][4]["tackles_won"] == 1 and out["player_analytics"][3]["tackles_lost"] == 1
+    assert out["summary"]["total_tackles"] == 1
+    # No plausibility filter on classifier passes, so no rejected-candidate warning.
+    assert "implausible_pass_candidates_rejected" not in out["quality"]["warnings"]
     assert out["quality"]["touch_model"] == {"detector": "classifier", "model": "test"}
     assert out["quality"]["rejected_short_possession_segments"] == 0

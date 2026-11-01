@@ -2,7 +2,7 @@
 title: ADR-0011 Touches From the Touch Classifier; Team Possession Shown as Directional
 page_type: decision
 status: canonical
-updated: 2026-11-01
+updated: 2026-11-02
 summary: Match touches come from ball contact kept by a learned classifier, and team possession is shown as a directional estimate; touches and passing stay withheld until their own labelled checks pass.
 decision_id: ADR-0011
 decision_date: 2026-11-01
@@ -48,7 +48,13 @@ Re-run on the two whole matches and scored per window, team A's share is 6.9, 6.
 team possession as **directional**, with a `team_possession` block, and never as available. Touches and passing in a
 match are withheld (`ball_events_unvalidated`) until the model config records a passing check for them; a player's
 own time on the ball follows touches. A run at a frame rate the model was not checked at (only 30 fps so far) gets no
-validated stat. Approved by adityanair174 on 2026-11-01 ("move the touch classifier into the pipeline with team
+validated stat.
+
+Passes are counted as football stats count them (`game_analytics.classify_ball_moves`, set by adityanair174 on
+2026-11-02), for the pipeline and the labels alike. To a teammate is a completed pass. To the other team after the
+ball moved at least 3 m is a pass intercepted. To the other team where the ball barely moved is a tackle: not a pass,
+counted as a tackle won and a ball lost. A pass followed by the other team's restart went out of play (unsuccessful).
+A player's own next touch is not a pass. Classifier passes have no plausibility filter. Approved by adityanair174 on 2026-11-01 ("move the touch classifier into the pipeline with team
 possession as directional").
 
 ## Consequences

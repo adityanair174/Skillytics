@@ -482,3 +482,29 @@ adityanair answered all 626 tapped touches in the four windows, every one by a c
 - Completion is 8-9 points off on two windows and 14-28 on the others; pass counts are 20-41% off. On QF-1 the cause is extra touches (counts +39% / +61%); on QF-2, missed touches and the wrong player.
 - Pairs with both players known are 88-91%, so the pass checks are measured on QF-1 16:00-21:00 and QF-2 15:00-20:00 only (the bar wants 90%).
 - Next: who touched it. The labels now name the player for every touch, so the choice among the players near a contact can be learned (trained on QF-1, tested on QF-2).
+
+### Round 10 (2026-11-02): passes, interceptions and tackles as football stats count them
+
+adityanair set the definitions (`game_analytics.classify_ball_moves`, used for the labels, the run and the pipeline):
+
+- **pass**: the ball from one player to a teammate; **intercepted**: to the other team after it moved at least 3 m;
+- **tackle**: to the other team where it barely moved (under 3 m). Not a pass, so it does not count against the passer: it is a tackle won and a ball lost;
+- **out of play**: a pass followed by the other team's restart is unsuccessful (labels only: the run does not mark stoppages, and sees the restart as an interception);
+- a player's own next touch is a dribble or a control, not a pass.
+
+Completion = completed / (completed + intercepted + out of play). The labels' ball positions are the clicked players' field positions. On the labels it moves completion to 50-74% (round 9: 60-76%), and tackles are 3, 3, 13 and 10 per window.
+
+| Old rule / classifier | QF-1 03:00-08:00 | QF-1 16:00-21:00 | QF-2 05:00-10:00 | QF-2 15:00-20:00 |
+|---|---|---|---|---|
+| Labels: completed / intercepted / out / tackles | 42 / 14 / 7 / 3 | 22 / 12 / 10 / 3 | 57 / 15 / 11 / 13 | 70 / 12 / 13 / 10 |
+| Run: completed / intercepted / tackles | 47/40/34 ; 49/42/20 | 45/40/34 ; 45/24/16 | 42/28/26 ; 54/29/9 | 48/42/31 ; 62/31/11 |
+| Completion: labels; run | 66.7; 54.0 / 53.8 | 50.0; 52.9 / 65.2 | 68.7; 60.0 / 65.1 | 73.7; 53.3 / 66.7 |
+| Completion gap (points) | 12.7 / 12.9 | 2.9 / 15.2 | 8.7 / 3.6 | 20.4 / 7.0 |
+| Pass count error | +38% / +44% | +93% / +57% | -16% / +0% | -5% / -2% |
+| Passes found one by one | 30% / 52% | 18% / 45% | 24% / 46% | 20% / 32% |
+
+- On QF-2, the match it never trained on, the classifier's passes and completion pass the bar: counts 0% and -2%, completion 3.6 and 7.0 points off. QF-2 05:00-10:00 is reported as not measured only because 88.9% of its pairs have both players known (the bar wants 90%).
+- QF-1 still fails: its extra touches (+39% / +61%) become extra passes (+44% / +57%) and tackles (20 and 16 against 3 and 3).
+- Tried and left off: the same player for touches close in time and place (1-3 m, 0.5-1 s, same team or any). The classifier already merges candidates within 0.4 s and a player's repeat within 0.25 s, so it changed little, and the right player fell with the wider settings (QF-1 63% to 51-59%).
+- The pipeline now counts the classifier's passes this way: no plausibility filter, so no `implausible_pass_candidates_rejected`; `tackle_events`, and tackles won and lost per player. Whole matches: QF-1 392 passes (59% completed) and 89 tackles; QF-2 392 (60%) and 73.
+- Next: QF-1's extra touches (dead balls, duplicates), then who touched it.

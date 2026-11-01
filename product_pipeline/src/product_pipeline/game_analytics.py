@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -29,6 +29,147 @@ def _touch_team(event: Dict[str, Any], team_map: Dict[int, Any]) -> Any:
 
 def _frames_with_ball(ball_timeline: List[Dict[str, Any]]) -> int:
     return sum(1 for frame in ball_timeline if frame.get("ball_detected", False) and frame.get("ball_xy_m"))
+
+
+# A touch by the other team this close to the last one is a tackle (the ball barely moved), not a pass intercepted.
+TACKLE_MAX_DISTANCE_M = 3.0
+
+
+def classify_ball_moves(
+    touches: Sequence[Mapping[str, Any]], tackle_max_m: float = TACKLE_MAX_DISTANCE_M
+) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+    """What happened between each two consecutive touches, as football stats count it.
+
+    Each touch has ``frame``, ``player`` and ``team`` (None when unknown), ``xy`` (where the ball was, or None) and
+    ``restart`` (the first touch after the ball went dead). For touch ``a`` then touch ``b``:
+
+    - the same player: a dribble or a control, not a pass;
+    - a teammate: a completed pass;
+    - the other team, the ball having moved at least ``tackle_max_m``: a pass intercepted;
+    - the other team, the ball having moved less: a tackle (``b`` won the ball from ``a``), not a pass;
+    - ``b`` is the other team's restart: ``a``'s pass went out of play (unsuccessful); the same team's restart ends
+      the move with no pass.
+
+    Pairs with a player, team or (for a change of team) distance unknown are counted, not guessed."""
+    moves: List[Dict[str, Any]] = []
+    counts = {"pairs": 0, "same_player": 0, "unknown": 0}
+    for a, b in zip(touches, touches[1:]):
+        counts["pairs"] += 1
+        teams_known = a.get("team") is not None and b.get("team") is not None
+        if b.get("restart"):
+            if teams_known and a["team"] != b["team"]:
+                moves.append(_ball_move("pass", "out_of_play", a, b, None))
+            continue
+        if a.get("player") is None or b.get("player") is None or not teams_known:
+            counts["unknown"] += 1
+            continue
+        if a["player"] == b["player"]:
+            counts["same_player"] += 1
+            continue
+        distance = (
+            float(np.hypot(b["xy"][0] - a["xy"][0], b["xy"][1] - a["xy"][1]))
+            if a.get("xy") is not None and b.get("xy") is not None
+            else None
+        )
+        if a["team"] == b["team"]:
+            moves.append(_ball_move("pass", "completed", a, b, distance))
+        elif distance is None:
+            counts["unknown"] += 1
+        elif distance >= tackle_max_m:
+            moves.append(_ball_move("pass", "intercepted", a, b, distance))
+        else:
+            moves.append(_ball_move("tackle", "won", a, b, distance))
+    return moves, counts
+
+
+def _ball_move(
+    kind: str, outcome: str, a: Mapping[str, Any], b: Mapping[str, Any], distance: Optional[float]
+) -> Dict[str, Any]:
+    return {
+        "kind": kind,
+        "outcome": outcome,
+        "from_frame": int(a["frame"]),
+        "to_frame": int(b["frame"]),
+        "from_player": a.get("player"),
+        "to_player": b.get("player"),
+        "from_team": a.get("team"),
+        "to_team": b.get("team"),
+        "distance_m": None if distance is None else round(distance, 2),
+    }
+
+
+def passes_and_tackles_from_touches(
+    touch_events: List[Dict[str, Any]],
+    team_map: Dict[int, Any],
+    long_ball_min_distance_m: float = 12.0,
+    tackle_max_m: float = TACKLE_MAX_DISTANCE_M,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any]]:
+    """Pass and tackle events from the touch classifier's touches, as ``classify_ball_moves`` counts them (the same
+    rules the touch-label scorer applies to the labels). No plausibility filter: every pair is a pass, a tackle, a
+    dribble or unknown."""
+    by_frame = {int(e["aligned_frame_index"]): e for e in touch_events}
+    sequence = []
+    for event in touch_events:
+        team = _touch_team(event, team_map)
+        sequence.append(
+            {
+                "frame": int(event["aligned_frame_index"]),
+                "player": int(event["player_id"]),
+                "team": team if _is_competitive_team_label(team) else None,
+                "xy": event.get("ball_xy_m"),
+                "restart": bool(event.get("restart")),
+            }
+        )
+    moves, counts = classify_ball_moves(sequence, tackle_max_m)
+    passes: List[Dict[str, Any]] = []
+    tackles: List[Dict[str, Any]] = []
+    for move in moves:
+        a, b = by_frame[move["from_frame"]], by_frame[move["to_frame"]]
+        if move["kind"] == "tackle":
+            tackles.append(
+                {
+                    "aligned_frame_index": move["to_frame"],
+                    "previous_touch_frame": move["from_frame"],
+                    "won_by_player": move["to_player"],
+                    "won_by_team": move["to_team"],
+                    "lost_by_player": move["from_player"],
+                    "lost_by_team": move["from_team"],
+                    "distance_m": move["distance_m"],
+                }
+            )
+            continue
+        distance = move["distance_m"]
+        passes.append(
+            {
+                "from_frame": move["from_frame"],
+                "to_frame": move["to_frame"],
+                "frame_gap_frames": move["to_frame"] - move["from_frame"],
+                "from_player": move["from_player"],
+                "to_player": move["to_player"],
+                "from_team": move["from_team"],
+                "to_team": move["to_team"],
+                "same_team": move["outcome"] == "completed",
+                "distance_m": distance,
+                "pass_type": "long_ball"
+                if distance is not None and distance >= long_ball_min_distance_m
+                else "standard",
+                "success": move["outcome"] == "completed",
+                "outcome": move["outcome"],
+                "from_ball_xy_m": a.get("ball_xy_m"),
+                "to_ball_xy_m": b.get("ball_xy_m"),
+                "from_player_xy_m": a.get("player_xy_m"),
+                "to_player_xy_m": b.get("player_xy_m"),
+            }
+        )
+    return (
+        passes,
+        tackles,
+        {
+            "rejected_pass_candidates_by_reason": {},
+            "rejected_pass_candidates_total": 0,
+            "touch_pairs": counts,
+        },
+    )
 
 
 def compute_possession_and_touches(
@@ -350,15 +491,21 @@ def compute_game_analytics(
         frames_with_ball = possession_result["frames_with_ball"]
         touch_model = {"detector": "proximity"}
 
-    pass_events, pass_filter_stats = detect_passes_with_stats(
-        touch_events=touch_events,
-        team_map=team_map,
-        min_pass_distance_m=min_pass_distance_m,
-        max_pass_gap_frames=max_pass_gap_frames,
-        long_ball_min_distance_m=long_ball_min_distance_m,
-        max_long_ball_gap_frames=max_long_ball_gap_frames,
-        max_pass_distance_m=max_pass_distance_m,
-    )
+    if touches is not None:
+        pass_events, tackle_events, pass_filter_stats = passes_and_tackles_from_touches(
+            touch_events, team_map, long_ball_min_distance_m=long_ball_min_distance_m
+        )
+    else:
+        pass_events, pass_filter_stats = detect_passes_with_stats(
+            touch_events=touch_events,
+            team_map=team_map,
+            min_pass_distance_m=min_pass_distance_m,
+            max_pass_gap_frames=max_pass_gap_frames,
+            long_ball_min_distance_m=long_ball_min_distance_m,
+            max_long_ball_gap_frames=max_long_ball_gap_frames,
+            max_pass_distance_m=max_pass_distance_m,
+        )
+        tackle_events = []
 
     player_analytics: Dict[int, Dict[str, Any]] = {}
     all_gids = set(team_map.keys()) | set(player_poss.keys())
@@ -373,6 +520,11 @@ def compute_game_analytics(
     touches_per_player: Dict[int, int] = defaultdict(int)
     for event in touch_events:
         touches_per_player[int(event["player_id"])] += 1
+    tackles_won: Dict[int, int] = defaultdict(int)
+    tackles_lost: Dict[int, int] = defaultdict(int)
+    for event in tackle_events:
+        tackles_won[int(event["won_by_player"])] += 1
+        tackles_lost[int(event["lost_by_player"])] += 1
 
     for gid in sorted(all_gids):
         poss_frames = int(player_poss.get(gid, 0))
@@ -388,6 +540,8 @@ def compute_game_analytics(
             "passes_attempted": attempted,
             "passes_completed": completed,
             "pass_accuracy_pct": float(completed / attempted * 100) if attempted > 0 else 0.0,
+            "tackles_won": int(tackles_won.get(gid, 0)),
+            "tackles_lost": int(tackles_lost.get(gid, 0)),
         }
 
     team_frames: Dict[Any, int] = defaultdict(int)
@@ -430,6 +584,7 @@ def compute_game_analytics(
         "team_stats": team_stats,
         "team_stats_raw": team_stats_raw,
         "pass_events": pass_events,
+        "tackle_events": tackle_events,
         "touch_events": touch_events,
         "quality": {
             **quality,
@@ -442,6 +597,7 @@ def compute_game_analytics(
             "turnovers": turnovers,
             "unknown_team_passes": unknown_team_passes,
             "total_touches": len(touch_events),
+            "total_tackles": len(tackle_events),
             "ball_detected_frames": frames_with_ball,
             "low_confidence": bool(quality["low_confidence"]),
             "warnings": list(quality["warnings"]),
