@@ -39,8 +39,8 @@ PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.
 Open http://127.0.0.1:8791. The desktop app's preview list also has it, as `touch-labeller`.
 
 **A touch is the moment a player starts a spell on the ball.** That means receiving it, passing, shooting,
-tackling, intercepting, clearing, heading, a deflection, or the keeper handling it. Mark only the first touch of a
-dribble.
+tackling, intercepting, clearing, heading, a deflection, or the keeper handling it. Every touch counts, a player's
+next one too (control, then pass: two presses).
 
 The clip plays at ½ speed. There is no need to pause:
 
@@ -63,6 +63,27 @@ ten-minute snapshots.
 
 One 5-minute window takes about 10-15 minutes.
 
+### Who touched it
+
+Tapped touches carry the team only. Passes as a player counts them (between two different players) and touches per
+player need the player too. The labeller's **Who touched it** mode (header button) walks through a window's
+tapped touches one by one: it replays from 1.2 s before each at ½ speed and stops on the touch.
+
+| Key | Action |
+|---|---|
+| click | the player who touched it, on either camera. The frame you click on is kept (`pick_frame`, at most 45 frames from the touch), so pause where they are clearest |
+| `s` | the same player as the previous touch (control, then pass) |
+| `n` | cannot tell: hidden, or there was no touch |
+| `z` | zoom 3× where the mouse is; again to zoom out |
+| `r` | replay |
+| `←` / `→` | previous / next touch |
+| `Backspace` | clear this answer |
+| `1` / `2` | correct this touch's team |
+
+A dashed ring marks the previous touch's player. After each answer it moves to the next unanswered touch; the
+header counts the answered ones. About 3-5 s a touch: 45-60 minutes for the four windows (QF-1 w1/w2 on port
+8791, QF-2 05:00-10:00 on 8793, QF-2 15:00-20:00 on 8796).
+
 ## Scoring
 
 ```bash
@@ -82,14 +103,31 @@ on QF-1.
   teams mean a turnover. They are matched to the run's pass events at both ends.
 - **Possession**: each touch holds the ball for its team until the next touch or stoppage, at most 10 s.
 
-Proposed bar for showing these stats as directional (in `PRO_KICK_PILOT_PLAN_2026_11.md`; not yet decided):
+- **Who touched it** (answered touches): a click is resolved to the run's person box at `pick_frame`; `s` takes the
+  previous touch's player.
+  - **Right player**: the run's touch names that player.
+  - **Real passes**: consecutive touches by two different players, with no stoppage between them. A player's own
+    next touch is not a pass; pairs with a player unknown are counted apart. Compared with the run's passes, which
+    are always between two players.
+  - **Player touches**: labelled touches per player against the run's, for players with at least 5 labelled.
 
-| Check | Bar |
-|---|---|
-| Touches found | >= 80% |
-| Right player | >= 80% |
-| Passes found | >= 70% |
-| Completion rate | within 10 points of the labels |
+The first bar (touches found >= 80%, right player >= 80%, passes found >= 70%, completion within 10 points) counted
+a player's own next touch as a pass, which the run never reports: about a third of labelled touch pairs on all four
+windows, by a nearest-player estimate. Those numbers stay in the report as diagnostics.
+
+Proposed bar, one check per stat a player sees (2026-11-01; Aditya decides). Each stat is shown as directional or
+withheld on its own check:
+
+| Stat | Check | Bar |
+|---|---|---|
+| Team possession | team A's share, run against labels | within 10 points |
+| Touches | run count against labelled count | within 20% |
+| Passes | run passes against labelled real passes | within 20% |
+| Pass completion | run (passes with both teams known) against labelled real passes | within 10 points |
+| Player touches | players within 25% of their labelled count | at least 80% of players |
+
+Pass and player checks are measured only when at least 90% of the answers are known (not tapped-only or "cannot
+tell").
 
 ## Limits
 
