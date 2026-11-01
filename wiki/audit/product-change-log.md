@@ -24,6 +24,18 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-01] touch-picks-rescore | Who-touched-it answers scored: team possession holds, per-player ball stats miss their bars (research)
+
+- change_type: `benchmark`
+- summary: adityanair answered all 626 tapped touches in the four labelled windows (all clicks; 3 team corrections on QF-1). Scored for the old rule and the classifier:
+  - About 40% of labelled touch pairs are one player's own next touch, so labelled completion on real passes is 60-76%, not 72-84%.
+  - Team possession from the classifier: 4.2 / 6.0 / 4.6 / 1.2 points off. The old rule: 0.5 / 16.0 / 8.0 / 9.8.
+  - Per player, the classifier credits the right player on 63-82% of touches (old rule 42-52%). Only 0-46% of players are within 25% of their touch count, and completion is 8-28 points off.
+  - The model config's evidence (`validation`) now uses the corrected labels; the gates are unchanged (possession directional; touches and passing withheld).
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md), [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json)
+
 ## [2026-11-01] touch-classifier-product | Match touches come from the touch classifier; team possession shown as directional (ADR-0011)
 
 - change_type: `model`
