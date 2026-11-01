@@ -171,6 +171,12 @@ def labelled_possession(
     return held
 
 
+def _run_team(touch: Dict[str, Any], team_of: Dict[int, Optional[str]]) -> Optional[str]:
+    """The touch classifier's touches carry their team at that moment (a keeper's resolved from their touches);
+    proximity touches take the player's match team."""
+    return touch["team_id"] if "team_id" in touch else team_of.get(int(touch["player_id"]))
+
+
 def run_possession(
     touch_events: Iterable[Dict[str, Any]], team_of: Dict[int, Optional[str]], start: int, end: int
 ) -> Dict[str, int]:
@@ -181,7 +187,7 @@ def run_possession(
         seg_end = int(touch.get("segment_end_frame", seg_start)) + 1
         overlap = min(seg_end, end) - max(seg_start, start)
         if overlap > 0:
-            key = team_of.get(int(touch["player_id"])) or "none"
+            key = _run_team(touch, team_of) or "none"
             held[key] = held.get(key, 0) + overlap
     return held
 
@@ -294,7 +300,7 @@ def score_touch_labels(
             gt, run = gt_touches[i], run_touches[j]
             offsets.append(int(run["aligned_frame_index"]) - gt["aligned_frame"])
             run_player = int(run["player_id"])
-            team_pairs.append((gt["team"], team_of.get(run_player)))
+            team_pairs.append((gt["team"], _run_team(run, team_of)))
             if gt.get("camera") is not None:
                 counts["clicked"] += 1
             elif gt.get("same_as_previous"):

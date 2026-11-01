@@ -253,6 +253,14 @@ def test_publishable_ball_metrics_keep_zero_attempt_accuracy_unavailable() -> No
             "team_stats_suppressed": False,
             "touch_events_count": 14,
             "labeled_touch_events_count": 14,
+            # A touch model whose every stat passed its labelled-minutes check.
+            "touch_model": {
+                "detector": "classifier",
+                "model": "touch_classifier.v1",
+                "possession_share_validated": True,
+                "touches_validated": True,
+                "passing_validated": True,
+            },
         },
         "team_stats": {
             "team_a": {"possession_frames": 550, "possession_pct": 55.0},
@@ -263,7 +271,13 @@ def test_publishable_ball_metrics_keep_zero_attempt_accuracy_unavailable() -> No
     report = build_post_game_report(manifest, players, analytics, _visuals())
 
     assert report["metric_eligibility"]["distance"]["status"] == "available"
-    assert report["metric_eligibility"]["possession"]["status"] == "available"
+    # Possession is checked to within 10 points per labelled window: an estimate at best.
+    assert report["metric_eligibility"]["possession"]["status"] == "directional"
+    assert report["metric_eligibility"]["possession"]["reason_codes"] == ["possession_share_estimate"]
+    assert report["team_possession"]["teams"] == {
+        "team_a": {"possession_pct": 55.0},
+        "team_b": {"possession_pct": 45.0},
+    }
     assert report["metric_eligibility"]["passing"]["status"] == "available"
     assert report["metric_eligibility"]["sustained_speed"]["status"] == "withheld"
     assert report["players"][0]["metrics"]["passing"]["accuracy_pct"] == 75.0
@@ -274,6 +288,72 @@ def test_publishable_ball_metrics_keep_zero_attempt_accuracy_unavailable() -> No
         "possession",
         "passing",
     }
+
+
+def _ball_manifest() -> dict:
+    return {
+        "alignment": {"aligned_frames": 1800},
+        "settings": {"identity": {"fps": 30.0}},
+        "distance_quality": {"calibration_gate_passed": True, "calibration_accuracy_validation": {"validated": True}},
+        "projection_support": {"exact_pct": 94.0},
+        "production_readiness": {"passes": True},
+    }
+
+
+def _ball_analytics(touch_model: dict | None, warnings: list[str]) -> dict:
+    quality = {
+        "low_confidence": bool(warnings),
+        "warnings": warnings,
+        "team_stats_suppressed": False,
+        "touch_events_count": 14,
+        "labeled_touch_events_count": 14,
+    }
+    if touch_model is not None:
+        quality["touch_model"] = touch_model
+    return {
+        "summary": {"total_passes": 4, "unknown_team_passes": 0, "total_touches": 14, "ball_detected_frames": 1200},
+        "quality": quality,
+        "team_stats": {
+            "team_a": {"possession_frames": 550, "possession_pct": 55.0},
+            "team_b": {"possession_frames": 450, "possession_pct": 45.0},
+        },
+    }
+
+
+def test_ball_stats_in_a_match_need_a_touch_model_checked_against_labels() -> None:
+    players = _metric_players()
+    # The proximity rule, or a run from before touch models: nothing ball-derived is shown.
+    for touch_model in (None, {"detector": "proximity"}):
+        report = build_post_game_report(_ball_manifest(), players, _ball_analytics(touch_model, []), _visuals())
+        for name in ("touches", "possession", "passing"):
+            assert report["metric_eligibility"][name]["status"] == "withheld", (touch_model, name)
+            assert report["metric_eligibility"][name]["reason_codes"] == ["ball_events_unvalidated"]
+        assert report["team_possession"]["teams"] is None
+
+    # The classifier, checked for possession only: possession is a directional estimate, the rest stays withheld.
+    # Rejected pass candidates alone do not hold possession back; they still hold passing back.
+    classifier = {"detector": "classifier", "model": "touch_classifier.v1", "possession_share_validated": True}
+    analytics = _ball_analytics(classifier, ["implausible_pass_candidates_rejected"])
+    report = build_post_game_report(_ball_manifest(), players, analytics, _visuals())
+    eligibility = report["metric_eligibility"]
+    assert eligibility["possession"]["status"] == "directional"
+    assert eligibility["touches"]["reason_codes"] == ["analytics_low_confidence", "ball_events_unvalidated"]
+    assert eligibility["passing"]["reason_codes"] == ["analytics_low_confidence", "ball_events_unvalidated"]
+    assert report["team_possession"] == {
+        "status": "directional",
+        "reason_codes": ["possession_share_estimate"],
+        "teams": {"team_a": {"possession_pct": 55.0}, "team_b": {"possession_pct": 45.0}},
+        "touch_model": "touch_classifier.v1",
+    }
+    card = next(card for card in report["insight_cards"] if card["type"] == "possession")
+    assert card["status"] == "directional" and "about 55%" in card["summary"]
+    # A player's own time on the ball needs the right player, as touches do.
+    assert {player["metrics"]["possession_time"]["status"] for player in report["players"]} == {"withheld"}
+
+    # Any other warning (here team labels) still withholds possession.
+    analytics = _ball_analytics(classifier, ["implausible_pass_candidates_rejected", "team_possession_collapsed"])
+    report = build_post_game_report(_ball_manifest(), players, analytics, _visuals())
+    assert report["metric_eligibility"]["possession"]["reason_codes"] == ["analytics_low_confidence"]
 
 
 def test_optional_analytics_and_visuals_are_safely_suppressed() -> None:
@@ -824,8 +904,8 @@ def test_schema_and_gate_policy_versions_record_the_new_semantics() -> None:
     """Consumers must be able to detect that gating semantics changed."""
     from product_pipeline.post_game_report import GATE_POLICY_VERSION, SCHEMA_VERSION
 
-    assert SCHEMA_VERSION == "post_game_report/0.5.0"
-    assert GATE_POLICY_VERSION == "post_game_report_gates/0.5.0"
+    assert SCHEMA_VERSION == "post_game_report/0.6.0"
+    assert GATE_POLICY_VERSION == "post_game_report_gates/0.6.0"
 
     report = build_post_game_report(
         _metric_manifest({"calibration_gate_passed": True}), _metric_players(), None, _visuals()

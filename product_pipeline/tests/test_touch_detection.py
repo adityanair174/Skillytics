@@ -1,0 +1,124 @@
+"""Touches from ball contact, kept by the learned classifier (touch_detection), and their possession and passes."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+from product_pipeline.game_analytics import compute_game_analytics
+from product_pipeline.touch_detection import (
+    FEATURES,
+    detect_touches,
+    load_touch_model,
+    resolve_keeper_teams,
+    touch_model_summary,
+)
+
+FIELD = (37.25, 27.75)
+
+
+def _keep_every_candidate():
+    """The shipped model's settings, with weights that keep every candidate: the tests check the plumbing."""
+    weights = np.zeros(len(FEATURES) + 1)
+    weights[0] = 10.0
+    return replace(load_touch_model(), weights=weights, threshold=0.5)
+
+
+def _ball_path():
+    """Ball corners at frames 100 (next to player 1), 150 (next to a referee only) and 200 (next to player 2)."""
+    legs = [(100, (4.0, 0.0)), (50, (0.0, 6.0)), (50, (-5.0, 0.0)), (100, (0.0, -3.0))]
+    xy, frames = np.array([5.0, 5.0]), []
+    for length, velocity in legs:
+        for _ in range(length):
+            frames.append(xy.copy())
+            xy = xy + np.asarray(velocity) / 30.0
+    return [
+        {"aligned_frame_index": i, "ball_detected": True, "ball_xy_m": [float(x), float(y)]}
+        for i, (x, y) in enumerate(frames)
+    ]
+
+
+def _positions(n):
+    players = [
+        {"global_player_id": 1, "x_m": 18.333, "y_m": 5.0, "team_id": "team_a", "projection_quality": "exact"},
+        {"global_player_id": 2, "x_m": 10.0, "y_m": 15.0, "team_id": "team_b", "projection_quality": "exact"},
+        {"global_player_id": 3, "x_m": 18.333, "y_m": 15.0, "team_id": "non_player", "projection_quality": "exact"},
+        # An unsupported projection is not where the model was trained to look.
+        {"global_player_id": 4, "x_m": 18.333, "y_m": 15.0, "team_id": "team_a", "projection_quality": "unsupported"},
+    ]
+    return [{"aligned_frame_index": i, "players": players} for i in range(n)]
+
+
+def test_the_shipped_model_is_checked_at_30_fps_and_for_possession_only():
+    model = load_touch_model()
+    assert model.validated_at(30.0) and not model.validated_at(15.0)
+    at_30 = touch_model_summary(model, 30.0)
+    assert at_30["possession_share_validated"] is True
+    assert at_30["touches_validated"] is False and at_30["passing_validated"] is False
+    assert at_30["possession_share_max_gap_points"] <= 10.0
+    # A run at a frame rate the model was never checked at gets no validated stat.
+    assert touch_model_summary(model, 15.0)["possession_share_validated"] is False
+
+
+def test_a_contact_next_to_a_team_player_is_a_touch_that_holds_until_the_next():
+    ball = _ball_path()
+    out = detect_touches(ball, _positions(len(ball)), len(ball), 30.0, FIELD, _keep_every_candidate())
+    touches = out["touch_events"]
+    # Frame 150's corner has only a referee (and an unsupported projection) within reach: no touch.
+    assert [(t["aligned_frame_index"], t["player_id"], t["team_id"]) for t in touches] == [
+        (100, 1, "team_a"),
+        (200, 2, "team_b"),
+    ]
+    assert out["contact_peaks"] == 3 and out["candidates"] == 2
+    assert [(t["segment_length_frames"], t["segment_end_frame"]) for t in touches] == [(100, 199), (100, 299)]
+
+
+def test_keepers_take_their_own_team_though_ends_switch_at_half_time():
+    def touch(frame, gid, team, x):
+        return {"aligned_frame_index": frame, "player_id": gid, "team_id": team, "player_xy_m": [x, 10.0]}
+
+    touches = [
+        touch(100, 5, "team_a", 8.0),
+        touch(130, 9, "goalkeeper", 1.0),  # keeper 9 at the left goal, first half: team_a around them
+        touch(160, 6, "team_a", 10.0),
+        touch(30000, 5, "team_a", 30.0),
+        touch(30030, 9, "goalkeeper", 36.0),  # ends switched: keeper 9 at the right goal, still team_a
+        touch(30060, 6, "team_a", 30.0),
+        touch(30200, 7, "team_b", 8.0),
+        touch(30230, 8, "goalkeeper", 1.0),  # keeper 8 at the left goal: team_b
+        touch(30260, 7, "team_b", 9.0),
+        touch(30400, 11, "goalkeeper", 1.5),  # a keeper with no team touch either side: the left goal's votes
+        touch(30410, 12, "goalkeeper", 36.0),
+    ]
+    resolve_keeper_teams(touches, FIELD, fallback_window_frames=9000)
+    assert [t["team_id"] for t in touches if t.get("keeper")] == ["team_a", "team_a", "team_b", "team_b", "team_a"]
+    # A whole match of votes at the left goal would have given keeper 9 team_b in the second half.
+
+
+def test_game_analytics_counts_possession_and_passes_from_classifier_touches():
+    ball = [{"aligned_frame_index": i, "ball_detected": i % 2 == 0, "ball_xy_m": [10.0, 10.0]} for i in range(400)]
+    events = [
+        {"aligned_frame_index": 0, "player_id": 1, "team_id": "team_a", "ball_xy_m": [10.0, 10.0]},
+        {"aligned_frame_index": 30, "player_id": 2, "team_id": "team_a", "ball_xy_m": [15.0, 10.0]},
+        # A keeper whose team was resolved from their touches: their possession counts for team_b.
+        {"aligned_frame_index": 60, "player_id": 9, "team_id": "team_b", "keeper": True, "ball_xy_m": [20.0, 10.0]},
+        {"aligned_frame_index": 100, "player_id": 3, "team_id": "team_b", "ball_xy_m": [25.0, 10.0]},
+    ]
+    for event, length in zip(events, (30, 30, 40, 300)):
+        event["segment_length_frames"] = length
+        event["player_xy_m"] = event["ball_xy_m"]
+    touches = {"touch_events": events, "model": {"detector": "classifier", "model": "test"}}
+    team_map = {1: "team_a", 2: "team_a", 3: "team_b", 9: "goalkeeper"}
+    out = compute_game_analytics(ball, {"frames": []}, team_map, fps=30.0, touches=touches)
+    assert out["team_stats"]["team_a"]["possession_frames"] == 60
+    assert out["team_stats"]["team_b"]["possession_frames"] == 340
+    assert out["player_analytics"][9]["possession_frames"] == 40
+    assert out["summary"]["ball_detected_frames"] == 200
+    # 1 -> 2 completed; 2 -> keeper 9 (team_b by their touches) a turnover; 9 -> 3 completed.
+    assert [(p["from_player"], p["to_player"], p["success"]) for p in out["pass_events"]] == [
+        (1, 2, True),
+        (2, 9, False),
+        (9, 3, True),
+    ]
+    assert out["quality"]["touch_model"] == {"detector": "classifier", "model": "test"}
+    assert out["quality"]["rejected_short_possession_segments"] == 0

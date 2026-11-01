@@ -24,6 +24,20 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-01] touch-classifier-product | Match touches come from the touch classifier; team possession shown as directional (ADR-0011)
+
+- change_type: `model`
+- summary: `run_game --touch-detector classifier` (the default) takes a match's touches from ball contact kept by the learned classifier (`touch_detection.py`, model `configs/touch_classifier.v1.json`). Each touch holds the ball for its team until the next, at most 10 s.
+  - Keepers take their own team from the touches around them, voted per keeper; teams switch ends at half-time.
+  - Practice sessions and runs without Team A / Team B keep the proximity rule.
+  - Team A's possession share on four labelled windows of QF-1 and QF-2: 6.9 / 6.0 / 4.6 / 1.2 points off (proximity rule: 2.2 / 16.0 / 8.0 / 9.8).
+  - `post_game_report/0.6.0` shows team possession as directional (new `team_possession` block, never available). Touches and passing in a match are withheld (`ball_events_unvalidated`) until the model config records a passing check for them; touch counts are still 39-61% high on QF-1.
+  - A player's possession time follows touches. Runs at frame rates the model was not checked at (only 30 fps) get no validated stat.
+  - `research/reanalyse_touches.py` redoes a finished run's touch stage in seconds, for scoring.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [touch_detection.py](../../product_pipeline/src/product_pipeline/touch_detection.py), [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
 ## [2026-11-01] touch-player-picks | Who touched it: the touch labeller asks for each tapped touch's player; passes scored as a player counts them (research)
 
 - change_type: `benchmark`

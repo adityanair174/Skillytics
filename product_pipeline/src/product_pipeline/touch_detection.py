@@ -1,0 +1,396 @@
+"""Touches from ball contact: where the ball's velocity changes next to a player, kept by a learned classifier.
+
+The proximity rule (``game_analytics.compute_possession_and_touches``) starts a touch whenever the nearest player
+within 2 m changes: a ball rolling past two players reads as two touches, and a ball hidden at a player's feet as
+none. Against hand-labelled touches (docs/agent-playbooks/ball-events-benchmark-v1.md) it put team possession up to
+16 points off. Here a touch candidate is a peak in the ball's velocity change with a team player within reach. Fourteen
+features describe it, and a logistic regression trained on labelled QF-1 minutes keeps the real ones
+(``configs/touch_classifier.v1.json``; research version in ``research/touch_classifier.py``).
+
+Each touch holds the ball for its team until the next touch, at most ``max_hold_s``: that is team possession.
+
+Times are in seconds and become frames at the run's frame rate. The model was trained at 30 fps; its config lists the
+frame rates it was checked at, and a run at another rate is marked unvalidated.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+
+import numpy as np
+
+from .team_detection import GOALKEEPER, TEAM_A, TEAM_B
+
+DEFAULT_TOUCH_MODEL_PATH = Path(__file__).resolve().parents[2] / "configs" / "touch_classifier.v1.json"
+TOUCH_MODEL_SCHEMA = "touch_classifier/1"
+# Only these players can touch the ball: not referees, staff or unassigned fragments.
+TOUCH_TEAMS = (TEAM_A, TEAM_B, GOALKEEPER)
+# The same projections as field_positions_timeline.json, which the model was trained on.
+POSITION_QUALITIES = frozenset({"exact", "degraded"})
+FEATURES = (
+    "log_change",
+    "log_speed_before",
+    "log_speed_after",
+    "angle",
+    "d_nearest",
+    "d_gap_2nd",
+    "n_within_2m",
+    "ball_seen_frac",
+    "ball_seen_now",
+    "prev_gap_s",
+    "next_gap_s",
+    "local_max",
+    "player_speed",
+    "edge_m",
+)
+CROWD_RADIUS_M = 2.0  # n_within_2m
+MAX_GAP_FEATURE_S = 2.0  # prev_gap_s / next_gap_s are capped here
+FPS_TOLERANCE = 0.5
+KEEPER_FALLBACK_WINDOW_S = 300.0
+
+
+@dataclass(frozen=True)
+class TouchModel:
+    name: str
+    mean: np.ndarray
+    std: np.ndarray
+    weights: np.ndarray  # intercept, then one weight per standardised feature
+    threshold: float
+    # Candidates: the ball track and where its velocity changes.
+    gap_fill_s: float
+    smooth_s: float
+    lag_s: float
+    min_velocity_change_mps: float
+    peak_window_s: float
+    reach_m: float
+    seen_window_s: float
+    # Decisions: one touch per contact, a dribble is one spell, possession per touch.
+    merge_s: float
+    spell_s: float
+    max_hold_s: float
+    validated_fps: Tuple[float, ...]
+    validation: Mapping[str, Any]
+
+    def probability(self, rows: np.ndarray) -> np.ndarray:
+        with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+            z = self.weights[0] + ((rows - self.mean) / self.std) @ self.weights[1:]
+            return 1.0 / (1.0 + np.exp(-z))
+
+    def validated_at(self, fps: float) -> bool:
+        return any(abs(float(fps) - rate) <= FPS_TOLERANCE for rate in self.validated_fps)
+
+
+def load_touch_model(path: Path | None = None) -> TouchModel:
+    path = path or DEFAULT_TOUCH_MODEL_PATH
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    if payload.get("schema") != TOUCH_MODEL_SCHEMA:
+        raise ValueError(f"{path}: schema must be {TOUCH_MODEL_SCHEMA}")
+    if list(payload["features"]) != list(FEATURES):
+        raise ValueError(f"{path}: features differ from touch_detection.FEATURES")
+    candidates, decisions = payload["candidates"], payload["decisions"]
+    return TouchModel(
+        name=str(payload["name"]),
+        mean=np.asarray(payload["standardise"]["mean"], dtype=np.float64),
+        std=np.asarray(payload["standardise"]["std"], dtype=np.float64),
+        weights=np.asarray(payload["weights"], dtype=np.float64),
+        threshold=float(decisions["threshold"]),
+        gap_fill_s=float(candidates["gap_fill_s"]),
+        smooth_s=float(candidates["smooth_s"]),
+        lag_s=float(candidates["lag_s"]),
+        min_velocity_change_mps=float(candidates["min_velocity_change_mps"]),
+        peak_window_s=float(candidates["peak_window_s"]),
+        reach_m=float(candidates["reach_m"]),
+        seen_window_s=float(candidates["seen_window_s"]),
+        merge_s=float(decisions["merge_s"]),
+        spell_s=float(decisions["spell_s"]),
+        max_hold_s=float(decisions["max_hold_s"]),
+        validated_fps=tuple(float(v) for v in payload["validated_fps"]),
+        validation=dict(payload.get("validation") or {}),
+    )
+
+
+def _frames(seconds: float, fps: float) -> int:
+    return max(1, int(round(seconds * fps)))
+
+
+def ball_track(
+    ball_timeline: Sequence[Mapping[str, Any]], n: int, gap_fill_frames: int, smooth_frames: int
+) -> Tuple[np.ndarray, np.ndarray]:
+    """(n, 2) ball positions in metres, NaN where unknown (detections, short gaps filled, smoothed), and whether
+    the ball was detected at each aligned frame."""
+    xy = np.full((n, 2), np.nan)
+    seen = np.zeros(n, dtype=bool)
+    for frame in ball_timeline:
+        i = int(frame.get("aligned_frame_index", -1))
+        if 0 <= i < n and frame.get("ball_detected"):
+            seen[i] = True
+            if frame.get("ball_xy_m") is not None:
+                xy[i] = frame["ball_xy_m"]
+    idx = np.flatnonzero(~np.isnan(xy[:, 0]))
+    for a, b in zip(idx, idx[1:]):
+        if 1 < b - a <= gap_fill_frames + 1:
+            t = np.linspace(0.0, 1.0, b - a + 1)[1:-1, None]
+            xy[a + 1 : b] = xy[a] * (1 - t) + xy[b] * t
+    k = smooth_frames
+    if k > 1:
+        out = np.full_like(xy, np.nan)
+        for i in range(n):
+            window = xy[max(0, i - k // 2) : i + k // 2 + 1]
+            if not np.isnan(window[:, 0]).any():
+                out[i] = window.mean(axis=0)
+        xy = out
+    return xy, seen
+
+
+def velocity_change(xy: np.ndarray, lag: int, fps: float) -> np.ndarray:
+    """|v_after - v_before| in m/s at each frame (NaN where either side is unknown)."""
+    n = len(xy)
+    change = np.full(n, np.nan)
+    for i in range(lag, n - lag):
+        before = (xy[i] - xy[i - lag]) * fps / lag
+        after = (xy[i + lag] - xy[i]) * fps / lag
+        change[i] = float(np.hypot(*(after - before)))
+    return change
+
+
+def contact_frames(change: np.ndarray, min_change_mps: float, window: int) -> List[int]:
+    """Frames where the change is over the threshold and the largest within +- ``window``."""
+    peaks: List[int] = []
+    for i, value in enumerate(change):
+        if not value >= min_change_mps:
+            continue
+        if value >= np.nanmax(change[max(0, i - window) : i + window + 1]) and not (peaks and i - peaks[-1] <= window):
+            peaks.append(i)
+    return peaks
+
+
+def players_at(frame: Mapping[str, Any]) -> Dict[int, Tuple[float, float, Optional[str]]]:
+    """Each player's position (mean over cameras) and team (first camera's) at one field-positions frame."""
+    acc: Dict[int, List[Any]] = {}
+    for p in frame.get("players", []):
+        gid = p.get("global_player_id")
+        if gid is None or gid < 0 or p.get("x_m") is None:
+            continue
+        entry = acc.setdefault(int(gid), [0.0, 0.0, 0, p.get("team_id")])
+        entry[0] += float(p["x_m"])
+        entry[1] += float(p["y_m"])
+        entry[2] += 1
+    return {gid: (sx / n, sy / n, team) for gid, (sx, sy, n, team) in acc.items()}
+
+
+def frames_needed(peaks: Sequence[int], player_lag: int) -> Set[int]:
+    needed: Set[int] = set()
+    for i in peaks:
+        needed.update((i - player_lag, i, i + player_lag))
+    return needed
+
+
+def candidate_rows(
+    xy: np.ndarray,
+    seen: np.ndarray,
+    change: np.ndarray,
+    peaks: Sequence[int],
+    positions: Mapping[int, Mapping[str, Any]],
+    model: TouchModel,
+    fps: float,
+    field_size_m: Tuple[float, float],
+) -> List[Dict[str, Any]]:
+    """One row per contact peak with a team player within reach: who, where, and the features (``FEATURES``)."""
+    lag = _frames(model.lag_s, fps)
+    seen_window = _frames(model.seen_window_s, fps)
+    gap_cap = MAX_GAP_FEATURE_S * fps
+    rows: List[Dict[str, Any]] = []
+    for k, i in enumerate(peaks):
+        players = {g: p for g, p in players_at(positions.get(i, {})).items() if p[2] in TOUCH_TEAMS}
+        if not players or np.isnan(xy[i, 0]):
+            continue
+        bx, by = xy[i]
+        ranked = sorted((math.hypot(p[0] - bx, p[1] - by), g, p) for g, p in players.items())
+        d1, gid, (px, py, team) = ranked[0]
+        if d1 > model.reach_m:
+            continue
+        d2 = ranked[1][0] if len(ranked) > 1 else 10.0
+        before = (xy[i] - xy[i - lag]) * fps / lag if i >= lag else np.array([np.nan, np.nan])
+        after = (xy[i + lag] - xy[i]) * fps / lag if i + lag < len(xy) else np.array([np.nan, np.nan])
+        sb, sa = float(np.hypot(*before)), float(np.hypot(*after))
+        angle = 0.0
+        if sb > 0.5 and sa > 0.5:
+            angle = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(before, after) / (sb * sa))))))
+        lo, hi = max(0, i - seen_window), min(len(xy), i + seen_window + 1)
+        prev_gap = i - peaks[k - 1] if k > 0 else 99 * fps
+        next_gap = peaks[k + 1] - i if k + 1 < len(peaks) else 99 * fps
+        p0, p1 = players_at(positions.get(i - lag, {})), players_at(positions.get(i + lag, {}))
+        player_speed = (
+            math.hypot(p1[gid][0] - p0[gid][0], p1[gid][1] - p0[gid][1]) * fps / (2 * lag)
+            if gid in p0 and gid in p1
+            else 0.0
+        )
+        edge = min(bx, field_size_m[0] - bx, by, field_size_m[1] - by)
+        x = [
+            math.log1p(change[i]),
+            math.log1p(sb) if not math.isnan(sb) else 0.0,
+            math.log1p(sa) if not math.isnan(sa) else 0.0,
+            angle / 180.0,
+            d1,
+            min(d2 - d1, 5.0),
+            sum(1 for d, _, _ in ranked if d <= CROWD_RADIUS_M),
+            float(seen[lo:hi].mean()),
+            float(seen[i]),
+            min(prev_gap, gap_cap) / fps,
+            min(next_gap, gap_cap) / fps,
+            float(change[i] >= np.nanmax(change[lo:hi])),
+            min(player_speed, 10.0),
+            min(edge, 5.0),
+        ]
+        rows.append(
+            {
+                "frame": int(i),
+                "player_id": int(gid),
+                "team_id": team,
+                "player_xy_m": [float(px), float(py)],
+                "ball_xy_m": [float(bx), float(by)],
+                "distance_m": float(d1),
+                "velocity_change_mps": float(change[i]),
+                "x": x,
+            }
+        )
+    return rows
+
+
+def decide(
+    rows: Sequence[Dict[str, Any]], probability: np.ndarray, threshold: float, merge_frames: int, spell_frames: float
+) -> List[Dict[str, Any]]:
+    """Touches from scored candidates: over the threshold, the likeliest within ``merge_frames``, and the same
+    player's next candidate within ``spell_frames`` dropped (a dribble is one spell)."""
+    scored = sorted((r["frame"], float(p), r) for r, p in zip(rows, probability) if p >= threshold)
+    kept: List[Tuple[float, Dict[str, Any]]] = []
+    for frame, p, r in scored:
+        if kept and frame - kept[-1][1]["frame"] <= merge_frames:
+            if p > kept[-1][0]:
+                kept[-1] = (p, r)
+            continue
+        kept.append((p, r))
+    touches: List[Dict[str, Any]] = []
+    for p, r in kept:
+        if touches and touches[-1]["player_id"] == r["player_id"]:
+            if r["frame"] - touches[-1]["aligned_frame_index"] < spell_frames:
+                continue
+        touches.append(
+            {
+                "aligned_frame_index": r["frame"],
+                "player_id": r["player_id"],
+                "team_id": r["team_id"],
+                "ball_xy_m": r["ball_xy_m"],
+                "player_xy_m": r["player_xy_m"],
+                "distance_m": r["distance_m"],
+                "velocity_change_mps": r["velocity_change_mps"],
+                "probability": round(p, 4),
+            }
+        )
+    return touches
+
+
+def resolve_keeper_teams(
+    touches: List[Dict[str, Any]], field_size_m: Tuple[float, float], fallback_window_frames: int
+) -> None:
+    """Keepers carry the role, not a team. A keeper is one person, whose team never changes: they take the team that
+    most often plays the ball just before and after them (back-passes, throws and kicks out). A keeper with no such
+    touch takes the votes at their goal within ``fallback_window_frames`` (teams switch ends at half-time, so a whole
+    match of votes at one goal would mix both teams). Without a vote the role stays."""
+    half = field_size_m[0] / 2.0
+    by_player: Dict[int, Dict[str, int]] = {}
+    at_goal: List[Tuple[int, str, str]] = []
+    for i, t in enumerate(touches):
+        if t["team_id"] != GOALKEEPER:
+            continue
+        side = "left" if t["player_xy_m"][0] < half else "right"
+        for j in (i - 1, i + 1):
+            if 0 <= j < len(touches) and touches[j]["team_id"] in (TEAM_A, TEAM_B):
+                team = touches[j]["team_id"]
+                votes = by_player.setdefault(int(t["player_id"]), {})
+                votes[team] = votes.get(team, 0) + 1
+                at_goal.append((int(t["aligned_frame_index"]), side, team))
+    for t in touches:
+        if t["team_id"] != GOALKEEPER:
+            continue
+        votes = by_player.get(int(t["player_id"]))
+        if not votes:
+            side = "left" if t["player_xy_m"][0] < half else "right"
+            votes = {}
+            for frame, goal, team in at_goal:
+                if goal == side and abs(frame - int(t["aligned_frame_index"])) <= fallback_window_frames:
+                    votes[team] = votes.get(team, 0) + 1
+        if votes:
+            t["team_id"] = max(votes, key=votes.get)
+            t["keeper"] = True
+
+
+def hold_possession(touches: List[Dict[str, Any]], n_frames: int, max_hold_frames: int) -> None:
+    """Each touch holds the ball until the next touch (or the end), at most ``max_hold_frames``."""
+    for a, b in zip(touches, touches[1:] + [None]):
+        stop = b["aligned_frame_index"] if b else n_frames
+        length = max(1, min(stop - a["aligned_frame_index"], max_hold_frames))
+        a["segment_length_frames"] = int(length)
+        a["segment_end_frame"] = int(a["aligned_frame_index"] + length - 1)
+
+
+def detect_touches(
+    ball_timeline: Sequence[Mapping[str, Any]],
+    position_frames: Iterable[Mapping[str, Any]],
+    n_frames: int,
+    fps: float,
+    field_size_m: Tuple[float, float],
+    model: TouchModel,
+) -> Dict[str, Any]:
+    """Touch events for the whole match. ``position_frames`` are field-positions frames (``players`` with
+    ``global_player_id``, ``x_m``, ``y_m``, ``team_id``, ``projection_quality``); they are read once, keeping only the
+    frames around contact peaks."""
+    xy, seen = ball_track(ball_timeline, n_frames, _frames(model.gap_fill_s, fps), _frames(model.smooth_s, fps))
+    lag = _frames(model.lag_s, fps)
+    change = velocity_change(xy, lag, fps)
+    peaks = contact_frames(change, model.min_velocity_change_mps, _frames(model.peak_window_s, fps))
+    needed = frames_needed(peaks, lag)
+    positions: Dict[int, Dict[str, Any]] = {}
+    for frame in position_frames:
+        index = int(frame.get("aligned_frame_index", -1))
+        if index in needed:
+            players = [
+                p for p in frame.get("players", []) if str(p.get("projection_quality") or "exact") in POSITION_QUALITIES
+            ]
+            positions[index] = {"players": players}
+    rows = candidate_rows(xy, seen, change, peaks, positions, model, fps, field_size_m)
+    probability = model.probability(np.asarray([r["x"] for r in rows], dtype=np.float64)) if rows else np.zeros(0)
+    touches = decide(rows, probability, model.threshold, _frames(model.merge_s, fps), model.spell_s * fps)
+    resolve_keeper_teams(touches, field_size_m, _frames(KEEPER_FALLBACK_WINDOW_S, fps))
+    hold_possession(touches, n_frames, _frames(model.max_hold_s, fps))
+    return {
+        "touch_events": touches,
+        "contact_peaks": len(peaks),
+        "candidates": len(rows),
+        "model": touch_model_summary(model, fps),
+    }
+
+
+def touch_model_summary(model: TouchModel, fps: float) -> Dict[str, Any]:
+    """What the report needs to know about the touches: which model, and what it was checked against."""
+    validated_at_fps = model.validated_at(fps)
+
+    def passes(stat: str) -> bool:
+        return bool(validated_at_fps and (model.validation.get(stat) or {}).get("passes") is True)
+
+    return {
+        "detector": "classifier",
+        "model": model.name,
+        "fps": float(fps),
+        "validated_fps": list(model.validated_fps),
+        "validated_at_run_fps": validated_at_fps,
+        # One flag per stat the report gates (post_game_report._metric_eligibility).
+        "possession_share_validated": passes("possession_share"),
+        "touches_validated": passes("touches"),
+        "passing_validated": passes("passing"),
+        "possession_share_max_gap_points": (model.validation.get("possession_share") or {}).get("max_gap_points"),
+    }

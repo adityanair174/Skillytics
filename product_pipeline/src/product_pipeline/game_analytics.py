@@ -21,6 +21,16 @@ def _is_competitive_team_label(value: Any) -> bool:
     return isinstance(value, int)
 
 
+def _touch_team(event: Dict[str, Any], team_map: Dict[int, Any]) -> Any:
+    """Classifier touches carry the team at that moment (a keeper's resolved from their touches); proximity touches
+    take the player's match team."""
+    return event["team_id"] if "team_id" in event else team_map.get(int(event["player_id"]))
+
+
+def _frames_with_ball(ball_timeline: List[Dict[str, Any]]) -> int:
+    return sum(1 for frame in ball_timeline if frame.get("ball_detected", False) and frame.get("ball_xy_m"))
+
+
 def compute_possession_and_touches(
     ball_timeline: List[Dict[str, Any]],
     field_map_timeline: Dict[str, Any],
@@ -206,8 +216,8 @@ def detect_passes_with_stats(
             rejected["excessive_gap"] += 1
             continue
 
-        from_team = team_map.get(from_player)
-        to_team = team_map.get(to_player)
+        from_team = _touch_team(prev, team_map)
+        to_team = _touch_team(curr, team_map)
         if not _is_competitive_team_label(from_team):
             from_team = None
         if not _is_competitive_team_label(to_team):
@@ -257,7 +267,7 @@ def _assess_analytics_quality(
     pass_filter_stats: Dict[str, Any],
 ) -> Dict[str, Any]:
     warnings: List[str] = []
-    touch_team_ids = [team_map.get(int(event["player_id"])) for event in touch_events]
+    touch_team_ids = [_touch_team(event, team_map) for event in touch_events]
     labeled_touch_team_ids = [team_id for team_id in touch_team_ids if _is_competitive_team_label(team_id)]
 
     if pass_filter_stats.get("rejected_pass_candidates_total", 0) > 0:
@@ -313,19 +323,32 @@ def compute_game_analytics(
     max_long_ball_gap_frames: int = 90,
     max_pass_distance_m: float = 25.0,
     allowed_trust_states: Iterable[str] | None = None,
+    touches: Dict[str, Any] | None = None,
 ) -> Dict[str, Any]:
-    """Full analytics computation with trust-aware possession and pass gating."""
-    possession_result = compute_possession_and_touches(
-        ball_timeline=ball_timeline,
-        field_map_timeline=field_map_timeline,
-        proximity_m=proximity_m,
-        min_possession_frames=min_possession_frames,
-        allowed_trust_states=allowed_trust_states,
-    )
+    """Full analytics computation with trust-aware possession and pass gating.
 
-    player_poss = possession_result["player_possession"]
-    touch_events = possession_result["touch_events"]
-    frames_with_ball = possession_result["frames_with_ball"]
+    ``touches`` are the touch classifier's (``touch_detection.detect_touches``): each holds the ball for its team
+    until the next. Without them, touches and possession come from ball-to-player proximity."""
+    if touches is not None:
+        touch_events = list(touches["touch_events"])
+        player_poss: Dict[int, int] = defaultdict(int)
+        for event in touch_events:
+            player_poss[int(event["player_id"])] += int(event["segment_length_frames"])
+        possession_result = {"rejected_short_segments": 0}
+        frames_with_ball = _frames_with_ball(ball_timeline)
+        touch_model = dict(touches.get("model") or {})
+    else:
+        possession_result = compute_possession_and_touches(
+            ball_timeline=ball_timeline,
+            field_map_timeline=field_map_timeline,
+            proximity_m=proximity_m,
+            min_possession_frames=min_possession_frames,
+            allowed_trust_states=allowed_trust_states,
+        )
+        player_poss = possession_result["player_possession"]
+        touch_events = possession_result["touch_events"]
+        frames_with_ball = possession_result["frames_with_ball"]
+        touch_model = {"detector": "proximity"}
 
     pass_events, pass_filter_stats = detect_passes_with_stats(
         touch_events=touch_events,
@@ -368,10 +391,16 @@ def compute_game_analytics(
         }
 
     team_frames: Dict[Any, int] = defaultdict(int)
-    for gid, frames in player_poss.items():
-        tid = team_map.get(gid)
-        if _is_competitive_team_label(tid):
-            team_frames[tid] += int(frames)
+    if touches is not None:
+        for event in touch_events:
+            tid = _touch_team(event, team_map)
+            if _is_competitive_team_label(tid):
+                team_frames[tid] += int(event["segment_length_frames"])
+    else:
+        for gid, frames in player_poss.items():
+            tid = team_map.get(gid)
+            if _is_competitive_team_label(tid):
+                team_frames[tid] += int(frames)
 
     total_team_frames = sum(team_frames.values())
     team_stats_raw: Dict[Any, Dict[str, Any]] = {}
@@ -405,6 +434,7 @@ def compute_game_analytics(
         "quality": {
             **quality,
             "rejected_short_possession_segments": int(possession_result["rejected_short_segments"]),
+            "touch_model": touch_model,
         },
         "summary": {
             "total_passes": len(pass_events),

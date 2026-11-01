@@ -21,8 +21,11 @@ REPORT_VERSION = "post_game_report_v2"
 # 0.5.0: practice sessions (match.session_type == "practice") confirm players by
 # presence and movement instead of Team A / Team B, publish touches without team
 # labels, and mark possession and passing not applicable. Match semantics unchanged.
-SCHEMA_VERSION = "post_game_report/0.5.0"
-GATE_POLICY_VERSION = "post_game_report_gates/0.5.0"
+# 0.6.0: in a match, ball-derived stats need a touch model checked against hand-labelled match minutes. Possession
+# is at most directional (an estimate, with a team_possession block); touches and passing are withheld until their
+# own checks pass (ball_events_unvalidated). Practice sessions unchanged.
+SCHEMA_VERSION = "post_game_report/0.6.0"
+GATE_POLICY_VERSION = "post_game_report_gates/0.6.0"
 SESSION_MATCH = "match"
 SESSION_PRACTICE = "practice"
 INSIGHT_POLICY_VERSION = "post_game_report_insights/0.1.0"
@@ -39,6 +42,8 @@ TEAM_OR_PASS_ANALYTICS_WARNINGS = frozenset(
 MIN_PUBLISH_EXACT_PROJECTION_PCT = 80.0
 MIN_TOUCH_TEAM_LABEL_COVERAGE_PCT = 80.0
 MIN_POSSESSION_BALL_COVERAGE_PCT = 50.0
+# Pass candidates rejected as implausible say nothing about which team held the ball.
+PASS_ONLY_ANALYTICS_WARNINGS = frozenset({"implausible_pass_candidates_rejected"})
 
 # Per-player coverage gates: a metric is withheld for a player who was
 # observed for too small a share of the analyzed period, regardless of how
@@ -61,6 +66,10 @@ REASON_MESSAGES = {
     "analytics_confidence_unverified": ("The analytics confidence state was not explicitly verified."),
     "analytics_low_confidence": "Ball-derived analytics were marked low confidence for this run.",
     "analytics_unavailable": "Ball-derived analytics were not available for this run.",
+    "ball_events_unvalidated": (
+        "The touches behind this statistic have not been checked against hand-labelled match minutes, "
+        "so it cannot be shown yet."
+    ),
     "calibration_accuracy_unvalidated": (
         "Field calibration accuracy has not been validated against held-out ground truth, "
         "so distances and speeds derived from it cannot be published as measurements."
@@ -82,6 +91,10 @@ REASON_MESSAGES = {
     "player_speed_cap_hit": (
         "This player's sustained top speed reached the report cap; the capped value "
         "is withheld and the cap event is recorded instead."
+    ),
+    "possession_share_estimate": (
+        "Team possession comes from detected touches. Checked against hand-labelled match minutes, each split "
+        "was within 10 points of the truth: an estimate, not an exact figure."
     ),
     "possession_coverage_insufficient": (
         "Too little ball time was assigned to confirmed teams for a representative possession split."
@@ -462,14 +475,22 @@ def _metric_eligibility(
         label_coverage = _touch_label_coverage_pct(game_analytics)
         possession_coverage = _possession_ball_coverage_pct(game_analytics)
 
+        touch_model = quality.get("touch_model") or {}
         # Touches, and therefore possession and passing, are decided by
-        # ball-to-player proximity in metres. That distance comes from the same
+        # ball-to-player distance in metres. That distance comes from the same
         # homography, so unvalidated calibration withholds them too.
         common_reasons: list[str] = _calibration_reasons()
         if low_confidence is True:
             common_reasons.append("analytics_low_confidence")
         elif low_confidence is not False:
             common_reasons.append("analytics_confidence_unverified")
+        possession_only_pass_warnings = (
+            low_confidence is True
+            and isinstance(warnings, Sequence)
+            and not isinstance(warnings, (str, bytes))
+            and bool(warnings)
+            and all(str(warning) in PASS_ONLY_ANALYTICS_WARNINGS for warning in warnings)
+        )
         # A practice has no teams, so team suppression and missing team labels say nothing
         # about whether a player's own touches were measured.
         if team_stats_suppressed and not practice:
@@ -479,21 +500,36 @@ def _metric_eligibility(
         if not practice and (label_coverage is None or label_coverage < MIN_TOUCH_TEAM_LABEL_COVERAGE_PCT):
             common_reasons.append("touch_team_labels_incomplete")
 
-        touch_reasons = list(common_reasons)
+        # In a match, a ball stat is shown only once its touch model was checked against hand-labelled match
+        # minutes for that stat (touch_detection.touch_model_summary). A practice keeps its own gates.
+        def _unvalidated(stat: str) -> list[str]:
+            return [] if practice or touch_model.get(f"{stat}_validated") is True else ["ball_events_unvalidated"]
+
+        touch_reasons = list(common_reasons) + _unvalidated("touches")
         touches = _eligibility("withheld", *touch_reasons) if touch_reasons else _eligibility("available")
 
-        possession_reasons = list(common_reasons)
+        possession_reasons = [
+            reason
+            for reason in common_reasons
+            if not (reason == "analytics_low_confidence" and possession_only_pass_warnings)
+        ]
         if len(team_stats) < 2:
             possession_reasons.append("team_stats_unavailable")
         if possession_coverage is None or possession_coverage < MIN_POSSESSION_BALL_COVERAGE_PCT:
             possession_reasons.append("possession_coverage_insufficient")
-        possession = _eligibility("withheld", *possession_reasons) if possession_reasons else _eligibility("available")
+        possession_reasons += _unvalidated("possession_share")
+        if possession_reasons:
+            possession = _eligibility("withheld", *possession_reasons)
+        else:
+            # The split is checked to within 10 points per labelled window: never an exact figure.
+            possession = _eligibility("directional", "possession_share_estimate")
 
         passing_reasons = list(common_reasons)
         if total_passes is None or total_passes <= 0:
             passing_reasons.append("no_pass_events")
         if unknown_passes > 0:
             passing_reasons.append("unknown_team_passes")
+        passing_reasons += _unvalidated("passing")
         passing = _eligibility("withheld", *passing_reasons) if passing_reasons else _eligibility("available")
 
     if practice:
@@ -729,8 +765,10 @@ def _player_summaries(
                         _number(row.get("observed_time_s")),
                     ),
                     "touches": _metric_payload(_number(row.get("touches")), "count", eligibility["touches"]),
+                    # A player's time on the ball rests on who touched it, as their touches do; team
+                    # possession only needs the right team, so it can be shown before this.
                     "possession_time": _metric_payload(
-                        _number(row.get("possession_time_s")), "s", eligibility["possession"]
+                        _number(row.get("possession_time_s")), "s", eligibility["touches"]
                     ),
                     "passing": {
                         "status": eligibility["passing"]["status"],
@@ -746,6 +784,25 @@ def _player_summaries(
             }
         )
     return summaries
+
+
+def _team_possession(possession: Mapping[str, Any], game_analytics: Mapping[str, Any] | None) -> Dict[str, Any]:
+    """Each team's share of the ball, carried only when possession is not withheld."""
+    payload: Dict[str, Any] = {
+        "status": possession["status"],
+        "reason_codes": list(possession["reason_codes"]),
+        "teams": None,
+        "touch_model": None,
+    }
+    if possession["status"] != "withheld" and game_analytics:
+        teams = {}
+        for team, stats in sorted((game_analytics.get("team_stats") or {}).items(), key=lambda item: str(item[0])):
+            pct = _number((stats or {}).get("possession_pct"))
+            if pct is not None:
+                teams[str(team)] = {"possession_pct": round(pct, 1)}
+        payload["teams"] = teams
+        payload["touch_model"] = ((game_analytics.get("quality") or {}).get("touch_model") or {}).get("model")
+    return payload
 
 
 def _insight_cards(
@@ -825,7 +882,9 @@ def _insight_cards(
             }
         )
 
-    if eligibility["possession"]["status"] == "available" and game_analytics:
+    possession_status = eligibility["possession"]["status"]
+    if possession_status in ("available", "directional") and game_analytics:
+        estimate = possession_status == "directional"
         team_stats = game_analytics.get("team_stats") or {}
         if len(team_stats) >= 2:
             ordered = sorted(
@@ -836,14 +895,19 @@ def _insight_cards(
             leader_team, leader_stats = ordered[0]
             pct = _number((leader_stats or {}).get("possession_pct"))
             if pct is not None:
+                held = (
+                    f"{leader_team} had about {pct:.0f}% of the ball (an estimate from detected touches)."
+                    if estimate
+                    else f"{leader_team} held {pct:.1f}% of verified team possession."
+                )
                 cards.append(
                     {
                         "id": "possession_balance",
                         "type": "possession",
-                        "status": "available",
+                        "status": possession_status,
                         "title": "Possession balance",
-                        "summary": f"{leader_team} held {pct:.1f}% of verified team possession.",
-                        "observation": (f"{leader_team} held {pct:.1f}% of verified team possession."),
+                        "summary": held,
+                        "observation": held,
                         "why_it_matters": (
                             "Possession balance identifies sequences worth reviewing, but does not "
                             "explain why the balance occurred."
@@ -856,7 +920,11 @@ def _insight_cards(
                             "Review two build-up sequences from each team and record one recurring "
                             "support or pressure pattern."
                         ),
-                        "confidence": {"status": "available", "score": 1.0},
+                        "confidence": (
+                            {"status": "directional", "score": 0.65}
+                            if estimate
+                            else {"status": "available", "score": 1.0}
+                        ),
                         "evidence": {"team_id": leader_team, "possession_pct": pct},
                     }
                 )
@@ -993,6 +1061,7 @@ def build_post_game_report(
             "low_confidence": analytics_quality.get("low_confidence"),
             "touch_team_label_coverage_pct": _touch_label_coverage_pct(game_analytics),
             "team_possession_coverage_of_ball_pct": _possession_ball_coverage_pct(game_analytics),
+            "touch_model": dict((game_analytics or {}).get("quality", {}).get("touch_model") or {}) or None,
         },
         "caps": {
             "top_speed_capped_players": sum(1 for row in confirmed_rows if row.get("top_speed_capped") is True),
@@ -1054,6 +1123,7 @@ def build_post_game_report(
             ),
         },
         "metric_eligibility": eligibility,
+        "team_possession": _team_possession(eligibility["possession"], game_analytics),
         "player_filter": {
             "policy": (
                 "practice session: core tracks by presence on the pitch and movement, no sides; "

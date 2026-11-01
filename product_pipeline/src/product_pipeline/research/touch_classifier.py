@@ -309,15 +309,54 @@ def run(cache_dir: Path) -> Dict[str, Any]:
     return report
 
 
+def model_config(cache_dir: Path, threshold: float) -> Dict[str, Any]:
+    """The classifier trained on ``TRAIN`` as the production config read by ``touch_detection.load_touch_model``.
+    Frame settings become seconds at the 30 fps the windows were recorded at."""
+    inputs = load_inputs(cache_dir)
+    X = np.vstack([dataset(n, inputs)[1] for n in TRAIN])
+    y = np.concatenate([dataset(n, inputs)[2] for n in TRAIN])
+    _, w = fit_logreg(X, y)
+    s, fps = GENEROUS, ct.FPS
+    return {
+        "schema": "touch_classifier/1",
+        "name": "touch_classifier.v1",
+        "trained_on": {
+            "sets": list(TRAIN),
+            "labels": sorted({SETS[n][1] for n in TRAIN}),
+            "how": "research/touch_classifier.py: L2 logistic regression (l2 1, 50 Newton steps) on standardised features",
+            "threshold_from": "swapping the two training windows (F1 + passes found)",
+        },
+        "features": FEATURES,
+        "standardise": {"mean": X.mean(0).round(10).tolist(), "std": (X.std(0) + 1e-9).round(10).tolist()},
+        "weights": w.round(10).tolist(),
+        "candidates": {
+            "gap_fill_s": s.gap_fill_frames / fps,
+            "smooth_s": s.smooth_frames / fps,
+            "lag_s": round(s.lag_frames / fps, 6),
+            "min_velocity_change_mps": s.min_velocity_change_mps,
+            "peak_window_s": s.peak_window_frames / fps,
+            "reach_m": s.reach_m,
+            "seen_window_s": 15 / fps,
+        },
+        "decisions": {"threshold": threshold, "merge_s": NMS_FRAMES / fps, "spell_s": 0.25, "max_hold_s": s.max_hold_s},
+        "validated_fps": [fps],
+        "validation": {},
+    }
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     global ROOT
     parser = argparse.ArgumentParser(description="Train the touch classifier on QF-1's labels, test it on QF-2's.")
     parser.add_argument("--cache-dir", type=Path, required=True, help="Where the loaded timelines are cached.")
     parser.add_argument("--root", type=Path, default=ROOT, help="Checkout holding output/ and data_output/.")
     parser.add_argument("--out-json", type=Path, default=None)
+    parser.add_argument("--export-model", type=Path, default=None, help="Write the trained model's production config.")
     args = parser.parse_args(argv)
     ROOT = args.root
     report = run(args.cache_dir)
+    if args.export_model:
+        config = model_config(args.cache_dir, report["threshold"])
+        args.export_model.write_text(json.dumps(config, indent=1) + "\n", encoding="utf-8")
     text = json.dumps(report, indent=1)
     if args.out_json:
         args.out_json.write_text(text, encoding="utf-8")

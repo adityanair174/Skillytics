@@ -431,3 +431,32 @@ swap.
   - The 70% bar on passes needs about 84% of touches found, above the 77% candidate ceiling. Reaching it needs more
     ball around touches, not a better decision layer.
 - Kept: `NMS_FRAMES = 12`.
+
+### Round 8 (2026-11-01): the classifier in the pipeline; team possession directional
+
+The touch classifier moved from research into `run_game` (ADR-0011): `touch_detection.py` with the model in
+`configs/touch_classifier.v1.json` (exported by `touch_classifier --export-model`, trained on QF-1 w1 + w2 as in round
+7). Frame settings became seconds at the run's frame rate. One change from research: a keeper's team is voted per
+keeper over the whole match, not per goal. Teams switch ends at half-time, so a whole match of votes at one goal mixed
+both teams (QF-1 16:00-21:00 right team fell from 83% to 81% until this). On the four windows, production makes the
+same touches as research, apart from one at a window's edge.
+
+`research/reanalyse_touches.py` redoes a finished run's touch stage (about 7 s, 2 GB on QF-1) and rebuilds its report,
+so the official scorer can run on it. Whole matches, each window scored alone:
+
+| Window | Role | Team A share: labels | Proximity (AWS run) | Classifier | Touch count error (classifier) |
+|---|---|---|---|---|---|
+| QF-1 03:00-08:00 | train | 43.6% | 45.8% (2.2) | 50.5% (6.9) | +39% |
+| QF-1 16:00-21:00 | train | 35.5% | 51.5% (16.0) | 41.5% (6.0) | +61% |
+| QF-2 05:00-10:00 | test | 62.6% | 70.6% (8.0) | 67.2% (4.6) | -9% |
+| QF-2 15:00-20:00 | test (never tuned on) | 55.7% | 65.5% (9.8) | 56.9% (1.2) | -12% |
+
+- Possession share is within the 10-point bar on all four windows; the proximity rule misses it on QF-1's second
+  half. The config records this as `validation.possession_share.passes`, and the report shows team possession as
+  directional (`post_game_report/0.6.0`, `team_possession` block).
+- Touch counts miss the 20% bar on QF-1 (dead balls and duplicates, rounds 6-7), so touches stay withheld; passing is
+  not measured on real passes yet. In a match both are withheld (`ball_events_unvalidated`) until the config records
+  a passing check. A player's own possession time follows touches.
+- QF-1 report: possession directional ("team_a had about 59% of the ball"); touches and passing withheld. QF-2:
+  everything withheld by its unvalidated calibration, as before.
+- Limits: one ground, one camera era, 1080p30. The frame-rate gate keeps a 15 fps run unvalidated.
