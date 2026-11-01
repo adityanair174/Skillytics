@@ -24,6 +24,18 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-01] phase2j-verdict | phase2j ball weights not promoted: more ball, no more touches
+
+- change_type: `benchmark`
+- summary: phase2j (phase2i's dataset plus 166 crowded boxes, trained on a Colab T4 with phase2i's call) against phase2i on the six labelled touch windows, the same clips, code and GPU.
+  - On QF-2 (held out), the fused ball goes 68.5% -> 77.8% of frames and 76.7% -> 84.8% near labelled touches. The right camera is largely freed from a spare ball behind the goal line (kept frames 1,745 -> 5,648).
+  - But the touch classifier finds 70.7% against 71.7%, real touches fall 67.8% -> 61.9%, and passes found stay at 26%.
+  - Rescored with the 12-frame merge, F1 is 0.693 against 0.714.
+  - It fails all three measured rules of the decision fixed before the run (candidate ceiling at least 85%, touches found up 5 points, real down at most 3). phase2i stays.
+- affected_areas: [[wiki/core/ball-tracker-and-game-analytics]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [BALL_PHASE2J_HELDOUT_TEST_2026_11.md](../../product_pipeline/BALL_PHASE2J_HELDOUT_TEST_2026_11.md)
+
 ## [2026-11-01] ball-window-test | Held-out test of ball weights: same clips, same code, same GPU, then a Mac re-run
 
 - change_type: `benchmark`
