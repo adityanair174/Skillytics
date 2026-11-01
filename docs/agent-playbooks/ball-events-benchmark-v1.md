@@ -508,3 +508,42 @@ Completion = completed / (completed + intercepted + out of play). The labels' ba
 - Tried and left off: the same player for touches close in time and place (1-3 m, 0.5-1 s, same team or any). The classifier already merges candidates within 0.4 s and a player's repeat within 0.25 s, so it changed little, and the right player fell with the wider settings (QF-1 63% to 51-59%).
 - The pipeline now counts the classifier's passes this way: no plausibility filter, so no `implausible_pass_candidates_rejected`; `tackle_events`, and tackles won and lost per player. Whole matches: QF-1 392 passes (59% completed) and 89 tackles; QF-2 392 (60%) and 73.
 - Next: QF-1's extra touches (dead balls, duplicates), then who touched it.
+
+### Round 11 (2026-11-02): QF-1's extra touches: dead balls and duplicates (nothing adopted)
+
+Classifier extras with the who-touched-it labels (round 10 definitions):
+
+| Extra touches | QF-1 03:00-08:00 | QF-1 16:00-21:00 | QF-2 05:00-10:00 | QF-2 15:00-20:00 |
+|---|---|---|---|---|
+| In a labelled dead ball | 23 | 53 | 18 | 17 |
+| Duplicate (within 1 s of a matched touch) | 32 | 19 | 21 | 24 |
+| Other | 8 | 3 | 5 | 1 |
+| Dead-ball share of the window | 48% | 59% | 31% | 30% |
+
+- Two stoppages in QF-1 16:00-21:00 (39.4 s and 31.6 s, ball seen 90-93%) hold 35 of its 53 dead-ball extras. The
+  players knock the ball about at walking pace (team median speed p10 0.24 m/s, median 0.70).
+- Duplicates are about 0.6 s from the real touch. They are the same player counted twice (8-15 a window), an
+  opponent near the ball (6-12), or a teammate (2-7).
+
+Tuned on QF-1 only, with a cached-candidate harness and the official scorer (scratch `deadball/harness.py`):
+
+- **Slow-play gate** (no touch where the team median speed over ±3 s is under 0.8 m/s):
+  - QF-1 16:00-21:00: touches +61% -> +17%, passes +57% -> +18%, completion +15.2 -> +9.6 points, tackles 16 -> 9
+    (labels 3), possession gap 6.0 -> 1.2.
+  - QF-1 03:00-08:00: flat (its extras are duplicates).
+- **Wider merge** (0.6 s): touches +39% -> +10% on QF-1 03:00-08:00, but touches found 88% -> 75%. Not taken, because
+  QF-2 already under-counts.
+- **Duplicate rules** (drop a lone opponent touch between two of the other team, or the same player's repeat within
+  0.5-1 s): cut real touches as fast as extras (found 88% -> 66-72%). Passes did not improve: two non-passes become
+  one pass.
+
+**The one QF-2 check, with the decision rule set first** (found down at most 2 points; counts at most 3 points worse;
+completion at most 2 points worse; possession within 10):
+- QF-2 15:00-20:00: identical (the gate never fires).
+- QF-2 05:00-10:00: found 68.1% -> 65.4%, pass count 0% -> -3.6%, touches -8.9% -> -12.0%, possession 4.6 -> 2.7.
+- **Fails the rule: not adopted.** It removed 5 real touches and 1 extra. Team B was building slowly from the back
+  (team speed 0.53-0.78 m/s over ±3 s), which a ±3 s speed rule cannot tell from a stoppage.
+
+QF-2 has now been seen for this choice, so a revised gate (a longer span, about ±8 s, only near-standing play) needs
+a newly labelled window as its test. Unlabelled stretches with runs: QF-2 00:00-05:00, QF-1 08:00-12:00, the last
+3-4 minutes of each.
