@@ -136,6 +136,19 @@ This page answers what major product-facing truths changed, when they changed, a
 - decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
 - evidence: [game_analytics.py](../../product_pipeline/src/product_pipeline/game_analytics.py), [evaluate_touch_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_touch_labels.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
 
+## [2026-11-01] ball-window-test | Held-out test of ball weights: same clips, same code, same GPU, then a Mac re-run
+
+- change_type: `benchmark`
+- summary: New `research/ball_window_test`, to judge phase2j against phase2i on the labelled touch windows, from which no training data came.
+  - `pack` cuts each camera's window with 10 s of pre-roll, starting on a keyframe. It uses stream copy, so the clips keep the source's pixels: checked frame-exact at frame 0 and 5,000 on two clips. It also copies each match's calibration and writes a plan.
+  - `run`, on a GPU, calls `run_ball_tracking_single_camera` as `run_game` does: same calibration, transforms, promoted config and compute profile. The clip's first frame is declared, so frames keep the match's numbers. Each clip runs with every weights file before the next clip, decision match first, and finished results are skipped on a rerun.
+  - `splice` copies a match bundle and swaps in the window frames of a result, so `run_game --reuse-detections-from` re-runs post-filter and fusion.
+  - Dry run on the Mac: 40 QF-2 frames came back with match frame numbers. At frame 8701 the ball was within 0.2 px of the AWS run; confidence differed between full and half precision, which is why both weights run on one GPU.
+  - Package: QF-1 03:00-08:00 and 16:00-21:00, QF-2 05:00-10:00, six clips of about 275 MB each, in `data_output/ball_track_v2_gt/phase2j_test_colab`.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [ball_window_test.py](../../product_pipeline/src/product_pipeline/research/ball_window_test.py), [tests](../../product_pipeline/tests/test_ball_window_test.py)
+
 ## [2026-11-01] touch-picks-rescore | Who-touched-it answers scored: team possession holds, per-player ball stats miss their bars (research)
 
 - change_type: `benchmark`
