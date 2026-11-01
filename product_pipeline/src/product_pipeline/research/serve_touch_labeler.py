@@ -203,7 +203,7 @@ HTML = r"""<!doctype html>
       Let it play (½ speed). Each time a player plays the ball, press <b>1</b> (team A) or <b>2</b> (team B).
       Press <b>x</b> when the ball goes dead (out, foul, goal). No need to pause.
       <b>Touch</b> = receives it, passes, shoots, tackles, intercepts, clears, heads, a deflection, or the keeper
-      handles it; only the first touch of a dribble.
+      handles it. Every touch counts, the same player's next ones too (control, then pass: two presses).
     </p>
     <p class="help">
       <b>Space</b> play/pause, <b>←</b> / <b>→</b> back / forward one second (<b>Shift</b>: five), <b>,</b> /

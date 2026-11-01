@@ -44,9 +44,11 @@ SETS = {
         37800,
     ),
     "qf2_w1": ("output/aws_pilot/qf2_auto_teams", "data_output/ball_events_gt/qf2_touches_v1", "w1", 9000, 18000),
+    # QF-2 15:00-20:00, second half. Round 6 dropped a feature after seeing qf2_w1, so this is the clean test.
+    "qf2_w2": ("output/aws_pilot/qf2_auto_teams", "data_output/ball_events_gt/qf2_touches_v2", "w1", 27000, 36000),
 }
 TRAIN = ("qf1_w1", "qf1_w2")
-TEST = ("qf2_w1",)
+TEST = ("qf2_w1", "qf2_w2")
 FEATURES = [
     "log_change",
     "log_speed_before",
@@ -66,6 +68,11 @@ FEATURES = [
 # Generous candidates: a lower velocity change, a shorter peak window and a longer reach than contact_touches.
 GENEROUS = replace(ct.ContactSettings(), min_velocity_change_mps=1.0, peak_window_frames=3, reach_m=3.0)
 THRESHOLDS = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6]
+# Candidates closer than this are one contact (decide). 12, not 8: on QF-1 (w1 <-> w2 swap) a second touch within
+# 0.5 s of a matched one was 30% of the false touches, and 12 scored better than 8 with every feature set tried.
+# F1 0.697 -> 0.716 on QF-2 05:00-10:00, 0.691 -> 0.732 on the untouched 15:00-20:00 (benchmark playbook,
+# rounds 6-7); passes found fall there (33% -> 26%) with touches found (73% -> 69%).
+NMS_FRAMES = 12
 
 
 def candidates(
@@ -161,7 +168,11 @@ def fit_logreg(X: np.ndarray, y: np.ndarray, l2: float = 1.0, iters: int = 50) -
 
 
 def decide(
-    rows: Sequence[Dict[str, Any]], prob: np.ndarray, threshold: float, nms_frames: int = 8, spell_s: float = 0.25
+    rows: Sequence[Dict[str, Any]],
+    prob: np.ndarray,
+    threshold: float,
+    nms_frames: int = NMS_FRAMES,
+    spell_s: float = 0.25,
 ) -> List[Dict[str, Any]]:
     """Touches from scored candidates: over the threshold, the most likely within ``nms_frames``, the same
     player's next candidate within ``spell_s`` dropped, keepers given their team."""
@@ -242,14 +253,23 @@ def dataset(name: str, inputs: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], np
     return rows, np.array([r["x"] for r in rows]), y
 
 
+def labelled_sets() -> List[str]:
+    """The sets whose pack has labels: a window is registered before it is labelled."""
+    return [name for name, (_, pack, _, _, _) in SETS.items() if (ROOT / pack / "labels.json").exists()]
+
+
 def load_inputs(cache_dir: Path) -> Dict[str, Any]:
     cache = cache_dir / "touch_classifier_inputs.pkl"
+    names = labelled_sets()
     if cache.exists():
         with cache.open("rb") as f:
-            return pickle.load(f)
+            cached = pickle.load(f)
+        if set(names) <= set(cached):
+            return cached
     inputs: Dict[str, Any] = {}
     loaded: Dict[str, Any] = {}
-    for name, (run, _, _, start, end) in SETS.items():
+    for name in names:
+        run, _, _, start, end = SETS[name]
         if run not in loaded:
             ranges = [(s - 60, e + 60) for r, _, _, s, e in SETS.values() if r == run]
             ball = json.loads((ROOT / run / "ball_timeline.json").read_text(encoding="utf-8"))
@@ -262,7 +282,7 @@ def load_inputs(cache_dir: Path) -> Dict[str, Any]:
 
 def run(cache_dir: Path) -> Dict[str, Any]:
     inputs = load_inputs(cache_dir)
-    data = {name: dataset(name, inputs) for name in SETS}
+    data = {name: dataset(name, inputs) for name in labelled_sets()}
     report: Dict[str, Any] = {"candidate_ceiling": {}}
     for name, (rows, _, y) in data.items():
         report["candidate_ceiling"][name] = round(float(y.sum()) / len(labelled(name)[1]), 3)
@@ -279,7 +299,7 @@ def run(cache_dir: Path) -> Dict[str, Any]:
     report["threshold"] = threshold
     report["weights_standardised"] = {f: round(float(v), 3) for f, v in zip(["bias"] + FEATURES, w)}
     report["scores"] = {}
-    for name in SETS:
+    for name in data:
         _, _, _, start, end = SETS[name]
         report["scores"][name] = {
             "role": "test" if name in TEST else "train",

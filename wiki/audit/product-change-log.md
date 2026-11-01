@@ -24,6 +24,21 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-01] touch-classifier-merge | Touch classifier merges candidates within 12 frames; a clean held-out QF-2 window (research)
+
+- change_type: `benchmark`
+- summary: The touch classifier keeps the likeliest candidate within 12 frames instead of 8. On QF-1, 30% of its false touches were a second touch within 0.5 s of a real one, and 45% were dead balls.
+  - Player-activity features (players walk in a stoppage) helped on QF-1 but not on QF-2, whose stoppages are 1-14 s quick restarts. They were dropped after seeing QF-2 05:00-10:00.
+  - adityanair labelled a new window, QF-2 15:00-20:00 (`qf2_touches_v2`: 216 touches, 17 stoppages; never tuned on), registered as test set `qf2_w2`. Unlabelled sets are skipped.
+  - On it, the 12-frame merge raises real touches 65.6% -> 78.0% and F1 0.691 -> 0.732, and moves completion from 50.4% to 59.6% (labels 81.8%). Touches found go 73.1% -> 69.0% and passes found 33.3% -> 26.3%: passes need both touches, and the 70% pass bar needs about 84% of touches found, above the 77% candidate ceiling.
+  - Rescored with the merge, phase2j still trails phase2i on QF-2 05:00-10:00 (F1 0.693 vs 0.714).
+  - Cross-camera fusion variants did not change touches on QF-1 (within ±0.05 of the product), so fusion stays.
+  - The labeller's hint now matches how all three packs were labelled: every touch counts, a player's next one too.
+  - Pipeline code and defaults are unchanged.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [touch_classifier.py](../../product_pipeline/src/product_pipeline/research/touch_classifier.py), [serve_touch_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_touch_labeler.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
 ## [2026-11-01] contact-touches | Touches from ball contact beat the proximity rule on QF-1's labelled touches (research)
 
 - change_type: `benchmark`
