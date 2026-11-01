@@ -460,3 +460,25 @@ so the official scorer can run on it. Whole matches, each window scored alone:
 - QF-1 report: possession directional ("team_a had about 59% of the ball"); touches and passing withheld. QF-2:
   everything withheld by its unvalidated calibration, as before.
 - Limits: one ground, one camera era, 1080p30. The frame-rate gate keeps a 15 fps run unvalidated.
+
+### Round 9 (2026-11-01): who touched it
+
+adityanair answered all 626 tapped touches in the four windows, every one by a click (3 team corrections on QF-1). 93-94% of the clicks resolve to a player box of the run; the rest fall too far from any box. Old rule = the AWS runs (proximity); classifier = `reanalyse_touches` of the same runs.
+
+| Old rule / classifier | QF-1 03:00-08:00 | QF-1 16:00-21:00 | QF-2 05:00-10:00 | QF-2 15:00-20:00 |
+|---|---|---|---|---|
+| Same-player pairs in the labels | 41/112 | 37/81 | 71/177 | 87/198 |
+| Right player | 45% / 63% | 52% / 79% | 46% / 82% | 42% / 69% |
+| Right team | 60% / 74% | 71% / 83% | 69% / 89% | 63% / 83% |
+| Real passes found | 37% / 53% | 27% / 46% | 29% / 40% | 28% / 32% |
+| Real pass count error | 46% / 30% | 73% / 40% | -26% / -25% | 4% / -20% |
+| Completion (labels: real passes) | 39.4 / 42.9 (71.2) | 25.0 / 51.9 (59.5) | 38.0 / 57.8 (67.1) | 40.6 / 62.2 (76.1) |
+| Players within 25% of their touches | 9% / 18% | 22% / 0% | 23% / 46% | 50% / 44% |
+| Possession share gap (points) | 0.5 / 4.2 | 16.0 / 6.0 | 8.0 / 4.6 | 9.8 / 1.2 |
+
+- About 40% of labelled touch pairs are one player's own next touch (37-46% by window): the every-pair "passes found" of rounds 1-7 was mostly an artefact. Labelled completion on real passes is 60-76%, not 72-84%.
+- Team possession holds: the classifier is within 10 points on all four windows (max 6.0); the old rule is 16 off on QF-1 16:00-21:00.
+- Everything per player misses its bar. The classifier credits the right player on 63-82% of matched touches (old rule 42-52%), and only 0-46% of players are within 25% of their touch count.
+- Completion is 8-9 points off on two windows and 14-28 on the others; pass counts are 20-41% off. On QF-1 the cause is extra touches (counts +39% / +61%); on QF-2, missed touches and the wrong player.
+- Pairs with both players known are 88-91%, so the pass checks are measured on QF-1 16:00-21:00 and QF-2 15:00-20:00 only (the bar wants 90%).
+- Next: who touched it. The labels now name the player for every touch, so the choice among the players near a contact can be learned (trained on QF-1, tested on QF-2).

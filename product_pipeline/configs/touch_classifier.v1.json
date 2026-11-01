@@ -102,7 +102,7 @@
   "how": "research/reanalyse_touches.py on runs output/aws_pilot/qf1_heldout_validated and output/aws_pilot/qf2_auto_teams (1080p30, QF era), then research/evaluate_touch_labels.py --window per labelled window (docs/agent-playbooks/ball-events-benchmark-v1.md).",
   "possession_share": {
    "bar_points": 10.0,
-   "max_gap_points": 6.9,
+   "max_gap_points": 6.0,
    "passes": true,
    "windows": [
     {
@@ -110,9 +110,9 @@
      "window": "w1",
      "match_clock": "03:00-08:00",
      "role": "train",
-     "labelled_team_a_pct": 43.6,
+     "labelled_team_a_pct": 46.3,
      "run_team_a_pct": 50.5,
-     "gap_points": 6.9
+     "gap_points": 4.2
     },
     {
      "pack": "qf1_touches_v1",
@@ -143,7 +143,7 @@
     }
    ],
    "proximity_rule_gap_points": [
-    2.2,
+    0.5,
     16.0,
     8.0,
     9.8
@@ -189,11 +189,30 @@
      "found": 0.6898,
      "real": 0.7801
     }
+   ],
+   "players_within_25pct": [
+    0.1818,
+    0.0,
+    0.4615,
+    0.4375
+   ],
+   "right_player": [
+    0.6286,
+    0.7867,
+    0.8175,
+    0.6853
    ]
   },
   "passing": {
    "passes": false,
-   "why": "Not measured on real passes (two different players) until the who-touched-it answers."
-  }
+   "why": "Real passes (two different players): completion 8-28 points off, counts 20-41% off (round 9 of the benchmark playbook).",
+   "completion_gap_points": [
+    null,
+    7.6,
+    null,
+    13.9
+   ]
+  },
+  "labels": "who-touched-it answers of 2026-11-01 (626 touches, all clicked; 3 team corrections on QF-1)"
  }
 }
