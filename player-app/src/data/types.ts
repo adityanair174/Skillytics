@@ -34,7 +34,20 @@ export interface PlayerMetrics {
   decel_efforts: EffortPayload;
   touches: MetricPayload;
   possession_time: MetricPayload;
-  passing: MetricPayload;
+  passing: PassingPayload;
+  /** From post_game_report 0.8.0: the other team taking the ball off you where it barely moved, and you off them. */
+  tackles?: TacklesPayload;
+}
+
+export interface PassingPayload extends MetricPayload {
+  attempts?: number | null;
+  completed?: number | null;
+  accuracy_pct?: number | null;
+}
+
+export interface TacklesPayload extends MetricPayload {
+  won?: number | null;
+  lost?: number | null;
 }
 
 export type MetricKey = keyof PlayerMetrics;
@@ -83,6 +96,16 @@ export interface MatchIdentity {
   tag_moments: string | null;
 }
 
+export type PossessionCall = TeamId | "even";
+
+export interface TeamPossession {
+  status: Status;
+  call: PossessionCall | null;
+  share: Record<TeamId, number> | null;
+  /** The same call 5 minutes at a time; null where the ball was barely held (a break). */
+  segments?: { start_s: number; end_s: number; call: PossessionCall | null }[];
+}
+
 export interface MatchBundle {
   schema: string;
   generated_at_utc: string;
@@ -115,6 +138,9 @@ export interface MatchBundle {
     players_held_for_review: number;
   };
   teams: Record<TeamId, TeamInfo>;
+  /** Team possession as the report shows it: who had more of the ball, and the shares only when they passed their
+   * own check. Absent in bundles from before post_game_report 0.6.0, null when withheld. */
+  possession?: TeamPossession | null;
   players: PlayerReport[];
   /** absent in bundles exported before tags */
   identity?: MatchIdentity;

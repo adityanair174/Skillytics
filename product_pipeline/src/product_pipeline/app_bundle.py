@@ -208,6 +208,24 @@ def load_report(metrics_dir: Path, assume_calibration_validated: bool) -> Tuple[
     return report, assumptions
 
 
+def possession_payload(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Team possession as the run's report shows it: who had more of the ball (``team_a``, ``team_b`` or ``even``)
+    and, only when the report carries them, each team's share. None for a report without the block (before 0.6.0)
+    or with possession withheld."""
+    block = report.get("team_possession") or {}
+    if block.get("status") in (None, "withheld"):
+        return None
+    teams = block.get("teams") or {}
+    edge = block.get("edge") or {}
+    return {
+        "status": block["status"],
+        "call": edge.get("call"),
+        "share": {team: value["possession_pct"] for team, value in teams.items()} if teams else None,
+        # the same call, 5 minutes at a time (post_game_report 0.8.0); none where the ball was barely held
+        "segments": [{k: seg.get(k) for k in ("start_s", "end_s", "call")} for seg in edge.get("segments") or []],
+    }
+
+
 def entity_roles(rows: List[Dict[str, Any]], confirmed: Set[int]) -> Dict[int, Dict[str, Any]]:
     """Map every global id to the role the app may show. Ids never reach the UI."""
     roles: Dict[int, Dict[str, Any]] = {}
@@ -505,6 +523,8 @@ def public_metrics(metrics: Dict[str, Any]) -> Dict[str, Any]:
             entry["observed_time_s"] = payload.get("observed_time_s")
         if key == "passing":
             entry.update({k: payload.get(k) for k in ("attempts", "completed", "accuracy_pct")})
+        if key == "tackles":
+            entry.update({k: payload.get(k) for k in ("won", "lost")})
         out[key] = entry
     return out
 
@@ -708,6 +728,7 @@ def build_bundle(
             "players_held_for_review": len(flagged),
         },
         "teams": teams,
+        "possession": possession_payload(report),
         "players": players,
         "identity": {**identity, "tag_moments": "tag_moments.json" if tag_slots else None},
         "claim": {

@@ -174,6 +174,29 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
 - decision_refs: none
 - evidence: [build_touch_label_pack.py](../../product_pipeline/src/product_pipeline/research/build_touch_label_pack.py), [serve_touch_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_touch_labeler.py), [evaluate_touch_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_touch_labels.py), [test_touch_labels.py](../../product_pipeline/tests/test_touch_labels.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+## [2026-11-03] app-ball-views | Who had the ball 5 minutes at a time, and your own ball stats held back slot by slot
+
+- change_type: `product`
+- summary: Option A, chosen by adityanair: personal ball stats stay dark until each passes its own check.
+  - The bundle carries `possession.segments` (the call 5 minutes at a time, from `post_game_report/0.8.0`) and each player's `tackles` (won, lost).
+  - Go deeper has a new "The ball" section with a strip: one block per stretch, in the kit colour of the team that had more, grey when even, open where the ball was barely in play. Never by how much.
+  - My Game has a "You on the ball" card with a slot each for touches, passes and tackles. Each reads "Held back" until the report lights it, then "about N" when estimated. It replaces the single held-back note.
+  - Go deeper's "Still in the dark" list names touches, passing, tackles and "How much possession" with their own reasons.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [BallStrip.tsx](../../player-app/src/components/BallStrip.tsx), [trust.ts](../../player-app/src/data/trust.ts), [app_bundle.py](../../product_pipeline/src/product_pipeline/app_bundle.py)
+
+## [2026-11-03] app-ball-stats | The player app shows who had more of the ball
+
+- change_type: `product`
+- summary: The match bundle now carries the report's team possession (`possession`: status, the call, and the shares only when the report has them).
+  - My Game shows "The ball", soft-lit: "Your team had more of the ball", "<other team> had more of the ball" or "The ball was shared about evenly", with no percentage while only the call is validated (`post_game_report/0.7.0`, ADR-0011).
+  - Your touches and passes stay held back, with one line saying so; "How sure are we?" explains it.
+  - Bundles from older reports have no `possession` and show the held-back note as before.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [app_bundle.py](../../product_pipeline/src/product_pipeline/app_bundle.py), [trust.ts](../../player-app/src/data/trust.ts), [Numbers.tsx](../../player-app/src/components/game/Numbers.tsx)
+
 ## [2026-10-31] app-publish | A finished cloud match goes into the player app by itself, with no deploy (QF-1 published locally in 105 s, 2.9 GB)
 
 - change_type: `pipeline`
