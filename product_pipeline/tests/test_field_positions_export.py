@@ -101,10 +101,10 @@ def test_outputs_are_streamed_to_disk_as_the_same_text_json_dumps_gives(tmp_path
     import json
 
     from product_pipeline.report_export import (
-        _field_positions_frames,
         _framed_json_chunks,
         _write_chunks_atomic,
         _write_json,
+        field_positions_frames,
     )
 
     values = [
@@ -132,7 +132,7 @@ def test_outputs_are_streamed_to_disk_as_the_same_text_json_dumps_gives(tmp_path
         ],
     }
     for head, frames in (
-        ({"alignment": timeline["alignment"]}, list(_field_positions_frames(timeline))),
+        ({"alignment": timeline["alignment"]}, list(field_positions_frames(timeline))),
         ({"alignment": {}}, []),
         ({}, [1, {"a": [[], {}]}]),
     ):
