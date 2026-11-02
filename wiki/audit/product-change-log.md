@@ -24,6 +24,19 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-31] touch-labels | Touch labelling pack, labeller and scorer for touches, passes and possession
+
+- change_type: `benchmark`
+- summary: Touches, possession and passing are withheld on every report (`analytics_low_confidence`), and nothing measured how wrong they are. On QF-1 the run finds the ball in 73% of frames, has a player holding it 37% of the match, rejects 461 of 807 pass candidates as implausible, and completes 26% of the 346 it keeps (107 with no team). New research tooling:
+  - `build_touch_label_pack` cuts chosen windows of a finished run into side-by-side clips of both cameras, frame for frame. On QF-1 the best-matching source frame was the expected one on both cameras.
+  - `serve_touch_labeler` is a local page where a person marks every touch while the clip plays at half speed: `1`/`2` for a team A/B touch, `x` for a stoppage. Pausing and clicking on the player is optional; it records who made the touch. It autosaves with a backup and snapshots, and serves the clip with byte ranges so it can be scrubbed.
+  - `evaluate_touch_labels` scores any run over the same videos: touch recall/precision (one-to-one in time, 15 frames), right player (clicked touches only: the click is resolved to the run's person box and global id), team (A/B paired the way more touches agree), passes and turnovers (consecutive touches without a stoppage, matched at both ends), possession share (holds capped at 10 s), and checks a proposed bar (not yet decided).
+  - The QF-1 pack has two windows (03:00-08:00, 16:00-21:00), stored locally in `data_output/ball_events_gt/qf1_touches_v1`. It is unlabelled, so no accuracy numbers are claimed.
+  - No pipeline code or defaults change.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [build_touch_label_pack.py](../../product_pipeline/src/product_pipeline/research/build_touch_label_pack.py), [serve_touch_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_touch_labeler.py), [evaluate_touch_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_touch_labels.py), [test_touch_labels.py](../../product_pipeline/tests/test_touch_labels.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
 ## [2026-10-31] qf1-heldout-profile | QF-1 runs with the held-out QF-era calibration (`--profile qf1-heldout`); QF-2 and Game 2 do not
 
 - change_type: `calibration`
