@@ -40,12 +40,29 @@ DEFAULT_TEAM_DETECTION_CONFIG: Dict[str, Any] = {
     "goal_zone_depth_m": 6.0,
     "goal_zone_min_dwell_ratio": 0.45,
     "goal_zone_min_frames": 90,
+    # An identity counts as a keeper only when elected to a goal slot for at least this share of the
+    # frames it was seen (with player metrics); the schedule still renders part-time keepers.
+    "goalkeeper_min_elected_share": 0.5,
     "feature_block_weights": {
         "hist": 1.0,
         "lab_ab": 0.6,
         "l": 0.4,
     },
+    # `--team-seeds auto`: seeds picked by splitting the core outfield players' kit features in two
+    # (_auto_team_seeds). The split is refused when its halves are closer than this (cosine) or one
+    # has fewer core players than auto_seed_min_team_players; then nobody gets a team.
+    "auto_seed_min_separation": 0.1,
+    "auto_seed_min_team_players": 3,
+    "auto_seed_max_per_team": 6,
+    # With auto seeds, an inferred player whose kit is further from its team's prototype than
+    # max(auto_kit_gate_min, auto_kit_gate_factor x the 90th percentile of that team's seed
+    # distances) gets no team (a referee in a near-black kit next to a black-and-white team: QF-1
+    # referee 0.053, the team's players 0.003-0.022).
+    "auto_kit_gate_factor": 3.0,
+    "auto_kit_gate_min": 0.04,
 }
+
+AUTO_TEAM_SEEDS = "auto"
 
 
 def _sample_frame_indices(total_frames: int, n_samples: int = 10) -> List[int]:
@@ -650,6 +667,115 @@ def _evaluate_holdout_accuracy(
     }
 
 
+def _skipped_team_result(status: str, warning: str, team_seeds_path: Any = None) -> Dict[str, Any]:
+    return {
+        "status": status,
+        "method": "seeded_team_prototypes_v1",
+        "team_map": {},
+        "analytics_team_map": {},
+        "player_reports": {},
+        "summary": {
+            "core_player_count": 0,
+            "filtered_extra_count": 0,
+            "assigned_team_a_count": 0,
+            "assigned_team_b_count": 0,
+            "goalkeeper_count": 0,
+            "goalkeeper_identity_count": 0,
+            "scheduled_goalkeeper_identity_count": 0,
+            "active_goalkeeper_slot_count_max": 0,
+            "active_goalkeeper_identity_count_max": 0,
+            "non_player_count": 0,
+            "low_confidence_assignment_count": 0,
+            "mean_margin": None,
+            "median_margin": None,
+        },
+        "warning_flags": [warning],
+        "team_seeds_path": None if team_seeds_path is None else str(team_seeds_path),
+    }
+
+
+def _auto_team_seeds(
+    profiles: Dict[int, Dict[str, Any]],
+    core_flags: Dict[int, Dict[str, Any]],
+    keeper_ids: Iterable[int],
+    *,
+    min_separation: float,
+    min_team_players: int,
+    max_per_team: int,
+) -> Tuple[Dict[str, List[int]] | None, Dict[str, Any]]:
+    """Seed both teams without a person: split the core outfield players' kit features in two.
+
+    Weighted (frames seen) spherical 2-means over the unit kit embeddings, from the pair of players
+    furthest apart and from ten seeded random starts; the lowest-cost split wins. Keepers are left out
+    (their kit is often neither team's). The split is refused when the two halves' means are closer
+    than `min_separation` or a half has fewer than `min_team_players`. Each team's seeds are its
+    `max_per_team` (at most half the half) most typical members: closest to their own half's mean
+    (an odd kit such as a referee's, clustered with the nearer team, is never a seed). Team A holds the core player seen the longest. Returns (seeds or None,
+    report).
+    """
+    keepers = {int(gid) for gid in keeper_ids}
+    candidates = sorted(
+        gid for gid, meta in core_flags.items() if meta["is_core_player"] and gid in profiles and gid not in keepers
+    )
+    report: Dict[str, Any] = {"candidate_count": len(candidates)}
+    if len(candidates) < 2 * int(min_team_players):
+        report["refused"] = "too_few_core_players"
+        return None, report
+    vectors = np.stack([np.asarray(profiles[gid]["embedding"], dtype=np.float64) for gid in candidates])
+    vectors /= np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
+    weights = np.asarray([max(float(core_flags[gid]["frames_seen"]), 1.0) for gid in candidates])
+
+    def two_means(start: np.ndarray) -> Tuple[float, np.ndarray, np.ndarray]:
+        centers = start.copy()
+        labels = np.zeros(len(candidates), dtype=int)
+        for _ in range(50):
+            new_labels = np.argmax(vectors @ centers.T, axis=1)
+            if (new_labels == labels).all() and _ > 0:
+                break
+            labels = new_labels
+            for k in (0, 1):
+                members = labels == k
+                if members.any():
+                    center = (vectors[members] * weights[members, None]).sum(axis=0)
+                    centers[k] = center / max(float(np.linalg.norm(center)), 1e-12)
+        cost = float(np.sum(weights * (1.0 - np.sum(vectors * centers[labels], axis=1))))
+        return cost, labels, centers
+
+    similarity = vectors @ vectors.T
+    first, second = np.unravel_index(int(np.argmin(similarity)), similarity.shape)
+    starts = [vectors[[first, second]]]
+    rng = np.random.default_rng(0)
+    for _ in range(10):
+        starts.append(vectors[rng.choice(len(candidates), 2, replace=False)])
+    _cost, labels, centers = min((two_means(start) for start in starts), key=lambda result: result[0])
+
+    separation = float(1.0 - float(centers[0] @ centers[1]))
+    sizes = [int(np.sum(labels == k)) for k in (0, 1)]
+    report.update(separation=round(separation, 4), team_sizes=sizes)
+    if separation < float(min_separation):
+        report["refused"] = "kits_too_similar"
+        return None, report
+    if min(sizes) < int(min_team_players):
+        report["refused"] = "too_few_players_in_a_team"
+        return None, report
+
+    longest = candidates[int(np.argmax(weights))]
+    team_of_cluster = {int(labels[candidates.index(longest)]): TEAM_A}
+    team_of_cluster[1 - next(iter(team_of_cluster))] = TEAM_B
+    seeds: Dict[str, List[int]] = {TEAM_A: [], TEAM_B: [], GOALKEEPER: [], NON_PLAYER: []}
+    for k in (0, 1):
+        members = [i for i in range(len(candidates)) if labels[i] == k]
+        typical = sorted(
+            (i for i in members if float(vectors[i] @ centers[k]) > float(vectors[i] @ centers[1 - k])),
+            key=lambda i: (float(vectors[i] @ centers[k]), weights[i]),
+            reverse=True,
+        )
+        take = min(int(max_per_team), max(1, len(members) // 2))
+        seeds[team_of_cluster[k]] = sorted(candidates[i] for i in typical[:take])
+    report["seeds"] = {TEAM_A: seeds[TEAM_A], TEAM_B: seeds[TEAM_B]}
+    return seeds, report
+
+
 def detect_teams(
     left_detections: Dict[str, Any],
     right_detections: Dict[str, Any],
@@ -666,30 +792,7 @@ def detect_teams(
 ) -> Dict[str, Any]:
     cfg = _merge_team_detection_config(config)
     if team_seeds_path is None:
-        return {
-            "status": "skipped_no_team_seeds",
-            "method": "seeded_team_prototypes_v1",
-            "team_map": {},
-            "analytics_team_map": {},
-            "player_reports": {},
-            "summary": {
-                "core_player_count": 0,
-                "filtered_extra_count": 0,
-                "assigned_team_a_count": 0,
-                "assigned_team_b_count": 0,
-                "goalkeeper_count": 0,
-                "goalkeeper_identity_count": 0,
-                "scheduled_goalkeeper_identity_count": 0,
-                "active_goalkeeper_slot_count_max": 0,
-                "active_goalkeeper_identity_count_max": 0,
-                "non_player_count": 0,
-                "low_confidence_assignment_count": 0,
-                "mean_margin": None,
-                "median_margin": None,
-            },
-            "warning_flags": ["team_identification_skipped_no_seeds"],
-            "team_seeds_path": None,
-        }
+        return _skipped_team_result("skipped_no_team_seeds", "team_identification_skipped_no_seeds")
 
     left_gid_to_lid, right_gid_to_lid = _build_global_to_local_maps(global_track_map)
     left_observations = _collect_player_observations(
@@ -723,12 +826,71 @@ def detect_teams(
         feature_block_weights=cfg["feature_block_weights"],
     )
     profiles = _aggregate_player_profiles(_merge_observations(left_observations, right_observations))
-    seed_payload = _load_and_validate_team_seeds(
-        team_seeds_path,
-        valid_global_ids=[int(row["global_player_id"]) for row in global_track_map],
-        profiles=profiles,
-    )
     presence_ratio_by_gid = _compute_presence_ratio_by_gid(polished_field_map_timeline)
+    goal_zone_stats = _compute_goal_zone_dwell(
+        full_field_map_timeline if full_field_map_timeline is not None else polished_field_map_timeline,
+        field_length_m,
+        float(cfg["goal_zone_depth_m"]),
+    )
+
+    frames_seen_by_gid = {
+        int(row["global_player_id"]): int(row.get("frames_seen", 0))
+        for row in player_metrics or []
+        if row.get("global_player_id") is not None
+    }
+
+    def _keeper_flavored(gid: int) -> bool:
+        # A keeper-slot schedule is the authoritative signal: an identity is a
+        # goalkeeper in proportion to the time it was ELECTED to a goal slot,
+        # not the share of its own (possibly 9-second) life spent near a goal.
+        if goalkeeper_schedule is not None:
+            elected = int((goalkeeper_schedule.get("elected_frames_by_gid") or {}).get(int(gid), 0))
+            # Over a whole match most long-lived defenders are elected for some windows; a keeper
+            # is elected for most of its own time (QF-1: the two keepers 0.74 and 0.85, every
+            # outfield identity 0.10 or less). Without frame counts the share is not checked.
+            seen = frames_seen_by_gid.get(int(gid), 0)
+            return elected >= int(cfg["goal_zone_min_frames"]) and (
+                seen <= 0 or elected >= float(cfg["goalkeeper_min_elected_share"]) * seen
+            )
+        zone = goal_zone_stats.get(int(gid))
+        if zone is None:
+            return False
+        return int(zone["positioned_frames"]) >= int(cfg["goal_zone_min_frames"]) and float(
+            zone["dwell_ratio"]
+        ) >= float(cfg["goal_zone_min_dwell_ratio"])
+
+    auto_seed_report: Dict[str, Any] | None = None
+    if str(team_seeds_path) == AUTO_TEAM_SEEDS:
+        unseeded = {TEAM_A: [], TEAM_B: [], GOALKEEPER: [], NON_PLAYER: []}
+        keeper_like = {
+            int(gid)
+            for gid in set(goal_zone_stats) | set((goalkeeper_schedule or {}).get("elected_frames_by_gid") or {})
+            if _keeper_flavored(int(gid))
+        }
+        auto_seeds, auto_seed_report = _auto_team_seeds(
+            profiles,
+            _build_core_player_flags(player_metrics or [], presence_ratio_by_gid, profiles, unseeded, cfg),
+            keeper_like,
+            min_separation=float(cfg["auto_seed_min_separation"]),
+            min_team_players=int(cfg["auto_seed_min_team_players"]),
+            max_per_team=int(cfg["auto_seed_max_per_team"]),
+        )
+        if auto_seeds is None:
+            result = _skipped_team_result("skipped_auto_seeds_refused", "auto_team_seeds_refused", team_seeds_path)
+            result["auto_seed_report"] = auto_seed_report
+            return result
+        seed_payload = {
+            "match_label": None,
+            "seeds": auto_seeds,
+            "holdout_labels": {TEAM_A: [], TEAM_B: []},
+            "warnings": ["auto_team_seeds"],
+        }
+    else:
+        seed_payload = _load_and_validate_team_seeds(
+            team_seeds_path,
+            valid_global_ids=[int(row["global_player_id"]) for row in global_track_map],
+            profiles=profiles,
+        )
     core_flags = _build_core_player_flags(
         player_metrics or [],
         presence_ratio_by_gid,
@@ -746,27 +908,8 @@ def detect_teams(
 
     holdout_ids = set(holdout_labels.get(TEAM_A, [])) | set(holdout_labels.get(TEAM_B, []))
 
-    goal_zone_stats = _compute_goal_zone_dwell(
-        full_field_map_timeline if full_field_map_timeline is not None else polished_field_map_timeline,
-        field_length_m,
-        float(cfg["goal_zone_depth_m"]),
-    )
     team_seed_ids = set(seeds[TEAM_A]) | set(seeds[TEAM_B])
     explicit_ids = team_seed_ids | set(seeds[GOALKEEPER]) | set(seeds[NON_PLAYER]) | holdout_ids
-
-    def _keeper_flavored(gid: int) -> bool:
-        # A keeper-slot schedule is the authoritative signal: an identity is a
-        # goalkeeper in proportion to the time it was ELECTED to a goal slot,
-        # not the share of its own (possibly 9-second) life spent near a goal.
-        if goalkeeper_schedule is not None:
-            elected = int((goalkeeper_schedule.get("elected_frames_by_gid") or {}).get(int(gid), 0))
-            return elected >= int(cfg["goal_zone_min_frames"])
-        zone = goal_zone_stats.get(int(gid))
-        if zone is None:
-            return False
-        return int(zone["positioned_frames"]) >= int(cfg["goal_zone_min_frames"]) and float(
-            zone["dwell_ratio"]
-        ) >= float(cfg["goal_zone_min_dwell_ratio"])
 
     auto_goalkeeper_ids: set[int] = set()
     flagged_ids = set(goal_zone_stats.keys())
@@ -817,6 +960,23 @@ def detect_teams(
     prototype_a = _prototype_from_ids(refinement_support_a, profiles)
     prototype_b = _prototype_from_ids(refinement_support_b, profiles)
     assignments = _assign_candidate_players(assignment_ids, profiles, prototype_a, prototype_b)
+
+    kit_gate: Dict[str, float] = {}
+    if auto_seed_report is not None:
+        for team, prototype in ((TEAM_A, prototype_a), (TEAM_B, prototype_b)):
+            seed_distances = [_cosine_distance(np.asarray(profiles[g]["embedding"]), prototype) for g in seeds[team]]
+            kit_gate[team] = max(
+                float(cfg["auto_kit_gate_min"]),
+                float(cfg["auto_kit_gate_factor"]) * float(np.percentile(seed_distances, 90)),
+            )
+        auto_seed_report["kit_gate"] = {team: round(value, 4) for team, value in kit_gate.items()}
+
+    def _kit_mismatch(gid: int) -> bool:
+        assignment = assignments.get(int(gid))
+        if not kit_gate or assignment is None:
+            return False
+        own = assignment["distance_a"] if assignment["team_id"] == TEAM_A else assignment["distance_b"]
+        return float(own) > kit_gate[assignment["team_id"]]
 
     def _base_team(gid: int) -> Dict[str, Any]:
         assignment = assignments.get(int(gid))
@@ -889,7 +1049,18 @@ def detect_teams(
             base_report.update({"team_id": GOALKEEPER, "assignment_source": "gk_zone_inferred", **_base_team(gid)})
         elif gid in assignments:
             assignment = assignments[gid]
-            if float(assignment["margin"]) < float(cfg["unassigned_margin_floor"]):
+            if _kit_mismatch(gid):
+                # Wears neither team's kit closely enough (a referee, staff): no team label.
+                base_report.update(
+                    {
+                        "team_id": None,
+                        "assignment_source": "unassigned_kit_mismatch",
+                        "distance_a": assignment["distance_a"],
+                        "distance_b": assignment["distance_b"],
+                        "margin": assignment["margin"],
+                    }
+                )
+            elif float(assignment["margin"]) < float(cfg["unassigned_margin_floor"]):
                 # Too close to both prototypes to trust: keep the distances for
                 # audit but publish no team label, so the player renders neutral
                 # instead of wearing a confidently wrong color.
@@ -993,6 +1164,8 @@ def detect_teams(
         "warnings": list(dict.fromkeys(warning_flags)),
         "warning_flags": list(dict.fromkeys(warning_flags)),
         "team_seeds_path": str(team_seeds_path),
+        "seed_source": "auto" if auto_seed_report is not None else "file",
+        "auto_seed_report": auto_seed_report,
         "goalkeeper_schedule": goalkeeper_schedule,
         "match_label": seed_payload.get("match_label"),
         "seeds": {
