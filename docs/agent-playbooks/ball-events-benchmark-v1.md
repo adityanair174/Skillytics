@@ -658,3 +658,40 @@ The "who had more of the ball" call is still right on all five. Whole matches lo
 mostly in unlabelled stoppages such as half-time: QF-1 794 -> 690 (217 candidates in stoppages), QF-2 836 -> 749 (177).
 
 QF-1 still fails passes: +44% / +39%, completion 12.9 / 13.9. What is left is mostly duplicates (round 11).
+
+### Round 16 (2026-11-03): duplicates and pass counts across matches (nothing adopted)
+
+Base: the pipeline's touches with the stoppage rule (rounds 13 and 15), on all five labelled windows.
+
+**A learned duplicate check.**
+- The question: for a touch within 1.5 s of the previous kept touch, is it a new touch or the same one twice?
+- Training pairs per window: 17-28 extras next to a real touch, 53-113 real.
+- Nine features: the gap, same player, same team, ball moved, both probabilities, velocity change, ball speed after, and
+  distance to the player. Logistic regression, leave one window out, threshold by an inner leave-one-out.
+
+| Window | Touches | Passes | Completion gap |
+|---|---|---|---|
+| QF-1 03:00-08:00 | +39% -> +37% | +44% -> +41% | -12.9 -> -13.9 |
+| QF-1 16:00-21:00 | +33% -> +22% | +39% -> +29% | +13.9 -> +23.7 |
+| QF-2 windows | 2-5 points more under-count | about flat | about flat |
+
+The features barely separate duplicates from quick real touches. The strongest weights are the touch's own probability
+(-0.56) and the ball speed after it (+0.41). Not adopted.
+
+**Why one threshold cannot serve both matches.** Real touches per candidate: QF-1 0.31-0.36, QF-2 0.58-0.60. QF-2 is
+faster, at 38-43 touches a minute against about 25.
+- The classifier's summed probability estimates the count at -12% / -17% on QF-1 and -44% to -47% on QF-2. It is
+  calibrated to QF-1, its training match, and so not usable as a count.
+
+**Team pass share** (completed passes, team A's share, labels vs run):
+
+| | QF-1 03:00-08:00 | QF-1 16:00-21:00 | QF-2 05:00-10:00 | QF-2 15:00-20:00 | QF-2 00:00-05:00 |
+|---|---|---|---|---|---|
+| Labels / run | 48% / 55% | 32% / 31% | 63% / 72% | 53% / 66% | 77% / 70% |
+
+"Who made more passes" (even within 5 points) is right on 3 of 5, so it is not shown.
+
+**Where this leaves passing.** Counts and completion pass on QF-2 and fail on QF-1. The remaining errors come from tempo
+differences between matches and from who-touched-it (round 12), not from a missing rule. The next evidence has to be
+more varied labelled matches (the first Pro Kick pilot matches) and better ball positions (the 12 MP recording test).
+Scratch: `deadball/dupes_learn.py`, `expected_count.py`, `pass_share.py`.
