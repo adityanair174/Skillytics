@@ -98,12 +98,12 @@
   30.0
  ],
  "validation": {
-  "date": "2026-11-01",
+  "date": "2026-11-02",
   "how": "research/reanalyse_touches.py on runs output/aws_pilot/qf1_heldout_validated and output/aws_pilot/qf2_auto_teams (1080p30, QF era), then research/evaluate_touch_labels.py --window per labelled window (docs/agent-playbooks/ball-events-benchmark-v1.md).",
   "possession_share": {
    "bar_points": 10.0,
-   "max_gap_points": 6.0,
-   "passes": true,
+   "max_gap_points": 16.3,
+   "passes": false,
    "windows": [
     {
      "pack": "qf1_touches_v1",
@@ -140,14 +140,25 @@
      "labelled_team_a_pct": 55.7,
      "run_team_a_pct": 56.9,
      "gap_points": 1.2
+    },
+    {
+     "pack": "qf2_touches_v3",
+     "window": "w1",
+     "match_clock": "00:00-05:00",
+     "role": "test (fresh, labelled 2026-11-02)",
+     "labelled_team_a_pct": 72.9,
+     "run_team_a_pct": 56.6,
+     "gap_points": 16.3
     }
    ],
    "proximity_rule_gap_points": [
     0.5,
     16.0,
     8.0,
-    9.8
-   ]
+    9.8,
+    0.4
+   ],
+   "why_not": "QF-2 00:00-05:00 (yellow 72.9% by the labels) reads 56.6%: wrong-team touches (15%) pull a lopsided split toward 50/50, and dead time is held as possession. Holding rules (3-5 s caps, stopping at an unseen ball or a stoppage) leave it 10-16 points off; a share of touches is within 9.1 on all five windows but was chosen after seeing this one."
   },
   "touches": {
    "passes": false,
@@ -188,6 +199,15 @@
      "count_error": -0.116,
      "found": 0.6898,
      "real": 0.7801
+    },
+    {
+     "pack": "qf2_touches_v3",
+     "window": "w1",
+     "labelled": 178,
+     "run": 174,
+     "count_error": -0.022,
+     "found": 0.6798,
+     "real": 0.6954
     }
    ],
    "players_within_25pct": [
@@ -206,18 +226,20 @@
   "passing": {
    "passes": false,
    "definition": "game_analytics.classify_ball_moves: teammate = completed; other team >= 3 m = intercepted; other team < 3 m = tackle (not a pass); labels' pass before the other team's restart = out of play",
-   "why": "QF-2 passes the bar (counts 0% / -2%, completion 3.6 / 7.0 points) but QF-1 does not (counts +44% / +57%, completion 12.9 / 15.2 points): extra touches.",
+   "why": "QF-2 passes the bar on all three windows (counts 0% / -2% / +7%, completion 3.6 / 7.0 / 5.9 points) but QF-1 does not (counts +44% / +57%, completion 12.9 / 15.2 points): extra touches.",
    "completion_gap_points": [
     12.9,
     15.2,
     3.6,
-    7.0
+    7.0,
+    5.9
    ],
    "pass_count_error": [
     0.444,
     0.568,
     0.0,
-    -0.021
+    -0.021,
+    0.066
    ]
   },
   "labels": "who-touched-it answers of 2026-11-01 (626 touches, all clicked; 3 team corrections on QF-1)"

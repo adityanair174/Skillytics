@@ -24,6 +24,18 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-02] touch-fresh-window | Fresh labelled window: team possession withheld again; the stoppage rule passes its test (ADR-0011)
+
+- change_type: `model`
+- summary: adityanair labelled QF-2 00:00-05:00 (178 touches, all answered) as the fresh test.
+  - The stoppage rule (no touch while the team's median speed over ±8 s is under 0.7 m/s) passes its rule set in advance. Adopted; not yet in the pipeline.
+  - Passes and completion pass the bar on all three QF-2 windows: count +7%, completion 5.9 points off here.
+  - Team possession is 16.3 points off: yellow 72.9% by the labels, 56.6% by the run. Wrong-team touches pull a lopsided split toward 50/50, and dead time is held as possession. So by ADR-0011's rule the model config now records `possession_share.passes: false`, and reports withhold team possession (`ball_events_unvalidated`).
+  - Holding rules do not fix it (10-16 points). A share of touches is within 9.1 points on all five windows, but it was chosen after seeing this one.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]], [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
 ## [2026-11-02] touch-round-12 | Stoppage and who-touched-it studies; a fresh labelling window (research)
 
 - change_type: `benchmark`

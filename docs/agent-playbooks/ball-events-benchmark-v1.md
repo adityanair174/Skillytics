@@ -591,3 +591,35 @@ half, A yellow, B white.
   (sequential decode). Harmless at a 15-frame tolerance.
 - Labeller: port 8797 (`touch-labeller-qf2-start`). Registered as test set `qf2_w0`.
 - Label it the same way: tap every touch and stoppage, then "Who touched it".
+
+### Round 13 (2026-11-02): the fresh window, QF-2 00:00-05:00
+
+**Labels** (adityanair, `qf2_touches_v3`): 178 touches (yellow A 128, white B 50), 10 stoppages, all answered (98 clicks,
+80 "same as the previous touch"). Every long gap between marks (10-29 s) follows a marked stoppage.
+
+| QF-2 00:00-05:00 | Old rule (AWS run) | Classifier |
+|---|---|---|
+| Touches found / real | 46% / 55% | 68% / 70% |
+| Touch count error | -17% | -2% |
+| Right team | 64% | 85% |
+| Passes: count error, completion (labels 63.2%) | +7%, 58.0% | +7%, 69.1% |
+| Tackles (labels 8) | 28 | 21 |
+| **Team A possession (labels 72.9%)** | 72.5% (0.4 off) | **56.6% (16.3 off)** |
+
+- **Stoppage rule (±8 s, team median speed under 0.7 m/s): passes its rule set in advance** (found unchanged, touch count
+  -2.2% -> -3.4%, passes and completion unchanged). It barely fires here. Adopted, not yet in the pipeline.
+- **Passes and completion pass the bar on all three QF-2 windows**; QF-1 still fails on extra touches.
+- **Team possession fails here**, 16.3 points off: the first window over 10.
+  - In a lopsided window (73/27), wrong-team touches (15%) pull the split toward 50/50.
+  - Dead time is also held as possession: the run holds the ball for 93% of the window, the labels for 64%.
+  - The old rule's 0.4 is luck: it finds 46% of touches and has 64% of their teams right.
+- Possession variants on all five windows (gap to the labels, points; QF-1 w1, QF-1 w2, QF-2 w1, QF-2 w2, QF-2 w0):
+  - hold to the next touch, 10 s cap (now): +4.1 / +6.0 / +4.5 / +1.2 / -16.3;
+  - caps of 5 s / 3 s: worst -12.9 / -10.3;
+  - stopping at a ball unseen for 1 s, or skipping stoppage-rule time, or both: worst -12.8 to -15.7;
+  - each team's share of touches: +3.1 / +5.0 / +5.2 / +5.6 / -9.1 (within 10 on all five, but chosen after seeing this
+    window).
+- By the ADR-0011 rule (every labelled window within 10 points), **team possession is withheld again**: the model
+  config's `validation.possession_share.passes` is false, and the reports show `ball_events_unvalidated`.
+- A coarser claim, "who had more of the ball" (even when 45-55%), is right on all five windows. That too was chosen
+  after seeing them.

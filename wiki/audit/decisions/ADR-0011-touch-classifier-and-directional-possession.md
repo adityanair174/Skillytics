@@ -59,6 +59,8 @@ possession as directional").
 
 ## Consequences
 
+- 2026-11-02: a fifth labelled window (QF-2 00:00-05:00, fresh) put team possession 16.3 points off, so by this ADR's own rule possession is withheld again until a method passes every labelled window (benchmark playbook, round 13)
+
 - team possession can reach the player app as an estimate; per-player touches and passes cannot yet
 - touch counts are 39-61% high on QF-1 (dead balls, duplicates) and 9-12% low on QF-2, which is why touches stay
   withheld; the who-touched-it labels (benchmark playbook) are the next measurement

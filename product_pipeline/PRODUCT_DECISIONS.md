@@ -32,8 +32,9 @@ These decisions are intentionally explicit and should be treated as default prod
 9. In a match, touches come from ball contact kept by the touch classifier
    (`configs/touch_classifier.v1.json`): a velocity change of the ball next to a
    team player. Each touch holds the ball for its team until the next, at most
-   10 s. Team possession is shown as a directional estimate: on four labelled
-   windows of two matches it was within 10 points of the true split each time.
+   10 s. Team possession is shown as a directional estimate only while every
+   labelled window is within 10 points of the true split. Four were; a fifth
+   (QF-2 00:00-05:00, 2026-11-02) was 16.3 off, so it is withheld again.
    Touches and passing stay withheld until their own labelled checks pass.
    A pass goes to a teammate; to the other team after the ball moved at least
    3 m it was intercepted; a change of team where the ball barely moved is a

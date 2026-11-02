@@ -49,15 +49,18 @@ def _positions(n):
     return [{"aligned_frame_index": i, "players": players} for i in range(n)]
 
 
-def test_the_shipped_model_is_checked_at_30_fps_and_for_possession_only():
+def test_the_shipped_model_validates_only_what_its_evidence_passes():
     model = load_touch_model()
     assert model.validated_at(30.0) and not model.validated_at(15.0)
     at_30 = touch_model_summary(model, 30.0)
-    assert at_30["possession_share_validated"] is True
+    # QF-2 00:00-05:00 put possession 16.3 points off (round 13), so no stat is validated for now.
+    assert model.validation["possession_share"]["max_gap_points"] > 10.0
+    assert at_30["possession_share_validated"] is False
     assert at_30["touches_validated"] is False and at_30["passing_validated"] is False
-    assert at_30["possession_share_max_gap_points"] <= 10.0
-    # A run at a frame rate the model was never checked at gets no validated stat.
-    assert touch_model_summary(model, 15.0)["possession_share_validated"] is False
+    # A stat is validated only at a frame rate the model was checked at.
+    passing = replace(model, validation={"possession_share": {"passes": True}})
+    assert touch_model_summary(passing, 30.0)["possession_share_validated"] is True
+    assert touch_model_summary(passing, 15.0)["possession_share_validated"] is False
 
 
 def test_a_contact_next_to_a_team_player_is_a_touch_that_holds_until_the_next():
