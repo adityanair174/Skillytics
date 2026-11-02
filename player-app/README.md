@@ -49,6 +49,34 @@ npm run check:lock -- https://skillytics-app.pages.dev  # nothing opens without 
 `public/data/` isn't in git, so the app always deploys from the machine that
 exported it.
 
+## Matches the cloud publishes (no deploy)
+
+Game 4 and Game 2 ship with the app (`public/data/`, `src/data/matches.json`). Every other match
+arrives by itself: when a match's finish succeeds in the cloud (and its ground has recorded consent),
+`product_pipeline/app_publish.py` builds its bundle with the same builder as
+`scripts/export_match_bundle.py` (`product_pipeline/app_bundle.py`) and writes it to an R2 bucket
+bound to the app as `MATCHES`.
+
+- **The list** comes from `GET /api/matches` (`functions/api/matches.ts`, `edge/store.ts`): the
+  shipped matches, then the published ones (`catalog/<match>.json`), oldest first. The app reads it
+  once before it first draws (`loadCatalog` in `src/data/matches.ts`); without it (no binding yet,
+  plain `npm run dev`) the shipped matches are the list. Order is when a match was played: shipped
+  matches 19 Jan 2026 plus their game number, published ones their start time to the second.
+- **The files** come from `GET /store/matches/<match>/runs/<run>/...` (`functions/store/[[path]].ts`),
+  byte ranges straight from R2 for the footage. Each match has its folder (`matchBase`); a new run of
+  a match (a re-run with players' tags) gets a new folder, and the list points at it.
+- **Your match** is the one you found yourself in (`yourMatchId`). Before that, the match a link
+  named (`/?match=<match>`, kept on the device) or else the newest published match: that's where
+  Find yourself starts, and tagging (Player tags, below) follows. A claim only counts in the match
+  it was made in, and a claim on a match taken out of the app counts as none.
+- **Statuses** are the report's, as for the shipped matches: the cloud never applies the preview
+  assumption, so a withheld number arrives withheld.
+
+To see it locally, publish a run into `player-app/.store` (gitignored) and `npm run dev`: the dev
+server answers `/api/matches` and `/store/` from that folder with the same `edge/store.ts`
+(`scripts/local-store.ts`). Setup and the command: `docs/launch/skillytics-pro.md`, "Matches without
+a deploy".
+
 ## What's in it
 
 Five pillars, each answering one question in one glance:
@@ -73,7 +101,7 @@ themselves (the lit one, or whoever is really them) or say they're not in it, an
 moment from the same stretch comes up. "Later" leaves it for a card on My Game (`/follow`).
 
 - **The moments** come with the bundle: `tag_moments.json` and a crop per moment under `tags/`,
-  written by `scripts/export_match_bundle.py` with `product_pipeline.player_tags.select_tag_moments`
+  written by the bundle builder (`product_pipeline/app_bundle.py`) with `product_pipeline.player_tags.select_tag_moments`
   (5 stretches, up to 2 back-ups each, clear boxes on the identity's longest tracks first).
 - **A tap is a tag**: the camera, the frame index and the tapped person's box, all the
   pipeline's own (`src/data/tags.ts`). The answers stay on the device and go to the tag store,
@@ -344,12 +372,15 @@ wasn't in this match" answers it for good, so the app stops asking and never cou
 
 ## Adding a match
 
+A match processed in the cloud adds itself ([Matches the cloud publishes](#matches-the-cloud-publishes-no-deploy)).
+To ship one with the app instead:
+
 1. Run the pipeline on its clips and export the bundle and footage into
    `public/data/<id>/` (see `export:game2` and `export:replay:game2` in `package.json`).
 2. Add one entry to `src/data/matches.json`: `id` (lowercase, as the folder), `title`,
-   `order` (when it was played, relative to the others) and `when` (how it relates to the
-   first match, in words, never a time of day). The app checks the list when it loads and
-   stops with a clear message if two matches share an id or an order.
+   `order` (when it was played: YYYYMMDDHHMMSS, as published matches use) and `when` (how it
+   relates to the first match, in words, never a time of day). The app checks the list when it
+   loads and stops with a clear message if two matches share an id or an order.
 3. Deploy. Players whose block began before the new match see "Your next match is in" on
    Today.
 
@@ -392,13 +423,15 @@ when it is held back, they are too (`movementShown()` in `src/data/trust.ts`).
 
 ## Where the data comes from
 
-`scripts/export_match_bundle.py` turns a run into `public/data/<match>/`:
+`scripts/export_match_bundle.py` turns a run into `public/data/<match>/` with
+`product_pipeline/app_bundle.py` (which the cloud uses for the matches it publishes):
 
 - **positions**: `output/game4_prokick_90s_production_v3/field_map_timeline_polished.json`
   (trusted fused positions; gaps stay gaps; 10 Hz, decimetres)
 - **metrics**: `output/game4_prokick_90s_production_v3_metricsfix/player_metrics.json`
 - **statuses**: `product_pipeline.post_game_report.build_post_game_report`
-  (0.4.0 gates, run unchanged)
+  (0.4.0 gates, run unchanged); a run with its own `post_game_report.json` and no preview
+  assumption (every published match) keeps that report as it is
 - **imagery**: a frame and per-player crops cut from the run's own input clips
 - **kits**: team names come from pixel colour in the footage, not assumptions
 

@@ -1093,6 +1093,32 @@ Worker behavior:
 - uploads outputs to `s3://.../outputs/`
 - writes job status to `s3://.../job_status.json`
 
+### Into the player app (`app_publish.py`)
+
+A live match's finish puts the match in the player app by itself, without a deploy: once its
+outputs are in S3, `app_publish.publish_finish` builds the app's bundle (`app_bundle.py`: positions,
+metrics, frames and crops, tag moments, `replay.json`; the same builder the app's
+`export_match_bundle.py` uses for the shipped Game 4 and Game 2) and writes it, with the app footage
+the slices encoded, to the app's R2 bucket under `matches/<match>/runs/<run>/`, then the match's
+`catalog/<match>.json` last. The app lists the match from there (`player-app/edge/store.ts`).
+
+- Only for a ground whose registry entry records consent (`app: {publish: true, consent: ...}`;
+  `ground_ingest.app_settings` refuses `publish` without `consent`). The ground profile carries it to
+  the finish job (`job["app"]`); without it the finish skips publishing.
+- Statuses come from the run's own `post_game_report.json`, unchanged: the cloud never applies the
+  Mac export's preview assumption.
+- The big timelines are read a frame at a time (`app_bundle.iter_array_items`), and frames are grabbed
+  rather than decoded between the ones cut, two cameras at once.
+- A failed publish never fails the finish: `job_status.json -> detail.app` records `published`,
+  `skipped` (with why) or `failed` (with the error), and `product-app-publish publish --from-s3 ...`
+  publishes again. The store's R2 credentials are an SSM SecureString (`/skillytics/app-store`), read
+  by the finish machine's role.
+- `<match>` is `app_publish.app_match_id(ground, match)`, the id the tag store files taps under; a
+  re-run with player tags publishes a new run of the same match.
+
+Setup, consent, retries and taking a match out: `docs/launch/skillytics-pro.md`, "Matches without a
+deploy". QF-1 published locally: `evidence/benchmarks/app-publish-qf1-2026-10-31/`.
+
 ### FastAPI Backend
 
 Run backend:

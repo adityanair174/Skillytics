@@ -51,6 +51,7 @@ product-player-tracking-global-id-pack-eval = "product_pipeline.research.evaluat
 product-player-tracking-global-id-oracle = "product_pipeline.research.evaluate_player_tracking_global_identity_oracle:main"
 product-player-tracking-split-tracklets = "product_pipeline.split_player_impure_tracklets:main"
 product-player-tags = "product_pipeline.player_tags:main"
+product-app-publish = "product_pipeline.app_publish:main"
 product-player-tracking-reid-merge = "product_pipeline.merge_player_tracklets_reid:main"
 product-player-tracking-filter-tracks-by-score = "product_pipeline.research.filter_player_tracks_by_score:main"
 product-player-tracking-gt-pack-reuse = "product_pipeline.research.reuse_player_tracking_gt_pack_labels:main"

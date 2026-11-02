@@ -1,3 +1,4 @@
+import { matchBase } from "./matches";
 import type { Ball, MatchBundle, MatchData, Track, TracksDoc } from "./types";
 
 export function decodeTracks(doc: TracksDoc): { tracks: Track[]; ball: Ball; n: number } {
@@ -30,7 +31,7 @@ export function decodeTracks(doc: TracksDoc): { tracks: Track[]; ball: Ball; n: 
 }
 
 export async function loadMatch(matchId: string): Promise<MatchData> {
-  const base = `${import.meta.env.BASE_URL}data/${matchId}/`;
+  const base = matchBase(matchId);
   const [bundle, doc] = await Promise.all([
     fetch(`${base}match.json`).then((r) => {
       if (!r.ok) throw new Error(`match.json ${r.status}`);

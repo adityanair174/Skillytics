@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { Grain, Nav, TopBar } from "./components/Chrome";
 import { IdentityProvider, LinkedIdentity, useIdentity } from "./data/identity";
-import { MAIN_MATCH, MATCHES, matchMeta } from "./data/matches";
+import { MATCHES, matchMeta, yourMatchId } from "./data/matches";
 import { MatchProvider, useMatchState } from "./data/match";
 import { useTagSync } from "./data/tags";
 import { Router, useRouter } from "./router";
@@ -111,7 +111,7 @@ function Shell() {
     document.title = `${titleFor(path)} · Skillytics`;
   }, [path]);
 
-  const claimed = !!data && !!claim && data.bundle.players.some((p) => p.key === claim.playerKey);
+  const claimed = !!data && !!claim && claim.matchId === data.bundle.match.id && data.bundle.players.some((p) => p.key === claim.playerKey);
   const finding = !!data && (path === "/find" || (!claimed && path !== "/how"));
   useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/film/") || path.startsWith("/ghost") || path.startsWith("/find/") || path === "/follow" || path === "/proof" || path === "/dev/proof");
 
@@ -212,13 +212,19 @@ function Shell() {
   );
 }
 
+/** Your match: the one you found yourself in, or before that the one your link named, else the newest. */
+function YourMatch({ children }: { children: ReactNode }) {
+  const { claim } = useIdentity();
+  return <MatchProvider matchId={yourMatchId(claim)}>{children}</MatchProvider>;
+}
+
 export function App() {
   return (
     <Router>
       <IdentityProvider>
-        <MatchProvider matchId={MAIN_MATCH}>
+        <YourMatch>
           <Shell />
-        </MatchProvider>
+        </YourMatch>
       </IdentityProvider>
     </Router>
   );

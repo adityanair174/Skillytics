@@ -29,7 +29,7 @@ describe("your match history", () => {
   });
 
   it("would test the mission with a match played after the one that set it", () => {
-    const later = { ...MATCHES[0], id: "game9", title: "Game 9", order: 9 };
+    const later = { ...MATCHES[0], id: "game9", title: "Game 9", order: 20260126190000 };
     MATCHES.push(later);
     try {
       const h = buildHistory(claim, { ...linked, game9: { playerKey: "p3", linkedAt: "2026-10-11T00:00:00Z" } });
@@ -46,7 +46,7 @@ describe("your match history", () => {
 });
 
 describe("a match after your block began", () => {
-  const later = { ...MATCHES[0], id: "game9", title: "Game 9", order: 9 };
+  const later = { ...MATCHES[0], id: "game9", title: "Game 9", order: 20260126190000 };
 
   it("waits for you to find yourself in it, then becomes a test of your mission", () => {
     MATCHES.push(later);
@@ -85,9 +85,9 @@ describe("the match list", () => {
   });
 
   it("catches the mistakes adding a match by hand could make", () => {
-    const base = { id: "game5", title: "Game 5", order: 5, when: "A week later" };
+    const base = { id: "game5", title: "Game 5", order: 20260126190000, when: "A week later" };
     expect(catalogProblems({ main: "game4", matches: [...MATCHES, { ...base, id: "game4" }] })).toContain("two matches share an id");
-    expect(catalogProblems({ main: "game4", matches: [...MATCHES, { ...base, order: 4 }] })).toContain("two matches share an order");
+    expect(catalogProblems({ main: "game4", matches: [...MATCHES, { ...base, order: 20260119000004 }] })).toContain("two matches share an order");
     expect(catalogProblems({ main: "game7", matches: MATCHES })[0]).toMatch(/main match/);
     expect(catalogProblems({ main: "game4", matches: [...MATCHES, { ...base, id: "Game 5" }] })[0]).toMatch(/usable id/);
   });
