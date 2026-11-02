@@ -1452,6 +1452,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             row["passes_attempted"] = analytics.get("passes_attempted", 0)
             row["passes_completed"] = analytics.get("passes_completed", 0)
             row["pass_accuracy_pct"] = analytics.get("pass_accuracy_pct", 0.0)
+            row["tackles_won"] = analytics.get("tackles_won", 0)
+            row["tackles_lost"] = analytics.get("tackles_lost", 0)
         timings["game_analytics"] = time.time() - t0
 
     t0 = time.time()

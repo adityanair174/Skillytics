@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import numpy as np
-from product_pipeline.game_analytics import compute_game_analytics, possession_call
+from product_pipeline.game_analytics import compute_game_analytics, possession_call, possession_segments
 from product_pipeline.touch_detection import (
     FEATURES,
     detect_touches,
@@ -175,3 +175,26 @@ def test_game_analytics_counts_possession_and_passes_from_classifier_touches():
     assert "implausible_pass_candidates_rejected" not in out["quality"]["warnings"]
     assert out["quality"]["touch_model"] == {"detector": "classifier", "model": "test"}
     assert out["quality"]["rejected_short_possession_segments"] == 0
+
+
+def test_possession_is_counted_in_five_minute_stretches():
+    fps = 30.0
+    events = [
+        {"aligned_frame_index": 0, "player_id": 1, "team_id": "team_a", "segment_length_frames": 6000},
+        {
+            "aligned_frame_index": 8000,
+            "player_id": 2,
+            "team_id": "team_b",
+            "segment_length_frames": 2000,
+        },  # straddles 9000
+        {
+            "aligned_frame_index": 12000,
+            "player_id": 3,
+            "team_id": "goalkeeper",
+            "segment_length_frames": 300,
+        },  # no team
+    ]
+    # 22,000 frames: stretches 0-9000, 9000-18000, and the 4,000-frame remainder (under half a stretch) joins the last.
+    out = possession_segments(events, {}, fps, 22000)
+    assert [(s["start_s"], s["end_s"], s["frames"]) for s in out] == [(0.0, 300.0, 9000), (300.0, 733.3, 13000)]
+    assert [(s["team_a_frames"], s["team_b_frames"]) for s in out] == [(6000, 1000), (0, 1000)]

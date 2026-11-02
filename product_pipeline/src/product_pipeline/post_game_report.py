@@ -27,8 +27,10 @@ REPORT_VERSION = "post_game_report_v2"
 # own checks pass (ball_events_unvalidated). Practice sessions unchanged.
 # 0.7.0: when only "who had more of the ball" is validated (not the share), possession is directional with
 # possession_edge_only, and team_possession carries the call (even / team_a / team_b) with no percentages.
-SCHEMA_VERSION = "post_game_report/0.7.0"
-GATE_POLICY_VERSION = "post_game_report_gates/0.7.0"
+# 0.8.0: team_possession.edge.segments gives the call 5 minutes at a time; a per-player tackles metric (won and
+# lost) has its own gate, withheld until the touch model passes a tackles check (ball_events_unvalidated).
+SCHEMA_VERSION = "post_game_report/0.8.0"
+GATE_POLICY_VERSION = "post_game_report_gates/0.8.0"
 SESSION_MATCH = "match"
 SESSION_PRACTICE = "practice"
 INSIGHT_POLICY_VERSION = "post_game_report_insights/0.1.0"
@@ -45,6 +47,8 @@ TEAM_OR_PASS_ANALYTICS_WARNINGS = frozenset(
 MIN_PUBLISH_EXACT_PROJECTION_PCT = 80.0
 MIN_TOUCH_TEAM_LABEL_COVERAGE_PCT = 80.0
 MIN_POSSESSION_BALL_COVERAGE_PCT = 50.0
+# A possession stretch gets a call only when a team held the ball for at least this share of it.
+MIN_SEGMENT_HELD_SHARE = 0.2
 # Pass candidates rejected as implausible say nothing about which team held the ball.
 PASS_ONLY_ANALYTICS_WARNINGS = frozenset({"implausible_pass_candidates_rejected"})
 
@@ -465,6 +469,7 @@ def _metric_eligibility(
         possession = _eligibility("withheld", "analytics_unavailable")
         touches = _eligibility("withheld", "analytics_unavailable")
         passing = _eligibility("withheld", "analytics_unavailable")
+        tackles = _eligibility("withheld", "analytics_unavailable")
     else:
         quality = game_analytics.get("quality") or {}
         summary = game_analytics.get("summary") or {}
@@ -542,9 +547,13 @@ def _metric_eligibility(
         passing_reasons += _unvalidated("passing")
         passing = _eligibility("withheld", *passing_reasons) if passing_reasons else _eligibility("available")
 
+        tackles_reasons = list(common_reasons) + _unvalidated("tackles")
+        tackles = _eligibility("withheld", *tackles_reasons) if tackles_reasons else _eligibility("available")
+
     if practice:
         possession = _eligibility("withheld", "not_applicable_practice_session")
         passing = _eligibility("withheld", "not_applicable_practice_session")
+        tackles = _eligibility("withheld", "not_applicable_practice_session")
 
     return {
         "movement_heatmap": movement,
@@ -556,6 +565,7 @@ def _metric_eligibility(
         "touches": touches,
         "possession": possession,
         "passing": passing,
+        "tackles": tackles,
     }
 
 
@@ -654,6 +664,7 @@ def _player_summaries(
                 accuracy_pct = _number(row.get("pass_accuracy_pct"))
                 if accuracy_pct is None and completed is not None:
                     accuracy_pct = 100.0 * completed / attempts
+        tackles_shown = eligibility["tackles"]["status"] != "withheld"
 
         coverage_pct, coverage_basis = _player_coverage_pct(row, analyzed_duration_s, aligned_frames)
         movement_codes = _coverage_gate_codes(coverage_pct, "movement_heatmap")
@@ -787,6 +798,13 @@ def _player_summaries(
                         "completed": completed_out,
                         "accuracy_pct": accuracy_pct,
                     },
+                    # A tackle: the other team took the ball where it barely moved (game_analytics.classify_ball_moves).
+                    "tackles": {
+                        "status": eligibility["tackles"]["status"],
+                        "reason_codes": list(eligibility["tackles"]["reason_codes"]),
+                        "won": _integer(row.get("tackles_won")) if tackles_shown else None,
+                        "lost": _integer(row.get("tackles_lost")) if tackles_shown else None,
+                    },
                 },
                 "artifacts": {
                     "heatmap": heatmap_ref,
@@ -803,7 +821,17 @@ def _possession_edge(game_analytics: Mapping[str, Any]) -> Dict[str, Any]:
     band = _number(touch_model.get("possession_edge_even_band_pct"))
     band = POSSESSION_EVEN_BAND_PCT if band is None else band
     share = _number((team_stats.get("team_a") or {}).get("possession_pct"))
-    return {"call": possession_call(share, band), "even_band_pct": band}
+    segments = []
+    for seg in game_analytics.get("possession_segments") or []:
+        a, b = _number(seg.get("team_a_frames")) or 0.0, _number(seg.get("team_b_frames")) or 0.0
+        frames = _number(seg.get("frames")) or 0.0
+        held = a + b
+        # A stretch where the ball was held for under a fifth of it (a break, the end) gets no call.
+        call = (
+            possession_call(100.0 * a / held, band) if frames > 0 and held >= MIN_SEGMENT_HELD_SHARE * frames else None
+        )
+        segments.append({"start_s": _number(seg.get("start_s")), "end_s": _number(seg.get("end_s")), "call": call})
+    return {"call": possession_call(share, band), "even_band_pct": band, "segments": segments}
 
 
 def _team_possession(possession: Mapping[str, Any], game_analytics: Mapping[str, Any] | None) -> Dict[str, Any]:

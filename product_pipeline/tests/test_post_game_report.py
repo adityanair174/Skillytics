@@ -343,7 +343,7 @@ def test_ball_stats_in_a_match_need_a_touch_model_checked_against_labels() -> No
         "status": "directional",
         "reason_codes": ["possession_share_estimate"],
         "teams": {"team_a": {"possession_pct": 55.0}, "team_b": {"possession_pct": 45.0}},
-        "edge": {"call": "even", "even_band_pct": 5.0},  # 55/45 is within 5 points of 50/50
+        "edge": {"call": "even", "even_band_pct": 5.0, "segments": []},  # 55/45 is within 5 points of 50/50
         "touch_model": "touch_classifier.v1",
     }
     card = next(card for card in report["insight_cards"] if card["type"] == "possession")
@@ -375,7 +375,7 @@ def test_only_who_had_more_of_the_ball_when_only_that_is_validated() -> None:
         "explanation": report["metric_eligibility"]["possession"]["explanation"],
     }
     # The call, and no percentage anywhere.
-    assert report["team_possession"]["edge"] == {"call": "team_a", "even_band_pct": 5.0}
+    assert report["team_possession"]["edge"] == {"call": "team_a", "even_band_pct": 5.0, "segments": []}
     assert report["team_possession"]["teams"] is None
     card = next(card for card in report["insight_cards"] if card["type"] == "possession")
     assert card["summary"] == "team_a had more of the ball." and card["evidence"] == {"call": "team_a"}
@@ -388,6 +388,30 @@ def test_only_who_had_more_of_the_ball_when_only_that_is_validated() -> None:
     assert (
         next(c for c in report["insight_cards"] if c["type"] == "possession")["summary"] == "Possession was about even."
     )
+
+
+def test_who_had_the_ball_five_minutes_at_a_time_and_tackles_held_back() -> None:
+    edge_only = {"detector": "classifier", "possession_edge_validated": True, "possession_edge_even_band_pct": 5.0}
+    analytics = _ball_analytics(edge_only, [])
+    analytics["possession_segments"] = [
+        {"start_s": 0.0, "end_s": 300.0, "frames": 9000, "team_a_frames": 4000, "team_b_frames": 2000},
+        {"start_s": 300.0, "end_s": 600.0, "frames": 9000, "team_a_frames": 2600, "team_b_frames": 2400},
+        {"start_s": 600.0, "end_s": 900.0, "frames": 9000, "team_a_frames": 600, "team_b_frames": 3400},
+        # half-time: the ball held for under a fifth of the stretch, so no call
+        {"start_s": 900.0, "end_s": 1200.0, "frames": 9000, "team_a_frames": 900, "team_b_frames": 700},
+    ]
+    players = [dict(row, tackles_won=3, tackles_lost=1) for row in _metric_players()]
+    report = build_post_game_report(_ball_manifest(), players, analytics, _visuals())
+    segments = report["team_possession"]["edge"]["segments"]
+    assert [s["call"] for s in segments] == ["team_a", "even", "team_b", None]
+    assert [(s["start_s"], s["end_s"]) for s in segments][0] == (0.0, 300.0)
+    # Tackles have their own gate: withheld until the touch model passes a tackles check, values null.
+    assert report["metric_eligibility"]["tackles"]["reason_codes"] == ["ball_events_unvalidated"]
+    tackles = report["players"][0]["metrics"]["tackles"]
+    assert tackles == {"status": "withheld", "reason_codes": ["ball_events_unvalidated"], "won": None, "lost": None}
+    validated = dict(edge_only, tackles_validated=True)
+    report = build_post_game_report(_ball_manifest(), players, _ball_analytics(validated, []), _visuals())
+    assert report["players"][0]["metrics"]["tackles"]["won"] == 3
 
 
 def test_optional_analytics_and_visuals_are_safely_suppressed() -> None:
@@ -938,8 +962,8 @@ def test_schema_and_gate_policy_versions_record_the_new_semantics() -> None:
     """Consumers must be able to detect that gating semantics changed."""
     from product_pipeline.post_game_report import GATE_POLICY_VERSION, SCHEMA_VERSION
 
-    assert SCHEMA_VERSION == "post_game_report/0.7.0"
-    assert GATE_POLICY_VERSION == "post_game_report_gates/0.7.0"
+    assert SCHEMA_VERSION == "post_game_report/0.8.0"
+    assert GATE_POLICY_VERSION == "post_game_report_gates/0.8.0"
 
     report = build_post_game_report(
         _metric_manifest({"calibration_gate_passed": True}), _metric_players(), None, _visuals()

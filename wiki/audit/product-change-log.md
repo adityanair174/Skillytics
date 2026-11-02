@@ -24,6 +24,18 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-03] possession-segments-tackles | Who had the ball 5 minutes at a time; tackles gated per player (ADR-0011)
+
+- change_type: `product`
+- summary: For the player app's ball views (option A: personal ball stats stay dark until each passes its check).
+  - `game_analytics.possession_segments` gives each team's frames on the ball in 5-minute stretches; a last stretch under half as long joins the one before.
+  - `post_game_report/0.8.0`: `team_possession.edge.segments` gives the call per stretch, with no call where the ball was held for under a fifth of it (breaks, the end).
+  - A per-player `tackles` metric (won, lost; from `tackle_events`) has its own gate, withheld (`ball_events_unvalidated`) until the touch model passes a tackles check; practice sessions mark it not applicable. `run_game` carries `tackles_won` / `tackles_lost` into `player_metrics`.
+  - QF-1: team_a in four stretches, even in the last.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [game_analytics.py](../../product_pipeline/src/product_pipeline/game_analytics.py), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py)
+
 ## [2026-11-02] touch-stoppage-rule | No touch while play is stopped (ADR-0011)
 
 - change_type: `model`

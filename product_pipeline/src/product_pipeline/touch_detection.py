@@ -454,5 +454,6 @@ def touch_model_summary(model: TouchModel, fps: float) -> Dict[str, Any]:
         "possession_edge_even_band_pct": (model.validation.get("possession_edge") or {}).get("even_band_pct"),
         "touches_validated": passes("touches"),
         "passing_validated": passes("passing"),
+        "tackles_validated": passes("tackles"),
         "possession_share_max_gap_points": (model.validation.get("possession_share") or {}).get("max_gap_points"),
     }

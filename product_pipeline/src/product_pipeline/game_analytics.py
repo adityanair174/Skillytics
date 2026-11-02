@@ -47,6 +47,48 @@ def possession_call(
     return "team_a" if team_a_share_pct > 50.0 else "team_b"
 
 
+# Who had the ball is also told stretch by stretch: the labelled windows that checked the call are this long.
+POSSESSION_SEGMENT_S = 300.0
+
+
+def possession_segments(
+    touch_events: List[Dict[str, Any]],
+    team_map: Dict[int, Any],
+    fps: float,
+    n_frames: int,
+    segment_s: float = POSSESSION_SEGMENT_S,
+) -> List[Dict[str, Any]]:
+    """Each team's frames on the ball in consecutive stretches of ``segment_s`` (a last stretch under half as long
+    joins the one before), from each touch's hold (``segment_length_frames``)."""
+    if fps <= 0 or n_frames <= 0:
+        return []
+    step = int(round(segment_s * fps))
+    bounds = list(range(0, n_frames, step)) + [n_frames]
+    if len(bounds) > 2 and bounds[-1] - bounds[-2] < step / 2:
+        del bounds[-2]
+    out = [{"start_frame": a, "end_frame": b, "team_a": 0, "team_b": 0} for a, b in zip(bounds, bounds[1:])]
+    for event in touch_events:
+        team = _touch_team(event, team_map)
+        if team not in ("team_a", "team_b"):
+            continue
+        start = int(event["aligned_frame_index"])
+        end = start + int(event.get("segment_length_frames") or 0)
+        for seg in out:
+            overlap = min(end, seg["end_frame"]) - max(start, seg["start_frame"])
+            if overlap > 0:
+                seg[team] += overlap
+    return [
+        {
+            "start_s": round(seg["start_frame"] / fps, 1),
+            "end_s": round(seg["end_frame"] / fps, 1),
+            "frames": seg["end_frame"] - seg["start_frame"],
+            "team_a_frames": seg["team_a"],
+            "team_b_frames": seg["team_b"],
+        }
+        for seg in out
+    ]
+
+
 # A touch by the other team this close to the last one is a tackle (the ball barely moved), not a pass intercepted.
 TACKLE_MAX_DISTANCE_M = 3.0
 
@@ -595,9 +637,11 @@ def compute_game_analytics(
     turnovers = sum(1 for event in pass_events if event["success"] is False)
     unknown_team_passes = sum(1 for event in pass_events if event["success"] is None)
 
+    n_frames = max((int(frame.get("aligned_frame_index", -1)) for frame in ball_timeline), default=-1) + 1
     return {
         "player_analytics": player_analytics,
         "team_stats": team_stats,
+        "possession_segments": possession_segments(touch_events, team_map, fps, n_frames),
         "team_stats_raw": team_stats_raw,
         "pass_events": pass_events,
         "tackle_events": tackle_events,
