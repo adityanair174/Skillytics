@@ -234,6 +234,13 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/calibration]], [[wiki/core/canonical-two-camera-pipeline]]
 - decision_refs: [[wiki/audit/decisions/ADR-0008-per-game-pose-check-and-corrected-pose-inheritance]]
 - evidence: [gate doc](../../product_pipeline/calibration/GROUND_REGISTRY_AND_DRIFT_GATE.md), [pose check](../../product_pipeline/src/product_pipeline/calibration_pose_check.py), [run_game](../../product_pipeline/src/product_pipeline/run_game.py), [tests](../../product_pipeline/tests/test_calibration_pose_check.py), [QF-era record](../../product_pipeline/calibration/QF_ERA_HELDOUT_VALIDATION_2026_10_31.md); run outputs (local, not in git): `output/run_pose_check_2026_10_31/{qf1,qf2,marking3}`
+## [2026-10-31] worker-idle-exit | `job_worker` can exit once it has had no message for a while
+
+- change_type: `infra`
+- summary: `job_worker --exit-when-idle-seconds N` (default 0: never) returns with status 0 once no message has come for N seconds, counted from the end of the last job rather than its start. The autoscaled slice workers run it with 600 and then switch themselves off (infra log, cloud-autoscale). A job's handling, its message, its status files and the outputs are unchanged, and without the option the loop runs as before. Checked with a fake queue and clock.
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [tests](../../product_pipeline/tests/test_cloud_autoscale.py)
 
 ## [2026-10-31] qf1-heldout-profile | QF-1 runs with the held-out QF-era calibration (`--profile qf1-heldout`); QF-2 and Game 2 do not
 

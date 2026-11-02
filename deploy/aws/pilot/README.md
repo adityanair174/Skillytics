@@ -6,14 +6,16 @@ Pi's 60-s segments and sent by the rig's own uplink, so it tests S3 events, the 
 the finish job, the worker image and the permissions, and produces the full-match outputs that the
 identity labelling needs. Branch `release/aws-pilot` = #21 + #26 + #27 + #29 (692 tests pass).
 
+Since 2026-10-31 the machines start themselves: see [Machines that start themselves](#machines-that-start-themselves-2026-10-31).
+
 | Step | Who | What | Cost |
 |---|---|---|---|
-| `1_setup.sh` | Aditya | Creates or updates the CloudFormation stack (bucket, queues, alarms, policies), the machines' role, code, models and `autostop.sh` to S3, the `prokick-qf` ground profile (its settings include `"period_breaks_s": "auto"`: the finish finds half-time from the footage) | ~$0.30/month for the three alarms |
-| `2_launch.sh` | Aditya | Starts one g4dn.xlarge; it builds the image and runs the ingest and one GPU worker (`2_launch.sh worker`: a second T4 for slices) | ~$0.58/hour on demand each; switches itself off once every slice is done (or after 9 h) |
-| `2_launch.sh finish` | Aditya | Starts the finish machine, an r7i.xlarge (4 vCPUs, 32 GiB, no GPU): one worker on the finish queue. Start it when the last slices are running; it needs ~15 min to build | ~$0.27/hour on demand; switches itself off when the finish has succeeded (or failed for the last time) |
+| `1_setup.sh` | Aditya | Creates or updates the CloudFormation stack (bucket, queues, alarms, policies), the machines' role, code, models, `autostop.sh` and `user_data.sh` to S3, the `prokick-qf` ground profile (its settings include `"period_breaks_s": "auto"`: the finish finds half-time from the footage), and the `skillytics-compute` stack (the machines that start themselves), whose scaler it turns on | ~$0.40/month for the four alarms; machines only with uploads |
+| `2_launch.sh` | Aditya | Manual fallback: starts one g4dn.xlarge; it builds the image and runs the ingest and one GPU worker (`2_launch.sh worker`: a second T4 for slices). The ingest machine is refused while the scaler is on | ~$0.58/hour on demand each; switches itself off once every slice of `MATCH` is done (or after 9 h) |
+| `2_launch.sh finish` | Aditya | Manual fallback: starts the finish machine, an r7i.xlarge (4 vCPUs, 32 GiB, no GPU): one worker on the finish queue. Start it when the last slices are running; it needs ~15 min to build | ~$0.27/hour on demand; switches itself off when the finish has succeeded (or failed for the last time) |
 | `make_spool.py`, `3_upload.sh` | Claude | Cuts QF-1 into Pi segments (no re-encode, right camera 1 frame later as measured), uploads them with the uplink | S3 storage, cents |
-| `status.sh` | anyone | Machine state, ingest status, slices queued and done, the finish | — |
-| `4_teardown.sh` | Aditya | Terminates every machine | charges stop |
+| `status.sh` | anyone | The scaler, both groups and their machines, the queues, then `MATCH`: ingest status, slices queued and done, the finish | — |
+| `4_teardown.sh` | Aditya | Pauses the scaler, sets both groups to 0 and terminates every machine (the groups' and the hand-started ones) | charges stop |
 | `profile_finish.py`, `compare_outputs.py` | Claude | Run a match's finish on the Mac with its memory recorded per stage; compare two output folders file by file | — |
 
 Infrastructure steps are run by hand: the agent's permission rules do not let it create AWS
@@ -50,7 +52,8 @@ Found by this run:
    become visible again (below).
 
 The machines switched themselves off (auto-stop watcher) two minutes after the finish job's status
-turned SUCCEEDED; their logs are in `s3://<bucket>/deploy/pilot-logs/`.
+turned SUCCEEDED; their logs are in `s3://<bucket>/deploy/pilot-logs/` (since 2026-10-31 in a folder
+per UTC date).
 
 ## Finish memory (2026-10-30)
 
@@ -119,3 +122,113 @@ once the finish is queued; the finish machine once it has succeeded or failed fo
 15 s and, a minute before the message would become visible again, stops its job: it records no
 failure and does not delete the message, clears the job's work directory and logs `ABANDONED`.
 SQS then hands the job to another worker, and the two never run it at once.
+
+## Machines that start themselves (2026-10-31)
+
+Nobody runs `2_launch.sh` for a match any more. The stack `skillytics-compute`
+([template](../autoscale/compute.cloudformation.yaml), [scaler](../autoscale/scaler/scaler.py)) has two Auto
+Scaling groups and a Lambda that starts their machines. Nothing in it names a match or a ground, so it
+serves every ground that uploads to the bucket.
+
+| Part | What it is |
+|---|---|
+| `skillytics-slice-workers` | g4dn.xlarge (one T4), on demand, 0 to `MAX_SLICE_WORKERS` (10). Boots `user_data.sh` in mode `slice`: one GPU `job_worker` on the jobs queue |
+| `skillytics-match` | r7i.xlarge (32 GiB, no GPU), on demand, 0 or 1. Mode `match`: the ingest and a CPU `job_worker` on the finish queue. One at most, because the ingest must be the only writer of each match's state. It is up from the first upload, so the finish never waits for a machine to be launched and built (QF-2's finish waited ~30 min) |
+| `skillytics-scaler` | Lambda, run every minute by the EventBridge rule of the same name. It reads the three queues and the GPU quota and raises each group's count. It never lowers one |
+
+The scaler's whole rule:
+
+```
+cap            = min(MAX_SLICE_WORKERS, GPU quota vCPUs // 4)     # quota 8 -> 2 T4s, 40 -> 10
+slice workers  = min(cap, jobs waiting + jobs running + ingest events waiting)
+match machine  = 1 if any of the three queues has a message waiting or running
+```
+
+- **Ingest events waiting** are the uploads the ingest has not read. They pile up at about two a minute
+  (one per camera per 60-s segment) while the match machine boots. So the T4s start with the first upload
+  and build their image while the match machine builds its own, not 15 min later when the first slices
+  exist. A single stray event starts one T4, not all of them. While the ingest runs it reads each event
+  within seconds.
+- **The quota is read live** (Service Quotas, `L-DB2E81BA`): once the appeal raises it, more T4s start
+  with no redeploy, up to 10. If it cannot be read, the scaler uses the group's maximum, and launches
+  over the quota fail and are retried by the group (shown in `status.sh`).
+
+**Machines leave by themselves.** Every machine is protected from scale-in, so a group never ends a busy
+machine. Each one runs [`autostop.sh`](autostop.sh), which takes it out of its group with one fewer
+wanted (`terminate-instance-in-auto-scaling-group --should-decrement-desired-capacity`), so nothing
+replaces it:
+
+| Machine | Leaves when |
+|---|---|
+| Slice worker | Its `job_worker --exit-when-idle-seconds 600` exits after 10 min with no slice. Docker restarts the container only on a failure, not on this clean exit |
+| Match machine | All three queues read 0 waiting and 0 running for 15 checks in a row (one a minute). The slices still running count, so the match machine is there when the last slice queues the finish |
+| Either | It has been up 9 h less 10 min. The `shutdown` at 9 h stays as the last resort |
+| Either | Its boot fails (`user_data.sh` traps the error): it leaves at once with its boot log, so a broken boot cannot hold a T4 for 9 h |
+
+Logs go to `s3://<bucket>/deploy/pilot-logs/<UTC date>/<host>-{worker,ingest,autostop,boot}`.
+`1_setup.sh` suspends `AZRebalance` on both groups, so a group never ends a running machine to
+balance zones. A stack update never changes a group's count (the template sets none) and never
+replaces running machines.
+
+### Deploy (Aditya)
+
+```bash
+bash deploy/aws/pilot/1_setup.sh
+```
+
+Steps 1-4 are as before. Step 5 runs `cloudformation package` (zips the scaler to
+`s3://<bucket>/deploy/cfn/`) and deploys `skillytics-compute` (~3 min, `CAPABILITY_NAMED_IAM`: the
+scaler's role, plus an inline policy `skillytics-leave-group` on `skillytics-gpu-worker`). It then
+suspends AZRebalance, turns the scaler on and prints the queue depths. Above 0 in a queue starts
+machines within a minute. On 31 Oct all three read 0.
+
+Checked offline before the PR: `cfn-lint` (only the expected warning that `Code: scaler/` needs
+`package`), `aws cloudformation validate-template` (read-only), the zones (g4dn.xlarge and r7i.xlarge
+are in all three ap-south-1 zones, each with a default subnet), the quota (8 vCPUs) and the tests in
+[test_cloud_autoscale.py](../../../product_pipeline/tests/test_cloud_autoscale.py). Nothing was
+created on AWS.
+
+### Test (Aditya; costs money, on demand)
+
+1. **Free, the scaler alone:**
+
+   ```bash
+   aws lambda invoke --function-name skillytics-scaler --payload '{"dry_run": true}' --cli-binary-format raw-in-base64-out /dev/stdout
+   ```
+
+   It prints the queues, the quota (8.0), each group's count and target. With nothing queued it
+   starts nothing.
+2. **A short real match, about $1.20:** cut 5 min of QF-2 (`ffmpeg -t 300 -c copy` on both videos),
+   then run `make_spool.py ... --match-id <new id>` and `3_upload.sh` with `MATCH=<new id>`. Expected:
+   within 1-2 min of the first segment, both groups want 1-2 machines (`status.sh`). ~15 min later the
+   match machine's ingest queues the slices and the T4s take them. The last slice queues the finish,
+   which runs on the already-built match machine. The T4s leave 10 min after their last slice; the
+   match machine leaves 15 min after the finish. At the end both groups want 0 and `status.sh` lists
+   no machine. Cost: 2 T4s for ~50 min at $0.579/hour and the r7i.xlarge for ~60 min at
+   $0.273/hour.
+3. **Switch off at any time:** `bash deploy/aws/pilot/4_teardown.sh` (pauses the scaler, ends every
+   machine; the queued work stays). `1_setup.sh` turns the scaler back on. Deleting the
+   `skillytics-compute` stack removes the automation and touches no data.
+
+### Cost (ap-south-1, on demand)
+
+| | |
+|---|---|
+| With no match | ~$0: 43,200 Lambda runs and ~130,000 queue reads a month are inside the free tiers; the scaler's error alarm is ~$0.10/month |
+| Per match, compared with doing it by hand | The match machine runs from the first upload until 15 min after the finish, not only for the finish: about +$0.60 for a QF-2-sized match. Each T4 idles 10 min before it leaves: about +$0.10 per T4. QF-2's $2.66 would be about $3.40 |
+
+### Limits
+
+- **The 15-min image build stays.** Every machine still builds the Docker image at boot. The T4s and
+  the match machine start together with the first upload, so on 2 T4s the build overlaps the match.
+  With 10 T4s and the 60-min target, those 15 min come out of the ~12-17 min spare time. The fix is to
+  build the image once (CodeBuild to ECR, or a `docker save` cache in S3), so a machine is ready in
+  ~3 min. That is a follow-up.
+- **A boot that keeps failing** (say, a package mirror down) leaves at once, but while slices wait the
+  scaler starts another machine a minute later. Each attempt costs ~15 min of a machine. The logs in
+  `deploy/pilot-logs/` show it; `4_teardown.sh` stops it.
+- **A whole-match job** (a ground published without `--processing live`) also goes to the jobs queue and
+  runs on a T4. Only live grounds have been run in the cloud.
+- **Manual machines alongside:** `2_launch.sh worker` and `finish` add machines to the same queues and
+  watch `MATCH` as before. `2_launch.sh` (the ingest machine) refuses while the scaler is on (`FORCE=1`
+  overrides), because two ingests would both write each match's state.
