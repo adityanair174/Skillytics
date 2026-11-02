@@ -1,0 +1,755 @@
+{
+ "schema": "identity_seeds/1",
+ "players": [
+  {
+   "player": "p01",
+   "tags": [
+    {
+     "camera": "left",
+     "frame_index": 1429,
+     "bbox_xyxy": [
+      92.7,
+      358.5,
+      135.5,
+      487.8
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 9056,
+     "bbox_xyxy": [
+      25.2,
+      256.5,
+      53.8,
+      336.2
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 17701,
+     "bbox_xyxy": [
+      1188.0,
+      272.2,
+      1214.0,
+      353.0
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 33538,
+     "bbox_xyxy": [
+      440.5,
+      305.5,
+      476.0,
+      432.2
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 35304,
+     "bbox_xyxy": [
+      1105.0,
+      417.8,
+      1147.0,
+      529.5
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p02",
+   "tags": [
+    {
+     "camera": "left",
+     "frame_index": 7766,
+     "bbox_xyxy": [
+      899.5,
+      269.8,
+      942.5,
+      362.5
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 8984,
+     "bbox_xyxy": [
+      603.5,
+      289.2,
+      641.0,
+      408.5
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 24038,
+     "bbox_xyxy": [
+      25.0,
+      434.2,
+      102.5,
+      581.5
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 33572,
+     "bbox_xyxy": [
+      1047.0,
+      589.0,
+      1102.0,
+      749.5
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 36187,
+     "bbox_xyxy": [
+      1825.0,
+      580.5,
+      1885.0,
+      749.5
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p03",
+   "tags": [
+    {
+     "camera": "right",
+     "frame_index": 1387,
+     "bbox_xyxy": [
+      1649.0,
+      341.0,
+      1685.0,
+      435.2
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 17505,
+     "bbox_xyxy": [
+      1242.0,
+      847.0,
+      1377.0,
+      1039.0
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 25146,
+     "bbox_xyxy": [
+      425.2,
+      628.5,
+      489.0,
+      759.5
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 27074,
+     "bbox_xyxy": [
+      663.0,
+      806.5,
+      781.0,
+      1023.5
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 38932,
+     "bbox_xyxy": [
+      1265.0,
+      598.0,
+      1349.0,
+      784.5
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p04",
+   "tags": [
+    {
+     "camera": "right",
+     "frame_index": 14695,
+     "bbox_xyxy": [
+      1323.0,
+      709.0,
+      1445.0,
+      878.5
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 23596,
+     "bbox_xyxy": [
+      379.5,
+      305.2,
+      429.2,
+      429.8
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 35171,
+     "bbox_xyxy": [
+      525.5,
+      211.8,
+      555.5,
+      297.5
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 42012,
+     "bbox_xyxy": [
+      641.5,
+      373.0,
+      705.5,
+      511.8
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p05",
+   "tags": [
+    {
+     "camera": "left",
+     "frame_index": 35445,
+     "bbox_xyxy": [
+      601.0,
+      319.8,
+      648.0,
+      454.8
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p06",
+   "tags": [
+    {
+     "camera": "left",
+     "frame_index": 25461,
+     "bbox_xyxy": [
+      286.5,
+      328.5,
+      338.5,
+      468.2
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 27044,
+     "bbox_xyxy": [
+      200.8,
+      204.2,
+      230.5,
+      296.2
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p07",
+   "tags": [
+    {
+     "camera": "right",
+     "frame_index": 1069,
+     "bbox_xyxy": [
+      1208.0,
+      369.2,
+      1238.0,
+      478.2
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 8929,
+     "bbox_xyxy": [
+      221.6,
+      457.0,
+      312.8,
+      576.0
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 26072,
+     "bbox_xyxy": [
+      1549.0,
+      578.0,
+      1629.0,
+      759.5
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 27031,
+     "bbox_xyxy": [
+      1675.0,
+      507.2,
+      1726.0,
+      664.5
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 36197,
+     "bbox_xyxy": [
+      948.5,
+      527.5,
+      1001.0,
+      673.0
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p08",
+   "tags": [
+    {
+     "camera": "left",
+     "frame_index": 1066,
+     "bbox_xyxy": [
+      1275.0,
+      302.8,
+      1318.0,
+      377.5
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 14390,
+     "bbox_xyxy": [
+      1282.0,
+      320.5,
+      1319.0,
+      396.0
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 25413,
+     "bbox_xyxy": [
+      467.8,
+      442.0,
+      505.2,
+      520.5
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 35090,
+     "bbox_xyxy": [
+      416.2,
+      478.5,
+      460.2,
+      559.5
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 37015,
+     "bbox_xyxy": [
+      519.5,
+      450.5,
+      559.5,
+      531.5
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p09",
+   "tags": [
+    {
+     "camera": "right",
+     "frame_index": 352,
+     "bbox_xyxy": [
+      435.8,
+      567.0,
+      491.8,
+      682.0
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 17560,
+     "bbox_xyxy": [
+      664.5,
+      697.0,
+      755.5,
+      868.0
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 17711,
+     "bbox_xyxy": [
+      765.5,
+      704.5,
+      861.0,
+      899.5
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p10",
+   "tags": [
+    {
+     "camera": "right",
+     "frame_index": 6248,
+     "bbox_xyxy": [
+      817.5,
+      434.8,
+      863.5,
+      546.5
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 12289,
+     "bbox_xyxy": [
+      910.0,
+      386.2,
+      946.5,
+      483.8
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 26378,
+     "bbox_xyxy": [
+      1265.0,
+      302.8,
+      1300.0,
+      374.0
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 26421,
+     "bbox_xyxy": [
+      1246.0,
+      300.5,
+      1280.0,
+      377.0
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 41642,
+     "bbox_xyxy": [
+      1221.0,
+      296.2,
+      1254.0,
+      372.8
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p11",
+   "tags": [
+    {
+     "camera": "left",
+     "frame_index": 1373,
+     "bbox_xyxy": [
+      943.0,
+      346.5,
+      1010.5,
+      465.8
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 11429,
+     "bbox_xyxy": [
+      1077.0,
+      452.0,
+      1145.0,
+      594.5
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 18930,
+     "bbox_xyxy": [
+      505.2,
+      370.0,
+      619.5,
+      510.2
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 31774,
+     "bbox_xyxy": [
+      160.5,
+      199.9,
+      195.0,
+      284.0
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 36984,
+     "bbox_xyxy": [
+      30.1,
+      310.2,
+      74.8,
+      425.2
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p12",
+   "tags": [
+    {
+     "camera": "right",
+     "frame_index": 534,
+     "bbox_xyxy": [
+      1366.0,
+      386.2,
+      1400.0,
+      517.0
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 9161,
+     "bbox_xyxy": [
+      695.5,
+      308.5,
+      742.5,
+      436.0
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 26374,
+     "bbox_xyxy": [
+      543.5,
+      479.5,
+      612.5,
+      581.5
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 35007,
+     "bbox_xyxy": [
+      393.8,
+      494.8,
+      447.2,
+      591.5
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 37219,
+     "bbox_xyxy": [
+      692.0,
+      519.0,
+      774.5,
+      707.5
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p13",
+   "tags": [
+    {
+     "camera": "right",
+     "frame_index": 2901,
+     "bbox_xyxy": [
+      1138.0,
+      309.2,
+      1179.0,
+      383.0
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 16802,
+     "bbox_xyxy": [
+      514.0,
+      215.5,
+      540.0,
+      310.0
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 26380,
+     "bbox_xyxy": [
+      1682.0,
+      322.5,
+      1710.0,
+      414.8
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 35171,
+     "bbox_xyxy": [
+      1527.0,
+      301.8,
+      1553.0,
+      381.8
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 35806,
+     "bbox_xyxy": [
+      1478.0,
+      305.0,
+      1509.0,
+      388.5
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p14",
+   "tags": [
+    {
+     "camera": "left",
+     "frame_index": 3189,
+     "bbox_xyxy": [
+      793.5,
+      293.8,
+      829.0,
+      407.8
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 17558,
+     "bbox_xyxy": [
+      749.5,
+      589.5,
+      844.0,
+      788.0
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 22926,
+     "bbox_xyxy": [
+      1251.0,
+      392.5,
+      1307.0,
+      501.8
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 26524,
+     "bbox_xyxy": [
+      682.0,
+      473.5,
+      725.0,
+      582.0
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p15",
+   "tags": [
+    {
+     "camera": "right",
+     "frame_index": 15052,
+     "bbox_xyxy": [
+      838.5,
+      484.0,
+      895.0,
+      613.0
+     ]
+    },
+    {
+     "camera": "right",
+     "frame_index": 27561,
+     "bbox_xyxy": [
+      1669.0,
+      312.8,
+      1704.0,
+      399.2
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 41658,
+     "bbox_xyxy": [
+      674.5,
+      320.5,
+      713.0,
+      456.8
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p16",
+   "tags": [
+    {
+     "camera": "left",
+     "frame_index": 43368,
+     "bbox_xyxy": [
+      343.2,
+      255.6,
+      384.5,
+      365.0
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p17",
+   "tags": [
+    {
+     "camera": "left",
+     "frame_index": 20232,
+     "bbox_xyxy": [
+      605.0,
+      378.2,
+      644.5,
+      519.0
+     ]
+    }
+   ]
+  },
+  {
+   "player": "p18",
+   "tags": [
+    {
+     "camera": "right",
+     "frame_index": 24381,
+     "bbox_xyxy": [
+      1375.0,
+      377.2,
+      1415.0,
+      481.8
+     ]
+    },
+    {
+     "camera": "left",
+     "frame_index": 43955,
+     "bbox_xyxy": [
+      618.5,
+      314.8,
+      669.0,
+      437.2
+     ]
+    }
+   ]
+  }
+ ]
+}

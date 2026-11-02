@@ -19,6 +19,13 @@ artifact_paths:
 
 This page answers what major infrastructure and operational truths changed, when they changed, and where the evidence lives.
 
+## [2026-10-30] auto-team-seeds | A ground can turn on automatic team identification for its match jobs
+
+- change_type: `infra`
+- summary: A ground profile's settings can hold `"team_seeds": "auto"`. The ingest then no longer adds `skip_team_detection` to that ground's match jobs (other match grounds keep skipping it, since nobody picks seed players there), and `job_worker` passes the setting to `run_game --team-seeds auto`, which splits the two kits without a seed file (product log, auto-team-seeds). The pilot's `prokick-qf` profile sets it in `1_setup.sh`, next to `"period_breaks_s": "auto"`; it reaches the cloud once `1_setup.sh` is run again. The job message schema is unchanged and no permissions change. Checked offline with tests; not run on AWS.
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [pilot setup](../../deploy/aws/pilot/1_setup.sh), [tests](../../product_pipeline/tests/test_team_detection.py)
 ## [2026-10-31] worker-image-calibration-paths | Calibration evidence and ground entries resolve in the worker image; the live finish runs the per-run pose check
 
 - change_type: `infra`

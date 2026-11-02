@@ -21,6 +21,13 @@ Parameters:
     Description: >-
       Optional. Emailed when a job or event lands in a dead-letter queue (AWS first sends a
       subscription confirmation to this address).
+  AppStoreParameter:
+    Type: String
+    Default: /skillytics/app-store
+    Description: >-
+      SSM SecureString with the player app's store (Cloudflare R2) settings, which the finish reads
+      to publish each match (product_pipeline/app_publish.py). Created by hand; never in this stack.
+    AllowedPattern: "^/[A-Za-z0-9_./-]+$"
 
 Conditions:
   HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
@@ -322,6 +329,12 @@ Resources:
             Resource:
               - !GetAtt PipelineJobsQueue.Arn
               - !GetAtt FinishJobsQueue.Arn
+          # The finish puts each match in the player app: the app store's (R2) settings are a
+          # SecureString parameter, product_pipeline/app_publish.py. The default aws/ssm key decrypts it.
+          - Sid: ReadAppStoreSettings
+            Effect: Allow
+            Action: ssm:GetParameter
+            Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${AppStoreParameter}"
 
 Outputs:
   BucketName:

@@ -143,6 +143,7 @@ def _settings_to_cli_args(settings: Dict[str, Any]) -> List[str]:
         "ball_weights": "--ball-weights",
         "ball_config": "--ball-config",
         "videos": "--videos",
+        "team_seeds": "--team-seeds",
     }
 
     args: List[str] = []
