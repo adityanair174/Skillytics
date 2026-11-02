@@ -34,7 +34,20 @@ export interface PlayerMetrics {
   decel_efforts: EffortPayload;
   touches: MetricPayload;
   possession_time: MetricPayload;
-  passing: MetricPayload;
+  passing: PassingPayload;
+  /** From post_game_report 0.8.0: the other team taking the ball off you where it barely moved, and you off them. */
+  tackles?: TacklesPayload;
+}
+
+export interface PassingPayload extends MetricPayload {
+  attempts?: number | null;
+  completed?: number | null;
+  accuracy_pct?: number | null;
+}
+
+export interface TacklesPayload extends MetricPayload {
+  won?: number | null;
+  lost?: number | null;
 }
 
 export type MetricKey = keyof PlayerMetrics;
@@ -83,10 +96,14 @@ export interface MatchIdentity {
   tag_moments: string | null;
 }
 
+export type PossessionCall = TeamId | "even";
+
 export interface TeamPossession {
   status: Status;
-  call: TeamId | "even" | null;
+  call: PossessionCall | null;
   share: Record<TeamId, number> | null;
+  /** The same call 5 minutes at a time; null where the ball was barely held (a break). */
+  segments?: { start_s: number; end_s: number; call: PossessionCall | null }[];
 }
 
 export interface MatchBundle {

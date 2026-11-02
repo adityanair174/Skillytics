@@ -331,19 +331,28 @@ def test_a_ground_publishes_to_the_app_only_with_consent_written_down() -> None:
 
 
 def test_the_app_gets_possession_exactly_as_the_report_allows_it() -> None:
+    segments = [{"start_s": 0.0, "end_s": 300.0, "call": "team_b"}, {"start_s": 300.0, "end_s": 600.0, "call": None}]
     edge_only = {
         "status": "directional",
         "reason_codes": ["possession_edge_only"],
         "teams": None,
-        "edge": {"call": "team_b"},
+        "edge": {"call": "team_b", "segments": segments},
     }
     assert possession_payload({"team_possession": edge_only}) == {
         "status": "directional",
         "call": "team_b",
         "share": None,
+        "segments": segments,  # the same call, 5 minutes at a time
     }
     shared = dict(edge_only, teams={"team_a": {"possession_pct": 58.0}, "team_b": {"possession_pct": 42.0}})
     assert possession_payload({"team_possession": shared})["share"] == {"team_a": 58.0, "team_b": 42.0}
     # Withheld, or a report from before team possession existed: nothing reaches the app.
     assert possession_payload({"team_possession": {"status": "withheld", "edge": None, "teams": None}}) is None
     assert possession_payload({}) is None
+
+
+def test_tackles_reach_the_app_like_passing() -> None:
+    from product_pipeline.app_bundle import public_metrics
+
+    held = {"status": "withheld", "reason_codes": ["ball_events_unvalidated"], "won": None, "lost": None}
+    assert public_metrics({"tackles": held})["tackles"] == held

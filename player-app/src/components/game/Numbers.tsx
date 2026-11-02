@@ -6,7 +6,7 @@ import type { MatchMeta } from "../../data/matches";
 import { PACE_WORD, paceOf } from "../../data/moments";
 import { ZONE_KMH, numbersRead, paceSeconds, scaleMax } from "../../data/numbers";
 import type { Frame } from "../../data/story";
-import { type Light, type ZoneShare, formatCount, formatDistance, formatSpeed, formatWorkRate, formatZones, lightOf, movementShown, possessionLine, withheldReason } from "../../data/trust";
+import { type Light, type ZoneShare, formatCount, formatDistance, formatSpeed, formatWorkRate, formatZones, lightOf, movementShown, onTheBall, possessionLine, withheldReason } from "../../data/trust";
 import type { MatchData, MetricKey } from "../../data/types";
 import { type SelfCompare, kmhShown } from "../../lib/compare";
 import { Link } from "../../router";
@@ -103,9 +103,12 @@ export function YourNumbers({
   const kmh = speed ? kmhShown(speed.value) : null;
   const fastest = speed ? context.fastest : null;
   const strip = movementShown(report) && (zones || speed) ? paceSeconds(analysis.speed, data.hz, duration) : null;
-  const ballHeld = (["touches", "possession_time", "passing"] as MetricKey[]).every((k) => m[k].status === "withheld");
   // The team's share of the ball is about the match, not about you: shown as the report allows it.
   const ball = possessionLine(data.bundle, report.team);
+  // Your own ball numbers: a slot each, dark until each passes its own check.
+  const onBall = onTheBall(report);
+  const onBallLit = onBall.filter((row) => row.light !== "dark");
+  const onBallLight = onBallLit.some((row) => row.light === "lit") ? "lit" : onBallLit.length ? "soft" : "dark";
 
   const held = (key: MetricKey, label: string) => (
     <Figure label={label} light="dark">
@@ -261,6 +264,26 @@ export function YourNumbers({
             </Figure>
           </Reveal>
         )}
+        <Reveal className="mg-ball">
+          <Figure label="You on the ball" light={onBallLight}>
+            <ul className="mg-onball">
+              {onBall.map((row) => (
+                <li key={row.key} className={row.light === "dark" ? "is-dark" : ""}>
+                  <span className="mg-onball-label">{row.label}</span>
+                  <span className="mg-onball-value">{row.value ?? "Held back"}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mg-figure-note">
+              {onBallLit.length === onBall.length
+                ? "Estimated from the touches we saw, and rounded."
+                : "Each lights up once it matches what people count by hand. Until then: we can't always tell who touched the ball."}{" "}
+              <Link to="/how" className="btn-text">
+                How we decide
+              </Link>
+            </p>
+          </Figure>
+        </Reveal>
       </div>
 
       {unlock && (
@@ -281,17 +304,6 @@ export function YourNumbers({
       )}
 
       <ul className="mg-notes">
-        {ballHeld && (
-          <li>
-            <LightBadge light="dark" label="" />
-            <span>
-              {ball ? "Your touches and passes" : "Touches, possession and passing"} stay held back until we can see who touched the ball.{" "}
-              <Link to="/how" className="btn-text">
-                How we decide
-              </Link>
-            </span>
-          </li>
-        )}
         <li>
           <LightBadge light="soft" label="" />
           <span>

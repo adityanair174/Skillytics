@@ -24,6 +24,18 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-03] app-ball-views | Who had the ball 5 minutes at a time, and your own ball stats held back slot by slot
+
+- change_type: `product`
+- summary: Option A, chosen by adityanair: personal ball stats stay dark until each passes its own check.
+  - The bundle carries `possession.segments` (the call 5 minutes at a time, from `post_game_report/0.8.0`) and each player's `tackles` (won, lost).
+  - Go deeper has a new "The ball" section with a strip: one block per stretch, in the kit colour of the team that had more, grey when even, open where the ball was barely in play. Never by how much.
+  - My Game has a "You on the ball" card with a slot each for touches, passes and tackles. Each reads "Held back" until the report lights it, then "about N" when estimated. It replaces the single held-back note.
+  - Go deeper's "Still in the dark" list names touches, passing, tackles and "How much possession" with their own reasons.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [BallStrip.tsx](../../player-app/src/components/BallStrip.tsx), [trust.ts](../../player-app/src/data/trust.ts), [app_bundle.py](../../product_pipeline/src/product_pipeline/app_bundle.py)
+
 ## [2026-11-03] app-ball-stats | The player app shows who had more of the ball
 
 - change_type: `product`

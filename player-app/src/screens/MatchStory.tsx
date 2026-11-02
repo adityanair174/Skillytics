@@ -3,6 +3,7 @@ import { LightBadge } from "../components/LightBadge";
 import { type PitchHandle, PitchCanvas } from "../components/PitchCanvas";
 import { ReplayControls } from "../components/ReplayControls";
 import { Reveal } from "../components/Reveal";
+import { BallStrip } from "../components/BallStrip";
 import { Territory } from "../components/Territory";
 import type { Span } from "../data/analysis";
 import { edgeTarget } from "../data/edge";
@@ -20,6 +21,7 @@ import {
   overallLine,
   personalStatuses,
   movementShown,
+  possessionStrip,
   withheldReason,
 } from "../data/trust";
 import type { MetricKey } from "../data/types";
@@ -247,11 +249,17 @@ export function MatchStory({ matchId }: { matchId: string }) {
   ];
 
   const personalDark = tiles.filter((t) => t.light === "dark");
-  const teamDark: { key: MetricKey; label: string }[] = [
-    { key: "touches", label: "Touches" },
-    { key: "possession_time", label: "Possession" },
-    { key: "passing", label: "Passing" },
-  ].filter((m) => report.metrics[m.key as MetricKey].status === "withheld") as { key: MetricKey; label: string }[];
+  // Who had more of the ball, 5 minutes at a time, when the report gives that call.
+  const strip = possessionStrip(data.bundle, report.team);
+  const otherTeam = report.team === "team_a" ? "team_b" : "team_a";
+  const ballDark: { key: string; label: string; reason: string }[] = [
+    ...(["touches", "passing", "tackles"] as MetricKey[])
+      .filter((key) => (report.metrics[key]?.status ?? "withheld") === "withheld")
+      .map((key) => ({ key, label: key === "passing" ? "Passing" : key === "tackles" ? "Tackles" : "Touches", reason: withheldReason(key, report, data.bundle) })),
+    strip
+      ? { key: "possession", label: "How much possession", reason: "We show which team had more of the ball, never by how much, until our percentages match what people count by hand." }
+      : { key: "possession", label: "Possession", reason: "We can't yet say which team had more of the ball in this match." },
+  ];
 
   return (
     <main className="page story-page">
@@ -402,6 +410,19 @@ export function MatchStory({ matchId }: { matchId: string }) {
         </Reveal>
       </section>
 
+      {strip && (
+        <section className="section">
+          <Reveal className="section-head read-left">
+            <p className="t-label">The ball</p>
+            <h2 className="t-headline">Who had more of it, five minutes at a time.</h2>
+            <p className="t-body">From the touches we saw: which team had more of the ball in each stretch, never by how much. Even means within a few points.</p>
+          </Reveal>
+          <Reveal>
+            <BallStrip segments={strip} mine={data.bundle.teams[report.team]} theirs={data.bundle.teams[otherTeam]} />
+          </Reveal>
+        </section>
+      )}
+
       <section className="section">
         <details className="numbers">
           <summary>
@@ -447,12 +468,12 @@ export function MatchStory({ matchId }: { matchId: string }) {
           <p className="t-body">We'd rather show you nothing than a confident-looking guess. Each of these unlocks as the evidence gets good enough.</p>
         </Reveal>
         <ul className="dark-list">
-          {[...teamDark, ...personalDark].map((m, i) => (
+          {[...ballDark, ...personalDark.map((m) => ({ key: m.key, label: m.label, reason: withheldReason(m.key, report, data.bundle) }))].map((m, i) => (
             <Reveal as="li" key={m.key} delay={(Math.min(3, i) as 0 | 1 | 2 | 3)}>
               <span className="dark-mark" aria-hidden="true" />
               <span>
                 <strong>{m.label}</strong>
-                <span className="t-small">{withheldReason(m.key, report, data.bundle)}</span>
+                <span className="t-small">{m.reason}</span>
               </span>
             </Reveal>
           ))}
@@ -468,7 +489,9 @@ export function MatchStory({ matchId }: { matchId: string }) {
           <li>We saw you for about {observed} of the {Math.round(duration)} seconds. Gaps stay gaps; we never invent where you were.</li>
           <li>This is a {Math.round(duration)}-second sample, not a full match, so nothing here is stretched to 60 minutes.</li>
           <li>Team colours come from the kit our cameras saw. One player's label didn't match their kit, so their report is on hold.</li>
-          <li>Ball-based numbers stay dark: we tracked the ball for about {Math.round(data.bundle.trust.ball_coverage_pct)}% of the sample but couldn't always tell who touched it.</li>
+          <li>
+            {strip ? "We show which team had more of the ball. Your own ball numbers stay dark" : "Ball-based numbers stay dark"}: we tracked the ball for about {Math.round(data.bundle.trust.ball_coverage_pct)}% of the sample but couldn't always tell who touched it.
+          </li>
         </ul>
         <Link to="/how" className="btn-text">
           Read how we decide what to show <span className="arrow">→</span>
