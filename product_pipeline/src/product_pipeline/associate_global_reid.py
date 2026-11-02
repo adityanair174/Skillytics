@@ -166,6 +166,16 @@ DEFAULT_IDENTITY_CONFIG: Dict[str, Any] = {
     "seed_cluster_share_min": 0.8,
     "seed_member_distance_max": 0.35,
     "seed_override_margin": 0.06,
+    # When only part of the roster tags, a cluster holding no tag can be a player who did not tag,
+    # and a look-alike who did pulled their tracks in (QF-1, 9 of 18 tagging: the others 0.75 ->
+    # 0.72 and 0.64 -> 0.58). A fragment of a tagged player is never on camera with them; another
+    # player is, about as often as chance. So a tagless cluster seen with a player at least this
+    # share of chance is someone else: not named that player whole, and a member only when closer
+    # to the player than to the rest of its cluster. Halfway between never together (0) and
+    # chance (1). On QF-1 the other players' clusters were together 0.5-1.8 of chance with the
+    # look-alike, the fragments that lost to their own cluster 0-0.17; 0.25 to 0.75 gave the
+    # same result.
+    "seed_together_min": 0.5,
     # A tag names the person track whose box overlaps it at least this much (IoU) in its frame.
     "seed_tag_iou_min": 0.3,
 }
@@ -1285,6 +1295,7 @@ def _apply_identity_seeds(
     cluster_share_min: float,
     member_distance_max: float,
     override_margin: float,
+    together_min: float,
     same_camera_overlap_tolerance_frames: int,
 ) -> Tuple[List[int], Dict[int, str], Dict[str, Any]]:
     """Name identities after tagged players (settings: DEFAULT_IDENTITY_CONFIG seed_*).
@@ -1295,9 +1306,13 @@ def _apply_identity_seeds(
     within `override_margin` closer to another player (and within `record_distance_max`) is named
     them instead, else it is named the cluster's player if within `member_distance_max`. In other
     clusters a member is named only when within `record_distance_max` of its nearest player.
-    Tagged records are always their player. A player is never on one camera twice at once: of
-    overlapping records the farther one keeps its cluster. Returns the new labels (numbered in
-    record order), label -> player for the named identities, and a report.
+    A cluster holding no tag that is on camera with a player (their records in clusters holding
+    their tag) at least `together_min` times as often as chance would put them together is
+    someone else: it is not named that player whole, and a member is named them only if closer to
+    them than to the rest of its cluster. Tagged records are always their player. A player is
+    never on one camera twice at once: of overlapping records the farther one keeps its cluster.
+    Returns the new labels (numbered in record order), label -> player for the named identities,
+    and a report.
     """
     tagged: Dict[int, str] = {}
     for player in sorted(seed_records):
@@ -1305,7 +1320,12 @@ def _apply_identity_seeds(
             tagged.setdefault(index, player)  # a record tagged as two players keeps the first
     usable = lambda i: records[i].embedding is not None and records[i].embedding.size  # noqa: E731
     players = sorted(p for p, indices in seed_records.items() if any(usable(i) for i in indices))
-    report: Dict[str, Any] = {"players": len(players), "named_record_count": 0, "overlap_unnamed_count": 0}
+    report: Dict[str, Any] = {
+        "players": len(players),
+        "named_record_count": 0,
+        "overlap_unnamed_count": 0,
+        "seen_together_unnamed_count": 0,
+    }
     if not players:
         return list(labels), {}, report
     prototypes = np.stack(
@@ -1320,8 +1340,12 @@ def _apply_identity_seeds(
     members: Dict[int, List[int]] = defaultdict(list)
     for index, label in enumerate(labels):
         members[int(label)].append(index)
+    tags_in: Dict[int, set] = defaultdict(set)
+    for index, player in tagged.items():
+        tags_in[int(labels[index])].add(player)
     named: Dict[int, Tuple[str, float]] = {}  # record -> (player, distance to them)
-    for label, indices in members.items():
+
+    def cluster_player(indices: List[int]) -> Tuple[Optional[str], bool]:
         votes: Dict[str, float] = defaultdict(float)
         for i in indices:
             if i in tagged:
@@ -1330,7 +1354,11 @@ def _apply_identity_seeds(
                 votes[players[int(np.argmin(distances[i]))]] += records[i].detection_count
         total = float(sum(records[i].detection_count for i in indices))
         top = max(votes, key=votes.get) if votes else None
-        whole = top is not None and votes[top] >= cluster_share_min * total
+        return top, top is not None and votes[top] >= cluster_share_min * total
+
+    def name_members(
+        indices: List[int], top: Optional[str], whole: bool, may_name: Callable[[int, str, float], bool]
+    ) -> None:
         for i in indices:
             if i in tagged:
                 named[i] = (tagged[i], 0.0)
@@ -1349,8 +1377,60 @@ def _apply_identity_seeds(
                         named[i] = (nearest, nearest_distance)
                     elif top_distance <= member_distance_max:
                         named[i] = (top, top_distance)
-                elif nearest_distance <= record_distance_max:
+                elif nearest_distance <= record_distance_max and may_name(i, nearest, nearest_distance):
                     named[i] = (nearest, nearest_distance)
+
+    for label, indices in members.items():
+        if tags_in[label]:
+            name_members(indices, *cluster_player(indices), lambda *_: True)
+
+    # A cluster holding no tag may be a player who did not tag, with a look-alike who did. Where
+    # each tagged player is: their records named in clusters holding their tag.
+    seen: Dict[Tuple[str, str], set] = defaultdict(set)
+    for i, (player, _distance) in named.items():
+        if player in tags_in[int(labels[i])]:
+            seen[(player, records[i].camera)] |= records[i].frames
+    camera_frames: Dict[str, int] = {}
+    for record in records:
+        camera_frames[record.camera] = max(camera_frames.get(record.camera, 0), record.end_frame + 1)
+
+    def tagless_rule(indices: List[int]) -> Callable[[str], bool]:
+        """player -> whether the cluster is on camera with them `together_min` as often as chance."""
+        cache: Dict[str, bool] = {}
+
+        def together(player: str) -> bool:
+            if player not in cache:
+                shared = chance = 0.0
+                for i in indices:
+                    where = seen[(player, records[i].camera)]
+                    shared += len(records[i].frames & where)
+                    chance += len(records[i].frames) * len(where) / camera_frames[records[i].camera]
+                cache[player] = chance > 0 and shared >= together_min * chance
+            return cache[player]
+
+        return together
+
+    for label, indices in members.items():
+        if tags_in[label]:
+            continue
+        together = tagless_rule(indices)
+        top, whole = cluster_player(indices)
+        whole = whole and not together(top)
+        own = [(i, _normalize(records[i].embedding) * float(records[i].detection_count)) for i in indices if usable(i)]
+        own_sum = sum(vector for _i, vector in own) if own else None
+        own_vector = dict(own)
+
+        def may_name(i: int, player: str, distance: float) -> bool:
+            if not together(player):
+                return True
+            rest = own_sum - own_vector[i]
+            norm = float(np.linalg.norm(rest))
+            if norm <= 1e-9 or distance < 1.0 - float(_normalize(records[i].embedding) @ (rest / norm)):
+                return True
+            report["seen_together_unnamed_count"] += 1
+            return False
+
+        name_members(indices, top, whole, may_name)
 
     kept_frames: Dict[Tuple[str, str], set] = defaultdict(set)
     for i in sorted(named, key=lambda i: (named[i][1], i)):  # tagged first, then the closest
@@ -1801,6 +1881,7 @@ def associate_global_tracks_reid(
             cluster_share_min=float(cfg["seed_cluster_share_min"]),
             member_distance_max=float(cfg["seed_member_distance_max"]),
             override_margin=float(cfg["seed_override_margin"]),
+            together_min=float(cfg["seed_together_min"]),
             same_camera_overlap_tolerance_frames=int(cfg["same_camera_overlap_tolerance_frames"]),
         )
         identity_seeds.update(

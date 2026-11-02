@@ -294,7 +294,11 @@ black/white and lost overall. What works is naming identities after a few tagged
 `seed_tag_iou_min`); a player's appearance is the mean of their tagged tracks; a cluster mostly one
 player's is named that player member by member, others only where a fragment is close to one
 player (`seed_*` settings in `associate_global_reid.py`); a player is never on one camera twice at
-once. On QF-1, scored only on untagged crops, 5 tags per player spread over the match took accuracy
+once. When only part of the roster tags, a cluster holding no tag can be a player who did not tag,
+with a look-alike who did: a tagless cluster on camera with a player at least half as often as
+chance (`seed_together_min`) is someone else, so it is not named that player whole and its tracks
+go to them only when closer to them than to the rest of the cluster (a fragment of a tagged player
+is never on camera with them, so fragments still join). On QF-1, scored only on untagged crops, 5 tags per player spread over the match took accuracy
 0.68 -> 0.85 (three draws 0.82-0.87; black/white 0.55 -> 0.81, red bibs 0.84 -> 0.89), 3 tags 0.78.
 Tags from only the first minutes of a match do much worse (offline: 0.60-0.64), so they need to
 span the match. The thresholds were chosen on QF-1. Without tags nothing changes. The names and
