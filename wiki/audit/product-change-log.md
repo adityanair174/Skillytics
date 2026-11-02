@@ -24,6 +24,18 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-02] touch-round-12 | Stoppage and who-touched-it studies; a fresh labelling window (research)
+
+- change_type: `benchmark`
+- summary: Retraining the touch classifier on all four labelled windows with a stoppage signal does not beat the current model on QF-2. The matches want different thresholds.
+  - A rule (no touch while the team's median speed over ±8 s is under 0.7 m/s) removes 25 dead-ball extras on QF-1 16:00-21:00 for 2 real touches and changes nothing elsewhere. It waits for a fresh window, with its decision rule set in advance.
+  - Who touched it: learned choices (pitch or image) match the nearest player (63-84% right). Of the wrong ones, 30% are duels, 25% ball position or timing, 17% one person under two ids, 19% teammates, 10% the player not tracked.
+  - New labelling pack `qf2_touches_v3` (QF-2 00:00-05:00), registered as test set `qf2_w0` in `touch_classifier`.
+  - Pipeline unchanged.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md), [touch_classifier.py](../../product_pipeline/src/product_pipeline/research/touch_classifier.py)
+
 ## [2026-11-02] ball-move-definitions | Passes, interceptions and tackles counted as football stats count them (ADR-0011)
 
 - change_type: `model`

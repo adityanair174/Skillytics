@@ -46,9 +46,11 @@ SETS = {
     "qf2_w1": ("output/aws_pilot/qf2_auto_teams", "data_output/ball_events_gt/qf2_touches_v1", "w1", 9000, 18000),
     # QF-2 15:00-20:00, second half. Round 6 dropped a feature after seeing qf2_w1, so this is the clean test.
     "qf2_w2": ("output/aws_pilot/qf2_auto_teams", "data_output/ball_events_gt/qf2_touches_v2", "w1", 27000, 36000),
+    # QF-2 00:00-05:00, first half. Built 2026-11-02 as the clean test for the next touch-layer change (round 12).
+    "qf2_w0": ("output/aws_pilot/qf2_auto_teams", "data_output/ball_events_gt/qf2_touches_v3", "w1", 0, 9000),
 }
 TRAIN = ("qf1_w1", "qf1_w2")
-TEST = ("qf2_w1", "qf2_w2")
+TEST = ("qf2_w1", "qf2_w2", "qf2_w0")
 FEATURES = [
     "log_change",
     "log_speed_before",

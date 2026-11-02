@@ -547,3 +547,47 @@ completion at most 2 points worse; possession within 10):
 QF-2 has now been seen for this choice, so a revised gate (a longer span, about ±8 s, only near-standing play) needs
 a newly labelled window as its test. Unlabelled stretches with runs: QF-2 00:00-05:00, QF-1 08:00-12:00, the last
 3-4 minutes of each.
+
+### Round 12 (2026-11-02): stoppages and who touched it, from all four windows
+
+**Stoppages, learned (nothing adopted).** The 14 features plus a stoppage signal: team median speed over ±3 s and
+±8 s, and the share of ±8 s under 0.6 m/s.
+- Leave one match out: the matches want different thresholds. Tuned on QF-1 (0.3-0.35), QF-2 under-counts by 19-47%.
+  Tuned on QF-2 (0.1), QF-1 over-counts by 58-79%.
+- Leave one window out: the stoppage signal lowers the mean error (touch count 50% -> 32%, pass count 34% -> 26%).
+  It still trails the current model on QF-2.
+- QF-1 16:00-21:00 stays at +72%: the only window with long stoppages, so a model without it never sees one.
+
+**Stoppages, as a rule: candidate, waiting for the fresh window.** No touch where the team median speed over ±8 s is
+under 0.7 m/s (players nearly standing). On all four windows (a diagnosis; QF-2 was seen for the ±3 s version):
+- QF-1 16:00-21:00: 25 extras removed, 2 real touches lost. Touches +61% -> +33%, passes +57% -> +39%, possession gap
+  6.0 -> 2.5.
+- The other three windows: unchanged (it never fires, including QF-2's slow build-up from the back).
+- Decision rule, set before labelling QF-2 00:00-05:00: adopt if, there, found falls at most 2 points, counts get at
+  most 3 points worse and completion at most 2 points worse.
+
+**Who touched it (nothing adopted).** Right player as the scorer counts it, over the touches with a known player:
+
+| | QF-1 03:00-08:00 | QF-1 16:00-21:00 | QF-2 05:00-10:00 | QF-2 15:00-20:00 |
+|---|---|---|---|---|
+| The clicked player within 3 m of the ball at the run's touch | 78% | 92% | 87% | 79% |
+| Nearest player (now) | 63% | 79% | 82% | 69% |
+| Learned choice among the players within 3 m, trained on the other match | 63% | 79% | 83% | 68% |
+| Learned choice, trained on the other three windows | 64% | 80% | 84% | 69% |
+| In the image: the player whose feet the ball is at, in the camera that saw it | 67% | 76% | 82% | 68% |
+
+The 123 wrong-player touches:
+- 30% a duel, with the clicked player also within 3 m;
+- 25% the clicked player 3 m or more from where the run puts the ball (ball position or timing);
+- 19% a teammate;
+- 17% two ids at one spot (less than 1 m apart): one person split in two by identity;
+- 10% the clicked player not tracked at that frame.
+
+The choice rule is not the limit; ball position, timing and identity are.
+
+**Fresh test window.** `data_output/ball_events_gt/qf2_touches_v3`: QF-2 00:00-05:00 (aligned frames 0-9000), first
+half, A yellow, B white.
+- Clip check: right panel exact at frames 0, 4,500 and 8,999. Left panel exact at 4,500, one frame behind at 8,999
+  (sequential decode). Harmless at a 15-frame tolerance.
+- Labeller: port 8797 (`touch-labeller-qf2-start`). Registered as test set `qf2_w0`.
+- Label it the same way: tap every touch and stoppage, then "Who touched it".
