@@ -159,5 +159,7 @@ describe("who had the ball, 5 minutes at a time", () => {
     expect(possessionStrip(withSegments("withheld"), "team_a")).toBeNull();
     expect(possessionStrip(withSegments("directional", [{ start_s: 0, end_s: 300, call: null }]), "team_a")).toBeNull();
     expect(possessionStrip({ ...bundle, possession: undefined }, "team_a")).toBeNull();
+    // A 90-second sample is one stretch: no strip, the ball card's call is enough.
+    expect(possessionStrip(withSegments("directional", [{ start_s: 0, end_s: 90, call: "team_a" }]), "team_a")).toBeNull();
   });
 });

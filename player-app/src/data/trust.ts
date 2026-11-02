@@ -244,11 +244,14 @@ export interface StripSegment {
   kit: "red" | "blue" | null;
 }
 
-/** Who had more of the ball, 5 minutes at a time, from one team's side; null when the report has no such call. */
+/**
+ * Who had more of the ball, 5 minutes at a time, from one team's side; null when the report has no such call, or
+ * when the match is a single stretch (a short sample): then the ball card's one call says it all.
+ */
 export function possessionStrip(bundle: MatchBundle, team: TeamId): StripSegment[] | null {
   const possession = bundle.possession;
   const segments = possession?.segments ?? [];
-  if (!possession || possession.status === "withheld" || !segments.some((s) => s.call)) return null;
+  if (!possession || possession.status === "withheld" || segments.length < 2 || !segments.some((s) => s.call)) return null;
   return segments.map((s) => ({
     start_s: s.start_s,
     end_s: s.end_s,

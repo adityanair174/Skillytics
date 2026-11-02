@@ -21,6 +21,7 @@ import {
   overallLine,
   personalStatuses,
   movementShown,
+  possessionLine,
   possessionStrip,
   withheldReason,
 } from "../data/trust";
@@ -249,14 +250,16 @@ export function MatchStory({ matchId }: { matchId: string }) {
   ];
 
   const personalDark = tiles.filter((t) => t.light === "dark");
-  // Who had more of the ball, 5 minutes at a time, when the report gives that call.
+  // Who had more of the ball: the report's call (My Game's ball card), and the same call 5 minutes at a time when
+  // the match is long enough for two stretches.
+  const ballCall = possessionLine(data.bundle, report.team);
   const strip = possessionStrip(data.bundle, report.team);
   const otherTeam = report.team === "team_a" ? "team_b" : "team_a";
   const ballDark: { key: string; label: string; reason: string }[] = [
     ...(["touches", "passing", "tackles"] as MetricKey[])
       .filter((key) => (report.metrics[key]?.status ?? "withheld") === "withheld")
       .map((key) => ({ key, label: key === "passing" ? "Passing" : key === "tackles" ? "Tackles" : "Touches", reason: withheldReason(key, report, data.bundle) })),
-    strip
+    ballCall
       ? { key: "possession", label: "How much possession", reason: "We show which team had more of the ball, never by how much, until our percentages match what people count by hand." }
       : { key: "possession", label: "Possession", reason: "We can't yet say which team had more of the ball in this match." },
   ];
@@ -490,7 +493,7 @@ export function MatchStory({ matchId }: { matchId: string }) {
           <li>This is a {Math.round(duration)}-second sample, not a full match, so nothing here is stretched to 60 minutes.</li>
           <li>Team colours come from the kit our cameras saw. One player's label didn't match their kit, so their report is on hold.</li>
           <li>
-            {strip ? "We show which team had more of the ball. Your own ball numbers stay dark" : "Ball-based numbers stay dark"}: we tracked the ball for about {Math.round(data.bundle.trust.ball_coverage_pct)}% of the sample but couldn't always tell who touched it.
+            {ballCall ? "We show which team had more of the ball. Your own ball numbers stay dark" : "Ball-based numbers stay dark"}: we tracked the ball for about {Math.round(data.bundle.trust.ball_coverage_pct)}% of the sample but couldn't always tell who touched it.
           </li>
         </ul>
         <Link to="/how" className="btn-text">
