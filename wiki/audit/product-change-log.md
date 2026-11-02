@@ -24,6 +24,17 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-03] app-ball-stats | The player app shows who had more of the ball
+
+- change_type: `product`
+- summary: The match bundle now carries the report's team possession (`possession`: status, the call, and the shares only when the report has them).
+  - My Game shows "The ball", soft-lit: "Your team had more of the ball", "<other team> had more of the ball" or "The ball was shared about evenly", with no percentage while only the call is validated (`post_game_report/0.7.0`, ADR-0011).
+  - Your touches and passes stay held back, with one line saying so; "How sure are we?" explains it.
+  - Bundles from older reports have no `possession` and show the held-back note as before.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [app_bundle.py](../../product_pipeline/src/product_pipeline/app_bundle.py), [trust.ts](../../player-app/src/data/trust.ts), [Numbers.tsx](../../player-app/src/components/game/Numbers.tsx)
+
 ## [2026-10-31] app-publish | A finished cloud match goes into the player app by itself, with no deploy (QF-1 published locally in 105 s, 2.9 GB)
 
 - change_type: `pipeline`

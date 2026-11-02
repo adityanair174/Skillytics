@@ -1780,6 +1780,21 @@
   font-size: 2rem;
 }
 
+/* the ball is about the match, not one figure of yours: a full row under your figures */
+.mg-figures > .mg-ball {
+  grid-column: 1 / -1;
+}
+
+.mg-ball-call {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.35rem;
+  font-weight: calc(var(--serif-weight) - 30);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
 .mg-figure-note,
 .mg-figure-reason {
   margin: 0;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { formatCount, formatDistance, formatSpeed, formatWorkRate, formatZones, lightOf, overallLine } from "../src/data/trust";
-import type { MetricPayload, SpeedZones } from "../src/data/types";
+import { formatCount, formatDistance, formatSpeed, formatWorkRate, formatZones, lightOf, overallLine, possessionLine } from "../src/data/trust";
+import type { MatchBundle, MetricPayload, SpeedZones, TeamPossession } from "../src/data/types";
+import { bundle } from "./fixture";
 
 const withheld: MetricPayload = { status: "withheld", value: null };
 
@@ -67,5 +68,30 @@ describe("overall trust line", () => {
     expect(overallLine(["available", "available"]).light).toBe("lit");
     expect(overallLine(["directional", "withheld"]).title).toBe("Estimated patterns");
     expect(overallLine(["withheld"]).light).toBe("dark");
+  });
+});
+
+describe("who had more of the ball", () => {
+  const withPossession = (possession: TeamPossession | null | undefined): MatchBundle => ({ ...bundle, possession });
+
+  it("says nothing without a call the report allows", () => {
+    expect(possessionLine(withPossession(undefined), "team_a")).toBeNull(); // a bundle from before 0.6.0
+    expect(possessionLine(withPossession(null), "team_a")).toBeNull();
+    expect(possessionLine(withPossession({ status: "withheld", call: "team_a", share: null }), "team_a")).toBeNull();
+  });
+
+  it("names who had more, softly, and never a number when only the call passed", () => {
+    const call = (c: TeamPossession["call"]) => withPossession({ status: "directional", call: c, share: null });
+    const mine = possessionLine(call("team_a"), "team_a");
+    expect(mine).toMatchObject({ light: "soft", title: "Your team had more of the ball" });
+    expect(possessionLine(call("team_a"), "team_b")?.title).toBe(`${bundle.teams.team_a.name} had more of the ball`);
+    expect(possessionLine(call("even"), "team_b")?.title).toBe("The ball was shared about evenly");
+    expect(JSON.stringify(mine)).not.toMatch(/\d+%/);
+  });
+
+  it("rounds a share to 5 points when the shares themselves passed", () => {
+    const shared = withPossession({ status: "directional", call: "team_a", share: { team_a: 61.3, team_b: 38.7 } });
+    expect(possessionLine(shared, "team_a")?.title).toBe("Your team had about 60% of the ball");
+    expect(possessionLine(shared, "team_b")?.title).toBe("Your team had about 40% of the ball");
   });
 });

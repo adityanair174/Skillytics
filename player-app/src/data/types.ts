@@ -83,6 +83,12 @@ export interface MatchIdentity {
   tag_moments: string | null;
 }
 
+export interface TeamPossession {
+  status: Status;
+  call: TeamId | "even" | null;
+  share: Record<TeamId, number> | null;
+}
+
 export interface MatchBundle {
   schema: string;
   generated_at_utc: string;
@@ -115,6 +121,9 @@ export interface MatchBundle {
     players_held_for_review: number;
   };
   teams: Record<TeamId, TeamInfo>;
+  /** Team possession as the report shows it: who had more of the ball, and the shares only when they passed their
+   * own check. Absent in bundles from before post_game_report 0.6.0, null when withheld. */
+  possession?: TeamPossession | null;
   players: PlayerReport[];
   /** absent in bundles exported before tags */
   identity?: MatchIdentity;

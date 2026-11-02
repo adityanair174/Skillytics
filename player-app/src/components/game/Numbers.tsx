@@ -6,7 +6,7 @@ import type { MatchMeta } from "../../data/matches";
 import { PACE_WORD, paceOf } from "../../data/moments";
 import { ZONE_KMH, numbersRead, paceSeconds, scaleMax } from "../../data/numbers";
 import type { Frame } from "../../data/story";
-import { type Light, type ZoneShare, formatCount, formatDistance, formatSpeed, formatWorkRate, formatZones, lightOf, movementShown, withheldReason } from "../../data/trust";
+import { type Light, type ZoneShare, formatCount, formatDistance, formatSpeed, formatWorkRate, formatZones, lightOf, movementShown, possessionLine, withheldReason } from "../../data/trust";
 import type { MatchData, MetricKey } from "../../data/types";
 import { type SelfCompare, kmhShown } from "../../lib/compare";
 import { Link } from "../../router";
@@ -104,6 +104,8 @@ export function YourNumbers({
   const fastest = speed ? context.fastest : null;
   const strip = movementShown(report) && (zones || speed) ? paceSeconds(analysis.speed, data.hz, duration) : null;
   const ballHeld = (["touches", "possession_time", "passing"] as MetricKey[]).every((k) => m[k].status === "withheld");
+  // The team's share of the ball is about the match, not about you: shown as the report allows it.
+  const ball = possessionLine(data.bundle, report.team);
 
   const held = (key: MetricKey, label: string) => (
     <Figure label={label} light="dark">
@@ -251,6 +253,14 @@ export function YourNumbers({
             held("accel_efforts", "Strong efforts")
           )}
         </Reveal>
+        {ball && (
+          <Reveal className="mg-ball">
+            <Figure label="The ball" light={ball.light}>
+              <p className="mg-ball-call">{ball.title}</p>
+              <p className="mg-figure-note">{ball.body}</p>
+            </Figure>
+          </Reveal>
+        )}
       </div>
 
       {unlock && (
@@ -275,7 +285,7 @@ export function YourNumbers({
           <li>
             <LightBadge light="dark" label="" />
             <span>
-              Touches, possession and passing stay held back until we can see who touched the ball.{" "}
+              {ball ? "Your touches and passes" : "Touches, possession and passing"} stay held back until we can see who touched the ball.{" "}
               <Link to="/how" className="btn-text">
                 How we decide
               </Link>

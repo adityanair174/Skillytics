@@ -4,7 +4,7 @@
 //   withheld    -> "dark" : no number at all, only a plain-language reason
 // Precision follows docs/product/post-game-analytics-v2.md ("Exact Per-Metric Gates").
 
-import type { MatchBundle, MetricKey, MetricPayload, PlayerReport, SpeedZones, Status } from "./types";
+import type { MatchBundle, MetricKey, MetricPayload, PlayerReport, SpeedZones, Status, TeamId } from "./types";
 
 export type Light = "lit" | "soft" | "dark";
 
@@ -166,6 +166,37 @@ export function withheldReason(key: MetricKey, report: PlayerReport, bundle: Mat
   }
   if (metric?.user_message) return metric.user_message.replace(/this player was/gi, "you were");
   return "We're not confident enough in this one yet, so we're keeping it dark.";
+}
+
+/**
+ * Who had more of the ball, for one team's player. The report decides what may be said: the call alone, or the
+ * call with each team's share once the shares pass their own check (never ranked, always "about").
+ */
+export function possessionLine(bundle: MatchBundle, team: TeamId): { light: Light; title: string; body: string } | null {
+  const possession = bundle.possession;
+  if (!possession || possession.status === "withheld" || !possession.call) return null;
+  const light = lightOf(possession.status);
+  const other: TeamId = team === "team_a" ? "team_b" : "team_a";
+  const share = possession.share?.[team];
+  if (share != null && possession.call !== "even") {
+    const step = light === "soft" ? 5 : 1;
+    return {
+      light,
+      title: `Your team had ${light === "soft" ? "about " : ""}${roundTo(share, step)}% of the ball`,
+      body: "From the touches we saw, while the ball was in play.",
+    };
+  }
+  const title =
+    possession.call === "even"
+      ? "The ball was shared about evenly"
+      : possession.call === team
+        ? "Your team had more of the ball"
+        : `${bundle.teams[other].name} had more of the ball`;
+  return {
+    light,
+    title,
+    body: "From the touches we saw. Who had more, not by how much, until our numbers match what people count by hand.",
+  };
 }
 
 /** One-line trust state for the whole report, derived from metric statuses (spec §1). */
