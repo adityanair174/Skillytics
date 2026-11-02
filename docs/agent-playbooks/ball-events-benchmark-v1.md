@@ -642,3 +642,19 @@ labelled window.
   `possession_edge_only`. `team_possession.edge` holds the call and its band, `teams` (the percentages) is null, and the
   insight card reads "<team> had more of the ball." or "Possession was about even." with no number.
 - QF-1 reanalysis: "team_a had more of the ball." QF-2 stays withheld by its unvalidated calibration.
+
+### Round 15 (2026-11-02): the stoppage rule in the pipeline
+
+`touch_detection` now drops candidates while play is stopped. The config's `decisions.stoppage` is `span_s 8.0` and
+`max_team_speed_mps 0.7`: the team median speed over ±8 s (speed over ±1/6 s, at least four team players). Team speed
+is computed as the position frames stream past, so memory is flat. `candidates_in_stoppages` is reported per run.
+
+It reproduces the harness numbers on all five windows:
+- QF-1 16:00-21:00: touches +33%, passes +39%, completion +13.9 points, tackles 12 (labels 3), possession gap 2.5;
+- QF-2 00:00-05:00: touches -3%;
+- the other windows: unchanged.
+
+The "who had more of the ball" call is still right on all five. Whole matches lose about a tenth of their touches,
+mostly in unlabelled stoppages such as half-time: QF-1 794 -> 690 (217 candidates in stoppages), QF-2 836 -> 749 (177).
+
+QF-1 still fails passes: +44% / +39%, completion 12.9 / 13.9. What is left is mostly duplicates (round 11).

@@ -24,6 +24,18 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-02] touch-stoppage-rule | No touch while play is stopped (ADR-0011)
+
+- change_type: `model`
+- summary: `touch_detection` drops touch candidates while the team median speed over ±8 s is under 0.7 m/s (config `decisions.stoppage`; team speed is computed as the position frames stream past).
+  - The rule passed the check set before the fresh window (QF-2 00:00-05:00) was labelled.
+  - On the five labelled windows it reproduces the tested numbers. QF-1 16:00-21:00 touches go from +61% to +33% and passes from +57% to +39%; the other windows are unchanged or within a point.
+  - Whole matches lose about a tenth of their touches, mostly in unlabelled stoppages such as half-time.
+  - The model config's evidence is refreshed with the rule on. Possession call 5/5; possession share still withheld (16.3 points off on one window); passing still withheld (QF-1).
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [touch_detection.py](../../product_pipeline/src/product_pipeline/touch_detection.py), [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
 ## [2026-11-02] possession-edge | Possession shown as who had more of the ball (ADR-0011)
 
 - change_type: `model`

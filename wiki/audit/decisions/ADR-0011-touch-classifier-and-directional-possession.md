@@ -61,6 +61,7 @@ possession as directional").
 
 - 2026-11-02: a fifth labelled window (QF-2 00:00-05:00, fresh) put team possession 16.3 points off, so by this ADR's own rule possession is withheld again until a method passes every labelled window (benchmark playbook, round 13)
 - 2026-11-02, by adityanair174: possession is shown as who had more of the ball (even within 5 points of 50%), which matched all five labelled windows; no percentage is shown. The next labelled window is its first clean test (round 14)
+- 2026-11-02: the stoppage rule is in the pipeline: no touch while the team median speed over ±8 s is under 0.7 m/s (passed its pre-set check; round 15)
 
 - team possession can reach the player app as an estimate; per-player touches and passes cannot yet
 - touch counts are 39-61% high on QF-1 (dead balls, duplicates) and 9-12% low on QF-2, which is why touches stay

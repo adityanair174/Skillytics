@@ -92,7 +92,12 @@
   "threshold": 0.15,
   "merge_s": 0.4,
   "spell_s": 0.25,
-  "max_hold_s": 10.0
+  "max_hold_s": 10.0,
+  "stoppage": {
+   "span_s": 8.0,
+   "max_team_speed_mps": 0.7,
+   "why": "No touch while play is stopped: team median speed over +-8 s under 0.7 m/s. QF-1 16:00-21:00 25 dead-ball extras removed for 2 real touches; no change on the other windows; passed its pre-set check on QF-2 00:00-05:00 (benchmark playbook, rounds 12-13)."
+  }
  },
  "validated_fps": [
   30.0
@@ -120,8 +125,8 @@
      "match_clock": "16:00-21:00",
      "role": "train",
      "labelled_team_a_pct": 35.5,
-     "run_team_a_pct": 41.5,
-     "gap_points": 6.0
+     "run_team_a_pct": 38.0,
+     "gap_points": 2.5
     },
     {
      "pack": "qf2_touches_v1",
@@ -177,10 +182,10 @@
      "pack": "qf1_touches_v1",
      "window": "w2",
      "labelled": 95,
-     "run": 153,
-     "count_error": 0.611,
-     "found": 0.8211,
-     "real": 0.5098
+     "run": 126,
+     "count_error": 0.326,
+     "found": 0.8,
+     "real": 0.6032
     },
     {
      "pack": "qf2_touches_v1",
@@ -204,10 +209,10 @@
      "pack": "qf2_touches_v3",
      "window": "w1",
      "labelled": 178,
-     "run": 174,
-     "count_error": -0.022,
+     "run": 172,
+     "count_error": -0.034,
      "found": 0.6798,
-     "real": 0.6954
+     "real": 0.7035
     }
    ],
    "players_within_25pct": [
@@ -226,17 +231,17 @@
   "passing": {
    "passes": false,
    "definition": "game_analytics.classify_ball_moves: teammate = completed; other team >= 3 m = intercepted; other team < 3 m = tackle (not a pass); labels' pass before the other team's restart = out of play",
-   "why": "QF-2 passes the bar on all three windows (counts 0% / -2% / +7%, completion 3.6 / 7.0 / 5.9 points) but QF-1 does not (counts +44% / +57%, completion 12.9 / 15.2 points): extra touches.",
+   "why": "QF-2 passes the bar on all three windows (counts 0% / -2% / +7%, completion 3.6 / 7.0 / 5.9 points); QF-1 does not (counts +44% / +39%, completion 12.9 / 13.9 points): extra touches, mostly duplicates.",
    "completion_gap_points": [
     12.9,
-    15.2,
-    3.6,
+    13.9,
+    null,
     7.0,
     5.9
    ],
    "pass_count_error": [
     0.444,
-    0.568,
+    0.386,
     0.0,
     -0.021,
     0.066
@@ -264,7 +269,7 @@
      "match_clock": "16:00-21:00",
      "labelled_team_a_pct": 35.5,
      "labelled_call": "B",
-     "run_team_a_pct": 41.5,
+     "run_team_a_pct": 38.0,
      "run_call": "B",
      "right": true
     },
@@ -300,6 +305,7 @@
     }
    ],
    "caveat": "Chosen 2026-11-02 after seeing all five windows (round 13), at adityanair's request; the next labelled window is its first clean test. QF-2 15:00-20:00 sits near the band's edge (labels 55.7%, run 56.9%)."
-  }
+  },
+  "with_stoppage_rule": true
  }
 }

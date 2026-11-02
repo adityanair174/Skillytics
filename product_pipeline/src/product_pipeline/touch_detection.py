@@ -9,6 +9,10 @@ features describe it, and a logistic regression trained on labelled QF-1 minutes
 
 Each touch holds the ball for its team until the next touch, at most ``max_hold_s``: that is team possession.
 
+A stoppage rule drops candidates while play is stopped: when the median speed of the team players, over
+``stoppage_span_s`` either side, is under ``stoppage_max_team_speed_mps`` (players nearly standing while the ball is
+knocked about). Long enough that a slow build-up from the back does not count (benchmark playbook, rounds 11-13).
+
 Times are in seconds and become frames at the run's frame rate. The model was trained at 30 fps; its config lists the
 frame rates it was checked at, and a run at another rate is marked unvalidated.
 """
@@ -74,6 +78,9 @@ class TouchModel:
     max_hold_s: float
     validated_fps: Tuple[float, ...]
     validation: Mapping[str, Any]
+    # Stoppages: no touch while the team median speed over +- span is under this (None: off).
+    stoppage_span_s: Optional[float] = None
+    stoppage_max_team_speed_mps: Optional[float] = None
 
     def probability(self, rows: np.ndarray) -> np.ndarray:
         with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
@@ -110,7 +117,13 @@ def load_touch_model(path: Path | None = None) -> TouchModel:
         max_hold_s=float(decisions["max_hold_s"]),
         validated_fps=tuple(float(v) for v in payload["validated_fps"]),
         validation=dict(payload.get("validation") or {}),
+        stoppage_span_s=_optional_float((decisions.get("stoppage") or {}).get("span_s")),
+        stoppage_max_team_speed_mps=_optional_float((decisions.get("stoppage") or {}).get("max_team_speed_mps")),
     )
+
+
+def _optional_float(value: Any) -> Optional[float]:
+    return None if value is None else float(value)
 
 
 def _frames(seconds: float, fps: float) -> int:
@@ -180,6 +193,28 @@ def players_at(frame: Mapping[str, Any]) -> Dict[int, Tuple[float, float, Option
         entry[1] += float(p["y_m"])
         entry[2] += 1
     return {gid: (sx / n, sy / n, team) for gid, (sx, sy, n, team) in acc.items()}
+
+
+def team_speed(
+    before: Mapping[int, Tuple[float, float, Optional[str]]],
+    after: Mapping[int, Tuple[float, float, Optional[str]]],
+    seconds: float,
+    min_players: int = 4,
+) -> float:
+    """Median speed (m/s) of the team players seen at both moments ``seconds`` apart; NaN with fewer than
+    ``min_players``."""
+    speeds = [
+        math.hypot(after[g][0] - p[0], after[g][1] - p[1]) / seconds
+        for g, p in before.items()
+        if g in after and p[2] in TOUCH_TEAMS
+    ]
+    return float(np.median(speeds)) if len(speeds) >= min_players else float("nan")
+
+
+def in_stoppage(activity: np.ndarray, frame: int, span: int, max_speed: float) -> bool:
+    """Whether the team median speed over +- ``span`` frames is under ``max_speed`` (unknown speed: no)."""
+    window = activity[max(0, frame - span) : frame + span + 1]
+    return bool(np.isfinite(window).any() and np.nanmedian(window) < max_speed)
 
 
 def frames_needed(peaks: Sequence[int], player_lag: int) -> Set[int]:
@@ -355,15 +390,34 @@ def detect_touches(
     peaks = contact_frames(change, model.min_velocity_change_mps, _frames(model.peak_window_s, fps))
     needed = frames_needed(peaks, lag)
     positions: Dict[int, Dict[str, Any]] = {}
+    # Team speed at every frame, from the frames lag before and after, while the frames stream past.
+    gate = model.stoppage_span_s is not None and model.stoppage_max_team_speed_mps is not None
+    activity = np.full(n_frames, np.nan)
+    recent: Dict[int, Dict[int, Tuple[float, float, Optional[str]]]] = {}
     for frame in position_frames:
         index = int(frame.get("aligned_frame_index", -1))
+        players = [
+            p for p in frame.get("players", []) if str(p.get("projection_quality") or "exact") in POSITION_QUALITIES
+        ]
         if index in needed:
-            players = [
-                p for p in frame.get("players", []) if str(p.get("projection_quality") or "exact") in POSITION_QUALITIES
-            ]
             positions[index] = {"players": players}
+        if gate:
+            recent[index] = players_at({"players": players})
+            centre = index - lag
+            before, after = recent.get(centre - lag), recent[index]
+            if before and after and lag <= centre < n_frames - lag:
+                activity[centre] = team_speed(before, after, 2 * lag / fps)
+            for old in [f for f in recent if f < index - 2 * lag]:
+                del recent[old]
     rows = candidate_rows(xy, seen, change, peaks, positions, model, fps, field_size_m)
     probability = model.probability(np.asarray([r["x"] for r in rows], dtype=np.float64)) if rows else np.zeros(0)
+    stopped = 0
+    if gate:
+        span = _frames(model.stoppage_span_s, fps)
+        for k, row in enumerate(rows):
+            if in_stoppage(activity, row["frame"], span, model.stoppage_max_team_speed_mps):
+                probability[k] = 0.0
+                stopped += 1
     touches = decide(rows, probability, model.threshold, _frames(model.merge_s, fps), model.spell_s * fps)
     resolve_keeper_teams(touches, field_size_m, _frames(KEEPER_FALLBACK_WINDOW_S, fps))
     hold_possession(touches, n_frames, _frames(model.max_hold_s, fps))
@@ -371,7 +425,8 @@ def detect_touches(
         "touch_events": touches,
         "contact_peaks": len(peaks),
         "candidates": len(rows),
-        "model": touch_model_summary(model, fps),
+        "candidates_in_stoppages": stopped,
+        "model": {**touch_model_summary(model, fps), "candidates_in_stoppages": stopped},
     }
 
 
@@ -391,6 +446,11 @@ def touch_model_summary(model: TouchModel, fps: float) -> Dict[str, Any]:
         # One flag per stat the report gates (post_game_report._metric_eligibility).
         "possession_share_validated": passes("possession_share"),
         "possession_edge_validated": passes("possession_edge"),
+        "stoppage_rule": (
+            {"span_s": model.stoppage_span_s, "max_team_speed_mps": model.stoppage_max_team_speed_mps}
+            if model.stoppage_span_s is not None
+            else None
+        ),
         "possession_edge_even_band_pct": (model.validation.get("possession_edge") or {}).get("even_band_pct"),
         "touches_validated": passes("touches"),
         "passing_validated": passes("passing"),

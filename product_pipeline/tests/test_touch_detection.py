@@ -21,7 +21,7 @@ def _keep_every_candidate():
     """The shipped model's settings, with weights that keep every candidate: the tests check the plumbing."""
     weights = np.zeros(len(FEATURES) + 1)
     weights[0] = 10.0
-    return replace(load_touch_model(), weights=weights, threshold=0.5)
+    return replace(load_touch_model(), weights=weights, threshold=0.5, stoppage_span_s=None)
 
 
 def _ball_path():
@@ -88,6 +88,35 @@ def test_a_contact_next_to_a_team_player_is_a_touch_that_holds_until_the_next():
     ]
     assert out["contact_peaks"] == 3 and out["candidates"] == 2
     assert [(t["segment_length_frames"], t["segment_end_frame"]) for t in touches] == [(100, 199), (100, 299)]
+
+
+def test_no_touch_while_the_players_are_standing():
+    """The stoppage rule: the shipped config drops candidates while the team median speed over +-8 s is under
+    0.7 m/s. Four more team players far from the ball either stand or run at 2 m/s."""
+    ball = _ball_path()
+    model = replace(_keep_every_candidate(), stoppage_span_s=8.0, stoppage_max_team_speed_mps=0.7)
+
+    def frames(speed_mps):
+        out = _positions(len(ball))
+        for frame in out:
+            frame["players"] = frame["players"] + [
+                {
+                    "global_player_id": 10 + k,
+                    "x_m": 2.0 + speed_mps * frame["aligned_frame_index"] / 30.0,
+                    "y_m": 20.0 + 2 * k,
+                    "team_id": "team_a" if k % 2 else "team_b",
+                    "projection_quality": "exact",
+                }
+                for k in range(4)
+            ]
+        return out
+
+    running = detect_touches(ball, frames(2.0), len(ball), 30.0, FIELD, model)
+    assert [t["aligned_frame_index"] for t in running["touch_events"]] == [100, 200]
+    assert running["candidates_in_stoppages"] == 0
+    standing = detect_touches(ball, frames(0.0), len(ball), 30.0, FIELD, model)
+    assert standing["touch_events"] == [] and standing["candidates_in_stoppages"] == 2
+    assert load_touch_model().stoppage_span_s == 8.0 and load_touch_model().stoppage_max_team_speed_mps == 0.7
 
 
 def test_keepers_take_their_own_team_though_ends_switch_at_half_time():

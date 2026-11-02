@@ -37,7 +37,8 @@ These decisions are intentionally explicit and should be treated as default prod
    (QF-2 00:00-05:00, 2026-11-02) was 16.3 off, so the share is withheld.
    Instead the report says who had more of the ball (even within 5 points
    of 50%), right on all five windows; approved 2026-11-02, to be tested
-   on the next labelled window.
+   on the next labelled window. No touch counts while play is stopped (team
+   median speed over ±8 s under 0.7 m/s), approved 2026-11-02.
    Touches and passing stay withheld until their own labelled checks pass.
    A pass goes to a teammate; to the other team after the ball moved at least
    3 m it was intercepted; a change of team where the ball barely moved is a
