@@ -4,7 +4,7 @@
 //   withheld    -> "dark" : no number at all, only a plain-language reason
 // Precision follows docs/product/post-game-analytics-v2.md ("Exact Per-Metric Gates").
 
-import type { MatchBundle, MetricKey, MetricPayload, PlayerReport, SpeedZones, Status } from "./types";
+import type { MatchBundle, MetricKey, MetricPayload, PlayerReport, SpeedZones, Status, TeamId } from "./types";
 
 export type Light = "lit" | "soft" | "dark";
 
@@ -136,10 +136,11 @@ const GATE_KEY: Partial<Record<MetricKey, string>> = {
 const TEAM_REASONS: Partial<Record<MetricKey, string>> = {
   touches:
     "We could follow the ball for most of the sample, but not tell clearly enough who touched it. Touches stay dark until we can.",
-  possession_time:
-    "Too little of the ball's time could be given to a confirmed team, so any possession split would be a guess.",
+  possession_time: "Your own time on the ball needs us to know who touched it, so it stays dark for now.",
   passing:
-    "Most passes we spotted couldn't be tied to a team at both ends, so we're not counting passes yet.",
+    "We can see the ball move between teammates, but not yet reliably in every match. Passes stay dark until they match what people count by hand.",
+  tackles:
+    "A tackle is the ball changing team where it barely moved. We can't yet tell reliably enough who won it, so tackles stay dark.",
 };
 
 export function withheldReason(key: MetricKey, report: PlayerReport, bundle: MatchBundle): string {
@@ -166,6 +167,94 @@ export function withheldReason(key: MetricKey, report: PlayerReport, bundle: Mat
   }
   if (metric?.user_message) return metric.user_message.replace(/this player was/gi, "you were");
   return "We're not confident enough in this one yet, so we're keeping it dark.";
+}
+
+/**
+ * Who had more of the ball, for one team's player. The report decides what may be said: the call alone, or the
+ * call with each team's share once the shares pass their own check (never ranked, always "about").
+ */
+export function possessionLine(bundle: MatchBundle, team: TeamId): { light: Light; title: string; body: string } | null {
+  const possession = bundle.possession;
+  if (!possession || possession.status === "withheld" || !possession.call) return null;
+  const light = lightOf(possession.status);
+  const other: TeamId = team === "team_a" ? "team_b" : "team_a";
+  const share = possession.share?.[team];
+  if (share != null && possession.call !== "even") {
+    const step = light === "soft" ? 5 : 1;
+    return {
+      light,
+      title: `Your team had ${light === "soft" ? "about " : ""}${roundTo(share, step)}% of the ball`,
+      body: "From the touches we saw, while the ball was in play.",
+    };
+  }
+  const title =
+    possession.call === "even"
+      ? "The ball was shared about evenly"
+      : possession.call === team
+        ? "Your team had more of the ball"
+        : `${bundle.teams[other].name} had more of the ball`;
+  return {
+    light,
+    title,
+    body: "From the touches we saw. Who had more, not by how much, until our numbers match what people count by hand.",
+  };
+}
+
+export type BallKey = "touches" | "passing" | "tackles";
+
+export interface BallRow {
+  key: BallKey;
+  label: string;
+  light: Light;
+  /** null while the report holds it back */
+  value: string | null;
+}
+
+/**
+ * Your own ball numbers: a slot each, dark until the report lights it (each has its own check). Estimated counts are
+ * rounded and said with "about", like every other estimate.
+ */
+export function onTheBall(report: PlayerReport): BallRow[] {
+  const m = report.metrics;
+  const about = (light: Light, n: number) => (light === "soft" ? `about ${roundTo(n, 5)}` : String(Math.round(n)));
+  const touches = usable(m.touches) ? about(lightOf(m.touches.status), m.touches.value) : null;
+  const pass = m.passing;
+  const passLight = lightOf(pass?.status);
+  const passes =
+    passLight !== "dark" && pass.attempts != null && pass.completed != null
+      ? `${about(passLight, pass.completed)} of ${about(passLight, pass.attempts)} completed`
+      : null;
+  const tackle = m.tackles;
+  const tackleLight = lightOf(tackle?.status);
+  const tackles = tackleLight !== "dark" && tackle?.won != null ? `${about(tackleLight, tackle.won)} won` : null;
+  return [
+    { key: "touches", label: "Touches", light: touches ? lightOf(m.touches.status) : "dark", value: touches },
+    { key: "passing", label: "Passes", light: passes ? passLight : "dark", value: passes },
+    { key: "tackles", label: "Tackles", light: tackles ? tackleLight : "dark", value: tackles },
+  ];
+}
+
+export type StripKind = "yours" | "theirs" | "even" | "none";
+
+export interface StripSegment {
+  start_s: number;
+  end_s: number;
+  kind: StripKind;
+  /** the kit colour of the team that had more, when known */
+  kit: "red" | "blue" | null;
+}
+
+/** Who had more of the ball, 5 minutes at a time, from one team's side; null when the report has no such call. */
+export function possessionStrip(bundle: MatchBundle, team: TeamId): StripSegment[] | null {
+  const possession = bundle.possession;
+  const segments = possession?.segments ?? [];
+  if (!possession || possession.status === "withheld" || !segments.some((s) => s.call)) return null;
+  return segments.map((s) => ({
+    start_s: s.start_s,
+    end_s: s.end_s,
+    kind: s.call == null ? "none" : s.call === "even" ? "even" : s.call === team ? "yours" : "theirs",
+    kit: s.call && s.call !== "even" ? bundle.teams[s.call].kit : null,
+  }));
 }
 
 /** One-line trust state for the whole report, derived from metric statuses (spec §1). */

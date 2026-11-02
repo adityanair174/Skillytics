@@ -1459,6 +1459,7 @@ def test_apply_identity_seeds_names_splits_and_joins_clusters() -> None:
         cluster_share_min=0.6,
         member_distance_max=0.35,
         override_margin=0.06,
+        together_min=0.5,
         same_camera_overlap_tolerance_frames=1,
     )
     p01 = next(label for label, player in players.items() if player == "p01")
@@ -1468,6 +1469,56 @@ def test_apply_identity_seeds_names_splits_and_joins_clusters() -> None:
     assert new[2] not in (p01, p02) and new[7] not in (p01, p02)  # unlike anyone: unnamed
     assert new[6] not in (p01, p02)  # the farther of two p01 records at once keeps its own id
     assert report["overlap_unnamed_count"] == 1 and report["named_record_count"] == 5
+
+
+def _seed_lookalike_records() -> list:
+    """p01 tagged; an untagged look-alike's cluster on camera with them; a tagless p01 fragment."""
+    return [
+        _period_record("left", 1, range(0, 1000), [1.0, 0.0, 0.0]),  # 0: tagged p01; cluster 1
+        _period_record("left", 2, range(0, 1000), [1.0, 0.3, 0.0]),  # 1: look-alike, with p01; cluster 2
+        _period_record("left", 3, range(2500, 3000), [1.0, 0.32, 0.0]),  # 2: look-alike, p01 not seen; cluster 2
+        _period_record("left", 4, range(2000, 2500), [1.0, 0.01, 0.0]),  # 3: p01 merged into cluster 2
+        _period_record("left", 5, range(3000, 3500), [1.0, 0.05, 0.0]),  # 4: p01 fragment; cluster 3
+        _period_record("left", 6, range(3500, 4000), [1.0, 0.06, 0.0]),  # 5: p01 fragment; cluster 3
+    ]
+
+
+def _apply_lookalike_seeds(together_min: float):
+    from product_pipeline.associate_global_reid import _apply_identity_seeds
+
+    return _apply_identity_seeds(
+        _seed_lookalike_records(),
+        [1, 2, 2, 2, 3, 3],
+        {"p01": [0]},
+        record_distance_max=0.2,
+        cluster_share_min=0.8,
+        member_distance_max=0.35,
+        override_margin=0.06,
+        together_min=together_min,
+        same_camera_overlap_tolerance_frames=1,
+    )
+
+
+def test_apply_identity_seeds_leaves_an_untagged_lookalike_seen_with_the_player() -> None:
+    new, players, report = _apply_lookalike_seeds(0.5)
+    p01 = next(label for label, player in players.items() if player == "p01")
+    # cluster 2 is on camera with p01 (all of p01's tagged frames): someone else, so not named whole,
+    # and only the member closer to p01 than to the rest of the cluster goes to p01
+    assert new[1] == new[2] != p01
+    assert new[3] == p01
+    assert report["seen_together_unnamed_count"] == 2
+    # cluster 3 is never on camera with p01: a fragment, joined whole though nearer its own cluster
+    assert new[0] == new[4] == new[5] == p01
+    assert report["overlap_unnamed_count"] == 0
+
+
+def test_apply_identity_seeds_without_the_together_check_takes_the_lookalike() -> None:
+    # together_min above any share: no tagless cluster is ever someone else (the rule before)
+    new, players, report = _apply_lookalike_seeds(float("inf"))
+    p01 = next(label for label, player in players.items() if player == "p01")
+    assert new[2] == new[3] == p01  # the look-alike's track out of p01's sight is pulled in
+    assert new[1] != p01 and report["overlap_unnamed_count"] == 1  # on camera with p01's tag
+    assert report["seen_together_unnamed_count"] == 0
 
 
 def test_seeds_name_the_tagged_player_end_to_end(tmp_path: Path) -> None:

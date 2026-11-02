@@ -3,6 +3,8 @@
 # of git like the rest of output/ and the raw video. Regenerate with:
 #   npm run export:game4
 /public/data/
+# A local app store (scripts/local-store.ts): published matches, with frames and footage.
+/.store/
 
 node_modules/
 dist/

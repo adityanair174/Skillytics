@@ -128,11 +128,11 @@ def _build_field_positions_timeline(
 ) -> Dict[str, Any]:
     return {
         "alignment": global_timeline.get("alignment", {}),
-        "frames": list(_field_positions_frames(global_timeline, camera_filter, allowed_projection_qualities)),
+        "frames": list(field_positions_frames(global_timeline, camera_filter, allowed_projection_qualities)),
     }
 
 
-def _field_positions_frames(
+def field_positions_frames(
     global_timeline: Dict[str, Any],
     camera_filter: str | None = None,
     allowed_projection_qualities: Iterable[str] | None = None,
@@ -241,7 +241,7 @@ def export_output_bundle(
         field_positions_path,
         _framed_json_chunks(
             {"alignment": global_timeline.get("alignment", {})},
-            _field_positions_frames(
+            field_positions_frames(
                 global_timeline,
                 camera_filter=field_positions_camera_filter,
                 allowed_projection_qualities=field_positions_allowed_projection_qualities,

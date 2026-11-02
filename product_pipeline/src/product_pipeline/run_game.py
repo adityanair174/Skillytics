@@ -76,10 +76,11 @@ from .pipeline_constants import (
 )
 from .post_game_report import build_post_game_report
 from .practice_session import MATCH, PRACTICE, SESSION_TYPES, practice_core_players
-from .report_export import export_output_bundle
+from .report_export import export_output_bundle, field_positions_frames
 from .team_detection import GOALKEEPER, UNASSIGNED, detect_teams
 from .team_detection import TEAM_A as TEAM_A_ROLE
 from .team_detection import TEAM_B as TEAM_B_ROLE
+from .touch_detection import detect_touches, load_touch_model
 
 
 def _load_yaml(path: Path) -> Dict[str, Any]:
@@ -348,6 +349,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--ball-proximity-m", type=float, default=2.0, help="Proximity threshold for possession assignment."
     )
     parser.add_argument(
+        "--touch-detector",
+        choices=["classifier", "proximity"],
+        default="classifier",
+        help=(
+            "classifier (default): touches where the ball changes velocity next to a team player, kept by the model "
+            "in configs/touch_classifier.v1.json; needs Team A / Team B, so a practice session or a run without team "
+            "detection falls back to proximity. proximity: the nearest player within --ball-proximity-m."
+        ),
+    )
+    parser.add_argument(
         "--reuse-detections-from",
         type=Path,
         default=None,
@@ -432,7 +443,12 @@ def build_parser() -> argparse.ArgumentParser:
             "linked across them, then paired one-to-one."
         ),
     )
-    parser.add_argument("--team-seeds", type=Path, default=None, help="Seed JSON for Team A / Team B identification.")
+    parser.add_argument(
+        "--team-seeds",
+        type=Path,
+        default=None,
+        help="Seed JSON for Team A / Team B identification, or 'auto' to split the kits without a person.",
+    )
     parser.add_argument("--skip-team-detection", action="store_true", help="Skip jersey color team detection.")
     parser.add_argument(
         "--videos",
@@ -589,7 +605,7 @@ def _validate_inputs(
     for path_arg in (args.left_video, args.right_video, args.calibration_points, args.field_spec):
         if not path_arg.exists():
             raise FileNotFoundError(f"Missing required input: {path_arg}")
-    if args.team_seeds is not None and not args.team_seeds.exists():
+    if args.team_seeds is not None and str(args.team_seeds) != "auto" and not args.team_seeds.exists():
         raise FileNotFoundError(f"Missing team seeds input: {args.team_seeds}")
     if args.camera_intrinsics is not None and not args.camera_intrinsics.exists():
         raise FileNotFoundError(f"Missing camera intrinsics input: {args.camera_intrinsics}")
@@ -1414,6 +1430,25 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     game_analytics_result = None
     if ball_timeline is not None:
         t0 = time.time()
+        touches = None
+        fallback_reason = None
+        if getattr(args, "touch_detector", "classifier") == "classifier":
+            if practice_session:
+                fallback_reason = "practice_session"
+            elif not analytics_team_map:
+                fallback_reason = "no_team_labels"
+            else:
+                # The same positions as field_positions_timeline.json (team labels applied above), read once.
+                touches = detect_touches(
+                    ball_timeline=ball_timeline,
+                    position_frames=field_positions_frames(
+                        association["timeline"], allowed_projection_qualities={"exact", "degraded"}
+                    ),
+                    n_frames=int(alignment.aligned_frames),
+                    fps=fps,
+                    field_size_m=(float(field_spec.length_m), float(field_spec.width_m)),
+                    model=load_touch_model(),
+                )
         game_analytics_result = compute_game_analytics(
             ball_timeline=ball_timeline,
             field_map_timeline=polished_field_map_timeline,
@@ -1421,7 +1456,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             fps=fps,
             proximity_m=getattr(args, "ball_proximity_m", 2.0),
             allowed_trust_states=polished_trust_states,
+            touches=touches,
         )
+        if fallback_reason is not None:
+            game_analytics_result["quality"]["touch_model"]["fallback_reason"] = fallback_reason
         # Merge per-player analytics into player_metrics
         pa = game_analytics_result.get("player_analytics", {})
         for row in player_metrics:
@@ -1433,6 +1471,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             row["passes_attempted"] = analytics.get("passes_attempted", 0)
             row["passes_completed"] = analytics.get("passes_completed", 0)
             row["pass_accuracy_pct"] = analytics.get("pass_accuracy_pct", 0.0)
+            row["tackles_won"] = analytics.get("tackles_won", 0)
+            row["tackles_lost"] = analytics.get("tackles_lost", 0)
         timings["game_analytics"] = time.time() - t0
 
     t0 = time.time()

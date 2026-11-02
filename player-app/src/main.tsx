@@ -13,9 +13,14 @@ import "./styles/day.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { loadCatalog, rememberEntry } from "./data/matches";
 
-createRoot(document.getElementById("root") as HTMLElement).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+// The list of matches comes first: a match the cloud published since the last deploy is in it.
+rememberEntry(window.location.search);
+void loadCatalog().finally(() =>
+  createRoot(document.getElementById("root") as HTMLElement).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  ),
 );

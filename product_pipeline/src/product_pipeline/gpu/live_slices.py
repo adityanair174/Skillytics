@@ -471,15 +471,25 @@ def process_live_slice(
 
 
 def finish_job(
-    state: Dict[str, Any], bucket: str, base: str, inputs: Dict[str, Any], settings: Dict[str, Any], jobs_prefix: str
+    state: Dict[str, Any],
+    bucket: str,
+    base: str,
+    inputs: Dict[str, Any],
+    settings: Dict[str, Any],
+    jobs_prefix: str,
+    app: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    """`app`: the ground profile's app block; with consent recorded there, the finish publishes the
+    match to the player app (app_publish.py)."""
+    from ..app_publish import finish_app
+
     job_id = f"{state['ground_id']}_{state['match_id']}"
     # The bundle holds the ball, and the slices the identity features (match_chunks computes a feature
     # for every person box under --identity-mode reid): the finish runs no model, so it runs with the
     # standard profile and needs no GPU. A profile changes how models run, never the results.
     finish_settings = {k: v for k, v in settings.items() if k != "ball_weights"}
     finish_settings["compute_profile"] = STANDARD
-    return {
+    job = {
         "job_id": job_id,
         "kind": FINISH_KIND,
         "match": {"bucket": bucket, "base": base},
@@ -489,11 +499,56 @@ def finish_job(
         "output": {"s3_uri": f"s3://{bucket}/{jobs_prefix.rstrip('/')}/{job_id}"},
         "created_at_utc": _utc_now(),
     }
+    target = finish_app(app, state["ground_id"], state["match_id"])
+    if target:
+        job["app"] = target
+    return job
+
+
+def seeded_finish_job(finish: Dict[str, Any], seeds_s3_uri: str, label: str) -> Dict[str, Any]:
+    """The match's finish job again, naming the identities after player tags (identity_seeds/1 at
+    `seeds_s3_uri`). Its outputs go next to the first finish's, under `<job id>_tags_<label>`, so the
+    first outputs stay. It reads the same slices and videos and runs no model."""
+    job = json.loads(json.dumps(finish))
+    job["job_id"] = f"{finish['job_id']}_tags_{label}"
+    job["input"] = {**finish.get("input", {}), "identity_seeds_s3_uri": seeds_s3_uri}
+    job["output"] = {**finish["output"], "s3_uri": f"{finish['output']['s3_uri'].rstrip('/')}_tags_{label}"}
+    job["created_at_utc"] = _utc_now()
+    return job
+
+
+def requeue_finish_with_seeds(
+    s3: Any,
+    bucket: str,
+    base: str,
+    seeds: Dict[str, Any],
+    send: Optional[Callable[[Dict[str, Any], Optional[str]], str]] = None,
+    label: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Re-run a finished live match's finish with player tags (player_tags.py). Reads the finish job
+    from state.json; with `send`, uploads the seeds to `<base>/identity_seeds/<label>.json` and sends
+    the job to the ingest's finish queue (state.json's finish_queue_url, or the caller's when None).
+    Without `send` nothing is written: the job is returned to look at."""
+    state = _read_json(s3, bucket, state_key(base))
+    if not state or not state.get("finish_job"):
+        raise ValueError(f"s3://{bucket}/{state_key(base)} has no finish job")
+    if not _exists(s3, bucket, f"{base}/live/finish_queued.json"):
+        raise ValueError("the match's first finish was never queued: wait for it before re-running with tags")
+    label = label or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    seeds_key = f"{base}/identity_seeds/{label}.json"
+    job = seeded_finish_job(state["finish_job"], f"s3://{bucket}/{seeds_key}", label)
+    result: Dict[str, Any] = {"job": job, "seeds_s3_uri": f"s3://{bucket}/{seeds_key}", "sent": False}
+    if send is not None:
+        _put_json(s3, bucket, seeds_key, seeds)
+        result.update(sent=True, message_id=send(job, state.get("finish_queue_url") or None))
+    return result
 
 
 def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[str, Any]:
-    """Join the slices, run the whole-match stages and join the app's footage; returns run_game's manifest."""
+    """Join the slices, run the whole-match stages and join the app's footage, then put the match in the
+    player app (when the ground allows it); returns run_game's manifest."""
     from .. import run_game
+    from ..app_publish import publish_finish
     from ..job_worker import parse_s3_uri
     from .app_replay import join_pieces
     from .match_chunks import merge_chunks
@@ -524,11 +579,14 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
 
         inputs = job["input"]
         out = work / "outputs"
+        videos = {
+            side: _download(s3, inputs[f"{side}_video_s3_uri"], work / "inputs" / f"{side}.mp4") for side in CAMERAS
+        }
         argv = [
             "--left-video",
-            str(_download(s3, inputs["left_video_s3_uri"], work / "inputs" / "left.mp4")),
+            str(videos["left"]),
             "--right-video",
-            str(_download(s3, inputs["right_video_s3_uri"], work / "inputs" / "right.mp4")),
+            str(videos["right"]),
             "--right-offset-frames",
             str(int(inputs.get("right_offset_frames", 0))),
         ]
@@ -540,7 +598,8 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
         if inputs.get("identity_seeds_s3_uri"):  # player tags that name the identities
             seeds = _download(s3, inputs["identity_seeds_s3_uri"], work / "inputs" / "identity_seeds.json")
             argv += ["--identity-seeds", str(seeds)]
-        breaks = inputs.get("period_breaks_s")  # half-time in seconds, or "auto" to find it
+        # Half-time in seconds, or "auto" to find it: the match's own input, else the ground's setting.
+        breaks = inputs.get("period_breaks_s") or (job.get("settings") or {}).get("period_breaks_s")
         if breaks:
             argv += ["--period-breaks", breaks if isinstance(breaks, str) else ",".join(str(float(s)) for s in breaks)]
         argv += _common_inputs(s3, job, work / "inputs")
@@ -559,6 +618,10 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
 
         out_bucket, prefix = parse_s3_uri(job["output"]["s3_uri"])
         uploaded = _upload_dir(s3, out, out_bucket, f"{prefix}/outputs")
+        # Once the outputs are safe in S3; a failed publish is recorded, never fails the finish.
+        t0 = time.time()
+        app = publish_finish(job, out, videos, work / "app")
+        app_s = time.time() - t0
         _put_json(
             s3,
             out_bucket,
@@ -576,12 +639,14 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
                     # Which calibration the finish projected with: the given one, or the gate's corrected one.
                     # Slices projected the ball with the given one; the finish re-projects it from pixels.
                     "calibration_projection": pose_check.get("projection"),
+                    "app": app,
                     "timings_s": {
                         "fetch_slices": round(fetched_s, 1),
                         "merge": round(merged_s, 1),
                         "run_game": round(game_s, 1),
                         "of_which_pose_check": round(float(pose_check.get("elapsed_s") or 0.0), 1),
                         "app_footage": round(footage_s, 1),
+                        "app_publish": round(app_s, 1),
                     },
                 },
             },

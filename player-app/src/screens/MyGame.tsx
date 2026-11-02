@@ -10,6 +10,7 @@ import { playerView, useMatch, useMatchData, usePlayer } from "../data/match";
 import { type MomentGroup, groupMoments, keyMoments } from "../data/moments";
 import { replayHref } from "../data/replay";
 import { useSavedMoments } from "../data/saved";
+import { useTags } from "../data/tags";
 import { buildStory } from "../data/story";
 import { overallLine, personalStatuses } from "../data/trust";
 import { useStoryWatched } from "../data/watched";
@@ -33,6 +34,7 @@ export function MyGame() {
   const saved = useSavedMoments(match.id, view?.report.key);
   const history = useHistory();
   const { navigate } = useRouter();
+  const [tags] = useTags(match.id);
 
   // You vs you: your latest match before this one, once you've found yourself in it.
   const target = compareTarget(history.before);
@@ -63,6 +65,8 @@ export function MyGame() {
   };
   const watch = (span: Span, label: string) => navigate(replayHref(match.id, { windows: [span], label }));
   const savedCount = groups.filter((g) => g.moments.every((m) => saved.ids.includes(m.id))).length;
+  // You chose "Later" on the moments to tap yourself in (or haven't seen them): ask once more.
+  const askTags = !!data.bundle.identity?.tag_moments && !(tags && tags.playerKey === report.key && Object.keys(tags.answers).length);
 
   return (
     <main className="page my-game">
@@ -82,6 +86,22 @@ export function MyGame() {
           <LightBadge light={trust.light} label={trust.title} />
         </div>
       </header>
+
+      {askTags && (
+        <section className="mg-section mg-follow" aria-labelledby="mg-follow">
+          <div className="sec-head mg-head">
+            <p id="mg-follow" className="t-label">
+              Make every number yours
+            </p>
+          </div>
+          <p className="t-body">Tap yourself in a few moments of the match, so the next version of it follows you and nobody else.</p>
+          <div className="row">
+            <Link to="/follow" className="btn btn-cta">
+              A few quick taps <span className="arrow">→</span>
+            </Link>
+          </div>
+        </section>
+      )}
 
       <section className="mg-section" aria-labelledby="mg-watch">
         <div className="sec-head mg-head">
