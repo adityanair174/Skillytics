@@ -2,7 +2,7 @@
 title: Decision Register
 page_type: log
 status: canonical
-updated: 2026-10-12
+updated: 2026-11-01
 summary: Master register of major Skillytics decisions and their current status.
 source_paths:
   - wiki/audit/decisions/ADR-0001-canonical-two-camera-batch-no-stitching.md
@@ -37,6 +37,7 @@ This page answers which decisions currently govern Skillytics and where their du
 | ADR-0008 | Per-game pose check and corrected-pose inheritance | `calibration` | `accepted` | [[wiki/audit/decisions/ADR-0008-per-game-pose-check-and-corrected-pose-inheritance]] |
 | ADR-0009 | Practice sessions and off-pitch projection support | `product` | `accepted` | [[wiki/audit/decisions/ADR-0009-practice-sessions-and-off-pitch-support]] |
 | ADR-0010 | Ball tracker default with learned static spots and a pitch filter | `model` | `accepted` | [[wiki/audit/decisions/ADR-0010-ball-static-spots-and-pitch-filter-default]] |
+| ADR-0011 | Touches from the touch classifier; team possession directional | `model` | `accepted` | [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]] |
 
 ## Superseded Or Rejected Decisions
 

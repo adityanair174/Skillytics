@@ -1,6 +1,8 @@
 # Ground registry and per-game camera pose check (drift gate)
 
-Status: built and validated on Pro Kick, 2026-10-10. Not yet wired into the launcher.
+Status: built and validated on Pro Kick, 2026-10-10. Since 2026-10-31 every run checks itself
+(`calibration_pose_check`, below) before it counts a calibration's held-out evidence, and projects
+with the corrected pose when a moved camera qualifies.
 
 ## Why
 
@@ -47,7 +49,97 @@ PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.calibrati
   --left-video <cam0.mp4> --right-video <cam1.mp4> --output-dir output/<game>_pose_check
 ```
 
-Then run the pipeline with `--calibration-points output/<game>_pose_check/game_calibration.yaml`.
+## Every run checks its own pose (2026-10-31)
+
+`run_game` (so every cloud job and live finish too) runs the gate on its own two
+videos whenever its calibration claims held-out evidence
+(`product_pipeline.calibration_pose_check`), before the calibration is solved:
+
+1. **Which ground.** The entry in `grounds/` whose `reference_calibration` is
+   this calibration: the same content, apart from a `pose_check` block. A cloud
+   job's `calibration_points.yaml` is a byte copy of the tracked file, and the
+   gate's own `game_calibration.yaml` for an unchanged game is the reference
+   plus its `pose_check` block, so both bind. A corrected game calibration binds
+   too, with its re-aimed points and `pose_inheritance` record masked (see 4). No
+   entry, or two, fails closed.
+2. **Both cameras `unchanged`.** The evidence counts and the run projects with
+   the calibration it was given.
+3. **A camera `corrected` (since 2026-10-31, `run_pose_check/1.1.0`).** When every
+   camera is `unchanged` or `corrected` and qualifies under the inheritance
+   policy below, the run projects with the gate's game calibration (the
+   reference re-aimed by the measured rotation, with `pose_inheritance`
+   recorded) and the evidence counts. The re-aimed points live in the ground's
+   undistorted image space, so the run's own lens model (fisheye K, D and P,
+   resolved from the given calibration before anything is swapped) must be the
+   ground's for every corrected camera; a run without it, or with another,
+   fails closed. Players, the ball (its pitch mask too) and the projection-support
+   region all use the corrected calibration.
+4. **A corrected game calibration given as input** (e.g. the gate's
+   `game_calibration.yaml` for this match). The run re-gates its own videos; the
+   file counts only when this run's cameras qualify as in 3 and, per camera, the
+   given pose is within 0.25 m (p90 at the reference support points, the gate's
+   own reuse tolerance) of the pose this run measures. The run projects with the
+   file it was given.
+5. **Otherwise** (moved and not qualifying, not verified, lens mismatch, gate
+   error) the run projects with the calibration it was given, and its
+   `held_out_validation` becomes `status: unavailable` with the reason and the
+   reference block kept, so it reads `in_sample_only` and metres-based metrics
+   stay withheld. A trust check never stops the run.
+
+**Live matches.** Slices project the ball before the match ends, with the given
+calibration, because the game pose is the medoid over the whole match. The finish
+needs nothing from them for the projection: its `run_game` re-projects every
+ball detection from the saved pixel point (`projection_input_px`) with its own
+homography, and projects players from detections. The only slice-time residue is
+the 3 m pitch mask, built from the given pose: on QF-2's `cam1` (corrected 0.57 m,
+the largest real shift) the two masks differ on 0.21% of the frame and 181 of
+41,666 right-camera ball frames (0.43%) lie in that strip, all at least 2.71 m
+off the pitch and already dropped by fusion's 0.75 m clamp limit. A finish's
+`job_status.json` shows which calibration it projected with
+(`calibration_projection`: `given` or `corrected`).
+
+The run writes `pose_check/` (report, game calibration, overlays) next to its
+outputs and the record to `run_manifest.json` (`distance_quality.calibration_pose_check`,
+timing in `timings_s.calibration_pose_check`). The record says which calibration
+the run projected with (`projection`: `given`, or `corrected` with
+`projection_calibration_sha256` of `pose_check/game_calibration.yaml`) and, per
+camera, `projected_pose`; `inputs.calibration_points` stays the file it was
+given. A live finish's `job_status.json` shows its status and time. A
+team-identification rerun keeps the run's record and re-solves the file the run
+projected with, only if its checksum matches.
+
+Checked 2026-10-31 (`run_game` from the AWS finish bundles, `qf1-fisheye` tuple with
+`calibration_qf_era_heldout.yaml`, production finish settings; outputs in
+`output/run_pose_check_2026_10_31/`, not in git):
+
+| Run | Pose check | Calibration | Check time / run |
+|---|---|---|---|
+| QF-1 (24.4 min) | passed: both unchanged, shift p90 0.09 / 0.21 m | `held_out_validated` | 35.3 s / 363 s |
+| QF-2 (23.6 min) | failed: `cam1` corrected, 0.57 m, spread p90 0.35 m > 0.25 m | `in_sample_only` | 33.6 s / 331 s |
+| Marking-3 clip, `calibration_prokick_marking3.yaml` | passed: both unchanged, 0.0002 / 0.0004 m | `held_out_validated` | 5.6 s |
+
+Checked again with the corrected pose applied (`run_pose_check/1.1.0`, outputs in
+`output/corrected_pose_apply_2026_10_31/`, not in git): QF-1 and QF-2 give the same
+verdicts, both project with the given calibration, and every projected output is
+byte-identical to the runs above. The 10 Oct practice (33 min, 17 windows) against
+Marking-3 is the real corrected-and-qualifying case: both cameras `corrected` (`cam0`
+creeps 0.03 -> 0.44 m p90, spread 0.24 m; `cam1` up to 0.28 m, spread 0.19 m), so the
+run now projects with the corrected pose and reads `held_out_validated` (before:
+`in_sample_only`). Against each window's own measured pose (p90 at the support
+points) the worst window drops from 0.44 to 0.23 m (`cam0`) and 0.28 to 0.19 m
+(`cam1`); one pose per game is worse than the reference in the early windows
+(5/17 and 9/17).
+
+Cost: about 10% of a finish's `run_game` on the Mac (88.5 CPU-s, 0.96 GB on QF-1),
+growing with match length; on the 4-vCPU finish machine an estimated 1-2 min per
+24-min match (not measured on AWS).
+
+In the worker image the code sits at `/app/src` (deploy/gpu/Dockerfile copies
+product_pipeline/ to /app), so the repo root is `/` there. Paths cited as
+`product_pipeline/calibration/...` (evidence images, ground entries, reference
+frames) fall back to the image's `/app/calibration/...`; before this the
+evidence images did not resolve in the cloud and no cloud run could read
+`held_out_validated`.
 
 ## Evidence
 
@@ -81,3 +173,5 @@ box corners, penalty spots and goal-post bases taped once).
   (`not_verified`) and needs re-marking.
 - One pose per game: the gate picks the window pose closest to all others and
   reports the within-game spread; it does not yet switch calibration mid-game.
+- Live slices keep the given pose for their 3 m pitch mask (see above); the
+  finish projects with the corrected one.

@@ -1,0 +1,937 @@
+{
+ "summary": {
+  "frames": "pack",
+  "players_tapping": 18,
+  "players_with_tags": 18,
+  "tags": 64,
+  "tags_per_player": {
+   "1": 2,
+   "2": 4,
+   "3": 2,
+   "4": 2,
+   "5": 8
+  },
+  "answers": {
+   "guess_right": 59,
+   "not_here": 34,
+   "tapped_other": 5
+  },
+  "moments_shown": 98,
+  "labelled_crops_used_up": 64,
+  "labelled_tracks": null,
+  "boxes_not_offered_unknown_truth": 525,
+  "seeds_report": {
+   "match_id": "qf1",
+   "players": 18,
+   "tag_count": 64,
+   "repeated_tag_count": 0,
+   "conflicts": [],
+   "players_below_min_tags": [
+    "p05",
+    "p06",
+    "p09",
+    "p16",
+    "p17",
+    "p18"
+   ],
+   "players_tags_within_half_the_match": [
+    "p05",
+    "p06",
+    "p09",
+    "p14",
+    "p16",
+    "p17",
+    "p18"
+   ]
+  },
+  "duration_s": 1465.6,
+  "slots": 5,
+  "backups": 2,
+  "crop_heights": 6.0,
+  "rank": "height",
+  "adoption": 1.0,
+  "draw": 0
+ },
+ "players": {
+  "p01": {
+   "claimed_gid": 21,
+   "claimed_share": 0.905,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "21-1a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "21-2a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "21-3a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "21-4a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "21-5a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p02": {
+   "claimed_gid": 9,
+   "claimed_share": 0.92,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "9-1a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "9-2a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "9-3a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "9-4a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "9-5a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p03": {
+   "claimed_gid": 5,
+   "claimed_share": 0.98,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "5-1a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "5-2a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "5-3a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "5-4a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "5-5a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p04": {
+   "claimed_gid": 27,
+   "claimed_share": 0.597,
+   "slots": [
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "27-2a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "27-3a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "27-4a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "27-5a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p05": {
+   "claimed_gid": 8,
+   "claimed_share": 0.8,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "8-1a",
+       "answer": "not_here"
+      },
+      {
+       "moment": "8-1b",
+       "answer": "not_here"
+      },
+      {
+       "moment": "8-1c",
+       "answer": "not_here"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "8-2a",
+       "answer": "not_here"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "8-3a",
+       "answer": "not_here"
+      },
+      {
+       "moment": "8-3b",
+       "answer": "not_here"
+      },
+      {
+       "moment": "8-3c",
+       "answer": "not_here"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "8-4a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "8-5a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p06": {
+   "claimed_gid": 34,
+   "claimed_share": 0.381,
+   "slots": [
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "34-3a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "34-4a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p07": {
+   "claimed_gid": 18,
+   "claimed_share": 0.612,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "18-1a",
+       "answer": "tapped_other"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "18-2a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "18-3a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "18-4a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "18-5a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p08": {
+   "claimed_gid": 20,
+   "claimed_share": 1.0,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "20-1a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "20-2a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "20-3a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "20-4a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "20-5a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p09": {
+   "claimed_gid": 23,
+   "claimed_share": 0.508,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "23-1a",
+       "answer": "not_here"
+      },
+      {
+       "moment": "23-1b",
+       "answer": "not_here"
+      },
+      {
+       "moment": "23-1c",
+       "answer": "not_here"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "23-2a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "23-3a",
+       "answer": "not_here"
+      },
+      {
+       "moment": "23-3b",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p10": {
+   "claimed_gid": 25,
+   "claimed_share": 0.986,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "25-1a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "25-2a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "25-3a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "25-4a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "25-5a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p11": {
+   "claimed_gid": 11,
+   "claimed_share": 0.826,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "11-1a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "11-2a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "11-3a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "11-4a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "11-5a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p12": {
+   "claimed_gid": 6,
+   "claimed_share": 0.881,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "6-1a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "6-2a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "6-4a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "6-5a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p13": {
+   "claimed_gid": 10,
+   "claimed_share": 0.54,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "10-1a",
+       "answer": "tapped_other"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "10-2a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "10-3a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "10-4a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "10-5a",
+       "answer": "tapped_other"
+      }
+     ]
+    }
+   ]
+  },
+  "p14": {
+   "claimed_gid": 8,
+   "claimed_share": 0.696,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "8-1a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "8-2a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "8-3a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "8-4a",
+       "answer": "not_here"
+      },
+      {
+       "moment": "8-4b",
+       "answer": "not_here"
+      },
+      {
+       "moment": "8-4c",
+       "answer": "not_here"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "8-5a",
+       "answer": "not_here"
+      },
+      {
+       "moment": "8-5b",
+       "answer": "not_here"
+      },
+      {
+       "moment": "8-5c",
+       "answer": "not_here"
+      }
+     ]
+    }
+   ]
+  },
+  "p15": {
+   "claimed_gid": 26,
+   "claimed_share": 0.386,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "26-1a",
+       "answer": "not_here"
+      },
+      {
+       "moment": "26-1b",
+       "answer": "not_here"
+      },
+      {
+       "moment": "26-1c",
+       "answer": "not_here"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "26-2a",
+       "answer": "guess_right"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "26-3a",
+       "answer": "not_here"
+      },
+      {
+       "moment": "26-3b",
+       "answer": "not_here"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "26-4a",
+       "answer": "tapped_other"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "26-5a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p16": {
+   "claimed_gid": 14,
+   "claimed_share": 0.6,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "14-1a",
+       "answer": "not_here"
+      },
+      {
+       "moment": "14-1b",
+       "answer": "not_here"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "14-5a",
+       "answer": "not_here"
+      },
+      {
+       "moment": "14-5b",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p17": {
+   "claimed_gid": 43,
+   "claimed_share": 0.667,
+   "slots": [
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "43-3a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  },
+  "p18": {
+   "claimed_gid": 10,
+   "claimed_share": 0.591,
+   "slots": [
+    {
+     "slot": 0,
+     "answers": [
+      {
+       "moment": "10-1a",
+       "answer": "not_here"
+      },
+      {
+       "moment": "10-1b",
+       "answer": "not_here"
+      },
+      {
+       "moment": "10-1c",
+       "answer": "not_here"
+      }
+     ]
+    },
+    {
+     "slot": 1,
+     "answers": [
+      {
+       "moment": "10-2a",
+       "answer": "not_here"
+      },
+      {
+       "moment": "10-2b",
+       "answer": "not_here"
+      },
+      {
+       "moment": "10-2c",
+       "answer": "not_here"
+      }
+     ]
+    },
+    {
+     "slot": 2,
+     "answers": [
+      {
+       "moment": "10-3a",
+       "answer": "not_here"
+      },
+      {
+       "moment": "10-3b",
+       "answer": "not_here"
+      },
+      {
+       "moment": "10-3c",
+       "answer": "not_here"
+      }
+     ]
+    },
+    {
+     "slot": 3,
+     "answers": [
+      {
+       "moment": "10-4a",
+       "answer": "tapped_other"
+      }
+     ]
+    },
+    {
+     "slot": 4,
+     "answers": [
+      {
+       "moment": "10-5a",
+       "answer": "guess_right"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

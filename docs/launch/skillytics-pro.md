@@ -153,6 +153,121 @@ Once skillytics.pro shows the new site, cancel the Framer plan.
 | Update the website | `cd website && npm run deploy` |
 | Update the app | `cd player-app && npm run deploy` (always from your Mac: `public/data/` isn't in git) |
 | Check the lock | `cd player-app && npm run check:lock -- https://skillytics-app.pages.dev` |
+| Use players' tags | see [Player tags](#player-tags): `player_tags seeds`, then `refinish` (the re-run publishes itself) or a local finish and `product-app-publish` |
+| Show a new match | Nothing, once [Matches without a deploy](#matches-without-a-deploy) is set up: the finish publishes it. Send its players `https://app.skillytics.pro/?match=<match>` |
+| Take a match out | `product-app-publish unpublish --store ssm:/skillytics/app-store --match <match>` |
+
+## Player tags
+
+After "Yes, that's me", players tap themselves in a few moments of the match, one per
+stretch of it (`src/components/TagMoments.tsx`). The answers stay on the phone and go to
+`/api/tags/<match>` (`edge/tags.ts`), which keeps one file per player per match in an R2
+bucket: the camera, frame and box of each tap, under a salted hash of the player's email.
+No photo, name or email is stored. The pipeline turns a match's files into identity seeds
+and runs the match's finish again, so each tagged player's numbers are theirs.
+
+Until the bucket and the salt exist, `/api/tags` answers 503 and the answers wait on the
+phone; the app sends them again on the next visit.
+
+**One-time setup**
+
+1. `cd player-app && npx wrangler r2 bucket create skillytics-player-tags`
+2. Uncomment the `[[r2_buckets]]` block in `player-app/wrangler.toml`.
+3. `openssl rand -hex 32`, then `npx wrangler pages secret put TAGS_SALT --project-name skillytics-app`
+   with that value. Keep it: the same email has to give the same player id in every match.
+4. `npm run deploy`.
+5. To read the tags from your Mac: R2 → Manage API tokens → a token with Object Read on this
+   bucket, saved as a profile `r2` in `~/.aws/credentials`.
+
+**Once per match**, when tagging closes (say 48 hours after the match, or once half the
+roster has tagged). `<match>` is the app's match id (its `public/data/<match>/` folder).
+
+```bash
+python -m product_pipeline.player_tags seeds \
+  --tags s3://skillytics-player-tags/tags/<match>/ \
+  --endpoint-url https://<account-id>.r2.cloudflarestorage.com --profile r2 \
+  --duration-s <match seconds> --out seeds.json
+```
+
+It prints who tagged, boxes two players both tagged (dropped from both) and players with
+few tags or tags within one half. Then either send the live match's finish job again with
+the seeds (prints the job; `--send` uploads the seeds and sends it, CPU only, outputs next to
+the first finish's under `<job id>_tags_<stamp>`):
+
+```bash
+python -m product_pipeline.player_tags refinish --match s3://<data bucket>/matches/<ground>/<match id> --seeds seeds.json
+```
+
+or run the finish on your Mac: `run_game ... --reuse-detections-from <bundle> --identity-seeds seeds.json`.
+A re-run in the cloud puts the match in the app again by itself (next section); after a run on your
+Mac, publish it with `product-app-publish publish --outputs ...`. A run renumbers everyone: tagged
+players follow their tags to their new key, and anyone who didn't tag finds themselves again.
+
+## Matches without a deploy
+
+When a match's finish succeeds in the cloud, the finish builds the match's bundle and writes it
+to an R2 bucket the app reads (`product_pipeline/app_publish.py`). The app's list
+(`/api/matches`, `edge/store.ts`) shows it straight away, after the matches the app ships
+with, and a player who opens the app without having found themselves starts in the newest one. Share
+`https://app.skillytics.pro/?match=<match>` to send a match's players to their own match.
+`<match>` is the app's match id: the ground and the Pi's match id in lowercase, e.g.
+`prokick-2026-11-15-19-02-11-a1b2c3`, the same id the tag store files their taps under.
+
+- **Only with consent.** A ground publishes only when its registry entry says so, with who agreed
+  and when (`product_pipeline/calibration/grounds/<ground>.yaml`):
+
+  ```yaml
+  app:
+    publish: true
+    consent: "Pro Kick management + players' guardians, forms signed 2026-11-08"
+  ```
+
+  Then publish the ground again (`product-ground-ingest publish-ground ...`, or `1_setup.sh` step 4).
+  Without it, the finish skips publishing and its `job_status.json` says why.
+- **What is published:** the same statuses as the report. Withheld stays withheld, directional stays
+  directional; the cloud never assumes anything. The bundle is the one `export_match_bundle.py`
+  makes, plus the app footage the slices encoded.
+- **Where:** `matches/<match>/runs/<run>/` (a new run never writes over an earlier one) and, written
+  last, `catalog/<match>.json`, which puts the match in the list.
+- **If it fails**, the finish still succeeds (its outputs are in S3), and `job_status.json` →
+  `detail.app` has the error. Publish again from S3 on any machine with the data bucket's access:
+
+  ```bash
+  product-app-publish publish --store ssm:/skillytics/app-store --from-s3 s3://<data bucket>/matches/<ground>/<match id>
+  ```
+
+- **Taking a match out** (consent withdrawn, a bad run): `product-app-publish unpublish --store
+  ssm:/skillytics/app-store --match <match>` removes it from the list; add `--delete-files` to
+  delete its files too. `product-app-publish list --store ...` shows what is published.
+
+**One-time setup** (about 15 minutes; then no deploy per match)
+
+1. `cd player-app && npx wrangler r2 bucket create skillytics-app-matches`
+2. Uncomment the `MATCHES` `[[r2_buckets]]` block in `player-app/wrangler.toml`, then `npm run deploy`
+   (type `deploy`) once.
+3. R2 → Manage API tokens → Create: **Object Read & Write**, applied to `skillytics-app-matches`
+   only. Note the Access Key ID, the Secret Access Key and the S3 endpoint
+   (`https://<account-id>.r2.cloudflarestorage.com`).
+4. Put them in AWS, in the pipeline's region, as one SecureString (the finish reads it; it never
+   travels in a job):
+
+   ```bash
+   aws ssm put-parameter --region ap-south-1 --type SecureString --name /skillytics/app-store \
+     --value '{"endpoint_url": "https://<account-id>.r2.cloudflarestorage.com", "bucket": "skillytics-app-matches", "access_key_id": "<id>", "secret_access_key": "<secret>"}'
+   ```
+
+5. `deploy/aws/pilot/1_setup.sh`: the stack update lets the machines read that one parameter
+   (`ssm:GetParameter`, `AppStoreParameter`), and step 3 uploads the code with the publish step.
+6. Record consent in the ground's registry entry (above) and publish the ground.
+
+**Try it on your Mac** without R2: publish a run into a folder and run the app on it.
+
+```bash
+PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.app_publish publish \
+  --store dir:player-app/.store --outputs <run outputs> --footage <outputs>/replay \
+  --left-video <left.mp4> --right-video <right.mp4> --ground <ground> --match <Pi match id> --venue "Pro Kick"
+cd player-app && npm run dev   # serves /api/matches and /store/ from player-app/.store
+```
 
 ## How the lock works
 

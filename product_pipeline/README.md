@@ -294,11 +294,37 @@ black/white and lost overall. What works is naming identities after a few tagged
 `seed_tag_iou_min`); a player's appearance is the mean of their tagged tracks; a cluster mostly one
 player's is named that player member by member, others only where a fragment is close to one
 player (`seed_*` settings in `associate_global_reid.py`); a player is never on one camera twice at
-once. On QF-1, scored only on untagged crops, 5 tags per player spread over the match took accuracy
+once. When only part of the roster tags, a cluster holding no tag can be a player who did not tag,
+with a look-alike who did: a tagless cluster on camera with a player at least half as often as
+chance (`seed_together_min`) is someone else, so it is not named that player whole and its tracks
+go to them only when closer to them than to the rest of the cluster (a fragment of a tagged player
+is never on camera with them, so fragments still join). On QF-1, scored only on untagged crops, 5 tags per player spread over the match took accuracy
 0.68 -> 0.85 (three draws 0.82-0.87; black/white 0.55 -> 0.81, red bibs 0.84 -> 0.89), 3 tags 0.78.
 Tags from only the first minutes of a match do much worse (offline: 0.60-0.64), so they need to
 span the match. The thresholds were chosen on QF-1. Without tags nothing changes. The names and
 global ids are under `run_manifest.json -> identity.identity_seeds`.
+
+Players make the tags themselves in the player app (`product_pipeline/player_tags.py`; app side in
+`player-app/README.md`, "Player tags"). After "Yes, that's me" the app shows a moment from each of 5
+stretches of the match (`select_tag_moments`, written into the app bundle by
+`player-app/scripts/export_match_bundle.py`): the camera picture around the identity the player
+claimed, a clear box on its longest track, everyone outlined. The player taps themselves (our
+guess or whoever is really them) or says they're not in it and gets up to 2 back-ups from the same
+stretch. Each tap is the pipeline's own box, so it resolves exactly. The app stores one
+`player_tags/1` file per player per match (R2, behind the app's sign-in);
+`python -m product_pipeline.player_tags seeds` turns a match's files into `identity_seeds/1` (a box
+two players both tagged is dropped from both), and `player_tags refinish` sends the live match's
+finish job again with them (`live_slices.seeded_finish_job`: same slices, no GPU, outputs under
+`<job id>_tags_<stamp>`). Simulated on QF-1 from the labels
+(`research/simulate_player_tag_taps.py`: each player claims their main identity of the first run and
+answers every moment truthfully), all 18 players tapping gave 66 tags (9 players reached 5: where a
+player's identity is someone else for a whole stretch, its moments there are not them) and took the
+finish from 0.66 to 0.82 on crops not on a tapped track (black/white 0.49 -> 0.75, red bibs 0.82 ->
+0.87, players with a stats row holding at least 75% of their sightings 8 -> 12); tallest-box moments
+instead of longest-track gave 0.80, moments only at the label pack's frames 0.82. Half the roster tapping helps them and costs the others (two
+draws: overall 0.68 -> 0.71 and 0.67 -> 0.68; tapping players 0.59 -> 0.70 and 0.71 -> 0.77, the rest
+0.75 -> 0.72 and 0.64 -> 0.58; players with a clean stats row 8 -> 7 and 6), because an untagged look-alike's tracks near a tagged player's
+appearance are named after them. Evidence: `evidence/benchmarks/player-tags-qf1-2026-10-31/`.
 Candidate-union rejection count, tail-only rejection count, distinct tail-member-pair count,
 and rejected-distance/run diagnostics are recorded under `run_manifest.json -> identity`.
 
@@ -1086,6 +1112,32 @@ Worker behavior:
 - runs the canonical `run_game` pipeline
 - uploads outputs to `s3://.../outputs/`
 - writes job status to `s3://.../job_status.json`
+
+### Into the player app (`app_publish.py`)
+
+A live match's finish puts the match in the player app by itself, without a deploy: once its
+outputs are in S3, `app_publish.publish_finish` builds the app's bundle (`app_bundle.py`: positions,
+metrics, frames and crops, tag moments, `replay.json`; the same builder the app's
+`export_match_bundle.py` uses for the shipped Game 4 and Game 2) and writes it, with the app footage
+the slices encoded, to the app's R2 bucket under `matches/<match>/runs/<run>/`, then the match's
+`catalog/<match>.json` last. The app lists the match from there (`player-app/edge/store.ts`).
+
+- Only for a ground whose registry entry records consent (`app: {publish: true, consent: ...}`;
+  `ground_ingest.app_settings` refuses `publish` without `consent`). The ground profile carries it to
+  the finish job (`job["app"]`); without it the finish skips publishing.
+- Statuses come from the run's own `post_game_report.json`, unchanged: the cloud never applies the
+  Mac export's preview assumption.
+- The big timelines are read a frame at a time (`app_bundle.iter_array_items`), and frames are grabbed
+  rather than decoded between the ones cut, two cameras at once.
+- A failed publish never fails the finish: `job_status.json -> detail.app` records `published`,
+  `skipped` (with why) or `failed` (with the error), and `product-app-publish publish --from-s3 ...`
+  publishes again. The store's R2 credentials are an SSM SecureString (`/skillytics/app-store`), read
+  by the finish machine's role.
+- `<match>` is `app_publish.app_match_id(ground, match)`, the id the tag store files taps under; a
+  re-run with player tags publishes a new run of the same match.
+
+Setup, consent, retries and taking a match out: `docs/launch/skillytics-pro.md`, "Matches without a
+deploy". QF-1 published locally: `evidence/benchmarks/app-publish-qf1-2026-10-31/`.
 
 ### FastAPI Backend
 
