@@ -3,7 +3,12 @@
 The page plays one window's side-by-side clip. While it plays, ``1`` / ``2`` mark a touch by team A / B at the
 current frame and ``x`` a stoppage (ball out, foul, goal), which ends a passing move. Clicking on the player is
 optional: it adds who touched the ball (camera and point) to the nearest unclicked touch of that team, or marks a
-new touch. Labels are saved to ``labels.json`` beside ``pack.json`` on every change: written atomically, the
+new touch.
+
+A second mode, "who touched it", walks through the tapped touches one by one: it replays the second before each,
+pauses on it, and takes one answer: a click on the player (on any frame within ``PICK_REACH_FRAMES`` of the touch,
+kept as ``pick_frame``), ``s`` for the same player as the previous touch, or ``n`` when the person cannot tell.
+Labels are saved to ``labels.json`` beside ``pack.json`` on every change: written atomically, the
 previous version kept as ``labels.json.bak``, and a snapshot under ``labels_history/`` at most every ten minutes.
 """
 
@@ -26,6 +31,8 @@ TEAMS = ("A", "B")
 SIDES = ("left", "right")
 EVENT_ID = re.compile(r"^e\d{1,6}$")
 SNAPSHOT_EVERY_S = 600
+# A click on who touched the ball may be on a frame near the touch, where the player is easier to see.
+PICK_REACH_FRAMES = 45
 
 
 def _load_json(path: Path) -> Dict[str, Any]:
@@ -70,8 +77,16 @@ def validate_labels(payload: Any, pack: Dict[str, Any]) -> Dict[str, Any]:
             if team not in TEAMS:
                 raise ValueError(f"Touch {event_id} team must be A or B")
             clean["team"] = team
-            # Tapped touches carry only the team; a click on the player adds the camera and the point.
-            if event.get("camera") is not None:
+            # Tapped touches carry only the team. Who touched it is one answer at most: a click on the player
+            # (camera and point), the same player as the previous touch, or "cannot tell".
+            answers = [event.get("camera") is not None, bool(event.get("same_as_previous")), bool(event.get("unseen"))]
+            if sum(answers) > 1:
+                raise ValueError(f"Touch {event_id} has more than one answer to who touched it")
+            if event.get("same_as_previous"):
+                clean["same_as_previous"] = True
+            elif event.get("unseen"):
+                clean["unseen"] = True
+            elif event.get("camera") is not None:
                 camera = str(event["camera"])
                 if camera not in SIDES:
                     raise ValueError(f"Touch {event_id} camera must be left or right")
@@ -82,6 +97,15 @@ def validate_labels(payload: Any, pack: Dict[str, Any]) -> Dict[str, Any]:
                 if not (0 <= x <= width and 0 <= y <= height):
                     raise ValueError(f"Touch {event_id} point is outside the {camera} frame")
                 clean.update({"camera": camera, "x": round(x, 1), "y": round(y, 1)})
+                if event.get("pick_frame") is not None:
+                    pick = int(event["pick_frame"])
+                    if (
+                        abs(pick - frame) > PICK_REACH_FRAMES
+                        or not window["start_aligned"] <= pick < window["end_aligned"]
+                    ):
+                        raise ValueError(f"Touch {event_id} click frame {pick} is too far from the touch or the window")
+                    if pick != frame:
+                        clean["pick_frame"] = pick
         seen.add(event_id)
         events.append(clean)
     events.sort(key=lambda e: (e["window"], e["aligned_frame"], e["id"]))
@@ -91,10 +115,16 @@ def validate_labels(payload: Any, pack: Dict[str, Any]) -> Dict[str, Any]:
     return {"schema": LABELS_SCHEMA, "events": events, "done_windows": sorted({str(w) for w in done})}
 
 
+def has_pick(event: Dict[str, Any]) -> bool:
+    """A touch whose player has been answered: clicked, the same as the previous touch, or cannot tell."""
+    return event.get("camera") is not None or bool(event.get("same_as_previous")) or bool(event.get("unseen"))
+
+
 def label_progress(labels: Dict[str, Any], pack: Dict[str, Any]) -> Dict[str, Any]:
-    per_window = {w["id"]: {"touches": 0, "stoppages": 0} for w in pack["windows"]}
+    per_window = {w["id"]: {"touches": 0, "stoppages": 0, "picked": 0} for w in pack["windows"]}
     for event in labels.get("events", []):
         per_window[event["window"]]["touches" if event["kind"] == "touch" else "stoppages"] += 1
+        per_window[event["window"]]["picked"] += int(event["kind"] == "touch" and has_pick(event))
     return {"per_window": per_window, "done_windows": labels.get("done_windows", [])}
 
 
@@ -110,7 +140,12 @@ class TouchLabelStore:
             self.labels = empty_labels()
 
     def state(self) -> Dict[str, Any]:
-        return {"pack": self.pack, "labels": self.labels, "progress": label_progress(self.labels, self.pack)}
+        return {
+            "pack": self.pack,
+            "labels": self.labels,
+            "progress": label_progress(self.labels, self.pack),
+            "pick_reach_frames": PICK_REACH_FRAMES,
+        }
 
     def save(self, payload: Any) -> Dict[str, Any]:
         labels = validate_labels(payload, self.pack)
@@ -175,6 +210,7 @@ HTML = r"""<!doctype html>
   #team.A { background:var(--a); color:#111; } #team.B { background:var(--b); color:#111; } #team.none { background:#444; }
   main { display:grid; grid-template-columns: 1fr 320px; gap:10px; padding:10px; }
   @media (max-width: 1100px) { main { grid-template-columns: 1fr; } aside { max-height: 40vh; } }
+  #viewport { overflow:hidden; }
   #stage { position:relative; width:100%; }
   video { width:100%; display:block; background:#000; cursor:crosshair; }
   canvas { position:absolute; left:0; top:0; pointer-events:none; }
@@ -192,13 +228,16 @@ HTML = r"""<!doctype html>
   <span id="windows"></span>
   <span id="clock">--:--.--</span>
   <span>last <span id="team" class="none">press 1 / 2</span></span>
+  <span>mode <button id="modeTap" class="on">Tap touches</button><button id="modeWho">Who touched it</button></span>
+  <span id="pickcount"></span>
   <span>speed <button data-rate="0.25">¼</button><button data-rate="0.5">½</button><button data-rate="1">1</button></span>
   <label><input type="checkbox" id="done"> window done</label>
   <span id="status"></span>
 </header>
 <main>
   <div>
-    <div id="stage"><video id="video" preload="auto" playsinline></video><canvas id="overlay"></canvas></div>
+    <div id="viewport"><div id="stage"><video id="video" preload="auto" playsinline></video><canvas id="overlay"></canvas></div></div>
+    <div id="helpTap">
     <p class="help">
       Let it play (½ speed). Each time a player plays the ball, press <b>1</b> (team A) or <b>2</b> (team B).
       Press <b>x</b> when the ball goes dead (out, foul, goal). No need to pause.
@@ -210,12 +249,30 @@ HTML = r"""<!doctype html>
       <b>.</b> one frame, <b>z</b> undo the last mark, <b>Delete</b> remove the selected mark (click it in the
       list). Optional: pause and click on the player to record who it was.
     </p>
+    </div>
+    <div id="helpWho" hidden>
+    <p class="help">
+      Each tapped touch replays from a second before and stops on it. <b>Click the player who touched the ball</b>
+      (either camera; the frame you click on counts, so pause where they are clearest). <b>s</b> = the same player as
+      the previous touch (control, then pass). <b>n</b> = cannot tell (hidden, or there was no touch).
+      It moves on to the next unanswered touch by itself.
+    </p>
+    <p class="help">
+      <b>r</b> replay, <b>←</b> / <b>→</b> previous / next touch, <b>Space</b> play/pause, <b>,</b> / <b>.</b> one
+      frame, <b>z</b> zoom 3× where the mouse is (again to zoom out), <b>Backspace</b> clear this answer, <b>1</b> /
+      <b>2</b> correct this touch's team.
+      A dashed ring is the previous touch's player.
+    </p>
+    </div>
     <p class="help" id="teamnotes"></p>
   </div>
   <aside><div id="progress" class="help"></div><div id="events"></div></aside>
 </main>
 <script>
 let pack, labels, win, nextId = 1, team = null, selected = null, frame = 0;
+// Who-touched-it mode: the current touch, and the loop that replays the second before it.
+let mode = "tap", cur = 0, loopStop = null, loopRest = 0, pickReach = 45, zoomed = false, mouse = null;
+const LEAD = 36, TAIL = 9, ZOOM = 3;
 const video = document.getElementById("video"), canvas = document.getElementById("overlay");
 const ctx = canvas.getContext("2d");
 
@@ -229,10 +286,13 @@ function seekFrame(f) {
   video.currentTime = (f + 0.3) / pack.fps;
 }
 function winEvents() { return labels.events.filter(e => e.window === win.id).sort((a, b) => a.aligned_frame - b.aligned_frame); }
+function winTouches() { return winEvents().filter(e => e.kind === "touch"); }
+function hasPick(e) { return !!(e.camera || e.same_as_previous || e.unseen); }
+function previousEvent(e) { const own = winEvents(), i = own.indexOf(e); return i > 0 ? own[i - 1] : null; }
 
 async function load() {
   const state = await (await fetch("/api/state")).json();
-  pack = state.pack; labels = state.labels;
+  pack = state.pack; labels = state.labels; pickReach = state.pick_reach_frames || pickReach;
   for (const e of labels.events) nextId = Math.max(nextId, parseInt(e.id.slice(1)) + 1);
   const notes = Object.entries(pack.team_notes || {}).filter(([, v]) => v).map(([k, v]) => k + " = " + v);
   document.getElementById("teamnotes").textContent = notes.length ? "Teams: " + notes.join(" · ") : "";
@@ -249,8 +309,36 @@ function openWindow(w) {
   video.src = "/clips/" + w.clip.split("/").pop();
   video.playbackRate = 0.5; video.defaultPlaybackRate = 0.5;
   document.getElementById("done").checked = labels.done_windows.includes(w.id);
+  if (mode === "who") video.addEventListener("loadeddata", () => setMode("who"), { once: true });
   render();
 }
+function setMode(m) {
+  mode = m; loopStop = null; video.pause();
+  document.getElementById("modeTap").classList.toggle("on", m === "tap");
+  document.getElementById("modeWho").classList.toggle("on", m === "who");
+  document.getElementById("helpTap").hidden = m !== "tap";
+  document.getElementById("helpWho").hidden = m !== "who";
+  if (m === "who") { const i = winTouches().findIndex(e => !hasPick(e)); goTouch(i < 0 ? 0 : i); } else render();
+}
+function goTouch(i) {
+  // Replay from LEAD frames before the touch to TAIL after it, then rest on the touch itself.
+  const touches = winTouches(); if (!touches.length) { render(); return; }
+  cur = Math.max(0, Math.min(touches.length - 1, i)); const e = touches[cur]; selected = e.id;
+  if (zoomed) toggleZoom();
+  video.pause(); video.playbackRate = 0.5;
+  loopRest = e.aligned_frame - win.start_aligned; loopStop = loopRest + TAIL;
+  seekFrame(loopRest - LEAD); video.play(); render();
+}
+function nextUnanswered() {
+  const touches = winTouches();
+  for (let k = 1; k <= touches.length; k++) {
+    const i = (cur + k) % touches.length; if (!hasPick(touches[i])) { goTouch(i); return; }
+  }
+  video.pause(); loopStop = null; render();
+  document.getElementById("status").textContent = "every touch in this window is answered";
+}
+function clearPick(e) { for (const k of ["camera", "x", "y", "pick_frame", "same_as_previous", "unseen"]) delete e[k]; }
+function answer(e, fields) { clearPick(e); Object.assign(e, fields); render(); save(); setTimeout(nextUnanswered, 250); }
 function setTeam(t) {
   team = t; const el = document.getElementById("team");
   el.className = t; el.textContent = t === "A" ? "A" : "B";
@@ -267,7 +355,7 @@ async function save() {
 function showProgress(p) {
   if (!p) return;
   document.getElementById("progress").textContent = Object.entries(p.per_window)
-    .map(([w, c]) => w + ": " + c.touches + " touches, " + c.stoppages + " stoppages" + (p.done_windows.includes(w) ? " ✓" : "")).join(" · ");
+    .map(([w, c]) => w + ": " + c.touches + " touches (" + c.picked + " answered), " + c.stoppages + " stoppages" + (p.done_windows.includes(w) ? " ✓" : "")).join(" · ");
 }
 function addEvent(e) {
   e.id = "e" + (nextId++); e.window = win.id; labels.events.push(e); selected = e.id; render(); save();
@@ -276,19 +364,45 @@ function removeEvent(id) {
   labels.events = labels.events.filter(e => e.id !== id); if (selected === id) selected = null; render(); save();
 }
 function panelGeometry() {
+  // On screen, zoom included: for turning a click into a point of the source frame.
   const rect = video.getBoundingClientRect(), n = pack.panels.length;
   return { rect, n, w: rect.width / n, h: rect.height };
 }
-video.addEventListener("click", ev => {
-  // Optional: who touched it. The click goes to the nearest unclicked touch within half a second, else a new touch.
-  if (!team) { alert("Press 1 or 2 first: the click records who made that touch."); return; }
-  video.pause();
+function layoutGeometry() {
+  // Before the zoom's transform: the overlay canvas lives inside the zoomed stage.
+  const width = video.offsetWidth, height = video.offsetHeight, n = pack.panels.length;
+  return { rect: { width, height }, n, w: width / n, h: height };
+}
+video.addEventListener("mousemove", ev => {
+  if (!zoomed) { const r = video.getBoundingClientRect(); mouse = [ev.clientX - r.left, ev.clientY - r.top]; }
+});
+function toggleZoom() {
+  const stage = document.getElementById("stage");
+  zoomed = !zoomed && mouse !== null;
+  stage.style.transformOrigin = zoomed ? mouse[0] + "px " + mouse[1] + "px" : "";
+  stage.style.transform = zoomed ? "scale(" + ZOOM + ")" : "";
+}
+function clickPoint(ev) {
   const g = panelGeometry(), x = ev.clientX - g.rect.left, y = ev.clientY - g.rect.top;
   const i = Math.min(g.n - 1, Math.floor(x / g.w)), camera = pack.panels[i];
   const [sw, sh] = pack.source_size[camera];
-  const point = { camera, x: (x - i * g.w) / g.w * sw, y: y / g.h * sh };
+  return { camera, x: (x - i * g.w) / g.w * sw, y: y / g.h * sh };
+}
+function whoClick(ev) {
+  const e = winTouches()[cur]; if (!e) return;
+  video.pause(); loopStop = null;
+  const f = win.start_aligned + currentFrame();
+  if (Math.abs(f - e.aligned_frame) > pickReach) { alert("That frame is too far from the touch: press r to replay it."); return; }
+  answer(e, Object.assign(clickPoint(ev), f !== e.aligned_frame ? { pick_frame: f } : {}));
+}
+video.addEventListener("click", ev => {
+  if (mode === "who") { whoClick(ev); return; }
+  // Optional: who touched it. The click goes to the nearest unclicked touch within half a second, else a new touch.
+  if (!team) { alert("Press 1 or 2 first: the click records who made that touch."); return; }
+  video.pause();
+  const point = clickPoint(ev);
   const aligned = win.start_aligned + currentFrame();
-  const open = winEvents().filter(e => e.kind === "touch" && !e.camera && Math.abs(e.aligned_frame - aligned) <= 15);
+  const open = winEvents().filter(e => e.kind === "touch" && !hasPick(e) && Math.abs(e.aligned_frame - aligned) <= 15);
   if (open.length) {
     const near = open.reduce((a, b) => Math.abs(a.aligned_frame - aligned) <= Math.abs(b.aligned_frame - aligned) ? a : b);
     Object.assign(near, point); selected = near.id; render(); save();
@@ -300,11 +414,27 @@ function render() {
   frame = currentFrame();
   const aligned = win.start_aligned + frame;
   document.getElementById("clock").textContent = clock(aligned) + "  f" + aligned;
-  const g = panelGeometry();
+  const g = layoutGeometry();
   canvas.width = g.rect.width; canvas.height = g.rect.height;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const touches = winTouches(), current = mode === "who" ? touches[cur] : null;
+  const prev = current ? previousEvent(current) : null;
+  document.getElementById("pickcount").textContent =
+    "answered " + touches.filter(hasPick).length + "/" + touches.length + (current ? " · touch " + (cur + 1) : "");
+  if (prev && prev.kind === "touch" && prev.camera && Math.abs((prev.pick_frame ?? prev.aligned_frame) - aligned) <= pickReach) {
+    const i = pack.panels.indexOf(prev.camera), [sw, sh] = pack.source_size[prev.camera];
+    ctx.setLineDash([6, 5]); ctx.strokeStyle = prev.team === "A" ? "#ff5a5a" : "#4ea3ff"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(i * g.w + prev.x / sw * g.w, prev.y / sh * g.h, 18, 0, 2 * Math.PI); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (current) {
+    const said = current.same_as_previous ? " · same as previous" : current.unseen ? " · cannot tell" : current.camera ? " · clicked" : "";
+    const at = current.aligned_frame === aligned ? "  ◀ on the touch" : "";
+    ctx.fillStyle = current.team === "A" ? "#ff5a5a" : "#4ea3ff"; ctx.font = "bold 24px system-ui";
+    ctx.fillText("WHO? touch " + current.team + said + at, 16, g.rect.height - 16);
+  }
   for (const e of winEvents()) {
-    const d = Math.abs(e.aligned_frame - aligned);
+    const d = Math.abs((e.pick_frame ?? e.aligned_frame) - aligned);
     if (d > 12) continue;
     ctx.globalAlpha = 1 - d / 14;
     if (e.kind === "stoppage") {
@@ -324,14 +454,38 @@ function render() {
   for (const e of winEvents()) {
     const row = document.createElement("div");
     row.className = "ev" + (e.id === selected ? " sel" : "");
-    const what = e.kind === "stoppage" ? '<span class="stop">stoppage</span>' : '<span class="t' + e.team + '">touch ' + e.team + "</span> " + (e.camera ? "· " + e.camera : "");
+    const who = e.camera ? "· " + e.camera : e.same_as_previous ? "· same" : e.unseen ? "· ?" : "";
+    const what = e.kind === "stoppage" ? '<span class="stop">stoppage</span>' : '<span class="t' + e.team + '">touch ' + e.team + "</span> " + who;
     row.innerHTML = "<span>" + clock(e.aligned_frame) + "</span>" + what;
-    row.onclick = () => { selected = e.id; seekFrame(e.aligned_frame - win.start_aligned); render(); };
+    row.onclick = () => {
+      if (mode === "who" && e.kind === "touch") { goTouch(touches.indexOf(e)); return; }
+      selected = e.id; seekFrame(e.aligned_frame - win.start_aligned); render();
+    };
     list.appendChild(row);
   }
 }
+function whoKey(ev) {
+  // Keys of the who-touched-it mode; false lets the shared keys (space, frame steps) through.
+  const e = winTouches()[cur]; if (!e) return false;
+  if (ev.key === "s") {
+    const prev = previousEvent(e);
+    if (!prev || prev.kind !== "touch") { alert("The previous mark is a stoppage, or there is none: click the player."); return true; }
+    answer(e, { same_as_previous: true });
+  } else if (ev.key === "n") { answer(e, { unseen: true }); }
+  else if (ev.key === "r") { goTouch(cur); }
+  else if (ev.key === "ArrowRight") { ev.preventDefault(); goTouch(cur + 1); }
+  else if (ev.key === "ArrowLeft") { ev.preventDefault(); goTouch(cur - 1); }
+  else if (ev.key === "Backspace" || ev.key === "Delete") { ev.preventDefault(); clearPick(e); render(); save(); }
+  else if (ev.key === "1" || ev.key === "2") { e.team = ev.key === "1" ? "A" : "B"; render(); save(); }
+  else if (ev.key === "z") { toggleZoom(); }
+  else if (ev.key === "x") { /* stoppages are marked in the tap mode */ }
+  else return false;
+  return true;
+}
 document.addEventListener("keydown", ev => {
   if (ev.target.tagName === "INPUT") return;
+  if (mode === "who" && whoKey(ev)) return;
+  if (mode === "who" && [" ", ",", "."].includes(ev.key)) loopStop = null;  // the person took over the clip
   const f = currentFrame(), step = ev.shiftKey ? 5 : 1;
   if (ev.key === " ") { ev.preventDefault(); video.paused ? video.play() : video.pause(); }
   else if (ev.key === ",") { video.pause(); seekFrame(f - 1); }
@@ -351,7 +505,15 @@ document.getElementById("done").onchange = ev => {
   const set = new Set(labels.done_windows); ev.target.checked ? set.add(win.id) : set.delete(win.id);
   labels.done_windows = [...set]; save();
 };
-function tick() { if (win) render(); }
+function tick() {
+  if (!win) return;
+  if (mode === "who" && loopStop !== null && !video.paused && currentFrame() >= loopStop) {
+    video.pause(); loopStop = null; seekFrame(loopRest);
+  }
+  render();
+}
+document.getElementById("modeTap").onclick = () => setMode("tap");
+document.getElementById("modeWho").onclick = () => setMode("who");
 video.addEventListener("seeked", tick);
 video.addEventListener("loadeddata", tick);
 window.addEventListener("resize", tick);

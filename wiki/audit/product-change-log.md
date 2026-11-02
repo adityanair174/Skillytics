@@ -24,6 +24,19 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-01] touch-player-picks | Who touched it: the touch labeller asks for each tapped touch's player; passes scored as a player counts them (research)
+
+- change_type: `benchmark`
+- summary: The touch labeller gets a second mode, "Who touched it". It replays the 1.2 s before each tapped touch, stops on it, and takes one answer: a click on the player (on any frame within 45 of the touch, kept as `pick_frame`), `s` for the same player as the previous touch, or `n` for cannot tell. `z` zooms 3×.
+  - The scorer resolves the answers to the run's players. It adds right player for every answered touch, real passes (two different players, no stoppage between) and touches per player.
+  - Why: the labels counted a player's own next touch (control, then pass) as a pass, which the run never reports. By a nearest-player estimate that is about a third of the labelled pairs, which is why passes found read 25-43%.
+  - The proposed bar is now one check per stat a player sees: possession share within 10 points, touch and pass counts within 20%, completion on real passes within 10 points, and 80% of players within 25% of their touches. Pass and player checks wait for 90% of the answers to be known. Aditya decides; the old checks stay as diagnostics.
+  - Labelling the four windows (about 620 touches) takes about 45-60 minutes. Labels stay compatible: tapped-only touches are valid, as before.
+  - Pipeline code and defaults are unchanged.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [serve_touch_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_touch_labeler.py), [evaluate_touch_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_touch_labels.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
 ## [2026-11-01] touch-classifier-merge | Touch classifier merges candidates within 12 frames; a clean held-out QF-2 window (research)
 
 - change_type: `benchmark`

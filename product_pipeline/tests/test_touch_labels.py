@@ -9,7 +9,9 @@ import pytest
 from product_pipeline.research.build_touch_label_pack import clip_command, parse_window, window_frames
 from product_pipeline.research.evaluate_touch_labels import (
     labelled_passes,
+    labelled_players,
     labelled_possession,
+    labelled_real_passes,
     match_in_time,
     resolve_click,
     score_touch_labels,
@@ -93,12 +95,33 @@ def test_labels_are_validated_and_sorted():
         validate_labels({"events": [touch("e1", 100, "A"), touch("e1", 200, "A")]}, PACK)
 
 
+def test_who_touched_it_answers_are_validated():
+    same = dict(tap("e2", 130, "A"), same_as_previous=True)
+    unseen = dict(tap("e3", 160, "B"), unseen=True)
+    off_frame = dict(touch("e4", 200, "A"), pick_frame=230)
+    on_frame = dict(touch("e5", 300, "A"), pick_frame=300)
+    labels = validate_labels({"events": [tap("e1", 100, "A"), same, unseen, off_frame, on_frame]}, PACK)
+    by_id = {e["id"]: e for e in labels["events"]}
+    assert by_id["e2"]["same_as_previous"] is True and "camera" not in by_id["e2"]
+    assert by_id["e3"]["unseen"] is True
+    assert by_id["e4"]["pick_frame"] == 230
+    assert "pick_frame" not in by_id["e5"]  # a click on the touch's own frame needs no pick frame
+    for bad in (
+        dict(touch("e1", 100, "A"), same_as_previous=True),  # two answers
+        dict(tap("e1", 100, "A"), same_as_previous=True, unseen=True),
+        dict(touch("e1", 100, "A"), pick_frame=146),  # more than PICK_REACH_FRAMES from the touch
+        dict(touch("e1", 40, "A"), pick_frame=20),  # before the window
+    ):
+        with pytest.raises(ValueError):
+            validate_labels({"events": [bad]}, PACK)
+
+
 def test_store_saves_atomically_with_a_backup(tmp_path):
     (tmp_path / "pack.json").write_text(json.dumps(PACK))
     store = TouchLabelStore(tmp_path)
     store.save({"events": [touch("e1", 100, "A")]})
     out = store.save({"events": [touch("e1", 100, "A"), stoppage("e2", 200)], "done_windows": ["w1"]})
-    assert out["progress"]["per_window"]["w1"] == {"touches": 1, "stoppages": 1}
+    assert out["progress"]["per_window"]["w1"] == {"touches": 1, "stoppages": 1, "picked": 1}
     assert (tmp_path / "labels.json.bak").exists()
     assert len(TouchLabelStore(tmp_path).labels["events"]) == 2
 
@@ -132,6 +155,24 @@ def test_passes_turnovers_and_possession_from_the_labels():
     assert labelled_possession(events, 300) == {"A": 110, "B": 30}
     # Capped at 40 frames a touch: A 30 + 30 + 40, B 30.
     assert labelled_possession(events, 300, max_hold_frames=40) == {"A": 100, "B": 30}
+
+
+def test_players_and_real_passes_leave_out_a_players_own_next_touch():
+    events = [
+        touch("e1", 100, "A"),  # player 1
+        dict(tap("e2", 120, "A"), same_as_previous=True),  # player 1 again: control, then pass
+        touch("e3", 150, "A", x=500.0),  # player 2: a completed pass from player 1
+        touch("e4", 170, "B", x=900.0),  # player 3: a turnover
+        dict(tap("e5", 190, "B"), unseen=True),  # unknown: the pair 3 -> ? is not guessed
+        stoppage("e6", 200),
+        dict(tap("e7", 250, "A"), same_as_previous=True),  # after a stoppage: no previous touch
+    ]
+    ids = {100.0: 1, 500.0: 2, 900.0: 3}
+    players = labelled_players(events, lambda e: ids[e["x"]])
+    assert players == {"e1": 1, "e2": 1, "e3": 2, "e4": 3, "e5": None, "e7": None}
+    passes, counts = labelled_real_passes(events, players)
+    assert [(p["from_frame"], p["to_frame"], p["completed"]) for p in passes] == [(120, 150, True), (150, 170, False)]
+    assert counts == {"pairs": 4, "same_player": 1, "unknown_player": 1}
 
 
 def test_click_resolves_to_the_smallest_box_holding_it_or_the_nearest_box():
@@ -201,3 +242,63 @@ def test_score_on_a_small_run(tmp_path):
     assert report["passes"]["labelled"] == 2 and report["passes"]["labelled_completed"] == 1
     assert report["passes"]["matched"] == 1 and report["passes"]["outcome_agreement"] == 1.0
     assert report["proposed_bar"]["all_pass"] is False
+
+
+def test_score_with_who_touched_it_answers(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "run_manifest.json").write_text(
+        json.dumps({"alignment": {"left_start_frame": 1, "right_start_frame": 0, "aligned_frames": 1000}})
+    )
+    # Player 7 controls then passes to 9 (team_b); 9 loses it to 5 (team_a). The run finds every touch, with the
+    # right players, and one completed pass and one turnover.
+    touches = [
+        {"aligned_frame_index": 101, "segment_end_frame": 115, "player_id": 7},
+        {"aligned_frame_index": 121, "segment_end_frame": 135, "player_id": 7},
+        {"aligned_frame_index": 151, "segment_end_frame": 165, "player_id": 9},
+        {"aligned_frame_index": 181, "segment_end_frame": 195, "player_id": 5},
+    ]
+    passes = [
+        {"from_frame": 121, "to_frame": 151, "from_team": "team_b", "to_team": "team_b", "success": True},
+        {"from_frame": 151, "to_frame": 181, "from_team": "team_b", "to_team": "team_a", "success": False},
+    ]
+    (run / "game_analytics.json").write_text(json.dumps({"touch_events": touches, "pass_events": passes}))
+    (run / "player_metrics.json").write_text(
+        json.dumps(
+            [
+                {"global_player_id": 7, "team_id": "team_b"},
+                {"global_player_id": 9, "team_id": "team_b"},
+                {"global_player_id": 5, "team_id": "team_a"},
+            ]
+        )
+    )
+    labels = {
+        "events": [
+            touch("e1", 100, "A"),
+            dict(tap("e2", 120, "A"), same_as_previous=True),
+            dict(touch("e3", 150, "A", x=500.0), pick_frame=160),  # clicked ten frames later
+            touch("e4", 180, "B", x=900.0),
+        ],
+        "done_windows": ["w1"],
+    }
+    boxes = {  # left camera: aligned frame f is left frame f + 1
+        "left": {
+            101: [{"bbox_xyxy": [80, 150, 140, 300], "global_player_id": 7}],
+            161: [{"bbox_xyxy": [480, 150, 540, 300], "global_player_id": 9}],
+            181: [{"bbox_xyxy": [880, 150, 940, 300], "global_player_id": 5}],
+        },
+        "right": {},
+    }
+    report = score_touch_labels(PACK, labels, run, tolerance_frames=15, boxes_by_camera=boxes)
+    assert report["player"]["same_as_previous"] == 1 and report["player"]["right_player_rate"] == 1.0
+    real = report["real_passes"]
+    assert (real["labelled_pairs"], real["same_player_pairs"], real["labelled"], real["matched"]) == (3, 1, 2, 2)
+    assert real["labelled_completion_pct"] == 50.0 and real["run_completion_pct_known_team"] == 50.0
+    assert real["count_error"] == 0.0
+    # Every-pair diagnostics still count the control-then-pass as a pass the run never reports.
+    assert report["passes"]["labelled"] == 3 and report["passes"]["matched"] == 2
+    # Fewer than MIN_PLAYER_TOUCHES each: no player is scored, so that check is not measured.
+    assert report["player_touches"]["known_share"] == 1.0 and report["player_touches"]["players"] == []
+    bar = report["proposed_bar"]
+    assert bar["checks"]["completion"] is True and bar["checks"]["pass_count"] is True
+    assert bar["not_measured"] == ["player_touches"]
