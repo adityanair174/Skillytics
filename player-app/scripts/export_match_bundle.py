@@ -7,6 +7,9 @@ Everything the app shows comes from saved pipeline artifacts:
 * statuses   -- ``product_pipeline.post_game_report.build_post_game_report``,
                 i.e. the pipeline's own gate engine, never app-side guesses
 * imagery    -- frames and crops cut from the run's own input clips
+* tag moments -- ``product_pipeline.player_tags.select_tag_moments``: a few camera
+                crops per player, spread over the match, where a player taps
+                themselves after "Yes, that's me" (the taps become identity seeds)
 
 One preview assumption is supported and is always recorded in the bundle:
 ``--assume-calibration-validated`` treats calibration accuracy as validated.
@@ -37,6 +40,7 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "product_pipeline" / "src"))
 
+from product_pipeline.player_tags import TAG_MOMENTS_SCHEMA, frames_from_detections, select_tag_moments  # noqa: E402
 from product_pipeline.post_game_report import build_post_game_report  # noqa: E402
 
 BUNDLE_SCHEMA = "skillytics_player_app_bundle/0.1.0"
@@ -45,6 +49,7 @@ MIN_CLAIM_BBOX_H = 55.0
 MOMENTS_PER_PLAYER = 3
 MOMENT_SIZE = (200, 250)  # width, height of each portrait crop
 CLAIM_MAX_WIDTH = 1600
+TAG_CROP_MAX_WIDTH = 720
 FRAME_W, FRAME_H = 1920, 1080
 
 # Pitch markings for the 37.25 x 27.75 m ground, from
@@ -305,6 +310,48 @@ def kit_review(
     return names, flagged
 
 
+def identity_of(run_dir: Path) -> dict[str, Any]:
+    """Which identities this bundle's keys are: `run` changes whenever the run does (a claim made on
+    another run's keys must be made again), and `tagged` maps each player named by their own tags
+    (`run_game --identity-seeds`, player ids from the app's tag store) to their key."""
+    manifest = read_json(run_dir / "run_manifest.json")
+    seeds = (manifest.get("identity") or {}).get("identity_seeds") or {}
+    return {
+        "run": f"{run_dir.name}@{manifest.get('created_at_utc', '')}",
+        "tagged": {player: f"p{gid}" for player, gid in sorted((seeds.get("player_global_ids") or {}).items())},
+    }
+
+
+def write_tag_moments(
+    out: Path, match_id: str, run: str, duration_s: float, slots_by_gid: dict[int, list], images: dict, keys: set[str]
+) -> int:
+    """`tag_moments.json` and one crop per moment under `tags/`, for the players the app can claim."""
+    (out / "tags").mkdir(parents=True, exist_ok=True)
+    players: dict[str, list] = {}
+    for gid, slots in sorted(slots_by_gid.items()):
+        if f"p{gid}" not in keys or not slots:
+            continue
+        for slot in slots:
+            for moment in slot["moments"]:
+                x0, y0, x1, y1 = moment["crop_xyxy"]
+                crop = images[moment["camera"]][moment["frame_index"]][y0:y1, x0:x1]
+                scale = min(1.0, TAG_CROP_MAX_WIDTH / crop.shape[1])
+                crop = cv2.resize(crop, (int(crop.shape[1] * scale), int(crop.shape[0] * scale)), cv2.INTER_AREA)
+                moment["image"] = f"tags/{moment['id']}.jpg"
+                cv2.imwrite(str(out / moment["image"]), crop, [cv2.IMWRITE_JPEG_QUALITY, 82])
+        players[f"p{gid}"] = slots
+    doc = {
+        "schema": TAG_MOMENTS_SCHEMA,
+        "match_id": match_id,
+        "run": run,
+        "duration_s": duration_s,
+        "frame": [FRAME_W, FRAME_H],
+        "players": players,
+    }
+    (out / "tag_moments.json").write_text(json.dumps(doc, separators=(",", ":")) + "\n", encoding="utf-8")
+    return sum(len(slot["moments"]) for slots in players.values() for slot in slots)
+
+
 def public_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
     """Keep only what a player-facing client needs; withheld values are already null."""
     keep = ("status", "value", "unit", "user_message", "reason_codes")
@@ -333,6 +380,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--match-id", default="game4")
     parser.add_argument("--title", default="Game 4")
     parser.add_argument("--assume-calibration-validated", action="store_true")
+    parser.add_argument(
+        "--no-tag-moments", action="store_true", help="Leave out the moments players tag themselves in."
+    )
     args = parser.parse_args(argv)
 
     report, assumptions = build_report(args.metrics_dir, args.assume_calibration_validated)
@@ -350,12 +400,30 @@ def main(argv: list[str] | None = None) -> int:
     claim_aligned, claim_camera = choose_claim_frame(boxes, confirmed)
     moments = {gid: choose_moments(boxes, gid) for gid in sorted(confirmed)}
 
+    identity = identity_of(args.run_dir)
+    duration_s = float(report["match"]["analyzed_duration_s"])
+    tag_slots: dict[int, list] = {}
+    if not args.no_tag_moments:
+        tag_frames = {
+            side: frames_from_detections(read_json(args.run_dir / f"detections_{side}_tracks.json"))
+            for side in ("left", "right")
+        }
+        tag_slots = {
+            gid: select_tag_moments(tag_frames, gid, duration_s=duration_s, frame_size=(FRAME_W, FRAME_H))
+            for gid in sorted(confirmed)
+        }
+        del tag_frames
+
     wanted: dict[str, set[int]] = {"left": set(), "right": set()}
     claim_dets = boxes[claim_aligned][claim_camera]
     wanted[claim_camera].add(claim_dets[0]["frame_index"])
     for gid_moments in moments.values():
         for moment in gid_moments:
             wanted[moment["camera"]].add(moment["frame_index"])
+    for slots in tag_slots.values():
+        for slot in slots:
+            for moment in slot["moments"]:
+                wanted[moment["camera"]].add(moment["frame_index"])
     print(f"decoding {sum(len(v) for v in wanted.values())} frames ...", flush=True)
     images = {
         "left": read_frames(args.left_video, wanted["left"]),
@@ -433,6 +501,11 @@ def main(argv: list[str] | None = None) -> int:
             }
         )
 
+    tag_count = 0
+    if tag_slots:
+        claimable = {player["key"] for player in players}
+        tag_count = write_tag_moments(out, args.match_id, identity["run"], duration_s, tag_slots, images, claimable)
+
     entities = [
         {"key": f"p{gid}", "role": roles[gid]["role"], "team": roles[gid]["team"], "track": track}
         for gid, track in sorted(tracks.items())
@@ -478,6 +551,7 @@ def main(argv: list[str] | None = None) -> int:
         },
         "teams": teams,
         "players": players,
+        "identity": {**identity, "tag_moments": "tag_moments.json" if tag_slots else None},
         "claim": {
             "image": "claim.jpg",
             "camera": "CAM 0" if claim_camera == "left" else "CAM 1",
@@ -495,6 +569,7 @@ def main(argv: list[str] | None = None) -> int:
     statuses_seen = sorted({m["status"] for p in players for m in p["metrics"].values()})
     print(f"claim frame {claim_aligned} ({claim_camera}), {len(people)} people, statuses {statuses_seen}")
     print(f"teams {bundle['teams']}")
+    print(f"tag moments {tag_count}, players named by their tags {len(identity['tagged'])}")
     print(f"wrote {out}")
     return 0
 

@@ -73,6 +73,16 @@ export interface TeamInfo {
   kit_confidence: number | null;
 }
 
+/** Which identities a bundle's keys are (export_match_bundle.identity_of). */
+export interface MatchIdentity {
+  /** changes with every run of the match: a key claimed in another run means someone else now */
+  run: string;
+  /** players the run named after their own tags (tag store id -> key) */
+  tagged: Record<string, string>;
+  /** the moments players tag themselves in, when the bundle has them */
+  tag_moments: string | null;
+}
+
 export interface MatchBundle {
   schema: string;
   generated_at_utc: string;
@@ -106,6 +116,8 @@ export interface MatchBundle {
   };
   teams: Record<TeamId, TeamInfo>;
   players: PlayerReport[];
+  /** absent in bundles exported before tags */
+  identity?: MatchIdentity;
   claim: {
     image: string;
     camera: string;

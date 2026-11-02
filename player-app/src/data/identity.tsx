@@ -3,13 +3,18 @@ import { useLinks } from "./links";
 import { MAIN_MATCH } from "./matches";
 
 // Who the viewer said they are. Lives only in this browser: confirming yourself is the
-// "player_confirmed" roster step, and nothing is sent anywhere.
+// "player_confirmed" roster step. (The moments you tap yourself in afterwards go to the tag
+// store, data/tags.ts; your name and this claim don't.)
 
 export interface Claim {
   matchId: string;
   playerKey: string;
   name: string;
   claimedAt: string;
+  /** the run of the match the key belongs to (bundle.identity.run); keys change between runs */
+  run?: string;
+  /** your id in the tag store, once it has your tags: a run with tags names you by it */
+  player?: string;
 }
 
 const STORAGE_KEY = "skillytics.claim.v1";
