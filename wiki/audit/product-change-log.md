@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-31
+updated: 2026-11-01
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -24,12 +24,35 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-01] touch-classifier-merge | Touch classifier merges candidates within 12 frames; a clean held-out QF-2 window (research)
+
+- change_type: `benchmark`
+- summary: The touch classifier keeps the likeliest candidate within 12 frames instead of 8. On QF-1, 30% of its false touches were a second touch within 0.5 s of a real one, and 45% were dead balls.
+  - Player-activity features (players walk in a stoppage) helped on QF-1 but not on QF-2, whose stoppages are 1-14 s quick restarts. They were dropped after seeing QF-2 05:00-10:00.
+  - adityanair labelled a new window, QF-2 15:00-20:00 (`qf2_touches_v2`: 216 touches, 17 stoppages; never tuned on), registered as test set `qf2_w2`. Unlabelled sets are skipped.
+  - On it, the 12-frame merge raises real touches 65.6% -> 78.0% and F1 0.691 -> 0.732, and moves completion from 50.4% to 59.6% (labels 81.8%). Touches found go 73.1% -> 69.0% and passes found 33.3% -> 26.3%: passes need both touches, and the 70% pass bar needs about 84% of touches found, above the 77% candidate ceiling.
+  - Rescored with the merge, phase2j still trails phase2i on QF-2 05:00-10:00 (F1 0.693 vs 0.714).
+  - Cross-camera fusion variants did not change touches on QF-1 (within ±0.05 of the product), so fusion stays.
+  - The labeller's hint now matches how all three packs were labelled: every touch counts, a player's next one too.
+  - Pipeline code and defaults are unchanged.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [touch_classifier.py](../../product_pipeline/src/product_pipeline/research/touch_classifier.py), [serve_touch_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_touch_labeler.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-01] contact-touches | Touches from ball contact beat the proximity rule on QF-1's labelled touches (research)
+
+- change_type: `benchmark`
+- summary: First scores against real touch labels: adityanair tap-labelled two 5-minute QF-1 windows (w1 124 touches, w2 95). The pipeline's touches, which start whenever a player is closest to the ball, do poorly against them. Over both windows they find 59% of real touches, 39% of them are real, 64% go to the right team, and completion reads 25% against 76% labelled. In w1, the ball was visible for 40 of the 48 missed touches, and the wrong-team touches are short flickers next to opponents, so the touch rule is the problem, not the ball detector. New research prototype `contact_touches`: a touch is a velocity change of at least 2 m/s in the smoothed ball track with the nearest player within 2 m. Settings were tuned on w1 only. On the unseen w2, touches found go 56% -> 69%, real 32% -> 58%, right team 71% -> 82%, completion 19% -> 41% (labels 72%), and red-bib possession share 51.5% -> 46.0% (labels 35.5%). Round 2: keepers take the team that plays the ball just before and after them, and only players with a team or the keeper role are credited. This lifts completion to 51% / 57% (w1 / w2) and red-bib possession on w2 to 43.6%, at 2-4 points of touches found. Dead-ball detection was tried and left off: line crossings miss most stoppages on this caged pitch (the goal at 19:22 was only 0.15-0.5 m past the line), and a walking-pace rule trades recall for precision. Round 3 looked at the ball lost at missed touches: only 5 of 23 were balls the model never saw. Six were real detections that fusion rejected; putting fusion's 1,493 rejected frames back (projection clamp near the lines, velocity jitter) made touches worse, so it was not adopted. Twelve were the ball seen in patches at the feet, which a 15-frame gap fill bridges: touches found 83% / 68%, passes found 42% / 28%, at some precision and team. It still misses the proposed bar: passes found need touches found and real both near 90%, and the remaining limit is extra contacts, not ball tracking. Round 4 adds a second match: adityanair labelled QF-2 05:00-10:00 (191 touches, busier play). There, untuned, the contact rules beat the pipeline: touches found 43% -> 59%, real 61% -> 73%, right team 69% -> 91%, completion 30% -> 59% (labels 84%). New `touch_classifier`: a numpy logistic regression over generous contact candidates, trained on QF-1, threshold chosen on QF-1 only. On QF-2 it reaches touches found 72%, real 67%, passes found 27%, completion 52%. Only 77% of QF-2's touches have any contact candidate within 0.5 s (89-95% on QF-1): ball tracking in crowds caps this approach on busy play. The pipeline and its defaults are unchanged; the prototype runs offline from a run's ball and position timelines.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [contact_touches.py](../../product_pipeline/src/product_pipeline/research/contact_touches.py), [test_contact_touches.py](../../product_pipeline/tests/test_contact_touches.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
 ## [2026-10-31] touch-labels | Touch labelling pack, labeller and scorer for touches, passes and possession
 
 - change_type: `benchmark`
 - summary: Touches, possession and passing are withheld on every report (`analytics_low_confidence`), and nothing measured how wrong they are. On QF-1 the run finds the ball in 73% of frames, has a player holding it 37% of the match, rejects 461 of 807 pass candidates as implausible, and completes 26% of the 346 it keeps (107 with no team). New research tooling:
   - `build_touch_label_pack` cuts chosen windows of a finished run into side-by-side clips of both cameras, frame for frame. On QF-1 the best-matching source frame was the expected one on both cameras.
-  - `serve_touch_labeler` is a local page where a person marks every touch while the clip plays at half speed: `1`/`2` for a team A/B touch, `x` for a stoppage. Pausing and clicking on the player is optional; it records who made the touch. It autosaves with a backup and snapshots, and serves the clip with byte ranges so it can be scrubbed.
+  - `serve_touch_labeler` is a local page where a person marks every touch while the clip plays at half speed: `1`/`2` for a team A/B touch, `x` for a stoppage. Pausing and clicking on the player is optional; it records who made the touch. It autosaves with a backup and snapshots, and serves the clip with byte ranges so it can be scrubbed. On narrow screens the marks list sits under the video.
   - `evaluate_touch_labels` scores any run over the same videos: touch recall/precision (one-to-one in time, 15 frames), right player (clicked touches only: the click is resolved to the run's person box and global id), team (A/B paired the way more touches agree), passes and turnovers (consecutive touches without a stoppage, matched at both ends), possession share (holds capped at 10 s), and checks a proposed bar (not yet decided).
   - The QF-1 pack has two windows (03:00-08:00, 16:00-21:00), stored locally in `data_output/ball_events_gt/qf1_touches_v1`. It is unlabelled, so no accuracy numbers are claimed.
   - No pipeline code or defaults change.

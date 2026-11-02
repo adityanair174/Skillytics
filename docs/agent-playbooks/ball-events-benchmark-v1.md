@@ -96,3 +96,300 @@ Proposed bar for showing these stats as directional (in `PRO_KICK_PILOT_PLAN_202
 - One match, ten minutes.
 - One person's marks.
 - A player who loses the ball and wins it back with no touch in between reads as a pass to himself.
+
+## Results: QF-1 labels (adityanair, 2026-10-31, tap-along)
+
+| Window | Touches | Stoppages | Clicked |
+|---|---|---|---|
+| w1 | 124 | 13 | 0 |
+| w2 | 95 | 13 | 3 |
+
+Two long w2 gaps, 18:42-19:09 and 20:15-20:46, are dead balls. The labeller confirmed them: play before the
+whistle, and the ball being set for a restart.
+
+Scored at a 0.5 s tolerance:
+- the run is `output/aws_pilot/qf1_heldout_validated`, the pipeline's proximity touches;
+- the contact detector is `research/contact_touches.py`, tuned on w1 only;
+- **w2 is the unseen check.**
+
+| | w1 run | w1 contact | **w2 run** | **w2 contact** |
+|---|---|---|---|---|
+| Touches found | 61% | 77% | 56% | **69%** |
+| Its touches that are real | 46% | 67% | 32% | **58%** |
+| Right team | 59% | 80% | 71% | **82%** |
+| Passes found | 31% | 36% | 21% | **28%** |
+| Completion (labels: w1 79.5%, w2 71.6%) | 30% | 34% | 19% | **41%** |
+| Red-bib possession share (labels: w1 43.6%, w2 35.5%) | 45.8% | 45.8% | 51.5% | **46.0%** |
+
+What the misses show, in w1:
+- With the proximity rule, the ball was visible for 40 of the 48 missed touches.
+- 50 of the 91 extra touches were 0.2-s flickers within 1 s of a real touch, as the ball passed a player.
+- Wrong-team touches were short (6 frames against 15) with the ball clearly detected.
+- Dropping short possessions does not fix it: right team rises to about 80%, but touches found falls to 22%.
+
+Contact settings (`ContactSettings` defaults):
+- a velocity change of at least 2 m/s over 5-frame lags, after a 3-frame smooth;
+- the nearest player within 2 m;
+- the same player's next contact counts as a new touch after 0.25 s (receive and pass are two).
+
+Settings around these give w1 F1 0.70-0.72 and w2 F1 about 0.635: the result is flat, not finely tuned.
+Every line still misses the proposed bar. Completion compounds every error, because a pass needs two found
+touches on the right team.
+
+### Round 2 (2026-11-01): dead balls, keepers, teamless ids
+
+What the round-1 errors were made of:
+
+| | w1 | w2 |
+|---|---|---|
+| Extra touches during a labelled dead ball | 21 | 30 |
+| Extra touches 0.5-1.5 s from a real touch (not timing: widening the tolerance to 1 s adds about 3 points) | 24 | 15 |
+| Extra touches in open play with no touch near | 1 | 2 |
+| Missed: ball unknown | 14 | 9 |
+| Missed: nearest player beyond 2 m | 5 | 9 |
+| Missed: merged or suppressed | 8 | 6 |
+| Missed: velocity change too small | 2 | 5 |
+
+Dead-ball detection: **tried, did not help; off by default.**
+- *Ball over a line, then a kick from rest at the restart's place:* centre spot after a goal, keeper's area after
+  the goal line, the touchline after a touchline.
+  - The cage keeps the ball near the lines and the pitch filter drops it beyond about 0.75 m.
+  - The 19:22 goal sat only 0.15-0.5 m past the goal line before it was picked up.
+  - So the trigger misses most stoppages: w1 F1 0.717 -> 0.707, w2 unchanged.
+- *Skipping contacts while the players are at walking pace:* this trades recall for precision. Real touches go
+  w2 58% -> 75%, but touches found go 70% -> 63% and passes found fall; w1 is flat. Not adopted.
+
+Adopted:
+- Each goal's keeper takes the team that most often plays the ball just before and after them. Keepers carried
+  the role, not a team, so every keeper touch broke its passes.
+- Only players with a team or the keeper role can be credited; referees and unassigned fragments took 10-15
+  touches per window.
+
+| | w1 pipeline -> round 1 -> **round 2** | w2 pipeline -> round 1 -> **round 2** |
+|---|---|---|
+| Touches found | 61% -> 77% -> **74%** | 56% -> 69% -> **65%** |
+| Its touches that are real | 46% -> 67% -> **69%** | 32% -> 58% -> **58%** |
+| Right team | 59% -> 80% -> **78%** | 71% -> 82% -> **80%** |
+| Passes found | 31% -> 36% -> **35%** | 21% -> 28% -> **23%** |
+| Completion (labels 79.5% / 71.6%) | 30% -> 34% -> **51%** | 19% -> 41% -> **57%** |
+| Red-bib possession share (labels 43.6% / 35.5%) | 45.8% -> 45.8% -> **45.3%** | 51.5% -> 46.0% -> **43.6%** |
+
+The bar is still far for passes found (70%):
+- a pass needs both touches found and no extra touch between them;
+- at 74% found and 69% real, about a third of passes survive;
+- reaching the bar needs touches found and real both near 90%.
+
+Most remaining misses in w1 are the ball not being tracked. That is the ball detector, not the touch rule.
+
+### Round 3 (2026-11-01): where the ball is lost at missed touches
+
+Round-2 misses with the ball unknown around the touch (w1: 14, w2: 9), split by the stage where the ball
+disappeared. Each camera's raw and post-filtered tracks were checked against the fused timeline over the second
+around each touch.
+
+| Stage | w1 | w2 |
+|---|---|---|
+| The model and tracker never saw it (raw < 20% of the second) | 4 | 1 |
+| A camera saw it, the post-filter removed it | 0 | 0 |
+| A camera saw it (70-100%), fusion dropped it | 3 | 3 |
+| Seen only 20-40% of the second (at the feet), so the 6-frame gap fill could not bridge it | 7 | 5 |
+
+**Fusion drops real detections.** In the two windows, 1,493 frames have a camera's post-filtered ball while the
+fused timeline marks it rejected:
+- `rejected_projection_clamp`: about 980, the ball near or just past a line;
+- `rejected_velocity`: about 410, frame-to-frame jitter of about 1 m even when the cameras agree within 0.3 m.
+
+Putting the rejected detections back (`use_rejected`, with or without a median smooth) made touches worse: real
+touches fell to about 56%, because the jitter makes velocity changes. **Not adopted.** For touches, fusion is
+right to drop them, although the minimap loses the ball near the lines.
+
+**Adopted: gap fill 6 -> 15 frames** (the best of 6/10/15/20/30/45 on w1).
+
+| | w1 round 2 -> **round 3** | w2 round 2 -> **round 3** |
+|---|---|---|
+| Touches found | 74% -> **83%** | 65% -> **68%** |
+| Its touches that are real | 69% -> **64%** | 58% -> **54%** |
+| Right team | 78% -> **73%** | 80% -> **79%** |
+| Passes found | 35% -> **42%** | 23% -> **28%** |
+| Completion (labels 79.5% / 71.6%) | 51% -> **49%** | 57% -> **53%** |
+| Red-bib possession share (labels 43.6% / 35.5%) | 45.3% -> **50.4%** | 43.6% -> **43.3%** |
+
+Touches found now clears the 80% bar on w1. Passes found, the line furthest from the bar, rises on both windows,
+paid for in precision and team. F1 is flat on both windows.
+
+Ball tracking is not the main limit any more: only 5 of 23 tracking-related misses are balls the model never saw.
+The remaining gap is precision. Extra contacts within 1.5 s of a real touch (control touches, bounces,
+deflections) break passes.
+
+### Round 4 (2026-11-01): a second match, and a learned touch classifier
+
+**QF-2 labels** (adityanair, tap-along) are in `data_output/ball_events_gt/qf2_touches_v1`:
+- 05:00-10:00, yellow (A) against white (B);
+- 191 touches and 13 stoppages, with every long gap after a stoppage;
+- busier than QF-1: 38 touches a minute against about 25.
+
+The clip was checked frame-exact.
+
+The contact rules were never tuned on QF-2. On it:
+
+| | Pipeline | Contact rules (round 3) | **Classifier** |
+|---|---|---|---|
+| Touches found | 43% | 59% | **72%** |
+| Its touches that are real | 61% | 73% | 67% |
+| Right team | 69% | 91% | 90% |
+| Passes found | 18% | 21% | **27%** |
+| Completion (labels 83.6%) | 30% | 59% | 52% |
+| Yellow possession share (labels 62.6%) | 70.6% | 68.8% | 66.8% (official scorer, threshold 0.2 run) |
+
+**Classifier** (`research/touch_classifier.py`):
+- Generous contact candidates: 1 m/s, a 3-frame peak window, 3 m reach.
+- 14 features, an L2 logistic regression in numpy, trained on QF-1 w1 + w2.
+- The threshold (0.15) is chosen by swapping QF-1's two windows; QF-2 is never looked at.
+- The largest weights: ball speed after the contact (+0.42), distance to the nearest player (-0.30), how much of
+  the second the ball was tracked (+0.27), the player's speed (+0.26), the gap to the next candidate (+0.22).
+- Velocity change itself carries little weight (+0.12).
+
+**Candidate ceiling.** Of the labelled touches, the share with any generous candidate within 0.5 s is 95% (QF-1
+w1), 89% (QF-1 w2) and **77% (QF-2)**. In QF-2's quicker, more crowded play, almost a quarter of touches leave
+no contact in the ball track, so no rule or classifier on top of it can find them. That share is the ceiling of
+this approach until ball tracking in crowds improves; the recording-format test, at higher resolution, is one
+lever.
+
+Every line still misses the proposed bar. Passes found are 27% on the unseen match, against a 70% bar.
+
+### Round 5 (2026-11-01): cross-camera fusion is not the touch bottleneck
+
+**Question.** Does a better way of combining the two cameras' ball sightings (`fuse_ball_timelines`) find more
+touches?
+
+**Method.**
+- The two cameras' post-filtered tracks from the AWS runs were fused again offline. With the product settings,
+  this reproduces `ball_timeline.json` exactly: 0 of 43,968 (QF-1) and 42,480 (QF-2) frames differ.
+- Variants were scored on QF-1 only (w1 ↔ w2 swap, classifier threshold 0.15, contact rules at their defaults).
+  QF-2 was held out and was not scored, because no variant won on QF-1.
+
+**Where the fused timeline loses the ball** (QF-1, frames within 0.5 s of a labelled touch, w1 / w2):
+
+| Outcome | w1 | w2 |
+|---|---|---|
+| Kept | 83% | 83% |
+| No camera saw it | 8% | 8% |
+| Rejected: projected > 0.75 m outside the lines | 6% | 4% |
+| Rejected: implied speed > 35 m/s | 3% | 3% |
+
+- The clamp rejections are mostly not the ball in play. The nearest player is a median 6.2 / 8.4 m away, and only
+  5% / 11% are within 2 m. Most come from the left camera beyond the far end line.
+- The speed rejections come in short bursts (median 2 frames, longest 15 / 22). About half are within 2 m of a
+  player, so they are a mix of real kicks and false sightings.
+- The cameras disagree by more than 1.5 m in about 5% of frames. Over the whole window, the higher-score pick is
+  the one farther from any player 63% / 69% of the time. Near touches it is 49% / 50%.
+
+**Variants** (score = classifier F1 + passes found, summed over the two swapped windows):
+
+| Fusion | Score |
+|---|---|
+| **Product: confidence-weighted when agreeing, else the higher score** | **2.000** |
+| Path fusion: the minimum-cost believable path over both cameras' sightings (best of 36 settings) | 2.011 |
+| The existing opt-in `cross_camera_consistency` (causal trajectory) | ~1.97 |
+| Disagreements resolved by a two-sided reference (median of other fused frames, ±5 / 10 / 20) | 1.958 / 1.908 / 1.976 |
+| Disagreements resolved by the camera whose ball is nearer a player | 1.921 |
+| Disagreements resolved in favour of a detection over a tracker prediction | 1.947 |
+
+Every variant is within ±0.05 of the product, which is noise at about 100 touches per window. Path fusion kept
+fewer frames near touches (77–82% against 83%) with no gain in touches. The product fusion stays as it is.
+
+**What limits touches instead:**
+- QF-2 (candidate ceiling 77%): sightings that never reach fusion. In QF-2 w1, about 80% of the right camera's
+  raw "ball" frames are a still object (9,158 raw against 1,763 after the static post-filter, AWS run). While the
+  tracker sits on it, it is not looking for the real ball.
+- QF-1 (ceiling 89–95%): false touches. The classifier finds 87% of touches, but only 56% / 43% of its touches
+  are real.
+
+Scripts (scratch, not committed): `fusion_harness.py` (offline re-fusion, checked to be exact),
+`fusion_diag.py`, `clamp_diag.py`, `vel_diag.py`, `path_fusion.py`, `tune_fusion.py`, `tune_disagree.py`.
+
+### Round 6 (2026-11-01): false touches: dead balls and duplicates
+
+**Why classifier touches are false.** QF-1, w1 ↔ w2 swap, classifier from round 4. A false touch is one not within
+15 frames of an unmatched labelled touch.
+
+| Kind | w1 | w2 |
+|---|---|---|
+| Dead ball: between a labelled stoppage and the next labelled touch | 23 | 64 |
+| Duplicate: a labelled touch within 15 frames, already matched to another | 33 | 26 |
+| Timing: a labelled touch 0.5-1.5 s away | 27 | 15 |
+| Camera switch, other | 1 | 5 |
+
+Missed touches are few on QF-1 (16 and 12): 13 have no candidate, 7 are under the threshold, and 8 are suppressed.
+
+**Tried, tuned on QF-1 only** (score = F1 + passes found, both swapped windows; product 1.997):
+- Player activity: the median speed of teamed players over ±1 s, and the 80th percentile over ±3 s.
+  - At labelled touches the median is 1.5 m/s; at dead-ball candidates 0.8-1.0 m/s.
+  - Score 2.103 on its own; spans of ±5 s and ±10 s added nothing.
+- Merging candidates within 12 frames instead of 8 (`decide`), with a same-player spell of 0.25 s (0.5 and 0.75 were
+  worse): 2.132 on its own, 2.238 with activity.
+
+**Held-out QF-2, run once with both changes:**
+- touches found 72.3% to 66.5%, real 67.3% to 73.0%, F1 0.697 to 0.696;
+- passes found 26.6% to 24.9%, completion 52.0% to 57.4% (labels 83.6%).
+
+That is a trade, not a gain. Each change alone, on QF-2 (diagnostic, after the held-out run):
+
+| QF-2 | Found | Real | F1 | Passes found | Completion |
+|---|---|---|---|---|---|
+| Round 4 classifier | 72.3% | 67.3% | 0.697 | 26.6% | 52.0% |
+| Activity features only | 70.7% | 65.5% | 0.680 | 27.7% | 49.5% |
+| **12-frame merge only (kept)** | 68.6% | **74.9%** | **0.716** | 24.9% | **58.7%** |
+
+- The merge transfers. The activity features do not: QF-2's stoppages are short, 1-14 s of quick restarts, against
+  QF-1 w2's 31 and 39 s waits, so players do not slow down. A third of QF-2's false touches are still dead balls.
+- Kept: `NMS_FRAMES = 12` in `touch_classifier`. The activity features were removed. On QF-1 (training windows) the
+  kept classifier scores F1 0.739 / 0.629, against 0.697 / 0.589.
+- Dropping the activity features was decided after seeing QF-2. QF-2 now counts as seen for that choice, so the next
+  touch-layer change needs a newly labelled window as its held-out test.
+
+**Still far from the bar:** passes found 25% (bar 70%) and completion 58.7% (labels 83.6%). A pass needs both of its
+touches found within 0.5 s, so missed and extra touches compound in passes.
+
+**Next held-out window (built 2026-11-01).**
+- `data_output/ball_events_gt/qf2_touches_v2`: QF-2 15:00-20:00, aligned frames 27000-36000.
+  - Second half: the half-time break was detected at 12:15. Teams as before (A yellow, B white), ends switched.
+  - Checked frame-exact at clip frames 0, 4,500 and 8,999.
+- Registered in `touch_classifier.SETS` as `qf2_w2`, a test set; the classifier skips it until its labels exist.
+- Never used for tuning. Some of its frames were in the crowded-ball pack, so it is a clean held-out window for the
+  touch layer, not for a ball model trained on that pack.
+- Labeller: `serve_touch_labeler --pack-dir data_output/ball_events_gt/qf2_touches_v2`
+  (`.claude/launch.json`: `touch-labeller-qf2-second-half`, port 8796).
+
+### Round 7 (2026-11-01): the clean held-out window, QF-2 15:00-20:00
+
+**Labels** (adityanair, tap-along, `qf2_touches_v2`):
+- 216 touches: 126 yellow (A), 90 white (B). 17 stoppages.
+- 43 touches a minute (QF-2 05:00-10:00: 38; QF-1: about 25).
+- The same rule as before: every touch is one press, including a player's own next touch. The labeller's hint used
+  to say "only the first touch of a dribble"; that contradicted all three packs and was corrected before this
+  window was labelled.
+
+**Scored once; nothing was tuned on it.** Classifier trained on QF-1 w1 + w2; threshold 0.15, chosen by the QF-1
+swap.
+
+| QF-2 15:00-20:00 | Merge 8 frames (round 4) | **Merge 12 frames (round 6)** | Contact rules |
+|---|---|---|---|
+| Touches reported (labels 216) | 241 | 191 | 183 |
+| Found | 73.1% | 69.0% | 65.3% |
+| Real | 65.6% | **78.0%** | 77.0% |
+| F1 | 0.691 | **0.732** | 0.707 |
+| Right team | 82.9% | 81.9% | 78.7% |
+| Passes found | 33.3% | 26.3% | 26.8% |
+| Completion (labels 81.8%) | 50.4% | **59.6%** | 56.4% |
+
+- Candidate ceiling 76.9%, the same as QF-2 05:00-10:00 (77.0%).
+- The merge holds out of sample for touches: real +12.4 points, found -4.1, F1 +0.041, and completion 9 points closer
+  to the labels. It agrees with QF-2 05:00-10:00 (F1 0.697 to 0.716).
+- It costs passes found (-7.0 points here; -1.7 on 05:00-10:00; on QF-1 none: 37 to 41 and 33 to 33).
+  - Labels carry teams, not players, so `labelled_passes` makes every pair of consecutive touches a pass,
+    including a player's control-then-pass.
+  - A pass is found only when both its touches are, so passes found is roughly touches found squared.
+  - The 70% bar on passes needs about 84% of touches found, above the 77% candidate ceiling. Reaching it needs more
+    ball around touches, not a better decision layer.
+- Kept: `NMS_FRAMES = 12`.
