@@ -473,7 +473,9 @@ def test_a_match_processed_live_gives_the_whole_video_run(tmp_path: Path, monkey
     process_message(json.dumps(finish[0]), sqs, s3, "https://sqs/jobs", work)
 
     prefix = f"jobs/prokick_{match.match_id}"
-    assert s3.json(f"{prefix}/job_status.json")["status"] == "SUCCEEDED"
+    job_status = s3.json(f"{prefix}/job_status.json")
+    assert job_status["status"] == "SUCCEEDED"
+    assert job_status["detail"]["calibration_projection"] == "given"  # no held-out claim: nothing to correct
     out = tmp_path / "live_out"
     for key in [k.split("/", 1)[1] for k in s3.objects if k.startswith(f"{BUCKET}/{prefix}/outputs/")]:
         dest = out / key[len(prefix) + len("/outputs/") :]

@@ -66,8 +66,9 @@ cannot describe it, and QF-2's game calibration is written with `held_out_valida
 (never checked) stay on `qf1-fisheye`, whose metres-based metrics stay withheld. Since the per-run pose
 check (`calibration_pose_check`, GROUND_REGISTRY_AND_DRIFT_GATE.md) a run also makes this decision itself:
 given `calibration_qf_era_heldout.yaml`, `run_game` finds `grounds/prokick_qf_era.yaml`, checks the run's
-own videos and keeps the evidence only when both cameras are unchanged. QF-1 reads `held_out_validated`,
-QF-2 `in_sample_only`, whichever profile names the file.
+own videos and keeps the evidence only when both cameras are unchanged, or a moved camera's corrected
+pose qualifies (then it projects with that pose). QF-1 reads `held_out_validated`, QF-2 `in_sample_only`
+(its corrected pose does not qualify), whichever profile names the file.
 
 ## Limits
 

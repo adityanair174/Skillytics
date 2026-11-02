@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 from pathlib import Path
 
 import cv2
+import numpy as np
 import product_pipeline.calibration_drift_gate as drift_gate
 import product_pipeline.calibration_evidence as calibration_evidence
 import pytest
@@ -14,7 +16,8 @@ import yaml
 from product_pipeline.calibrate_field import solve_field_calibration_payload
 from product_pipeline.calibration_evidence import build_accuracy_validation, parse_calibration_evidence
 from product_pipeline.io_models import FieldSpec
-from product_pipeline.run_game import main
+from product_pipeline.metric_projection import make_image_point_transform
+from product_pipeline.run_game import image_point_transforms_for, main
 
 from product_pipeline import calibration_pose_check as pose_check
 
@@ -23,6 +26,7 @@ CALIBRATION = PIPELINE / "calibration"
 GROUNDS = CALIBRATION / "grounds"
 MARKING3 = CALIBRATION / "calibration_prokick_marking3.yaml"
 QF_ERA_HELDOUT = CALIBRATION / "calibration_qf_era_heldout.yaml"
+MARKING3_INTRINSICS = CALIBRATION / "camera_intrinsics_fisheye_checkerboard_runtime.json"
 FIELD = FieldSpec(length_m=37.25, width_m=27.75)
 
 
@@ -130,8 +134,29 @@ def _fake_gate(cam0_decision: str, **cam0):
     return run_gate
 
 
-def test_a_moved_camera_does_not_count_even_when_its_corrected_pose_would_inherit(monkeypatch):
-    # QF-2's left camera is the other case: corrected, but too unsteady to inherit (spread p90 0.35 m).
+def test_a_moved_camera_too_unsteady_to_inherit_does_not_count(monkeypatch):
+    # QF-2's right-camera file (cam1 in the gate): corrected, 0.57 m, but it creeps (spread p90 0.35 m).
+    monkeypatch.setattr(
+        drift_gate,
+        "run_gate",
+        _fake_gate(drift_gate.CORRECTED, max_covered_area_shift_p90_m=0.5717, within_game_spread_p90_m=0.3509),
+    )
+    payload, record = pose_check.check_run_pose(
+        _payload(MARKING3), MARKING3, {"cam0": "l.mp4", "cam1": "r.mp4"}, image_point_transforms=_transforms()
+    )
+
+    assert record["status"] == pose_check.FAILED
+    assert record["projection"] == pose_check.PROJECTION_GIVEN
+    assert record["per_camera"]["cam0"]["corrected_pose_would_inherit"] is False
+    assert "not_steady_within_game (spread p90 0.3509 m > 0.25 m)" in record["reasons"][0]
+    assert _status(payload) == "in_sample_only"
+    # The run projects with exactly the calibration it was given.
+    assert {k: v for k, v in payload.items() if k != "calibration_evidence"} == {
+        k: v for k, v in _payload(MARKING3).items() if k != "calibration_evidence"
+    }
+
+
+def test_a_corrected_pose_is_never_applied_without_the_runs_lens_model(monkeypatch):
     monkeypatch.setattr(
         drift_gate,
         "run_gate",
@@ -140,9 +165,154 @@ def test_a_moved_camera_does_not_count_even_when_its_corrected_pose_would_inheri
     payload, record = pose_check.check_run_pose(_payload(MARKING3), MARKING3, {"cam0": "l.mp4", "cam1": "r.mp4"})
 
     assert record["status"] == pose_check.FAILED
+    assert record["projection"] == pose_check.PROJECTION_GIVEN
     assert record["per_camera"]["cam0"]["corrected_pose_would_inherit"] is True
-    assert "this run projects with the reference pose" in record["reasons"][0]
+    assert record["reasons"] == ["cam0: the run gave no lens model, so a corrected pose cannot be applied"]
     assert _status(payload) == "in_sample_only"
+
+
+def _transforms(intrinsics: Path = MARKING3_INTRINSICS, calibration: Path = MARKING3) -> dict:
+    """The run's own lens model, resolved exactly as run_game resolves it."""
+    args = argparse.Namespace(
+        calibration_points=calibration, undistort_mode="fisheye", camera_intrinsics=intrinsics, fisheye_balance=0.0
+    )
+    return image_point_transforms_for(args)[1]
+
+
+def _tilted_raw_frame(frame, intrinsics: dict, degrees: float):
+    """The raw (fisheye) frame of the same camera turned ``degrees`` about its horizontal axis."""
+    transform = make_image_point_transform("fisheye", intrinsics)
+    K, D, P = transform.K, transform.dist.reshape(-1, 1), transform.P
+    t = np.radians(degrees)
+    R = np.array([[1.0, 0.0, 0.0], [0.0, np.cos(t), -np.sin(t)], [0.0, np.sin(t), np.cos(t)]])
+    height, width = frame.shape[:2]
+    u, v = np.meshgrid(np.arange(width, dtype=np.float64), np.arange(height, dtype=np.float64))
+    raw = np.stack([u.ravel(), v.ravel()], axis=1).reshape(-1, 1, 2)
+    # Each raw pixel of the turned camera -> its ray -> the same ray seen by the reference camera (R^T) -> raw
+    # pixel there. Corner pixels outside the lens model have no ray; they stay black.
+    with np.errstate(all="ignore"):
+        rays = cv2.fisheye.undistortPoints(raw, K, D).reshape(-1, 2)
+        rays = np.hstack([rays, np.ones((len(rays), 1))]) @ R  # row vectors: r @ R == (R^T r)^T
+        normalized = rays[:, :2] / rays[:, 2:]
+    normalized[~np.isfinite(normalized).all(axis=1)] = 1e3
+    in_reference = cv2.fisheye.distortPoints(normalized.reshape(-1, 1, 2), K, D).reshape(-1, 2)
+    in_reference[~np.isfinite(in_reference).all(axis=1)] = -1.0
+    map_x = in_reference[:, 0].reshape(height, width).astype(np.float32)
+    map_y = in_reference[:, 1].reshape(height, width).astype(np.float32)
+    return cv2.remap(frame, map_x, map_y, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT), (
+        P @ R @ np.linalg.inv(P)
+    )
+
+
+@pytest.fixture(scope="module")
+def tilted_marking3(tmp_path_factory):
+    """Marking-3 footage with cam0 turned 0.4 degrees (as a sagging mount does) and cam1 untouched."""
+    directory = tmp_path_factory.mktemp("tilted")
+    ground = drift_gate.load_ground(GROUNDS / "prokick.yaml")
+    videos = {}
+    for cam in ("cam0", "cam1"):
+        frame = cv2.imread(str(ground["cameras"][cam]["reference_frame"]))
+        if cam == "cam0":
+            frame, true_reference_to_target = _tilted_raw_frame(frame, ground["cameras"]["cam0"]["intrinsics"], 0.4)
+        videos[cam] = _video(directory / f"tilted_{cam}.mp4", frame)
+    out = directory / "pc"
+    payload, record = pose_check.check_run_pose(
+        _payload(MARKING3), MARKING3, videos, out_dir=out, image_point_transforms=_transforms()
+    )
+    return {
+        "videos": videos,
+        "ground": ground,
+        "payload": payload,
+        "record": record,
+        "true_reference_to_target": true_reference_to_target / true_reference_to_target[2, 2],
+        "directory": directory,
+    }
+
+
+def test_a_moved_camera_whose_corrected_pose_qualifies_is_projected_with_it(tilted_marking3):
+    payload, record = tilted_marking3["payload"], tilted_marking3["record"]
+
+    assert record["status"] == pose_check.PASSED, record
+    assert record["reasons"] == []
+    assert record["projection"] == pose_check.PROJECTION_CORRECTED
+    assert record["per_camera"]["cam0"]["decision"] == "corrected"
+    assert record["per_camera"]["cam0"]["projected_pose"] == "corrected"
+    assert record["per_camera"]["cam1"]["decision"] == "unchanged"
+    assert record["per_camera"]["cam0"]["max_covered_area_shift_p90_m"] > 0.25
+
+    # The run projects with exactly the file it wrote, so a rerun re-solving that file sees the same thing.
+    written = Path(record["outputs"]["game_calibration"])
+    assert payload == _payload(written)
+    assert record["projection_calibration_sha256"] == pose_check.file_sha256(written)
+    assert "&id" not in written.read_text(encoding="utf-8")  # no YAML anchors in a file people read
+    assert payload["right_camera"] == _payload(MARKING3)["right_camera"]  # cam1 did not move
+    held_out = payload["calibration_evidence"]["held_out_validation"]
+    assert held_out["pose_inheritance"]["policy"] == drift_gate.INHERITANCE_POLICY
+    assert _status(payload) == "held_out_validated"
+
+    # The corrected pose is where the turned camera actually looks; the reference pose is not.
+    ground_cam0 = tilted_marking3["ground"]["cameras"]["cam0"]
+    support_ref = ground_cam0["support_ref"]
+    support_now = drift_gate._map(support_ref, tilted_marking3["true_reference_to_target"])
+    reference_h, corrected_h = (
+        np.asarray(solve_field_calibration_payload(points, FIELD)["left_camera"]["homography_img_to_field"])
+        for points in (_payload(MARKING3), payload)
+    )
+    truth = drift_gate._map(support_ref, reference_h)
+    corrected_error = np.linalg.norm(drift_gate._map(support_now, corrected_h) - truth, axis=1)
+    stale_error = np.linalg.norm(drift_gate._map(support_now, reference_h) - truth, axis=1)
+    assert np.percentile(stale_error, 90) > 0.25
+    assert np.percentile(corrected_error, 90) < 0.1
+
+
+def test_a_corrected_pose_needs_the_grounds_lens_model(tilted_marking3):
+    transforms = _transforms()
+    left = transforms["left_camera"]
+    transforms["left_camera"] = make_image_point_transform(
+        "fisheye", {"fisheye_K": left.K, "fisheye_D": left.dist, "newK_P": left.P * [[1.01], [1.01], [1.0]]}
+    )
+    payload, record = pose_check.check_run_pose(
+        _payload(MARKING3), MARKING3, tilted_marking3["videos"], image_point_transforms=transforms
+    )
+    assert record["status"] == pose_check.FAILED
+    assert record["projection"] == pose_check.PROJECTION_GIVEN
+    assert record["reasons"] == [
+        "cam0: this run's lens model (fisheye) is not the ground's fisheye model, so the corrected pose does not apply"
+    ]
+    assert _status(payload) == "in_sample_only"
+
+
+def test_a_given_corrected_game_calibration_counts_only_in_its_own_pose(tilted_marking3, tmp_path):
+    game_calibration = Path(tilted_marking3["record"]["outputs"]["game_calibration"])
+    assert pose_check.find_grounds(game_calibration) == [GROUNDS / "prokick.yaml"]
+
+    # The same match (same pose): it counts, and the run projects with the file it was given.
+    payload, record = pose_check.check_run_pose(
+        _payload(game_calibration), game_calibration, tilted_marking3["videos"], image_point_transforms=_transforms()
+    )
+    assert record["status"] == pose_check.PASSED, record
+    assert record["projection"] == pose_check.PROJECTION_GIVEN
+    assert record["given_calibration_reaimed"] == ["cam0"]
+    assert record["per_camera"]["cam0"]["given_pose_offset_p90_m"] < 0.05
+    assert payload == _payload(game_calibration)
+    assert _status(payload) == "held_out_validated"
+
+    # Footage in the reference pose: the re-aimed cam0 is the wrong pose for it.
+    videos = _reference_videos(tmp_path, "prokick")
+    payload, record = pose_check.check_run_pose(
+        _payload(game_calibration), game_calibration, videos, image_point_transforms=_transforms()
+    )
+    assert record["status"] == pose_check.FAILED
+    assert record["per_camera"]["cam0"]["given_pose_offset_p90_m"] > 0.25
+    assert record["reasons"][0].startswith("cam0: the given calibration is ")
+    assert _status(payload) == "in_sample_only"
+
+    # Re-aimed points that are not the gate's (edited by hand) bind to no ground.
+    edited = _payload(game_calibration)
+    edited["right_camera"]["image_points"][0][0] += 0.5
+    edited_path = tmp_path / "edited_game_calibration.yaml"
+    edited_path.write_text(yaml.safe_dump(edited, sort_keys=False), encoding="utf-8")
+    assert pose_check.find_grounds(edited_path) == []
 
 
 def _no_gate(monkeypatch) -> list:
@@ -252,3 +422,69 @@ def test_run_game_withdraws_held_out_evidence_its_videos_do_not_support(tmp_path
     assert quality["calibration_accuracy_validation"]["validated"] is False
     assert quality["calibration_evidence"]["held_out_validation"]["status"] == "unavailable"
     assert "calibration_pose_check" in manifest["timings_s"]
+
+
+def test_run_game_projects_with_the_corrected_pose_when_it_qualifies(tilted_marking3, tmp_path, monkeypatch):
+    """Whole run: players (and, with a ball model, the ball) are projected through the corrected pose."""
+    import product_pipeline.run_game as run_game
+
+    homographies: list = []
+    supports: list = []
+    project, support = run_game.project_detections_to_field, run_game.build_projection_support_reference
+
+    def recording_project(detections, homography, *args, **kwargs):
+        homographies.append(homography)
+        return project(detections, homography, *args, **kwargs)
+
+    def recording_support(points_payload, **kwargs):
+        supports.append(points_payload)
+        return support(points_payload, **kwargs)
+
+    monkeypatch.setattr(run_game, "project_detections_to_field", recording_project)
+    monkeypatch.setattr(run_game, "build_projection_support_reference", recording_support)
+    out = tmp_path / "out"
+    args = [
+        "--left-video",
+        str(tilted_marking3["videos"]["cam0"]),
+        "--right-video",
+        str(tilted_marking3["videos"]["cam1"]),
+        "--calibration-points",
+        str(MARKING3),
+        "--field-spec",
+        str(CALIBRATION / "field_37_25x27_75.yaml"),
+        "--undistort-mode",
+        "fisheye",
+        "--camera-intrinsics",
+        str(MARKING3_INTRINSICS),
+        "--fisheye-balance",
+        "0.0",
+        "--right-offset-frames",
+        "0",
+        "--detection-mode",
+        "mock",
+        "--videos",
+        "none",
+        "--output-dir",
+        str(out),
+    ]
+    assert main(args) == 0
+
+    manifest = json.loads((out / "run_manifest.json").read_text(encoding="utf-8"))
+    quality = manifest["distance_quality"]
+    record = quality["calibration_pose_check"]
+    assert record["status"] == pose_check.PASSED, record
+    assert record["projection"] == pose_check.PROJECTION_CORRECTED
+    assert quality["calibration_accuracy_validation"]["status"] == "held_out_validated"
+    assert "pose_inheritance" in quality["calibration_evidence"]["held_out_validation"]
+    assert manifest["inputs"]["calibration_points"] == str(MARKING3)  # what it was given stays on record
+
+    written = out / pose_check.RUN_SUBDIR / pose_check.GAME_CALIBRATION
+    assert record["projection_calibration_sha256"] == pose_check.file_sha256(written)
+    corrected = solve_field_calibration_payload(_payload(written), FIELD)
+    given = solve_field_calibration_payload(_payload(MARKING3), FIELD)
+    left, right = homographies[:2]  # left camera first
+    assert np.allclose(left, corrected["left_camera"]["homography_img_to_field"])
+    assert not np.allclose(left, given["left_camera"]["homography_img_to_field"])
+    assert np.allclose(right, given["right_camera"]["homography_img_to_field"])  # cam1 did not move
+    # The projection-support region comes from the same corrected calibration.
+    assert supports == [_payload(written)]

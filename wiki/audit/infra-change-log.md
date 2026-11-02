@@ -26,6 +26,14 @@ This page answers what major infrastructure and operational truths changed, when
 - affected_areas: [[wiki/core/api-and-worker-flow]]
 - decision_refs: none
 - evidence: [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [pilot setup](../../deploy/aws/pilot/1_setup.sh), [tests](../../product_pipeline/tests/test_team_detection.py)
+## [2026-10-31] finish-corrected-pose | The live finish projects with the corrected pose when a moved camera qualifies; its status says which
+
+- change_type: `infra`
+- summary: Cloud jobs inherit the corrected-pose projection from `run_game` (product log, corrected-pose-apply): the whole-match job and the live finish both project with the gate's corrected game calibration when a moved camera qualifies under `corrected_pose_inheritance/1.0.0`. Nothing changes in the slices, the queues, the worker image or the inputs. Slices still project the ball with the given calibration (the game pose is the medoid over the whole match, known only at the end), and the finish needs nothing from them for the projection, because its `run_game` re-projects every ball detection from the saved pixel point (`projection_input_px`) with its own homography and projects players from detections; the only slice-time residue is the 3 m pitch mask built from the given pose (QF-2 `cam1`, corrected 0.57 m: 0.43% of right-camera ball frames in the strip where the masks differ, all at least 2.71 m off the pitch and already dropped by fusion's 0.75 m clamp limit). Giving slices the pose instead was rejected: it breaks "one pose per game", adds a slice input and a gate per slice. The finish's `job_status.json` gains `detail.calibration_projection` (`given` or `corrected`) next to `calibration_pose_check`. No extra cost: the gate already ran in the finish; applying its calibration is one more solve. Not deployed; no AWS resource changed.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/core/calibration]]
+- decision_refs: [[wiki/audit/decisions/ADR-0008-per-game-pose-check-and-corrected-pose-inheritance]]
+- evidence: [live_slices.py](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [test_live_slices.py](../../product_pipeline/tests/test_live_slices.py), [gate doc](../../product_pipeline/calibration/GROUND_REGISTRY_AND_DRIFT_GATE.md)
+
 ## [2026-10-31] worker-image-calibration-paths | Calibration evidence and ground entries resolve in the worker image; the live finish runs the per-run pose check
 
 - change_type: `infra`

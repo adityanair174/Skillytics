@@ -34,7 +34,7 @@ from .calibrate_field import (
     solve_field_calibration_payload,
 )
 from .calibration_guidance import validate_candidate_calibration_points
-from .calibration_pose_check import check_run_pose
+from .calibration_pose_check import RUN_SUBDIR, check_run_pose
 from .compute_profile import COMPUTE_PROFILES, STANDARD, ComputeProfile, resolve_compute_profile
 from .detect_track import VideoDetectorTracker
 from .distance_metrics import compute_player_metrics_with_quality
@@ -988,18 +988,23 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
 
     t0 = time.time()
     field_spec = load_field_spec(args.field_spec)
-    calibration_points_payload = load_calibration_points_payload(args.calibration_points)
-    # Held-out evidence belongs to the ground's reference camera pose: it counts for this match only if
-    # both cameras still hold that pose (calibration_pose_check). The projection itself is unchanged.
-    checked_points_payload, calibration_pose_check = check_run_pose(
-        calibration_points_payload,
+    # The projection config (mode, intrinsics, balance) is resolved from the calibration the run was given,
+    # before the pose check can swap in a corrected one, and holds for whichever calibration it projects with.
+    projection_config, image_point_transforms = image_point_transforms_for(args)
+    projection_mode = str(projection_config["mode"])
+    # Held-out evidence belongs to the ground's reference camera pose (calibration_pose_check): it counts if
+    # both cameras still hold that pose, or if a camera moved and its corrected pose qualifies, in which case
+    # the run projects with the gate's corrected game calibration (pose_check/game_calibration.yaml).
+    calibration_points_payload, calibration_pose_check = check_run_pose(
+        load_calibration_points_payload(args.calibration_points),
         args.calibration_points,
         {"cam0": args.left_video, "cam1": args.right_video},
-        out_dir=args.output_dir / "pose_check",
+        out_dir=args.output_dir / RUN_SUBDIR,
+        image_point_transforms=image_point_transforms,
     )
     timings["calibration_pose_check"] = time.time() - t0
     t0 = time.time()
-    calibration = solve_field_calibration_payload(checked_points_payload, field_spec)
+    calibration = solve_field_calibration_payload(calibration_points_payload, field_spec)
     timings["calibration_solve"] = time.time() - t0
     left_rmse = float(calibration["left_camera"]["reprojection_rmse_m"])
     right_rmse = float(calibration["right_camera"]["reprojection_rmse_m"])
@@ -1041,8 +1046,6 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     left_h = np.asarray(calibration["left_camera"]["homography_img_to_field"], dtype=np.float64)
     right_h = np.asarray(calibration["right_camera"]["homography_img_to_field"], dtype=np.float64)
 
-    projection_config, image_point_transforms = image_point_transforms_for(args)
-    projection_mode = str(projection_config["mode"])
     projection_support_reference = build_projection_support_reference(
         calibration_points_payload,
         image_point_transforms_by_camera=image_point_transforms,

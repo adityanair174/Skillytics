@@ -402,7 +402,7 @@ def game_calibration(gate: Mapping[str, Any]) -> Dict[str, Any]:
             reference_validation["pose_inheritance"] = {
                 "policy": INHERITANCE_POLICY,
                 "decision_record": "product_pipeline/PRODUCT_DECISIONS.md",
-                "per_camera": eligibility,
+                "per_camera": copy.deepcopy(eligibility),  # its own copy: no YAML anchors in the written file
             }
         else:
             evidence["held_out_validation"] = {
