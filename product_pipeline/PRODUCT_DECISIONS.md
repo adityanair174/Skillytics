@@ -29,6 +29,23 @@ These decisions are intentionally explicit and should be treated as default prod
    untouched for 30 s or more is not shown while it rests. Approved by
    adityanair174, 2026-10-12. See
    [the promotion record](BALL_TRACKER_STATIC_SPOTS_PITCH_FILTER_2026_10_12.md).
+9. In a match, touches come from ball contact kept by the touch classifier
+   (`configs/touch_classifier.v1.json`): a velocity change of the ball next to a
+   team player. Each touch holds the ball for its team until the next, at most
+   10 s. Team possession is shown as a directional estimate only while every
+   labelled window is within 10 points of the true split. Four were; a fifth
+   (QF-2 00:00-05:00, 2026-11-02) was 16.3 off, so the share is withheld.
+   Instead the report says who had more of the ball (even within 5 points
+   of 50%), right on all five windows; approved 2026-11-02, to be tested
+   on the next labelled window. No touch counts while play is stopped (team
+   median speed over ±8 s under 0.7 m/s), approved 2026-11-02.
+   Touches and passing stay withheld until their own labelled checks pass.
+   A pass goes to a teammate; to the other team after the ball moved at least
+   3 m it was intercepted; a change of team where the ball barely moved is a
+   tackle, not a failed pass; a pass before the other team's restart went out
+   of play (approved 2026-11-02). Practice sessions keep the proximity rule. Approved by adityanair174,
+   2026-11-01. See ADR-0011 and
+   [the benchmark playbook](../docs/agent-playbooks/ball-events-benchmark-v1.md).
 
 ## Distance and Mapping
 
