@@ -24,6 +24,108 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-03] possession-segments-tackles | Who had the ball 5 minutes at a time; tackles gated per player (ADR-0011)
+
+- change_type: `product`
+- summary: For the player app's ball views (option A: personal ball stats stay dark until each passes its check).
+  - `game_analytics.possession_segments` gives each team's frames on the ball in 5-minute stretches; a last stretch under half as long joins the one before.
+  - `post_game_report/0.8.0`: `team_possession.edge.segments` gives the call per stretch, with no call where the ball was held for under a fifth of it (breaks, the end).
+  - A per-player `tackles` metric (won, lost; from `tackle_events`) has its own gate, withheld (`ball_events_unvalidated`) until the touch model passes a tackles check; practice sessions mark it not applicable. `run_game` carries `tackles_won` / `tackles_lost` into `player_metrics`.
+  - QF-1: team_a in four stretches, even in the last.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [game_analytics.py](../../product_pipeline/src/product_pipeline/game_analytics.py), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py)
+
+## [2026-11-02] touch-stoppage-rule | No touch while play is stopped (ADR-0011)
+
+- change_type: `model`
+- summary: `touch_detection` drops touch candidates while the team median speed over ±8 s is under 0.7 m/s (config `decisions.stoppage`; team speed is computed as the position frames stream past).
+  - The rule passed the check set before the fresh window (QF-2 00:00-05:00) was labelled.
+  - On the five labelled windows it reproduces the tested numbers. QF-1 16:00-21:00 touches go from +61% to +33% and passes from +57% to +39%; the other windows are unchanged or within a point.
+  - Whole matches lose about a tenth of their touches, mostly in unlabelled stoppages such as half-time.
+  - The model config's evidence is refreshed with the rule on. Possession call 5/5; possession share still withheld (16.3 points off on one window); passing still withheld (QF-1).
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [touch_detection.py](../../product_pipeline/src/product_pipeline/touch_detection.py), [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-02] possession-edge | Possession shown as who had more of the ball (ADR-0011)
+
+- change_type: `model`
+- summary: At adityanair's request the report shows possession as who had more of the ball, not a percentage.
+  - The rule is `game_analytics.possession_call`: even when team A's share is within 5 points of 50%, otherwise the team with more.
+  - It matched all five labelled windows (even / B / A / A / A).
+  - `post_game_report/0.7.0`: possession is directional with `possession_edge_only`, `team_possession.edge` carries the call, and no percentage is shown.
+  - The model config records the evidence (`validation.possession_edge`) with the caveat that the rule was chosen after seeing the windows. The touch-label scorer checks the call on every window, so the next labelled window is its test.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [game_analytics.py](../../product_pipeline/src/product_pipeline/game_analytics.py), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-02] touch-fresh-window | Fresh labelled window: team possession withheld again; the stoppage rule passes its test (ADR-0011)
+
+- change_type: `model`
+- summary: adityanair labelled QF-2 00:00-05:00 (178 touches, all answered) as the fresh test.
+  - The stoppage rule (no touch while the team's median speed over ±8 s is under 0.7 m/s) passes its rule set in advance. Adopted; not yet in the pipeline.
+  - Passes and completion pass the bar on all three QF-2 windows: count +7%, completion 5.9 points off here.
+  - Team possession is 16.3 points off: yellow 72.9% by the labels, 56.6% by the run. Wrong-team touches pull a lopsided split toward 50/50, and dead time is held as possession. So by ADR-0011's rule the model config now records `possession_share.passes: false`, and reports withhold team possession (`ball_events_unvalidated`).
+  - Holding rules do not fix it (10-16 points). A share of touches is within 9.1 points on all five windows, but it was chosen after seeing this one.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]], [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-02] touch-round-12 | Stoppage and who-touched-it studies; a fresh labelling window (research)
+
+- change_type: `benchmark`
+- summary: Retraining the touch classifier on all four labelled windows with a stoppage signal does not beat the current model on QF-2. The matches want different thresholds.
+  - A rule (no touch while the team's median speed over ±8 s is under 0.7 m/s) removes 25 dead-ball extras on QF-1 16:00-21:00 for 2 real touches and changes nothing elsewhere. It waits for a fresh window, with its decision rule set in advance.
+  - Who touched it: learned choices (pitch or image) match the nearest player (63-84% right). Of the wrong ones, 30% are duels, 25% ball position or timing, 17% one person under two ids, 19% teammates, 10% the player not tracked.
+  - New labelling pack `qf2_touches_v3` (QF-2 00:00-05:00), registered as test set `qf2_w0` in `touch_classifier`.
+  - Pipeline unchanged.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md), [touch_classifier.py](../../product_pipeline/src/product_pipeline/research/touch_classifier.py)
+
+## [2026-11-02] ball-move-definitions | Passes, interceptions and tackles counted as football stats count them (ADR-0011)
+
+- change_type: `model`
+- summary: adityanair set the definitions; `game_analytics.classify_ball_moves` applies them to the touch-label scorer (labels and runs) and to the pipeline's classifier passes.
+  - To a teammate: a completed pass. To the other team after the ball moved at least 3 m: intercepted.
+  - To the other team where the ball moved under 3 m: a tackle, not a failed pass.
+  - Before the other team's restart: out of play, unsuccessful.
+  - A player's own next touch: not a pass.
+  - Classifier passes lose the plausibility filter, so `implausible_pass_candidates_rejected` no longer fires on them. New `tackle_events`, and per-player `tackles_won` / `tackles_lost`.
+  - Against the labels, the classifier's passes pass the bar on QF-2, never trained on: counts 0% / -2%, completion 3.6 / 7.0 points off. QF-1 fails: counts +44% / +57%, completion 12.9 / 15.2 points off, from extra touches.
+  - "Touches close in time and place are the same player's" was tried and left off: it changed little, and the right player fell with wider settings.
+  - Passing stays withheld (`ball_events_unvalidated`).
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [game_analytics.py](../../product_pipeline/src/product_pipeline/game_analytics.py), [evaluate_touch_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_touch_labels.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-01] touch-picks-rescore | Who-touched-it answers scored: team possession holds, per-player ball stats miss their bars (research)
+
+- change_type: `benchmark`
+- summary: adityanair answered all 626 tapped touches in the four labelled windows (all clicks; 3 team corrections on QF-1). Scored for the old rule and the classifier:
+  - About 40% of labelled touch pairs are one player's own next touch, so labelled completion on real passes is 60-76%, not 72-84%.
+  - Team possession from the classifier: 4.2 / 6.0 / 4.6 / 1.2 points off. The old rule: 0.5 / 16.0 / 8.0 / 9.8.
+  - Per player, the classifier credits the right player on 63-82% of touches (old rule 42-52%). Only 0-46% of players are within 25% of their touch count, and completion is 8-28 points off.
+  - The model config's evidence (`validation`) now uses the corrected labels; the gates are unchanged (possession directional; touches and passing withheld).
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md), [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json)
+
+## [2026-11-01] touch-classifier-product | Match touches come from the touch classifier; team possession shown as directional (ADR-0011)
+
+- change_type: `model`
+- summary: `run_game --touch-detector classifier` (the default) takes a match's touches from ball contact kept by the learned classifier (`touch_detection.py`, model `configs/touch_classifier.v1.json`). Each touch holds the ball for its team until the next, at most 10 s.
+  - Keepers take their own team from the touches around them, voted per keeper; teams switch ends at half-time.
+  - Practice sessions and runs without Team A / Team B keep the proximity rule.
+  - Team A's possession share on four labelled windows of QF-1 and QF-2: 6.9 / 6.0 / 4.6 / 1.2 points off (proximity rule: 2.2 / 16.0 / 8.0 / 9.8).
+  - `post_game_report/0.6.0` shows team possession as directional (new `team_possession` block, never available). Touches and passing in a match are withheld (`ball_events_unvalidated`) until the model config records a passing check for them; touch counts are still 39-61% high on QF-1.
+  - A player's possession time follows touches. Runs at frame rates the model was not checked at (only 30 fps) get no validated stat.
+  - `research/reanalyse_touches.py` redoes a finished run's touch stage in seconds, for scoring.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [touch_detection.py](../../product_pipeline/src/product_pipeline/touch_detection.py), [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
 ## [2026-11-01] touch-player-picks | Who touched it: the touch labeller asks for each tapped touch's player; passes scored as a player counts them (research)
 
 - change_type: `benchmark`

@@ -431,3 +431,267 @@ swap.
   - The 70% bar on passes needs about 84% of touches found, above the 77% candidate ceiling. Reaching it needs more
     ball around touches, not a better decision layer.
 - Kept: `NMS_FRAMES = 12`.
+
+### Round 8 (2026-11-01): the classifier in the pipeline; team possession directional
+
+The touch classifier moved from research into `run_game` (ADR-0011): `touch_detection.py` with the model in
+`configs/touch_classifier.v1.json` (exported by `touch_classifier --export-model`, trained on QF-1 w1 + w2 as in round
+7). Frame settings became seconds at the run's frame rate. One change from research: a keeper's team is voted per
+keeper over the whole match, not per goal. Teams switch ends at half-time, so a whole match of votes at one goal mixed
+both teams (QF-1 16:00-21:00 right team fell from 83% to 81% until this). On the four windows, production makes the
+same touches as research, apart from one at a window's edge.
+
+`research/reanalyse_touches.py` redoes a finished run's touch stage (about 7 s, 2 GB on QF-1) and rebuilds its report,
+so the official scorer can run on it. Whole matches, each window scored alone:
+
+| Window | Role | Team A share: labels | Proximity (AWS run) | Classifier | Touch count error (classifier) |
+|---|---|---|---|---|---|
+| QF-1 03:00-08:00 | train | 43.6% | 45.8% (2.2) | 50.5% (6.9) | +39% |
+| QF-1 16:00-21:00 | train | 35.5% | 51.5% (16.0) | 41.5% (6.0) | +61% |
+| QF-2 05:00-10:00 | test | 62.6% | 70.6% (8.0) | 67.2% (4.6) | -9% |
+| QF-2 15:00-20:00 | test (never tuned on) | 55.7% | 65.5% (9.8) | 56.9% (1.2) | -12% |
+
+- Possession share is within the 10-point bar on all four windows; the proximity rule misses it on QF-1's second
+  half. The config records this as `validation.possession_share.passes`, and the report shows team possession as
+  directional (`post_game_report/0.6.0`, `team_possession` block).
+- Touch counts miss the 20% bar on QF-1 (dead balls and duplicates, rounds 6-7), so touches stay withheld; passing is
+  not measured on real passes yet. In a match both are withheld (`ball_events_unvalidated`) until the config records
+  a passing check. A player's own possession time follows touches.
+- QF-1 report: possession directional ("team_a had about 59% of the ball"); touches and passing withheld. QF-2:
+  everything withheld by its unvalidated calibration, as before.
+- Limits: one ground, one camera era, 1080p30. The frame-rate gate keeps a 15 fps run unvalidated.
+
+### Round 9 (2026-11-01): who touched it
+
+adityanair answered all 626 tapped touches in the four windows, every one by a click (3 team corrections on QF-1). 93-94% of the clicks resolve to a player box of the run; the rest fall too far from any box. Old rule = the AWS runs (proximity); classifier = `reanalyse_touches` of the same runs.
+
+| Old rule / classifier | QF-1 03:00-08:00 | QF-1 16:00-21:00 | QF-2 05:00-10:00 | QF-2 15:00-20:00 |
+|---|---|---|---|---|
+| Same-player pairs in the labels | 41/112 | 37/81 | 71/177 | 87/198 |
+| Right player | 45% / 63% | 52% / 79% | 46% / 82% | 42% / 69% |
+| Right team | 60% / 74% | 71% / 83% | 69% / 89% | 63% / 83% |
+| Real passes found | 37% / 53% | 27% / 46% | 29% / 40% | 28% / 32% |
+| Real pass count error | 46% / 30% | 73% / 40% | -26% / -25% | 4% / -20% |
+| Completion (labels: real passes) | 39.4 / 42.9 (71.2) | 25.0 / 51.9 (59.5) | 38.0 / 57.8 (67.1) | 40.6 / 62.2 (76.1) |
+| Players within 25% of their touches | 9% / 18% | 22% / 0% | 23% / 46% | 50% / 44% |
+| Possession share gap (points) | 0.5 / 4.2 | 16.0 / 6.0 | 8.0 / 4.6 | 9.8 / 1.2 |
+
+- About 40% of labelled touch pairs are one player's own next touch (37-46% by window): the every-pair "passes found" of rounds 1-7 was mostly an artefact. Labelled completion on real passes is 60-76%, not 72-84%.
+- Team possession holds: the classifier is within 10 points on all four windows (max 6.0); the old rule is 16 off on QF-1 16:00-21:00.
+- Everything per player misses its bar. The classifier credits the right player on 63-82% of matched touches (old rule 42-52%), and only 0-46% of players are within 25% of their touch count.
+- Completion is 8-9 points off on two windows and 14-28 on the others; pass counts are 20-41% off. On QF-1 the cause is extra touches (counts +39% / +61%); on QF-2, missed touches and the wrong player.
+- Pairs with both players known are 88-91%, so the pass checks are measured on QF-1 16:00-21:00 and QF-2 15:00-20:00 only (the bar wants 90%).
+- Next: who touched it. The labels now name the player for every touch, so the choice among the players near a contact can be learned (trained on QF-1, tested on QF-2).
+
+### Round 10 (2026-11-02): passes, interceptions and tackles as football stats count them
+
+adityanair set the definitions (`game_analytics.classify_ball_moves`, used for the labels, the run and the pipeline):
+
+- **pass**: the ball from one player to a teammate; **intercepted**: to the other team after it moved at least 3 m;
+- **tackle**: to the other team where it barely moved (under 3 m). Not a pass, so it does not count against the passer: it is a tackle won and a ball lost;
+- **out of play**: a pass followed by the other team's restart is unsuccessful (labels only: the run does not mark stoppages, and sees the restart as an interception);
+- a player's own next touch is a dribble or a control, not a pass.
+
+Completion = completed / (completed + intercepted + out of play). The labels' ball positions are the clicked players' field positions. On the labels it moves completion to 50-74% (round 9: 60-76%), and tackles are 3, 3, 13 and 10 per window.
+
+| Old rule / classifier | QF-1 03:00-08:00 | QF-1 16:00-21:00 | QF-2 05:00-10:00 | QF-2 15:00-20:00 |
+|---|---|---|---|---|
+| Labels: completed / intercepted / out / tackles | 42 / 14 / 7 / 3 | 22 / 12 / 10 / 3 | 57 / 15 / 11 / 13 | 70 / 12 / 13 / 10 |
+| Run: completed / intercepted / tackles | 47/40/34 ; 49/42/20 | 45/40/34 ; 45/24/16 | 42/28/26 ; 54/29/9 | 48/42/31 ; 62/31/11 |
+| Completion: labels; run | 66.7; 54.0 / 53.8 | 50.0; 52.9 / 65.2 | 68.7; 60.0 / 65.1 | 73.7; 53.3 / 66.7 |
+| Completion gap (points) | 12.7 / 12.9 | 2.9 / 15.2 | 8.7 / 3.6 | 20.4 / 7.0 |
+| Pass count error | +38% / +44% | +93% / +57% | -16% / +0% | -5% / -2% |
+| Passes found one by one | 30% / 52% | 18% / 45% | 24% / 46% | 20% / 32% |
+
+- On QF-2, the match it never trained on, the classifier's passes and completion pass the bar: counts 0% and -2%, completion 3.6 and 7.0 points off. QF-2 05:00-10:00 is reported as not measured only because 88.9% of its pairs have both players known (the bar wants 90%).
+- QF-1 still fails: its extra touches (+39% / +61%) become extra passes (+44% / +57%) and tackles (20 and 16 against 3 and 3).
+- Tried and left off: the same player for touches close in time and place (1-3 m, 0.5-1 s, same team or any). The classifier already merges candidates within 0.4 s and a player's repeat within 0.25 s, so it changed little, and the right player fell with the wider settings (QF-1 63% to 51-59%).
+- The pipeline now counts the classifier's passes this way: no plausibility filter, so no `implausible_pass_candidates_rejected`; `tackle_events`, and tackles won and lost per player. Whole matches: QF-1 392 passes (59% completed) and 89 tackles; QF-2 392 (60%) and 73.
+- Next: QF-1's extra touches (dead balls, duplicates), then who touched it.
+
+### Round 11 (2026-11-02): QF-1's extra touches: dead balls and duplicates (nothing adopted)
+
+Classifier extras with the who-touched-it labels (round 10 definitions):
+
+| Extra touches | QF-1 03:00-08:00 | QF-1 16:00-21:00 | QF-2 05:00-10:00 | QF-2 15:00-20:00 |
+|---|---|---|---|---|
+| In a labelled dead ball | 23 | 53 | 18 | 17 |
+| Duplicate (within 1 s of a matched touch) | 32 | 19 | 21 | 24 |
+| Other | 8 | 3 | 5 | 1 |
+| Dead-ball share of the window | 48% | 59% | 31% | 30% |
+
+- Two stoppages in QF-1 16:00-21:00 (39.4 s and 31.6 s, ball seen 90-93%) hold 35 of its 53 dead-ball extras. The
+  players knock the ball about at walking pace (team median speed p10 0.24 m/s, median 0.70).
+- Duplicates are about 0.6 s from the real touch. They are the same player counted twice (8-15 a window), an
+  opponent near the ball (6-12), or a teammate (2-7).
+
+Tuned on QF-1 only, with a cached-candidate harness and the official scorer (scratch `deadball/harness.py`):
+
+- **Slow-play gate** (no touch where the team median speed over ±3 s is under 0.8 m/s):
+  - QF-1 16:00-21:00: touches +61% -> +17%, passes +57% -> +18%, completion +15.2 -> +9.6 points, tackles 16 -> 9
+    (labels 3), possession gap 6.0 -> 1.2.
+  - QF-1 03:00-08:00: flat (its extras are duplicates).
+- **Wider merge** (0.6 s): touches +39% -> +10% on QF-1 03:00-08:00, but touches found 88% -> 75%. Not taken, because
+  QF-2 already under-counts.
+- **Duplicate rules** (drop a lone opponent touch between two of the other team, or the same player's repeat within
+  0.5-1 s): cut real touches as fast as extras (found 88% -> 66-72%). Passes did not improve: two non-passes become
+  one pass.
+
+**The one QF-2 check, with the decision rule set first** (found down at most 2 points; counts at most 3 points worse;
+completion at most 2 points worse; possession within 10):
+- QF-2 15:00-20:00: identical (the gate never fires).
+- QF-2 05:00-10:00: found 68.1% -> 65.4%, pass count 0% -> -3.6%, touches -8.9% -> -12.0%, possession 4.6 -> 2.7.
+- **Fails the rule: not adopted.** It removed 5 real touches and 1 extra. Team B was building slowly from the back
+  (team speed 0.53-0.78 m/s over ±3 s), which a ±3 s speed rule cannot tell from a stoppage.
+
+QF-2 has now been seen for this choice, so a revised gate (a longer span, about ±8 s, only near-standing play) needs
+a newly labelled window as its test. Unlabelled stretches with runs: QF-2 00:00-05:00, QF-1 08:00-12:00, the last
+3-4 minutes of each.
+
+### Round 12 (2026-11-02): stoppages and who touched it, from all four windows
+
+**Stoppages, learned (nothing adopted).** The 14 features plus a stoppage signal: team median speed over ±3 s and
+±8 s, and the share of ±8 s under 0.6 m/s.
+- Leave one match out: the matches want different thresholds. Tuned on QF-1 (0.3-0.35), QF-2 under-counts by 19-47%.
+  Tuned on QF-2 (0.1), QF-1 over-counts by 58-79%.
+- Leave one window out: the stoppage signal lowers the mean error (touch count 50% -> 32%, pass count 34% -> 26%).
+  It still trails the current model on QF-2.
+- QF-1 16:00-21:00 stays at +72%: the only window with long stoppages, so a model without it never sees one.
+
+**Stoppages, as a rule: candidate, waiting for the fresh window.** No touch where the team median speed over ±8 s is
+under 0.7 m/s (players nearly standing). On all four windows (a diagnosis; QF-2 was seen for the ±3 s version):
+- QF-1 16:00-21:00: 25 extras removed, 2 real touches lost. Touches +61% -> +33%, passes +57% -> +39%, possession gap
+  6.0 -> 2.5.
+- The other three windows: unchanged (it never fires, including QF-2's slow build-up from the back).
+- Decision rule, set before labelling QF-2 00:00-05:00: adopt if, there, found falls at most 2 points, counts get at
+  most 3 points worse and completion at most 2 points worse.
+
+**Who touched it (nothing adopted).** Right player as the scorer counts it, over the touches with a known player:
+
+| | QF-1 03:00-08:00 | QF-1 16:00-21:00 | QF-2 05:00-10:00 | QF-2 15:00-20:00 |
+|---|---|---|---|---|
+| The clicked player within 3 m of the ball at the run's touch | 78% | 92% | 87% | 79% |
+| Nearest player (now) | 63% | 79% | 82% | 69% |
+| Learned choice among the players within 3 m, trained on the other match | 63% | 79% | 83% | 68% |
+| Learned choice, trained on the other three windows | 64% | 80% | 84% | 69% |
+| In the image: the player whose feet the ball is at, in the camera that saw it | 67% | 76% | 82% | 68% |
+
+The 123 wrong-player touches:
+- 30% a duel, with the clicked player also within 3 m;
+- 25% the clicked player 3 m or more from where the run puts the ball (ball position or timing);
+- 19% a teammate;
+- 17% two ids at one spot (less than 1 m apart): one person split in two by identity;
+- 10% the clicked player not tracked at that frame.
+
+The choice rule is not the limit; ball position, timing and identity are.
+
+**Fresh test window.** `data_output/ball_events_gt/qf2_touches_v3`: QF-2 00:00-05:00 (aligned frames 0-9000), first
+half, A yellow, B white.
+- Clip check: right panel exact at frames 0, 4,500 and 8,999. Left panel exact at 4,500, one frame behind at 8,999
+  (sequential decode). Harmless at a 15-frame tolerance.
+- Labeller: port 8797 (`touch-labeller-qf2-start`). Registered as test set `qf2_w0`.
+- Label it the same way: tap every touch and stoppage, then "Who touched it".
+
+### Round 13 (2026-11-02): the fresh window, QF-2 00:00-05:00
+
+**Labels** (adityanair, `qf2_touches_v3`): 178 touches (yellow A 128, white B 50), 10 stoppages, all answered (98 clicks,
+80 "same as the previous touch"). Every long gap between marks (10-29 s) follows a marked stoppage.
+
+| QF-2 00:00-05:00 | Old rule (AWS run) | Classifier |
+|---|---|---|
+| Touches found / real | 46% / 55% | 68% / 70% |
+| Touch count error | -17% | -2% |
+| Right team | 64% | 85% |
+| Passes: count error, completion (labels 63.2%) | +7%, 58.0% | +7%, 69.1% |
+| Tackles (labels 8) | 28 | 21 |
+| **Team A possession (labels 72.9%)** | 72.5% (0.4 off) | **56.6% (16.3 off)** |
+
+- **Stoppage rule (±8 s, team median speed under 0.7 m/s): passes its rule set in advance** (found unchanged, touch count
+  -2.2% -> -3.4%, passes and completion unchanged). It barely fires here. Adopted, not yet in the pipeline.
+- **Passes and completion pass the bar on all three QF-2 windows**; QF-1 still fails on extra touches.
+- **Team possession fails here**, 16.3 points off: the first window over 10.
+  - In a lopsided window (73/27), wrong-team touches (15%) pull the split toward 50/50.
+  - Dead time is also held as possession: the run holds the ball for 93% of the window, the labels for 64%.
+  - The old rule's 0.4 is luck: it finds 46% of touches and has 64% of their teams right.
+- Possession variants on all five windows (gap to the labels, points; QF-1 w1, QF-1 w2, QF-2 w1, QF-2 w2, QF-2 w0):
+  - hold to the next touch, 10 s cap (now): +4.1 / +6.0 / +4.5 / +1.2 / -16.3;
+  - caps of 5 s / 3 s: worst -12.9 / -10.3;
+  - stopping at a ball unseen for 1 s, or skipping stoppage-rule time, or both: worst -12.8 to -15.7;
+  - each team's share of touches: +3.1 / +5.0 / +5.2 / +5.6 / -9.1 (within 10 on all five, but chosen after seeing this
+    window).
+- By the ADR-0011 rule (every labelled window within 10 points), **team possession is withheld again**: the model
+  config's `validation.possession_share.passes` is false, and the reports show `ball_events_unvalidated`.
+- A coarser claim, "who had more of the ball" (even when 45-55%), is right on all five windows. That too was chosen
+  after seeing them.
+
+### Round 14 (2026-11-02): possession as "who had more of the ball"
+
+adityanair's call: show possession as who had more of the ball: even, or the team with more. The test is the next
+labelled window.
+- **Rule** (`game_analytics.possession_call`): even when team A's share is within 5 points of 50%, else the team with
+  more. The report, the scorer and the model evidence share it.
+- **All five windows, official scorer (labels / run):**
+  - QF-1 03:00-08:00: even / even (46.3% / 50.5%);
+  - QF-1 16:00-21:00: B / B (35.5% / 41.5%);
+  - QF-2 05:00-10:00: A / A (62.6% / 67.2%);
+  - QF-2 15:00-20:00: A / A (55.7% / 56.9%, near the band's edge);
+  - QF-2 00:00-05:00: A / A (72.9% / 56.6%).
+- Chosen after seeing all five; `validation.possession_edge` records that, and the next labelled window is its first
+  clean test. The scorer reports `possession_edge` in `proposed_bar.checks` for every window.
+- **Report `post_game_report/0.7.0`:** with only the call validated, possession is directional with
+  `possession_edge_only`. `team_possession.edge` holds the call and its band, `teams` (the percentages) is null, and the
+  insight card reads "<team> had more of the ball." or "Possession was about even." with no number.
+- QF-1 reanalysis: "team_a had more of the ball." QF-2 stays withheld by its unvalidated calibration.
+
+### Round 15 (2026-11-02): the stoppage rule in the pipeline
+
+`touch_detection` now drops candidates while play is stopped. The config's `decisions.stoppage` is `span_s 8.0` and
+`max_team_speed_mps 0.7`: the team median speed over ±8 s (speed over ±1/6 s, at least four team players). Team speed
+is computed as the position frames stream past, so memory is flat. `candidates_in_stoppages` is reported per run.
+
+It reproduces the harness numbers on all five windows:
+- QF-1 16:00-21:00: touches +33%, passes +39%, completion +13.9 points, tackles 12 (labels 3), possession gap 2.5;
+- QF-2 00:00-05:00: touches -3%;
+- the other windows: unchanged.
+
+The "who had more of the ball" call is still right on all five. Whole matches lose about a tenth of their touches,
+mostly in unlabelled stoppages such as half-time: QF-1 794 -> 690 (217 candidates in stoppages), QF-2 836 -> 749 (177).
+
+QF-1 still fails passes: +44% / +39%, completion 12.9 / 13.9. What is left is mostly duplicates (round 11).
+
+### Round 16 (2026-11-03): duplicates and pass counts across matches (nothing adopted)
+
+Base: the pipeline's touches with the stoppage rule (rounds 13 and 15), on all five labelled windows.
+
+**A learned duplicate check.**
+- The question: for a touch within 1.5 s of the previous kept touch, is it a new touch or the same one twice?
+- Training pairs per window: 17-28 extras next to a real touch, 53-113 real.
+- Nine features: the gap, same player, same team, ball moved, both probabilities, velocity change, ball speed after, and
+  distance to the player. Logistic regression, leave one window out, threshold by an inner leave-one-out.
+
+| Window | Touches | Passes | Completion gap |
+|---|---|---|---|
+| QF-1 03:00-08:00 | +39% -> +37% | +44% -> +41% | -12.9 -> -13.9 |
+| QF-1 16:00-21:00 | +33% -> +22% | +39% -> +29% | +13.9 -> +23.7 |
+| QF-2 windows | 2-5 points more under-count | about flat | about flat |
+
+The features barely separate duplicates from quick real touches. The strongest weights are the touch's own probability
+(-0.56) and the ball speed after it (+0.41). Not adopted.
+
+**Why one threshold cannot serve both matches.** Real touches per candidate: QF-1 0.31-0.36, QF-2 0.58-0.60. QF-2 is
+faster, at 38-43 touches a minute against about 25.
+- The classifier's summed probability estimates the count at -12% / -17% on QF-1 and -44% to -47% on QF-2. It is
+  calibrated to QF-1, its training match, and so not usable as a count.
+
+**Team pass share** (completed passes, team A's share, labels vs run):
+
+| | QF-1 03:00-08:00 | QF-1 16:00-21:00 | QF-2 05:00-10:00 | QF-2 15:00-20:00 | QF-2 00:00-05:00 |
+|---|---|---|---|---|---|
+| Labels / run | 48% / 55% | 32% / 31% | 63% / 72% | 53% / 66% | 77% / 70% |
+
+"Who made more passes" (even within 5 points) is right on 3 of 5, so it is not shown.
+
+**Where this leaves passing.** Counts and completion pass on QF-2 and fail on QF-1. The remaining errors come from tempo
+differences between matches and from who-touched-it (round 12), not from a missing rule. The next evidence has to be
+more varied labelled matches (the first Pro Kick pilot matches) and better ball positions (the 12 MP recording test).
+Scratch: `deadball/dupes_learn.py`, `expected_count.py`, `pass_share.py`.
