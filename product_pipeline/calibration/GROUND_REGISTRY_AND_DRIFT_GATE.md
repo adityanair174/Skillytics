@@ -1,6 +1,7 @@
 # Ground registry and per-game camera pose check (drift gate)
 
-Status: built and validated on Pro Kick, 2026-10-10. Not yet wired into the launcher.
+Status: built and validated on Pro Kick, 2026-10-10. Since 2026-10-31 every run checks itself
+(`calibration_pose_check`, below) before it counts a calibration's held-out evidence.
 
 ## Why
 
@@ -47,7 +48,54 @@ PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.calibrati
   --left-video <cam0.mp4> --right-video <cam1.mp4> --output-dir output/<game>_pose_check
 ```
 
-Then run the pipeline with `--calibration-points output/<game>_pose_check/game_calibration.yaml`.
+## Every run checks its own pose (2026-10-31)
+
+`run_game` (so every cloud job and live finish too) runs the gate on its own two
+videos whenever its calibration claims held-out evidence
+(`product_pipeline.calibration_pose_check`), before the calibration is solved:
+
+1. **Which ground.** The entry in `grounds/` whose `reference_calibration` is
+   this calibration: the same content, apart from a `pose_check` block. A cloud
+   job's `calibration_points.yaml` is a byte copy of the tracked file, and the
+   gate's own `game_calibration.yaml` for an unchanged game is the reference
+   plus its `pose_check` block, so both bind. No entry, or two, fails closed.
+2. **What counts.** The held-out evidence counts only when both cameras are
+   `unchanged`. The run projects with the calibration it was given, so a
+   `corrected` camera does not count either, even when the corrected pose would
+   inherit under the policy below: this run does not use that pose. Applying the
+   correction is not built yet (live slices project the ball before the match
+   ends, so the finish cannot switch the calibration alone).
+3. **Otherwise** (moved, not verified, gate error) the run's
+   `held_out_validation` becomes `status: unavailable` with the reason and the
+   reference block kept, so it reads `in_sample_only` and metres-based metrics
+   stay withheld. A trust check never stops the run.
+
+The run writes `pose_check/` (report, game calibration, overlays) next to its
+outputs and the record to `run_manifest.json` (`distance_quality.calibration_pose_check`,
+timing in `timings_s.calibration_pose_check`); a live finish's `job_status.json`
+shows its status and time. A team-identification rerun keeps the run's record,
+and only for the same calibration file.
+
+Checked 2026-10-31 (`run_game` from the AWS finish bundles, `qf1-fisheye` tuple with
+`calibration_qf_era_heldout.yaml`, production finish settings; outputs in
+`output/run_pose_check_2026_10_31/`, not in git):
+
+| Run | Pose check | Calibration | Check time / run |
+|---|---|---|---|
+| QF-1 (24.4 min) | passed: both unchanged, shift p90 0.09 / 0.21 m | `held_out_validated` | 35.3 s / 363 s |
+| QF-2 (23.6 min) | failed: `cam1` corrected, 0.57 m, spread p90 0.35 m > 0.25 m | `in_sample_only` | 33.6 s / 331 s |
+| Marking-3 clip, `calibration_prokick_marking3.yaml` | passed: both unchanged, 0.0002 / 0.0004 m | `held_out_validated` | 5.6 s |
+
+Cost: about 10% of a finish's `run_game` on the Mac (88.5 CPU-s, 0.96 GB on QF-1),
+growing with match length; on the 4-vCPU finish machine an estimated 1-2 min per
+24-min match (not measured on AWS).
+
+In the worker image the code sits at `/app/src` (deploy/gpu/Dockerfile copies
+product_pipeline/ to /app), so the repo root is `/` there. Paths cited as
+`product_pipeline/calibration/...` (evidence images, ground entries, reference
+frames) fall back to the image's `/app/calibration/...`; before this the
+evidence images did not resolve in the cloud and no cloud run could read
+`held_out_validated`.
 
 ## Evidence
 

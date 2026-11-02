@@ -2,7 +2,7 @@
 title: Infra Change Log
 page_type: log
 status: canonical
-updated: 2026-10-30
+updated: 2026-10-31
 summary: Append-only log of major backend, storage, queue, worker, deployment, and operational changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -26,6 +26,13 @@ This page answers what major infrastructure and operational truths changed, when
 - affected_areas: [[wiki/core/api-and-worker-flow]]
 - decision_refs: none
 - evidence: [ingest](../../product_pipeline/src/product_pipeline/ground_ingest.py), [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [pilot setup](../../deploy/aws/pilot/1_setup.sh), [tests](../../product_pipeline/tests/test_team_detection.py)
+## [2026-10-31] worker-image-calibration-paths | Calibration evidence and ground entries resolve in the worker image; the live finish runs the per-run pose check
+
+- change_type: `infra`
+- summary: The worker image (`deploy/gpu/Dockerfile`, built from `product_pipeline/`) puts the code at `/app/src`, so the repo root the code computes (`parents[3]`) is `/` there, and every path a calibration cites as `product_pipeline/calibration/...` pointed at `/product_pipeline/...`, which does not exist. The held-out evidence images therefore never decoded in the cloud: rebuilt in that layout from main, `calibration_qf_era_heldout.yaml` reads `in_sample_only` with `visual_evidence_not_a_readable_image`, so no cloud run could read `held_out_validated` (the pilot ground switched in PR #42 included). `calibration_evidence.resolve_repo_path` now falls back to the image's own copy of `product_pipeline/` (only for the default root), used by the evidence check and the drift gate, so evidence images, ground entries (`calibration/grounds/`) and reference frames resolve; in the same rebuilt layout the Marking-3 calibration binds to `app/calibration/grounds/prokick.yaml`, passes its pose check on the Marking-3 clip and reads `held_out_validated`. No Dockerfile change. Every cloud job (the whole-match job and the live finish) runs `run_game`, which now runs the per-run pose check (product log, per-run-pose-check); a live finish's `job_status.json` shows its status (`calibration_pose_check`) and time (`timings_s.of_which_pose_check`). It adds to the finish only the gate's own time: 35 s on QF-1 (24.4 min) on the Mac, about 10% of its `run_game`; estimated 1-2 min on the r7i.xlarge finish machine for a 24-min match and 2.5-5 min for 60 min (not measured on AWS). Not deployed; no AWS resource changed.
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: [[wiki/audit/decisions/ADR-0008-per-game-pose-check-and-corrected-pose-inheritance]]
+- evidence: [evidence paths](../../product_pipeline/src/product_pipeline/calibration_evidence.py), [pose check](../../product_pipeline/src/product_pipeline/calibration_pose_check.py), [live finish](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [tests](../../product_pipeline/tests/test_calibration_pose_check.py), [gate doc](../../product_pipeline/calibration/GROUND_REGISTRY_AND_DRIFT_GATE.md)
 
 ## [2026-10-30] finish-queue | Live finishes get their own queue and a CPU machine; a worker that cannot extend its message gives the job up
 

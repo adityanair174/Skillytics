@@ -50,6 +50,7 @@ import cv2
 import numpy as np
 import yaml
 
+from product_pipeline.calibration_evidence import resolve_repo_path
 from product_pipeline.metric_projection import make_image_point_transform
 from product_pipeline.research.calibration_pose_recovery import (
     RegistrationThresholds,
@@ -89,16 +90,10 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
-def _resolve(path: str | Path, root: Path) -> Path:
-    candidate = Path(path)
-    return candidate if candidate.is_absolute() else root / candidate
-
-
 def load_ground(ground_path: Path, root: Path | None = None) -> Dict[str, Any]:
     """Load a ground registry entry and the reference calibration it points to."""
-    root = root or _repo_root()
     ground = yaml.safe_load(Path(ground_path).read_text())
-    calibration_path = _resolve(ground["reference_calibration"], root)
+    calibration_path = resolve_repo_path(ground["reference_calibration"], root)
     calibration = yaml.safe_load(calibration_path.read_text())
     cameras = {}
     for cam, key in CAMERAS.items():
@@ -110,15 +105,15 @@ def load_ground(ground_path: Path, root: Path | None = None) -> Dict[str, Any]:
         cameras[cam] = {
             "H_ref": H / H[2, 2],
             "support_ref": support,
-            "reference_frame": _resolve(ground["reference_frames"][cam], root),
-            "intrinsics": load_camera_intrinsics(_resolve(ground["camera_intrinsics"], root), cam),
+            "reference_frame": resolve_repo_path(ground["reference_frames"][cam], root),
+            "intrinsics": load_camera_intrinsics(resolve_repo_path(ground["camera_intrinsics"], root), cam),
         }
     return {
         "ground": ground,
         "calibration": calibration,
         "calibration_path": calibration_path,
         "cameras": cameras,
-        "root": root,
+        "root": root or _repo_root(),
     }
 
 
@@ -344,7 +339,7 @@ def run_gate(
     return {
         "gate_version": GATE_VERSION,
         "ground": ground["ground"].get("ground"),
-        "reference_calibration": str(ground["calibration_path"].relative_to(ground["root"])),
+        "reference_calibration": str(ground["ground"]["reference_calibration"]),
         "thresholds": asdict(limits),
         "window_s": window_s,
         "cameras": cameras_out,
