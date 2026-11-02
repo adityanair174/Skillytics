@@ -12,3 +12,9 @@ camera_intrinsics: product_pipeline/calibration/camera_intrinsics_fisheye_checke
 notes: >-
   Reference pose from the Marking-3 cone clip (Pi clock stamped 2026-06-27). Daylight reference;
   record ~10 s of empty pitch under floodlights to extend checks to night games.
+# The player app (product_pipeline/app_publish.py): with consent recorded, each finished match
+# goes into app.skillytics.pro by itself. The matches show real players, so this stays off until
+# the ground and the players (or their guardians) have agreed; write down who agreed and when.
+# app:
+#   publish: true
+#   consent: "<who agreed, and the date>"

@@ -54,7 +54,7 @@ describe.each(bundle.players.map((p) => [p.key, p] as const))("player %s", (key,
   });
 
   it("never builds a finding on a withheld metric", () => {
-    for (const finding of findings) expect(report.metrics[FAMILY_METRIC[finding.family]].status).not.toBe("withheld");
+    for (const finding of findings) expect(report.metrics[FAMILY_METRIC[finding.family]]?.status).not.toBe("withheld");
   });
 
   it("links every finding to a review window", () => {

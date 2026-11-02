@@ -38,6 +38,9 @@ import cv2
 import numpy as np
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
+# product_pipeline/ in a checkout; /app in the worker image, which copies product_pipeline/ there
+# (deploy/gpu/Dockerfile) and so has no repo root above it.
+_PACKAGE_DIR = Path(__file__).resolve().parents[2]
 
 EVIDENCE_KEY = "calibration_evidence"
 # 2: held_out_validation gained mandatory acceptance requirements (independence,
@@ -425,12 +428,26 @@ _VIDEO_EVIDENCE_SUFFIXES = frozenset({".mp4", ".mov"})
 VISUAL_EVIDENCE_SUFFIXES = _IMAGE_EVIDENCE_SUFFIXES | _VIDEO_EVIDENCE_SUFFIXES
 
 
-def _resolve_artifact(reference: str, repo_root: Path | None) -> Path:
+def resolve_repo_path(reference: str | Path, repo_root: Path | None = None) -> Path:
+    """Resolve a repo-relative path (``product_pipeline/calibration/...``) as calibration files cite them.
+
+    In the worker image the repo root is ``/``, so a cited ``product_pipeline/...`` path is found under
+    the image's copy of product_pipeline/ instead. Only the default root falls back: a caller that
+    names its own root gets exactly that root.
+    """
     candidate = Path(reference)
     if candidate.is_absolute():
         return candidate
-    root = repo_root if repo_root is not None else _REPO_ROOT
-    return root / candidate
+    resolved = (repo_root if repo_root is not None else _REPO_ROOT) / candidate
+    if repo_root is None and not resolved.exists() and candidate.parts[:1] == ("product_pipeline",):
+        packaged = _PACKAGE_DIR.joinpath(*candidate.parts[1:])
+        if packaged.exists():
+            return packaged
+    return resolved
+
+
+def _resolve_artifact(reference: str, repo_root: Path | None) -> Path:
+    return resolve_repo_path(reference, repo_root)
 
 
 def _artifact_is_visual_evidence(reference: str, repo_root: Path | None) -> bool:
