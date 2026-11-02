@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-10-31
+updated: 2026-11-01
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -24,6 +24,194 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-03] possession-segments-tackles | Who had the ball 5 minutes at a time; tackles gated per player (ADR-0011)
+
+- change_type: `product`
+- summary: For the player app's ball views (option A: personal ball stats stay dark until each passes its check).
+  - `game_analytics.possession_segments` gives each team's frames on the ball in 5-minute stretches; a last stretch under half as long joins the one before.
+  - `post_game_report/0.8.0`: `team_possession.edge.segments` gives the call per stretch, with no call where the ball was held for under a fifth of it (breaks, the end).
+  - A per-player `tackles` metric (won, lost; from `tackle_events`) has its own gate, withheld (`ball_events_unvalidated`) until the touch model passes a tackles check; practice sessions mark it not applicable. `run_game` carries `tackles_won` / `tackles_lost` into `player_metrics`.
+  - QF-1: team_a in four stretches, even in the last.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [game_analytics.py](../../product_pipeline/src/product_pipeline/game_analytics.py), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py)
+
+## [2026-11-02] touch-stoppage-rule | No touch while play is stopped (ADR-0011)
+
+- change_type: `model`
+- summary: `touch_detection` drops touch candidates while the team median speed over ±8 s is under 0.7 m/s (config `decisions.stoppage`; team speed is computed as the position frames stream past).
+  - The rule passed the check set before the fresh window (QF-2 00:00-05:00) was labelled.
+  - On the five labelled windows it reproduces the tested numbers. QF-1 16:00-21:00 touches go from +61% to +33% and passes from +57% to +39%; the other windows are unchanged or within a point.
+  - Whole matches lose about a tenth of their touches, mostly in unlabelled stoppages such as half-time.
+  - The model config's evidence is refreshed with the rule on. Possession call 5/5; possession share still withheld (16.3 points off on one window); passing still withheld (QF-1).
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [touch_detection.py](../../product_pipeline/src/product_pipeline/touch_detection.py), [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-02] possession-edge | Possession shown as who had more of the ball (ADR-0011)
+
+- change_type: `model`
+- summary: At adityanair's request the report shows possession as who had more of the ball, not a percentage.
+  - The rule is `game_analytics.possession_call`: even when team A's share is within 5 points of 50%, otherwise the team with more.
+  - It matched all five labelled windows (even / B / A / A / A).
+  - `post_game_report/0.7.0`: possession is directional with `possession_edge_only`, `team_possession.edge` carries the call, and no percentage is shown.
+  - The model config records the evidence (`validation.possession_edge`) with the caveat that the rule was chosen after seeing the windows. The touch-label scorer checks the call on every window, so the next labelled window is its test.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [game_analytics.py](../../product_pipeline/src/product_pipeline/game_analytics.py), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-02] touch-fresh-window | Fresh labelled window: team possession withheld again; the stoppage rule passes its test (ADR-0011)
+
+- change_type: `model`
+- summary: adityanair labelled QF-2 00:00-05:00 (178 touches, all answered) as the fresh test.
+  - The stoppage rule (no touch while the team's median speed over ±8 s is under 0.7 m/s) passes its rule set in advance. Adopted; not yet in the pipeline.
+  - Passes and completion pass the bar on all three QF-2 windows: count +7%, completion 5.9 points off here.
+  - Team possession is 16.3 points off: yellow 72.9% by the labels, 56.6% by the run. Wrong-team touches pull a lopsided split toward 50/50, and dead time is held as possession. So by ADR-0011's rule the model config now records `possession_share.passes: false`, and reports withhold team possession (`ball_events_unvalidated`).
+  - Holding rules do not fix it (10-16 points). A share of touches is within 9.1 points on all five windows, but it was chosen after seeing this one.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]], [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-02] touch-round-12 | Stoppage and who-touched-it studies; a fresh labelling window (research)
+
+- change_type: `benchmark`
+- summary: Retraining the touch classifier on all four labelled windows with a stoppage signal does not beat the current model on QF-2. The matches want different thresholds.
+  - A rule (no touch while the team's median speed over ±8 s is under 0.7 m/s) removes 25 dead-ball extras on QF-1 16:00-21:00 for 2 real touches and changes nothing elsewhere. It waits for a fresh window, with its decision rule set in advance.
+  - Who touched it: learned choices (pitch or image) match the nearest player (63-84% right). Of the wrong ones, 30% are duels, 25% ball position or timing, 17% one person under two ids, 19% teammates, 10% the player not tracked.
+  - New labelling pack `qf2_touches_v3` (QF-2 00:00-05:00), registered as test set `qf2_w0` in `touch_classifier`.
+  - Pipeline unchanged.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md), [touch_classifier.py](../../product_pipeline/src/product_pipeline/research/touch_classifier.py)
+
+## [2026-11-02] ball-move-definitions | Passes, interceptions and tackles counted as football stats count them (ADR-0011)
+
+- change_type: `model`
+- summary: adityanair set the definitions; `game_analytics.classify_ball_moves` applies them to the touch-label scorer (labels and runs) and to the pipeline's classifier passes.
+  - To a teammate: a completed pass. To the other team after the ball moved at least 3 m: intercepted.
+  - To the other team where the ball moved under 3 m: a tackle, not a failed pass.
+  - Before the other team's restart: out of play, unsuccessful.
+  - A player's own next touch: not a pass.
+  - Classifier passes lose the plausibility filter, so `implausible_pass_candidates_rejected` no longer fires on them. New `tackle_events`, and per-player `tackles_won` / `tackles_lost`.
+  - Against the labels, the classifier's passes pass the bar on QF-2, never trained on: counts 0% / -2%, completion 3.6 / 7.0 points off. QF-1 fails: counts +44% / +57%, completion 12.9 / 15.2 points off, from extra touches.
+  - "Touches close in time and place are the same player's" was tried and left off: it changed little, and the right player fell with wider settings.
+  - Passing stays withheld (`ball_events_unvalidated`).
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [game_analytics.py](../../product_pipeline/src/product_pipeline/game_analytics.py), [evaluate_touch_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_touch_labels.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-01] touch-picks-rescore | Who-touched-it answers scored: team possession holds, per-player ball stats miss their bars (research)
+
+- change_type: `benchmark`
+- summary: adityanair answered all 626 tapped touches in the four labelled windows (all clicks; 3 team corrections on QF-1). Scored for the old rule and the classifier:
+  - About 40% of labelled touch pairs are one player's own next touch, so labelled completion on real passes is 60-76%, not 72-84%.
+  - Team possession from the classifier: 4.2 / 6.0 / 4.6 / 1.2 points off. The old rule: 0.5 / 16.0 / 8.0 / 9.8.
+  - Per player, the classifier credits the right player on 63-82% of touches (old rule 42-52%). Only 0-46% of players are within 25% of their touch count, and completion is 8-28 points off.
+  - The model config's evidence (`validation`) now uses the corrected labels; the gates are unchanged (possession directional; touches and passing withheld).
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md), [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json)
+
+## [2026-11-01] touch-classifier-product | Match touches come from the touch classifier; team possession shown as directional (ADR-0011)
+
+- change_type: `model`
+- summary: `run_game --touch-detector classifier` (the default) takes a match's touches from ball contact kept by the learned classifier (`touch_detection.py`, model `configs/touch_classifier.v1.json`). Each touch holds the ball for its team until the next, at most 10 s.
+  - Keepers take their own team from the touches around them, voted per keeper; teams switch ends at half-time.
+  - Practice sessions and runs without Team A / Team B keep the proximity rule.
+  - Team A's possession share on four labelled windows of QF-1 and QF-2: 6.9 / 6.0 / 4.6 / 1.2 points off (proximity rule: 2.2 / 16.0 / 8.0 / 9.8).
+  - `post_game_report/0.6.0` shows team possession as directional (new `team_possession` block, never available). Touches and passing in a match are withheld (`ball_events_unvalidated`) until the model config records a passing check for them; touch counts are still 39-61% high on QF-1.
+  - A player's possession time follows touches. Runs at frame rates the model was not checked at (only 30 fps) get no validated stat.
+  - `research/reanalyse_touches.py` redoes a finished run's touch stage in seconds, for scoring.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [touch_detection.py](../../product_pipeline/src/product_pipeline/touch_detection.py), [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-01] touch-player-picks | Who touched it: the touch labeller asks for each tapped touch's player; passes scored as a player counts them (research)
+
+- change_type: `benchmark`
+- summary: The touch labeller gets a second mode, "Who touched it". It replays the 1.2 s before each tapped touch, stops on it, and takes one answer: a click on the player (on any frame within 45 of the touch, kept as `pick_frame`), `s` for the same player as the previous touch, or `n` for cannot tell. `z` zooms 3×.
+  - The scorer resolves the answers to the run's players. It adds right player for every answered touch, real passes (two different players, no stoppage between) and touches per player.
+  - Why: the labels counted a player's own next touch (control, then pass) as a pass, which the run never reports. By a nearest-player estimate that is about a third of the labelled pairs, which is why passes found read 25-43%.
+  - The proposed bar is now one check per stat a player sees: possession share within 10 points, touch and pass counts within 20%, completion on real passes within 10 points, and 80% of players within 25% of their touches. Pass and player checks wait for 90% of the answers to be known. Aditya decides; the old checks stay as diagnostics.
+  - Labelling the four windows (about 620 touches) takes about 45-60 minutes. Labels stay compatible: tapped-only touches are valid, as before.
+  - Pipeline code and defaults are unchanged.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [serve_touch_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_touch_labeler.py), [evaluate_touch_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_touch_labels.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-01] touch-classifier-merge | Touch classifier merges candidates within 12 frames; a clean held-out QF-2 window (research)
+
+- change_type: `benchmark`
+- summary: The touch classifier keeps the likeliest candidate within 12 frames instead of 8. On QF-1, 30% of its false touches were a second touch within 0.5 s of a real one, and 45% were dead balls.
+  - Player-activity features (players walk in a stoppage) helped on QF-1 but not on QF-2, whose stoppages are 1-14 s quick restarts. They were dropped after seeing QF-2 05:00-10:00.
+  - adityanair labelled a new window, QF-2 15:00-20:00 (`qf2_touches_v2`: 216 touches, 17 stoppages; never tuned on), registered as test set `qf2_w2`. Unlabelled sets are skipped.
+  - On it, the 12-frame merge raises real touches 65.6% -> 78.0% and F1 0.691 -> 0.732, and moves completion from 50.4% to 59.6% (labels 81.8%). Touches found go 73.1% -> 69.0% and passes found 33.3% -> 26.3%: passes need both touches, and the 70% pass bar needs about 84% of touches found, above the 77% candidate ceiling.
+  - Rescored with the merge, phase2j still trails phase2i on QF-2 05:00-10:00 (F1 0.693 vs 0.714).
+  - Cross-camera fusion variants did not change touches on QF-1 (within ±0.05 of the product), so fusion stays.
+  - The labeller's hint now matches how all three packs were labelled: every touch counts, a player's next one too.
+  - Pipeline code and defaults are unchanged.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [touch_classifier.py](../../product_pipeline/src/product_pipeline/research/touch_classifier.py), [serve_touch_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_touch_labeler.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-01] contact-touches | Touches from ball contact beat the proximity rule on QF-1's labelled touches (research)
+
+- change_type: `benchmark`
+- summary: First scores against real touch labels: adityanair tap-labelled two 5-minute QF-1 windows (w1 124 touches, w2 95). The pipeline's touches, which start whenever a player is closest to the ball, do poorly against them. Over both windows they find 59% of real touches, 39% of them are real, 64% go to the right team, and completion reads 25% against 76% labelled. In w1, the ball was visible for 40 of the 48 missed touches, and the wrong-team touches are short flickers next to opponents, so the touch rule is the problem, not the ball detector. New research prototype `contact_touches`: a touch is a velocity change of at least 2 m/s in the smoothed ball track with the nearest player within 2 m. Settings were tuned on w1 only. On the unseen w2, touches found go 56% -> 69%, real 32% -> 58%, right team 71% -> 82%, completion 19% -> 41% (labels 72%), and red-bib possession share 51.5% -> 46.0% (labels 35.5%). Round 2: keepers take the team that plays the ball just before and after them, and only players with a team or the keeper role are credited. This lifts completion to 51% / 57% (w1 / w2) and red-bib possession on w2 to 43.6%, at 2-4 points of touches found. Dead-ball detection was tried and left off: line crossings miss most stoppages on this caged pitch (the goal at 19:22 was only 0.15-0.5 m past the line), and a walking-pace rule trades recall for precision. Round 3 looked at the ball lost at missed touches: only 5 of 23 were balls the model never saw. Six were real detections that fusion rejected; putting fusion's 1,493 rejected frames back (projection clamp near the lines, velocity jitter) made touches worse, so it was not adopted. Twelve were the ball seen in patches at the feet, which a 15-frame gap fill bridges: touches found 83% / 68%, passes found 42% / 28%, at some precision and team. It still misses the proposed bar: passes found need touches found and real both near 90%, and the remaining limit is extra contacts, not ball tracking. Round 4 adds a second match: adityanair labelled QF-2 05:00-10:00 (191 touches, busier play). There, untuned, the contact rules beat the pipeline: touches found 43% -> 59%, real 61% -> 73%, right team 69% -> 91%, completion 30% -> 59% (labels 84%). New `touch_classifier`: a numpy logistic regression over generous contact candidates, trained on QF-1, threshold chosen on QF-1 only. On QF-2 it reaches touches found 72%, real 67%, passes found 27%, completion 52%. Only 77% of QF-2's touches have any contact candidate within 0.5 s (89-95% on QF-1): ball tracking in crowds caps this approach on busy play. The pipeline and its defaults are unchanged; the prototype runs offline from a run's ball and position timelines.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [contact_touches.py](../../product_pipeline/src/product_pipeline/research/contact_touches.py), [test_contact_touches.py](../../product_pipeline/tests/test_contact_touches.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-10-31] touch-labels | Touch labelling pack, labeller and scorer for touches, passes and possession
+
+- change_type: `benchmark`
+- summary: Touches, possession and passing are withheld on every report (`analytics_low_confidence`), and nothing measured how wrong they are. On QF-1 the run finds the ball in 73% of frames, has a player holding it 37% of the match, rejects 461 of 807 pass candidates as implausible, and completes 26% of the 346 it keeps (107 with no team). New research tooling:
+  - `build_touch_label_pack` cuts chosen windows of a finished run into side-by-side clips of both cameras, frame for frame. On QF-1 the best-matching source frame was the expected one on both cameras.
+  - `serve_touch_labeler` is a local page where a person marks every touch while the clip plays at half speed: `1`/`2` for a team A/B touch, `x` for a stoppage. Pausing and clicking on the player is optional; it records who made the touch. It autosaves with a backup and snapshots, and serves the clip with byte ranges so it can be scrubbed. On narrow screens the marks list sits under the video.
+  - `evaluate_touch_labels` scores any run over the same videos: touch recall/precision (one-to-one in time, 15 frames), right player (clicked touches only: the click is resolved to the run's person box and global id), team (A/B paired the way more touches agree), passes and turnovers (consecutive touches without a stoppage, matched at both ends), possession share (holds capped at 10 s), and checks a proposed bar (not yet decided).
+  - The QF-1 pack has two windows (03:00-08:00, 16:00-21:00), stored locally in `data_output/ball_events_gt/qf1_touches_v1`. It is unlabelled, so no accuracy numbers are claimed.
+  - No pipeline code or defaults change.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [build_touch_label_pack.py](../../product_pipeline/src/product_pipeline/research/build_touch_label_pack.py), [serve_touch_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_touch_labeler.py), [evaluate_touch_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_touch_labels.py), [test_touch_labels.py](../../product_pipeline/tests/test_touch_labels.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+## [2026-11-03] app-ball-views | Who had the ball 5 minutes at a time, and your own ball stats held back slot by slot
+
+- change_type: `product`
+- summary: Option A, chosen by adityanair: personal ball stats stay dark until each passes its own check.
+  - The bundle carries `possession.segments` (the call 5 minutes at a time, from `post_game_report/0.8.0`) and each player's `tackles` (won, lost).
+  - Go deeper has a new "The ball" section with a strip: one block per stretch, in the kit colour of the team that had more, grey when even, open where the ball was barely in play. Never by how much.
+  - My Game has a "You on the ball" card with a slot each for touches, passes and tackles. Each reads "Held back" until the report lights it, then "about N" when estimated. It replaces the single held-back note.
+  - Go deeper's "Still in the dark" list names touches, passing, tackles and "How much possession" with their own reasons.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [BallStrip.tsx](../../player-app/src/components/BallStrip.tsx), [trust.ts](../../player-app/src/data/trust.ts), [app_bundle.py](../../product_pipeline/src/product_pipeline/app_bundle.py)
+
+## [2026-11-03] app-ball-stats | The player app shows who had more of the ball
+
+- change_type: `product`
+- summary: The match bundle now carries the report's team possession (`possession`: status, the call, and the shares only when the report has them).
+  - My Game shows "The ball", soft-lit: "Your team had more of the ball", "<other team> had more of the ball" or "The ball was shared about evenly", with no percentage while only the call is validated (`post_game_report/0.7.0`, ADR-0011).
+  - Your touches and passes stay held back, with one line saying so; "How sure are we?" explains it.
+  - Bundles from older reports have no `possession` and show the held-back note as before.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [app_bundle.py](../../product_pipeline/src/product_pipeline/app_bundle.py), [trust.ts](../../player-app/src/data/trust.ts), [Numbers.tsx](../../player-app/src/components/game/Numbers.tsx)
+
+## [2026-10-31] app-publish | A finished cloud match goes into the player app by itself, with no deploy (QF-1 published locally in 105 s, 2.9 GB)
+
+- change_type: `pipeline`
+- summary: Track C of the Pro Kick pilot plan. Until now a match reached the app only through the Mac: `export_match_bundle.py` into `public/data/`, an entry in the compiled `matches.json` and a `deploy` typed by hand. Now the live finish ends by publishing (`app_publish.publish_finish`, after the outputs are in S3): it builds the bundle with the same builder, moved into the pipeline (`app_bundle.py`; the worker image only has `product_pipeline/`), and writes it with the slices' app footage to an R2 bucket the app binds as `MATCHES`, under `matches/<match>/runs/<run>/`, then `catalog/<match>.json` last. The app reads its list from `/api/matches` at start (shipped matches, then published ones; `edge/store.ts`), serves the files from `/store/` with byte ranges straight from R2, and opens on the match you claimed, else the one a `?match=<id>` link named, else the newest published one; a claim only counts in its own match (before, a claim of `p8` would have carried over to `p8` of whatever match was main). `<match>` = `app_match_id(ground, match)`, the id the tag store files taps under, so a re-run with tags (`player_tags refinish`, whose job keeps the app block) publishes a new run of the same match and claims follow tags. Only for grounds whose registry entry records consent (`app: {publish: true, consent: ...}`; `ground_ingest.app_settings` refuses publish without consent), standing in for the per-upload "type deploy" consent prompt; without it the finish records `skipped`. Statuses are the run's own `post_game_report.json`, unchanged: the cloud path has no preview assumption (only the Mac export keeps `--assume-calibration-validated`). A failed publish never fails the finish (`job_status.json -> detail.app`); `product-app-publish publish --from-s3` retries, `unpublish` takes a match out. The R2 credentials are an SSM SecureString read by the machines' role (stack: `ssm:GetParameter` on `AppStoreParameter`). Shipped matches' orders became dates (19 Jan 2026 + game number) so published matches sort by when they were played. Timelines are read a frame at a time and frames grabbed between the ones cut: QF-1 (held-out validated outputs, AWS footage) published to a local folder store in 105 s at 2.9 GB peak (the finish itself peaks at 6.4 GB), 300 files / 1.04 GB, 18 claimable players, 239 tag moments, movement metrics directional and ball metrics withheld as in the report; the app lists it and opens Find yourself on it. Game 4 and Game 2 export byte-identically with the moved builder. Not done: R2 bucket, token, SSM parameter, stack update and consent (user), no AWS run, the whole-match (non-live) job path doesn't publish, and tags are still asked only in your first-claimed match.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [publish](../../product_pipeline/src/product_pipeline/app_publish.py), [bundle builder](../../product_pipeline/src/product_pipeline/app_bundle.py), [finish](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [app store](../../player-app/edge/store.ts), [QF-1 run](../../evidence/benchmarks/app-publish-qf1-2026-10-31/README.md), [setup](../../docs/launch/skillytics-pro.md), [tests](../../product_pipeline/tests/test_app_publish.py)
+
+## [2026-10-31] player-tags | Players tag themselves in the app, and their tags name the identities (QF-1 simulated: 0.66 -> 0.82)
+
+- change_type: `pipeline`
+- summary: Follow-up to identity-seeds, which nothing produced. In the player app, after "Yes, that's me" a player gets one moment from each of 5 stretches of the match (`player_tags.select_tag_moments`, written into the app bundle as `tag_moments.json` plus a crop per moment by `export_match_bundle.py`): the camera picture around the identity they claimed, a clear box on that identity's longest track, everyone in the crop outlined and the guess lit. They tap themselves (the guess or whoever is really them) or say they're not in it, which brings up to 2 back-ups from the same stretch; "Later" leaves it for a card on My Game (`/follow`). A tap is the pipeline's own box (camera, frame index, box), so it resolves to its track exactly. Answers stay on the phone and go to `PUT /api/tags/<match>` (Pages Function, `edge/tags.ts`): one `player_tags/1` file per player per match in R2 under a salted hash of the sign-in email, no photo, name or email; until the bucket and `TAGS_SALT` exist it answers 503 and the phone sends again on the next visit. `python -m product_pipeline.player_tags seeds` turns a match's files (folder or R2/S3 prefix) into `identity_seeds/1`, dropping a box two players both tagged and flagging players with few tags or tags within one half; `player_tags refinish` sends the live match's finish job again with the seeds (`live_slices.seeded_finish_job`: same slices and videos, no GPU, outputs under `<job id>_tags_<stamp>`, dry run unless `--send`). A run renumbers everyone, so the bundle carries `identity.run` and `identity.tagged` (tag store id -> key): a tagged player's claim follows their tags to their new key, an untagged claim from another run is dropped and the player finds themselves again. Proof on QF-1 (the AWS bundle, `run_game --reuse-detections-from`, break at 725 s; `research/simulate_player_tag_taps.py` plays the flow from the labels: each player claims their main identity of the first run and answers every moment truthfully, boxes known by their labelled track): all 18 players tapping gave 66 tags in 102 moments (61 our guess, 5 someone else in the crop, 36 not there; 9 players reached 5, because where a player's identity is someone else for a whole stretch its moments there aren't them), and the finish went from 0.66 to 0.82 on crops not on a tapped track (black/white 0.49 -> 0.75, red bibs 0.82 -> 0.87, main-id share 0.68 -> 0.81, players with a stats row holding at least 75% of their sightings 8 -> 12); tallest-box moments instead of longest-track gave 0.80, moments only at the label pack's frames (as the offline study) 0.82. The first run on all labels is 0.68, the offline 5 labelled tags per player 0.85. Half the roster tapping (two draws) helps them and costs the others: overall 0.68 -> 0.71 and 0.67 -> 0.68, tapping players 0.59 -> 0.70 and 0.71 -> 0.77, the rest 0.75 -> 0.72 and 0.64 -> 0.58, players with a stats row holding at least 75% of their sightings 8 -> 7 and 6 (an untagged look-alike's tracks near a tagged player's appearance are named after them). One match, simulated players, thresholds from identity-seeds; no player has tapped yet, nothing deployed, no R2 bucket, no cloud run.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [player tags](../../product_pipeline/src/product_pipeline/player_tags.py), [finish again](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [simulation](../../product_pipeline/src/product_pipeline/research/simulate_player_tag_taps.py), [QF-1 results](../../evidence/benchmarks/player-tags-qf1-2026-10-31/results.json), [app](../../player-app/README.md), [setup](../../docs/launch/skillytics-pro.md), [tests](../../product_pipeline/tests/test_player_tags.py)
 ## [2026-10-31] identity-seeds-partial-roster | Player tags no longer cost the players who did not tag
 
 - change_type: `pipeline`
@@ -47,6 +235,22 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/calibration]], [[wiki/research/calibration-evolution]]
 - decision_refs: none
 - evidence: [record](../../product_pipeline/calibration/QF_ERA_HELDOUT_VALIDATION_2026_10_31.md), [calibration](../../product_pipeline/calibration/calibration_qf_era_heldout.yaml), [cam0 held-out image](../../product_pipeline/calibration/evidence/qf_era_heldout/qf1_cam0_heldout.jpg), [cam1 held-out image](../../product_pipeline/calibration/evidence/qf_era_heldout/qf1_cam1_heldout.jpg), [report](../../product_pipeline/calibration/evidence/qf_era_heldout/heldout_report.json), [ground entry](../../product_pipeline/calibration/grounds/prokick_qf_era.yaml), [script](../../scripts/validate_qf_era_calibration_heldout.py), [tests](../../product_pipeline/tests/test_qf_era_heldout_calibration.py)
+
+## [2026-10-30] auto-team-seeds | Teams can be identified without a person (`--team-seeds auto`)
+
+- change_type: `pipeline`
+- summary: Cloud match runs skipped team identification (a person had to pick seeds), so no player was "confirmed" and the report withheld every metric for it. `--team-seeds auto` splits the core outfield players' kit features in two (weighted 2-means, keepers left out; refused when the halves are closer than 0.1 or one has under 3 players), seeds each team with its most typical members and runs the seeded method; an inferred player whose kit is further from its team than max(0.04, 3x the team's seed spread) gets no team (a referee in a near-team kit). The ingest keeps team identification on for a ground with `"team_seeds": "auto"` (the pilot's `prokick-qf` now has it). Found on the way: over a whole match the keeper test (elected to a goal slot for 90 frames) marked 20 of QF-1's 23 core identities as goalkeepers; an identity is now a keeper only when elected for at least half the frames it was seen (QF-1 keepers 0.74 and 0.85, outfield 0.10 or less). QF-1 against the labels: 93% of outfield sightings get a team, 97.9% right (red bibs 96.6%, black/white 99.3%), referee none (0 of 142), keepers goalkeeper, 19 confirmed players. QF-2 checked by eye: all 18 team-labelled identities in the right kit, the fluorescent referee none, 18 confirmed players; 4 player identities left without a team. The reports now withhold metrics only for calibration accuracy (and low ball confidence for touches). The QF-1 referee cleared the kit gate narrowly (0.050 against 0.040). Mac only, from the AWS bundles.
+- affected_areas: [[wiki/core/team-identification]], [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [team identification](../../product_pipeline/src/product_pipeline/team_detection.py), [README](../../product_pipeline/README.md)
+
+## [2026-10-30] ground-auto-halftime | A ground can turn on automatic half-time for its live finishes
+
+- change_type: `pipeline`
+- summary: The live finish took half-time only from a match's job input, which nothing fills. It now also reads `period_breaks_s` from the job's settings, which come from the ground profile (`publish-ground --settings-json`), so a ground where teams change ends can set `"period_breaks_s": "auto"` once. The pilot's `prokick-qf` profile does (`deploy/aws/pilot/1_setup.sh`), for the QF-2 run. Slices ignore the setting (job_worker maps only known settings to run_game). A match's own `period_breaks_s` input still wins. Tested with fakes on the Mac; not run on AWS yet.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [live finish](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [pilot setup](../../deploy/aws/pilot/1_setup.sh)
 
 ## [2026-10-30] finish-memory | The live finish peaks at 6.4 GB instead of 16.2 GB on QF-1, with the same outputs
 

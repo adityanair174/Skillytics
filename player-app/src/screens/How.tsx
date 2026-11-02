@@ -45,6 +45,9 @@ export function How() {
             {bundle?.trust.players_held_for_review ? " One player's label didn't match their kit, so their report waits for a person to check it." : ""}
           </li>
           <li>The ball was followed for about {Math.round(bundle?.trust.ball_coverage_pct ?? 0)}% of the sample: enough for where it was, not for who touched it.</li>
+          {bundle?.possession?.call && bundle.possession.status !== "withheld" && (
+            <li>Which team had more of the ball is shown from the touches we saw. How much more, and your own touches and passes, wait until they match what people count by hand.</li>
+          )}
         </ul>
       </section>
 
