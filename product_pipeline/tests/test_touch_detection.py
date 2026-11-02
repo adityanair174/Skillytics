@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import numpy as np
-from product_pipeline.game_analytics import compute_game_analytics
+from product_pipeline.game_analytics import compute_game_analytics, possession_call
 from product_pipeline.touch_detection import (
     FEATURES,
     detect_touches,
@@ -57,10 +57,24 @@ def test_the_shipped_model_validates_only_what_its_evidence_passes():
     assert model.validation["possession_share"]["max_gap_points"] > 10.0
     assert at_30["possession_share_validated"] is False
     assert at_30["touches_validated"] is False and at_30["passing_validated"] is False
+    # Who had more of the ball matched on all five windows: the report shows that call alone.
+    assert at_30["possession_edge_validated"] is True and at_30["possession_edge_even_band_pct"] == 5.0
     # A stat is validated only at a frame rate the model was checked at.
     passing = replace(model, validation={"possession_share": {"passes": True}})
     assert touch_model_summary(passing, 30.0)["possession_share_validated"] is True
     assert touch_model_summary(passing, 15.0)["possession_share_validated"] is False
+
+
+def test_who_had_more_of_the_ball():
+    assert [possession_call(s) for s in (50.0, 55.0, 55.1, 44.9, 45.0, None)] == [
+        "even",
+        "even",
+        "team_a",
+        "team_b",
+        "even",
+        None,
+    ]
+    assert possession_call(58.0, even_band_pct=10.0) == "even"
 
 
 def test_a_contact_next_to_a_team_player_is_a_touch_that_holds_until_the_next():

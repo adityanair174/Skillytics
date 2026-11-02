@@ -12,6 +12,7 @@ from .distance_metrics import (
     REPORT_SPEED_CAP_MPS,
     SUSTAINED_SPEED_WINDOW_S,
 )
+from .game_analytics import POSSESSION_EVEN_BAND_PCT, possession_call
 
 REPORT_VERSION = "post_game_report_v2"
 # 0.4.0: metre-denominated metrics (movement, distance, work rate, speed,
@@ -24,8 +25,10 @@ REPORT_VERSION = "post_game_report_v2"
 # 0.6.0: in a match, ball-derived stats need a touch model checked against hand-labelled match minutes. Possession
 # is at most directional (an estimate, with a team_possession block); touches and passing are withheld until their
 # own checks pass (ball_events_unvalidated). Practice sessions unchanged.
-SCHEMA_VERSION = "post_game_report/0.6.0"
-GATE_POLICY_VERSION = "post_game_report_gates/0.6.0"
+# 0.7.0: when only "who had more of the ball" is validated (not the share), possession is directional with
+# possession_edge_only, and team_possession carries the call (even / team_a / team_b) with no percentages.
+SCHEMA_VERSION = "post_game_report/0.7.0"
+GATE_POLICY_VERSION = "post_game_report_gates/0.7.0"
 SESSION_MATCH = "match"
 SESSION_PRACTICE = "practice"
 INSIGHT_POLICY_VERSION = "post_game_report_insights/0.1.0"
@@ -91,6 +94,10 @@ REASON_MESSAGES = {
     "player_speed_cap_hit": (
         "This player's sustained top speed reached the report cap; the capped value "
         "is withheld and the cap event is recorded instead."
+    ),
+    "possession_edge_only": (
+        "Only which team had more of the ball is shown (even within 5 points of 50%): it matched hand-labelled match "
+        "minutes, while the percentages did not."
     ),
     "possession_share_estimate": (
         "Team possession comes from detected touches. Checked against hand-labelled match minutes, each split "
@@ -517,12 +524,15 @@ def _metric_eligibility(
             possession_reasons.append("team_stats_unavailable")
         if possession_coverage is None or possession_coverage < MIN_POSSESSION_BALL_COVERAGE_PCT:
             possession_reasons.append("possession_coverage_insufficient")
-        possession_reasons += _unvalidated("possession_share")
         if possession_reasons:
             possession = _eligibility("withheld", *possession_reasons)
-        else:
+        elif practice or touch_model.get("possession_share_validated") is True:
             # The split is checked to within 10 points per labelled window: never an exact figure.
             possession = _eligibility("directional", "possession_share_estimate")
+        elif touch_model.get("possession_edge_validated") is True:
+            possession = _eligibility("directional", "possession_edge_only")
+        else:
+            possession = _eligibility("withheld", "ball_events_unvalidated")
 
         passing_reasons = list(common_reasons)
         if total_passes is None or total_passes <= 0:
@@ -786,21 +796,34 @@ def _player_summaries(
     return summaries
 
 
+def _possession_edge(game_analytics: Mapping[str, Any]) -> Dict[str, Any]:
+    """Who had more of the ball, from team A's share (``game_analytics.possession_call``)."""
+    team_stats = game_analytics.get("team_stats") or {}
+    touch_model = (game_analytics.get("quality") or {}).get("touch_model") or {}
+    band = _number(touch_model.get("possession_edge_even_band_pct"))
+    band = POSSESSION_EVEN_BAND_PCT if band is None else band
+    share = _number((team_stats.get("team_a") or {}).get("possession_pct"))
+    return {"call": possession_call(share, band), "even_band_pct": band}
+
+
 def _team_possession(possession: Mapping[str, Any], game_analytics: Mapping[str, Any] | None) -> Dict[str, Any]:
-    """Each team's share of the ball, carried only when possession is not withheld."""
+    """Each team's share of the ball, or only who had more of it, when possession is not withheld."""
     payload: Dict[str, Any] = {
         "status": possession["status"],
         "reason_codes": list(possession["reason_codes"]),
         "teams": None,
+        "edge": None,
         "touch_model": None,
     }
     if possession["status"] != "withheld" and game_analytics:
-        teams = {}
-        for team, stats in sorted((game_analytics.get("team_stats") or {}).items(), key=lambda item: str(item[0])):
-            pct = _number((stats or {}).get("possession_pct"))
-            if pct is not None:
-                teams[str(team)] = {"possession_pct": round(pct, 1)}
-        payload["teams"] = teams
+        payload["edge"] = _possession_edge(game_analytics)
+        if "possession_edge_only" not in possession["reason_codes"]:
+            teams = {}
+            for team, stats in sorted((game_analytics.get("team_stats") or {}).items(), key=lambda item: str(item[0])):
+                pct = _number((stats or {}).get("possession_pct"))
+                if pct is not None:
+                    teams[str(team)] = {"possession_pct": round(pct, 1)}
+            payload["teams"] = teams
         payload["touch_model"] = ((game_analytics.get("quality") or {}).get("touch_model") or {}).get("model")
     return payload
 
@@ -894,12 +917,16 @@ def _insight_cards(
             )
             leader_team, leader_stats = ordered[0]
             pct = _number((leader_stats or {}).get("possession_pct"))
-            if pct is not None:
-                held = (
-                    f"{leader_team} had about {pct:.0f}% of the ball (an estimate from detected touches)."
-                    if estimate
-                    else f"{leader_team} held {pct:.1f}% of verified team possession."
-                )
+            edge_only = "possession_edge_only" in eligibility["possession"]["reason_codes"]
+            call = _possession_edge(game_analytics)["call"] if edge_only else None
+            if pct is not None and (not edge_only or call is not None):
+                if edge_only:
+                    # Only the call is validated: no percentage leaves the report.
+                    held = "Possession was about even." if call == "even" else f"{call} had more of the ball."
+                elif estimate:
+                    held = f"{leader_team} had about {pct:.0f}% of the ball (an estimate from detected touches)."
+                else:
+                    held = f"{leader_team} held {pct:.1f}% of verified team possession."
                 cards.append(
                     {
                         "id": "possession_balance",
@@ -925,7 +952,7 @@ def _insight_cards(
                             if estimate
                             else {"status": "available", "score": 1.0}
                         ),
-                        "evidence": {"team_id": leader_team, "possession_pct": pct},
+                        "evidence": ({"call": call} if edge_only else {"team_id": leader_team, "possession_pct": pct}),
                     }
                 )
 

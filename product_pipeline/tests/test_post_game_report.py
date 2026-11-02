@@ -343,6 +343,7 @@ def test_ball_stats_in_a_match_need_a_touch_model_checked_against_labels() -> No
         "status": "directional",
         "reason_codes": ["possession_share_estimate"],
         "teams": {"team_a": {"possession_pct": 55.0}, "team_b": {"possession_pct": 45.0}},
+        "edge": {"call": "even", "even_band_pct": 5.0},  # 55/45 is within 5 points of 50/50
         "touch_model": "touch_classifier.v1",
     }
     card = next(card for card in report["insight_cards"] if card["type"] == "possession")
@@ -354,6 +355,39 @@ def test_ball_stats_in_a_match_need_a_touch_model_checked_against_labels() -> No
     analytics = _ball_analytics(classifier, ["implausible_pass_candidates_rejected", "team_possession_collapsed"])
     report = build_post_game_report(_ball_manifest(), players, analytics, _visuals())
     assert report["metric_eligibility"]["possession"]["reason_codes"] == ["analytics_low_confidence"]
+
+
+def test_only_who_had_more_of_the_ball_when_only_that_is_validated() -> None:
+    edge_only = {
+        "detector": "classifier",
+        "model": "touch_classifier.v1",
+        "possession_share_validated": False,
+        "possession_edge_validated": True,
+        "possession_edge_even_band_pct": 5.0,
+    }
+    analytics = _ball_analytics(edge_only, [])
+    analytics["team_stats"]["team_a"]["possession_pct"] = 62.0
+    analytics["team_stats"]["team_b"]["possession_pct"] = 38.0
+    report = build_post_game_report(_ball_manifest(), _metric_players(), analytics, _visuals())
+    assert report["metric_eligibility"]["possession"] == {
+        "status": "directional",
+        "reason_codes": ["possession_edge_only"],
+        "explanation": report["metric_eligibility"]["possession"]["explanation"],
+    }
+    # The call, and no percentage anywhere.
+    assert report["team_possession"]["edge"] == {"call": "team_a", "even_band_pct": 5.0}
+    assert report["team_possession"]["teams"] is None
+    card = next(card for card in report["insight_cards"] if card["type"] == "possession")
+    assert card["summary"] == "team_a had more of the ball." and card["evidence"] == {"call": "team_a"}
+    assert "%" not in json.dumps(card)
+
+    analytics["team_stats"]["team_a"]["possession_pct"] = 53.0
+    analytics["team_stats"]["team_b"]["possession_pct"] = 47.0
+    report = build_post_game_report(_ball_manifest(), _metric_players(), analytics, _visuals())
+    assert report["team_possession"]["edge"]["call"] == "even"
+    assert (
+        next(c for c in report["insight_cards"] if c["type"] == "possession")["summary"] == "Possession was about even."
+    )
 
 
 def test_optional_analytics_and_visuals_are_safely_suppressed() -> None:
@@ -904,8 +938,8 @@ def test_schema_and_gate_policy_versions_record_the_new_semantics() -> None:
     """Consumers must be able to detect that gating semantics changed."""
     from product_pipeline.post_game_report import GATE_POLICY_VERSION, SCHEMA_VERSION
 
-    assert SCHEMA_VERSION == "post_game_report/0.6.0"
-    assert GATE_POLICY_VERSION == "post_game_report_gates/0.6.0"
+    assert SCHEMA_VERSION == "post_game_report/0.7.0"
+    assert GATE_POLICY_VERSION == "post_game_report_gates/0.7.0"
 
     report = build_post_game_report(
         _metric_manifest({"calibration_gate_passed": True}), _metric_players(), None, _visuals()

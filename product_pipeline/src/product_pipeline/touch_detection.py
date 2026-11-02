@@ -390,6 +390,8 @@ def touch_model_summary(model: TouchModel, fps: float) -> Dict[str, Any]:
         "validated_at_run_fps": validated_at_fps,
         # One flag per stat the report gates (post_game_report._metric_eligibility).
         "possession_share_validated": passes("possession_share"),
+        "possession_edge_validated": passes("possession_edge"),
+        "possession_edge_even_band_pct": (model.validation.get("possession_edge") or {}).get("even_band_pct"),
         "touches_validated": passes("touches"),
         "passing_validated": passes("passing"),
         "possession_share_max_gap_points": (model.validation.get("possession_share") or {}).get("max_gap_points"),

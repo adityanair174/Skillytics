@@ -31,6 +31,22 @@ def _frames_with_ball(ball_timeline: List[Dict[str, Any]]) -> int:
     return sum(1 for frame in ball_timeline if frame.get("ball_detected", False) and frame.get("ball_xy_m"))
 
 
+# Possession is "even" when team A's share is within this many points of 50%; otherwise the team with more had more of
+# the ball (post_game_report shows only this call while the share itself is not validated).
+POSSESSION_EVEN_BAND_PCT = 5.0
+
+
+def possession_call(
+    team_a_share_pct: Optional[float], even_band_pct: float = POSSESSION_EVEN_BAND_PCT
+) -> Optional[str]:
+    """Who had more of the ball: "even", "team_a" or "team_b" (None when the share is unknown)."""
+    if team_a_share_pct is None:
+        return None
+    if abs(float(team_a_share_pct) - 50.0) <= even_band_pct:
+        return "even"
+    return "team_a" if team_a_share_pct > 50.0 else "team_b"
+
+
 # A touch by the other team this close to the last one is a tackle (the ball barely moved), not a pass intercepted.
 TACKLE_MAX_DISTANCE_M = 3.0
 

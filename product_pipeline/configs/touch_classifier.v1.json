@@ -242,6 +242,64 @@
     0.066
    ]
   },
-  "labels": "who-touched-it answers of 2026-11-01 (626 touches, all clicked; 3 team corrections on QF-1)"
+  "labels": "who-touched-it answers of 2026-11-01 (626 touches, all clicked; 3 team corrections on QF-1)",
+  "possession_edge": {
+   "rule": "game_analytics.possession_call: even when team A's share is within even_band_pct of 50%, else the team with more",
+   "even_band_pct": 5.0,
+   "passes": true,
+   "windows": [
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w1",
+     "match_clock": "03:00-08:00",
+     "labelled_team_a_pct": 46.3,
+     "labelled_call": "even",
+     "run_team_a_pct": 50.5,
+     "run_call": "even",
+     "right": true
+    },
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w2",
+     "match_clock": "16:00-21:00",
+     "labelled_team_a_pct": 35.5,
+     "labelled_call": "B",
+     "run_team_a_pct": 41.5,
+     "run_call": "B",
+     "right": true
+    },
+    {
+     "pack": "qf2_touches_v1",
+     "window": "w1",
+     "match_clock": "05:00-10:00",
+     "labelled_team_a_pct": 62.6,
+     "labelled_call": "A",
+     "run_team_a_pct": 67.2,
+     "run_call": "A",
+     "right": true
+    },
+    {
+     "pack": "qf2_touches_v2",
+     "window": "w1",
+     "match_clock": "15:00-20:00",
+     "labelled_team_a_pct": 55.7,
+     "labelled_call": "A",
+     "run_team_a_pct": 56.9,
+     "run_call": "A",
+     "right": true
+    },
+    {
+     "pack": "qf2_touches_v3",
+     "window": "w1",
+     "match_clock": "00:00-05:00",
+     "labelled_team_a_pct": 72.9,
+     "labelled_call": "A",
+     "run_team_a_pct": 56.6,
+     "run_call": "A",
+     "right": true
+    }
+   ],
+   "caveat": "Chosen 2026-11-02 after seeing all five windows (round 13), at adityanair's request; the next labelled window is its first clean test. QF-2 15:00-20:00 sits near the band's edge (labels 55.7%, run 56.9%)."
+  }
  }
 }

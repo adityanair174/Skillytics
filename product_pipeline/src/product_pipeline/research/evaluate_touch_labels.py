@@ -31,7 +31,7 @@ import statistics
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from ..game_analytics import TACKLE_MAX_DISTANCE_M, classify_ball_moves
+from ..game_analytics import TACKLE_MAX_DISTANCE_M, classify_ball_moves, possession_call
 from .build_player_identity_label_pack import person_boxes_at
 from .build_touch_label_pack import run_alignment
 
@@ -479,10 +479,18 @@ def score_touch_labels(
             "run_held_pct_of_windows": _pct(sum(rows["possession_run"].values()), rows["window_frames"]),
             "labelled_team_a_share_pct": _pct(rows["possession_gt"]["A"], gt_held),
             "run_team_a_share_pct": _pct(run_a, run_a + run_b),
+            # Who had more of the ball, as the report shows it: "even", or the team, in the labels' A/B terms.
+            "labelled_call": _call_ab(possession_call(_pct(rows["possession_gt"]["A"], gt_held))),
+            "run_call": _call_ab(possession_call(_pct(run_a, run_a + run_b))),
         },
     }
     report["proposed_bar"] = proposed_bar(report)
     return report
+
+
+def _call_ab(call: Optional[str]) -> Optional[str]:
+    """``possession_call`` in the labels' terms: the share passed in is team A's, so "team_a" means A."""
+    return {"team_a": "A", "team_b": "B"}.get(call, call) if call else None
 
 
 def _ratio_error(run: int, labelled: int) -> Optional[float]:
@@ -535,6 +543,11 @@ def proposed_bar(report: Dict[str, Any]) -> Dict[str, Any]:
     players_known = player["known_share"] is not None and player["known_share"] >= MIN_KNOWN_SHARE
     checks = {
         "possession_share": None if share_gap is None else share_gap <= bar["possession_share_points_max"],
+        "possession_edge": (
+            None
+            if possession["labelled_call"] is None or possession["run_call"] is None
+            else possession["labelled_call"] == possession["run_call"]
+        ),
         "touch_count": None if touch_error is None else abs(touch_error) <= bar["touch_count_error_max"],
         "pass_count": (
             None

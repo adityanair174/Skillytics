@@ -24,6 +24,18 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-02] possession-edge | Possession shown as who had more of the ball (ADR-0011)
+
+- change_type: `model`
+- summary: At adityanair's request the report shows possession as who had more of the ball, not a percentage.
+  - The rule is `game_analytics.possession_call`: even when team A's share is within 5 points of 50%, otherwise the team with more.
+  - It matched all five labelled windows (even / B / A / A / A).
+  - `post_game_report/0.7.0`: possession is directional with `possession_edge_only`, `team_possession.edge` carries the call, and no percentage is shown.
+  - The model config records the evidence (`validation.possession_edge`) with the caveat that the rule was chosen after seeing the windows. The touch-label scorer checks the call on every window, so the next labelled window is its test.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [game_analytics.py](../../product_pipeline/src/product_pipeline/game_analytics.py), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [touch_classifier.v1.json](../../product_pipeline/configs/touch_classifier.v1.json), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
 ## [2026-11-02] touch-fresh-window | Fresh labelled window: team possession withheld again; the stoppage rule passes its test (ADR-0011)
 
 - change_type: `model`

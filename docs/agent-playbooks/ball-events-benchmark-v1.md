@@ -623,3 +623,22 @@ half, A yellow, B white.
   config's `validation.possession_share.passes` is false, and the reports show `ball_events_unvalidated`.
 - A coarser claim, "who had more of the ball" (even when 45-55%), is right on all five windows. That too was chosen
   after seeing them.
+
+### Round 14 (2026-11-02): possession as "who had more of the ball"
+
+adityanair's call: show possession as who had more of the ball: even, or the team with more. The test is the next
+labelled window.
+- **Rule** (`game_analytics.possession_call`): even when team A's share is within 5 points of 50%, else the team with
+  more. The report, the scorer and the model evidence share it.
+- **All five windows, official scorer (labels / run):**
+  - QF-1 03:00-08:00: even / even (46.3% / 50.5%);
+  - QF-1 16:00-21:00: B / B (35.5% / 41.5%);
+  - QF-2 05:00-10:00: A / A (62.6% / 67.2%);
+  - QF-2 15:00-20:00: A / A (55.7% / 56.9%, near the band's edge);
+  - QF-2 00:00-05:00: A / A (72.9% / 56.6%).
+- Chosen after seeing all five; `validation.possession_edge` records that, and the next labelled window is its first
+  clean test. The scorer reports `possession_edge` in `proposed_bar.checks` for every window.
+- **Report `post_game_report/0.7.0`:** with only the call validated, possession is directional with
+  `possession_edge_only`. `team_possession.edge` holds the call and its band, `teams` (the percentages) is null, and the
+  insight card reads "<team> had more of the ball." or "Possession was about even." with no number.
+- QF-1 reanalysis: "team_a had more of the ball." QF-2 stays withheld by its unvalidated calibration.
