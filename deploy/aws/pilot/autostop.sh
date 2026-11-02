@@ -12,7 +12,7 @@
 # waiting or running for <idle minutes> checks in a row (one a minute): the slices still running
 # count, so it is there when the last one queues the finish. Both are done <max hours> less 10 min
 # after boot (user_data.sh switches the machine off at <max hours>), and boot-failed is done at once.
-# Before switching off, each machine copies its containers' logs to
+# Before switching off, each machine copies its boot log (each step timed) and its containers' logs to
 # s3://<bucket>/deploy/pilot-logs/<UTC date>/. A machine of the scaler's leaves its group, one fewer
 # wanted, so the group does not start another in its place.
 MODE=$1; B=$2; R=$3; BASE=$4; JOB=$5; GROUP=${6:-}; IDLE_MINUTES=${7:-15}; MAX_HOURS=${8:-9}
@@ -44,7 +44,7 @@ leave() {  # leave <reason>: copy the logs, then leave the group (or switch off)
     docker logs $c > "$tmp/$c.log" 2>&1
     aws s3 cp --region "$R" --quiet "$tmp/$c.log" "$logs-$c.log"
   done
-  [ "$MODE" = boot-failed ] && aws s3 cp --region "$R" --quiet /var/log/skillytics-boot.log "$logs-boot.log"
+  aws s3 cp --region "$R" --quiet /var/log/skillytics-boot.log "$logs-boot.log"
   echo "$(date -u) $MODE: $1: shutting down" | aws s3 cp --region "$R" --quiet - "$logs-autostop.txt"
   if [ -n "$GROUP" ] && aws autoscaling terminate-instance-in-auto-scaling-group --region "$R" \
       --instance-id "$(instance_id)" --should-decrement-desired-capacity >/dev/null; then

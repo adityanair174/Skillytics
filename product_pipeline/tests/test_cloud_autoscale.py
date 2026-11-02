@@ -1,8 +1,10 @@
 """The machines that start themselves (deploy/aws/autoscale), checked offline: the scaler's rules, the
-compute template, job_worker's idle exit and autostop.sh's slice and match modes (fake aws and docker)."""
+compute template, the worker image built once per code version, job_worker's idle exit, and
+autostop.sh's slice and match modes and the boot's pull-or-build step (fake aws and docker)."""
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import os
@@ -269,6 +271,132 @@ def test_the_scalers_code_is_in_the_folder_the_template_packages() -> None:
     assert hasattr(scaler, "handler")
 
 
+# --- the worker image, built once per code version ---------------------------------------------
+
+DOCKERFILE = REPO / "deploy" / "gpu" / "Dockerfile"
+
+
+def _buildspec() -> dict:
+    source = _template()["Resources"]["ImageBuild"]["Properties"]["Source"]
+    assert source["Type"] == "NO_SOURCE"
+    return yaml.safe_load(source["BuildSpec"])
+
+
+def _build_command(prefix: str) -> str:
+    (command,) = [c for c in _buildspec()["phases"]["build"]["commands"] if c.startswith(prefix)]
+    return command
+
+
+def _env(name: str) -> str:
+    (line,) = [
+        line
+        for line in (PILOT / "env.sh").read_text(encoding="utf-8").splitlines()
+        if line.startswith(f"export {name}=")
+    ]
+    return line.split("=", 1)[1].split()[0]
+
+
+def test_one_repository_keeps_the_last_code_versions_and_one_build_project_fills_it() -> None:
+    resources = _template()["Resources"]
+    repo = resources["ImageRepository"]["Properties"]
+    assert repo["RepositoryName"] == _env("IMAGE_REPO") == "skillytics-gpu"  # not the older skillytics-worker
+    (rule,) = json.loads(repo["LifecyclePolicy"]["LifecyclePolicyText"])["rules"]
+    assert rule["selection"]["tagPrefixList"] == ["code-"]  # the base image copy (base-...) is kept
+    assert rule["selection"]["countType"] == "imageCountMoreThan" and rule["selection"]["countNumber"] == 5
+    build = resources["ImageBuild"]["Properties"]
+    assert build["Name"] == _env("IMAGE_BUILD")
+    assert build["ConcurrentBuildLimit"] == 1  # two builds would race to move latest
+    environment = build["Environment"]
+    assert environment["PrivilegedMode"] is True and environment["ComputeType"] == "BUILD_GENERAL1_MEDIUM"
+    assert {v["Name"]: v["Value"] for v in environment["EnvironmentVariables"]} == {
+        "BUCKET": {"Ref": "BucketName"},
+        "REPOSITORY_URI": {"GetAtt": "ImageRepository.RepositoryUri"},
+    }
+    spec = _buildspec()
+    assert spec["version"] == 0.2 and spec["env"]["shell"] == "bash"  # one shell: TAG and BASE carry over
+
+
+def test_the_build_starts_from_its_copy_of_the_dockerfiles_base_and_builds_what_setup_uploads(tmp_path) -> None:
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8").splitlines()
+    first_from = next(i for i, line in enumerate(dockerfile) if line.startswith("FROM "))
+    assert dockerfile[first_from] == "FROM ${BASE_IMAGE}"
+    assert dockerfile[first_from - 1] == "ARG BASE_IMAGE=pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime"
+    # The build's own command, run where it runs: next to the unpacked code/.
+    (tmp_path / "code" / "deploy" / "gpu").mkdir(parents=True)
+    (tmp_path / "code" / "deploy" / "gpu" / "Dockerfile").write_text(DOCKERFILE.read_text(encoding="utf-8"))
+    out = subprocess.run(
+        ["bash", "-c", _build_command("BASE=") + ' && echo "$BASE $MIRROR"'],
+        cwd=tmp_path,
+        env={**os.environ, "REPOSITORY_URI": "1.dkr.ecr.r.amazonaws.com/skillytics-gpu"},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+    ).stdout.split()
+    assert out == [
+        "pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime",
+        "1.dkr.ecr.r.amazonaws.com/skillytics-gpu:base-2.8.0-cuda12.8-cudnn9-runtime",
+    ]
+    build = _build_command("DOCKER_BUILDKIT=1 docker build")
+    assert '--build-arg BASE_IMAGE="$MIRROR"' in build and '--cache-from "$REPOSITORY_URI:latest"' in build
+    assert build.endswith(
+        '-f code/deploy/gpu/Dockerfile -t "$REPOSITORY_URI:$TAG" -t "$REPOSITORY_URI:latest" code/product_pipeline'
+    )
+    # 1_setup.sh's tarball holds exactly the build's Dockerfile and context.
+    setup = (PILOT / "1_setup.sh").read_text(encoding="utf-8")
+    assert 'git archive --format=tar.gz -o "$PILOT/code.tar.gz" HEAD product_pipeline deploy/gpu )' in setup
+    # The build stops when the tarball in S3 is not the one 1_setup.sh hashed.
+    assert _build_command("if ").startswith('if [ -n "${IMAGE_TAG:-}" ] && [ "$IMAGE_TAG" != "$TAG" ]')
+    assert 'name=IMAGE_TAG,value="$TAG"' in setup
+
+
+def test_setup_builds_the_image_after_the_stack_and_before_turning_the_scaler_on() -> None:
+    setup = (PILOT / "1_setup.sh").read_text(encoding="utf-8")
+    deploy = setup.index('aws cloudformation deploy --stack-name "$COMPUTE_STACK"')
+    skip = setup.index('aws ecr describe-images --repository-name "$IMAGE_REPO" --image-ids imageTag="$TAG"')
+    start = setup.index('aws codebuild start-build --project-name "$IMAGE_BUILD"')
+    assert deploy < skip < start < setup.index('aws events enable-rule --name "$SCALER"')
+
+
+def test_the_machines_may_only_pull_and_the_build_only_push_to_the_one_repository() -> None:
+    resources = _template()["Resources"]
+    repo_arn = {"GetAtt": "ImageRepository.Arn"}
+
+    def by_resource(statements):
+        out = {}
+        for s in statements:
+            actions = [s["Action"]] if isinstance(s["Action"], str) else s["Action"]
+            key = json.dumps(s["Resource"], sort_keys=True)
+            out.setdefault(key, set()).update(actions)
+        return out
+
+    pull = resources["WorkerPullImagePolicy"]["Properties"]
+    assert pull["Roles"] == [{"Ref": "WorkerRoleName"}]
+    assert by_resource(pull["PolicyDocument"]["Statement"]) == {
+        json.dumps("*"): {"ecr:GetAuthorizationToken"},
+        json.dumps(repo_arn, sort_keys=True): {
+            "ecr:BatchCheckLayerAvailability",
+            "ecr:BatchGetImage",
+            "ecr:GetDownloadUrlForLayer",
+        },
+    }
+    role = resources["ImageBuildRole"]["Properties"]
+    assert role["AssumeRolePolicyDocument"]["Statement"][0]["Principal"] == {"Service": "codebuild.amazonaws.com"}
+    statements = role["Policies"][0]["PolicyDocument"]["Statement"]
+    granted = by_resource(statements)
+    assert granted.pop(json.dumps("*")) == {"ecr:GetAuthorizationToken"}
+    code = json.dumps({"Sub": "arn:${AWS::Partition}:s3:::${BucketName}/deploy/code.tar.gz"}, sort_keys=True)
+    assert granted.pop(code) == {"s3:GetObject"}
+    assert granted.pop(json.dumps({"GetAtt": "ImageBuildLogs.Arn"}, sort_keys=True)) == {
+        "logs:CreateLogStream",
+        "logs:PutLogEvents",
+    }
+    push = granted.pop(json.dumps(repo_arn, sort_keys=True))
+    assert {"ecr:PutImage", "ecr:CompleteLayerUpload", "ecr:BatchGetImage"} <= push
+    assert all(a.startswith("ecr:") and "Delete" not in a for a in push)
+    assert granted == {}
+
+
 # --- job_worker's idle exit ---------------------------------------------------------------------
 
 
@@ -369,10 +497,21 @@ if "{name}" == "aws":
             sys.stdin.read()
     elif args[:2] == ["s3", "ls"]:
         sys.exit(int(pop("ls", "1")))
+    elif args[:2] == ["sts", "get-caller-identity"]:
+        print("123456789012")
+    elif args[:2] == ["ecr", "get-login-password"]:
+        code = int(pop("login", "0"))
+        if code:
+            sys.exit(code)
+        print("password")
 elif "{name}" == "docker":
     if args[:2] == ["inspect", "-f"]:
         out = pop("state", "running 0")
         print(out)
+    elif args[:1] == ["login"]:
+        sys.stdin.read()
+    elif args[:1] in (["pull"], ["build"]):
+        sys.exit(int(pop(args[0], "0")))
 elif "{name}" == "curl":
     print("i-0abc" if "instance-id" in " ".join(args) else "token")
 '''
@@ -423,6 +562,7 @@ def test_a_slice_worker_leaves_its_group_once_its_worker_exited_by_itself(fakes)
     ]
     assert not any(c.startswith("shutdown") for c in calls)
     assert any("deploy/pilot-logs/" in c and c.endswith("-autostop.txt") for c in calls)
+    assert any(c.startswith("aws s3 cp") and c.endswith("-boot.log") for c in calls)  # its boot, timed
 
 
 def test_the_match_machine_waits_for_every_queue_to_stay_empty(fakes) -> None:
@@ -476,3 +616,75 @@ def test_a_machine_started_by_hand_still_watches_its_match(fakes) -> None:
     assert len([c for c in calls if c.startswith("aws s3 ls")]) == 3
     assert not any("terminate-instance-in-auto-scaling-group" in c for c in calls)
     assert calls[-1] == "shutdown -h now"
+
+
+# --- the boot pulls the image built from its code, or builds it --------------------------------
+
+
+def _code(tmp_path: Path) -> tuple[Path, str]:
+    code = tmp_path / "code.tar.gz"
+    code.write_bytes(b"the code")
+    return code, "code-" + hashlib.sha256(b"the code").hexdigest()[:16]
+
+
+def _boot_image_step(fakes, code: Path) -> list:
+    """Runs user_data.sh's image step (pull_image and the line that calls it) with the fakes, under the
+    boot's own shell options and an ERR trap like the one that takes a failed boot out of its group."""
+    bin_dir, state = fakes
+    boot = (PILOT / "user_data.sh").read_text(encoding="utf-8")
+    step = re.search(r"^pull_image\(\) \{.*?^\}\n^pull_image .*$", boot, re.M | re.S).group(0)
+    assert step.count("/opt/skillytics/code.tar.gz") == 1
+    script = "\n".join(
+        [
+            "set -euxo pipefail",
+            "REGION=ap-south-1",
+            "trap 'echo TRAPPED >> \"$FAKE_DIR/calls\"' ERR",
+            step.replace("/opt/skillytics/code.tar.gz", str(code)),
+        ]
+    )
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_DIR": str(state)}
+    subprocess.run(["bash", "-c", script], env=env, timeout=30)
+    return (state / "calls").read_text().splitlines()
+
+
+def test_a_machine_pulls_the_image_built_from_its_code(fakes, tmp_path) -> None:
+    code, tag = _code(tmp_path)
+    calls = _boot_image_step(fakes, code)
+    image = f"123456789012.dkr.ecr.ap-south-1.amazonaws.com/skillytics-gpu:{tag}"
+    assert [c for c in calls if c.startswith("docker ")] == [
+        "docker login --username AWS --password-stdin 123456789012.dkr.ecr.ap-south-1.amazonaws.com",
+        f"docker pull {image}",
+        f"docker tag {image} skillytics-gpu",
+    ]
+    assert "TRAPPED" not in calls
+
+
+@pytest.mark.parametrize("failing", ["aws.login", "docker.pull"])
+def test_a_machine_builds_the_image_when_it_cannot_pull_one(fakes, tmp_path, failing) -> None:
+    _, state = fakes
+    _write(state, failing, ["1"])  # no repository or permission yet, or no image for this code
+    code, _ = _code(tmp_path)
+    calls = _boot_image_step(fakes, code)
+    assert calls[-1] == "docker build -f deploy/gpu/Dockerfile -t skillytics-gpu product_pipeline"
+    assert not any(c.startswith("docker tag") for c in calls)
+    assert "TRAPPED" not in calls  # falling back is not a failed boot
+
+
+def test_a_build_that_fails_after_a_failed_pull_is_a_failed_boot(fakes, tmp_path) -> None:
+    _, state = fakes
+    _write(state, "docker.pull", ["1"])
+    _write(state, "docker.build", ["1"])
+    code, _ = _code(tmp_path)
+    assert _boot_image_step(fakes, code)[-1] == "TRAPPED"
+
+
+def test_the_build_setup_status_and_the_machines_tag_the_same_code_alike(fakes, tmp_path) -> None:
+    code, tag = _code(tmp_path)
+    run = dict(cwd=tmp_path, env={**os.environ, "PILOT": str(tmp_path)}, capture_output=True, text=True, check=True)
+    tags = [subprocess.run(["bash", "-c", _build_command("TAG=") + '; echo "$TAG"'], **run).stdout.strip()]
+    for script in ("1_setup.sh", "status.sh"):
+        line = next(x for x in (PILOT / script).read_text(encoding="utf-8").splitlines() if x.startswith("TAG=code-"))
+        tags.append(subprocess.run(["bash", "-c", line + '; echo "$TAG"'], **run).stdout.strip())
+    pull = next(c for c in _boot_image_step(fakes, code) if c.startswith("docker pull "))
+    tags.append(pull.rsplit(":", 1)[1])
+    assert tags == [tag] * 4

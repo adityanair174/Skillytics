@@ -4,6 +4,9 @@
 set -uo pipefail
 source "$(dirname "$0")/env.sh"
 echo "scaler: $(aws events describe-rule --name "$SCALER" --query State --output text 2>/dev/null || echo 'not deployed')"
+TAG=code-$(shasum -a 256 "$PILOT/code.tar.gz" 2>/dev/null | cut -c1-16)
+echo "image $TAG (the code last uploaded): $(aws ecr describe-images --repository-name "$IMAGE_REPO" --image-ids imageTag="$TAG" \
+  --query 'imageDetails[0].imagePushedAt' --output text 2>/dev/null || echo 'not built: machines build it at boot')"
 aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$SLICE_GROUP" "$MATCH_GROUP" \
   --query "AutoScalingGroups[].[AutoScalingGroupName,DesiredCapacity,MaxSize,join(',', Instances[].join(':', [InstanceId,LifecycleState]))]" \
   --output text 2>/dev/null | awk '{print "group", $1, "wanted", $2, "of max", $3, $4}'

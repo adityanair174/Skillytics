@@ -1,5 +1,6 @@
 #!/bin/bash
-# Runs once on a cloud machine at boot: fetch code and models, build the image, start its containers.
+# Runs once on a cloud machine at boot: fetch code and models, pull (or build) the image, start its
+# containers.
 # Started by hand (2_launch.sh), with MATCH set:
 #   both: the ingest and one GPU worker (slices); worker: a GPU worker only; finish: a CPU worker on the
 #   finish queue (no GPU: the finish runs no model).
@@ -10,6 +11,7 @@
 # nothing left to do (autostop.sh); a machine of the scaler's whose boot fails leaves at once.
 set -euxo pipefail
 exec > >(tee -a /var/log/skillytics-boot.log) 2>&1
+PS4='+ $(date -u +%H:%M:%S) '  # each traced step with its time: how long the boot took, and where
 BUCKET=__BUCKET__; REGION=__REGION__; INGEST_Q=__INGEST_Q__; JOBS_Q=__JOBS_Q__; FINISH_Q=__FINISH_Q__
 MAX_HOURS=__MAX_HOURS__; MODE=__MODE__; MATCH_BASE=__MATCH_BASE__; FINISH_JOB=__FINISH_JOB__
 ASG=__ASG__; IDLE_MINUTES=__IDLE_MINUTES__
@@ -29,7 +31,16 @@ tar -xzf /opt/skillytics/code.tar.gz -C /opt/skillytics/code
 aws s3 cp --region $REGION --recursive s3://$BUCKET/deploy/models/ /opt/skillytics/models/
 cd /opt/skillytics/code
 # The same image everywhere (one FFmpeg, one set of libraries); without --gpus it runs on the CPU.
-docker build -f deploy/gpu/Dockerfile -t skillytics-gpu product_pipeline
+# 1_setup.sh has CodeBuild build it once per code version (deploy/aws/autoscale), tagged with the hash
+# of code.tar.gz: pull that image (~2-3 min), or build it here (~15 min) when there is none.
+pull_image() {  # pull_image <code.tar.gz>: tag the image built from exactly this code skillytics-gpu
+  local registry tag
+  tag=code-$(sha256sum "$1" | cut -c1-16)
+  registry=$(aws sts get-caller-identity --region $REGION --query Account --output text).dkr.ecr.$REGION.amazonaws.com &&
+    aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin "$registry" &&
+    docker pull "$registry/skillytics-gpu:$tag" && docker tag "$registry/skillytics-gpu:$tag" skillytics-gpu
+}
+pull_image /opt/skillytics/code.tar.gz || docker build -f deploy/gpu/Dockerfile -t skillytics-gpu product_pipeline
 COMMON="--network host -v /opt/skillytics/models:/models -v /data:/data -e AWS_REGION=$REGION -e AWS_DEFAULT_REGION=$REGION"
 # Only one machine runs the ingest (both, or the scaler's single match machine): it is the single
 # writer of each match's live state.
