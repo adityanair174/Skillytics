@@ -653,3 +653,84 @@ html:not(.scenes-live) .card-v8 {
   .swipe-cue svg,
   .past-hero .nav-join { animation: none; }
 }
+
+/* ---- The shader hero ("memory field"): the canvas fills the screen and carries its own
+   light, haze and grain, so the layered CSS versions of those step aside. ---- */
+.hero-story--field .hero-story__pitch {
+  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 1;
+  filter: none;
+  transform: none;
+  animation: field-in 1.6s ease both;
+}
+.hero-story--field .hero-story__lights,
+.hero-story--field .hero-story__haze,
+.hero-story--field .hero-story__scanline { display: none; }
+@keyframes field-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* How to play with it: said once, quietly, to people with a pointer. */
+.field-cue { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .hero-story--field .field-cue {
+    position: absolute;
+    right: var(--shell-pad, 2.4rem);
+    bottom: 5.2rem;
+    display: flex;
+    align-items: center;
+    gap: 0.7em;
+    margin: 0;
+    font-size: 12px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: rgba(238, 238, 229, 0.62);
+    transition: opacity 1.2s ease 2.4s;
+  }
+  .hero-story--field .field-cue i {
+    width: 9px;
+    height: 9px;
+    border: 1px solid #fff0c8;
+    border-radius: 50%;
+    box-shadow: 0 0 10px rgba(255, 240, 200, 0.8);
+    animation: field-cue 2.2s ease-in-out infinite;
+  }
+  .hero-story--field.has-moved .field-cue,
+  .has-scrolled .field-cue { opacity: 0; }
+}
+@keyframes field-cue { 50% { transform: scale(1.5); opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) {
+  .hero-story--field .hero-story__pitch, .hero-story--field .field-cue i { animation: none; }
+  .field-cue { display: none !important; }
+}
+
+/* ---- Shader surfaces after the hero (src/surfaces.js). Each canvas is added by script
+   only where WebGL2 runs; without it these rules match nothing. ---- */
+.find .find__night { z-index: 0; }
+.find--night [data-find-canvas] { z-index: 1; }
+
+.pc__foil {
+  position: absolute;
+  inset: 2px;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+  border-radius: 18px;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+/* the shader is the foil now: the painted band of light steps aside */
+.pc--foil .pc__sheen { display: none; }
+
+.early-access__contour {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.early-access--contour::after { display: none; }
+.early-access--contour > .shell { position: relative; z-index: 1; }
+
+/* the light over the drawing in steps 04–06 (src/find-glow.js): it only ever adds */
+.find .find__glow { z-index: 1; pointer-events: none; mix-blend-mode: screen; }

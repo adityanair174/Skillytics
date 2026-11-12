@@ -12,7 +12,7 @@
 import { applyBeats } from './modules/scenes.js';
 import { clock, pathUntil, playBounds, positionAt, tracksFrom } from './modules/replay.js';
 import { lerp, ramp, smoothstep } from './modules/timeline.js';
-import { AUTO_PICK_AT, NEXT_GAME_AT, PLAYS_ON_ITS_OWN_UNTIL, RISEN_AT, STEPS, SUGGESTED, findFrame, freezeFrame, lessonGeometry, nearestPlayer, partOf, pathPieces, playOn } from './find-model.js';
+import { AUTO_PICK_AT, NEXT_GAME_AT, PLAYS_ON_ITS_OWN_UNTIL, RISEN_AT, STEPS, SUGGESTED, findFrame, freezeFrame, lessonGeometry, nearestPlayer, openSpace, partOf, pathPieces, playOn } from './find-model.js';
 import { matchDay, matchDayExtent, mixBox, openingBox, pitchView, storyBox, uprightFor } from './pitch-view.js';
 
 const LIME = [203, 250, 115];
@@ -58,6 +58,9 @@ export function mountFind(section) {
   let drawnKey = '';
   // where the choose-a-player pulse is (0..1), or -1 when it isn't running
   let pulse = -1;
+  // the shader layer that lights steps 04–06 (find-glow.js), when the browser can run it
+  let glow = null;
+  const spots = new Map();
   const pieces = new Map();
   const lessons = new Map();
 
@@ -464,7 +467,8 @@ export function mountFind(section) {
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    for (const [style, width] of [[rgba(LIME, 0.16 * alpha), 8], [rgba(LIME, 0.92 * alpha), 2.2]]) {
+    const strokes = glow ? [[rgba(PAPER, 0.8 * alpha), 1.3]] : [[rgba(LIME, 0.16 * alpha), 8], [rgba(LIME, 0.92 * alpha), 2.2]];
+    for (const [style, width] of strokes) {
       ctx.strokeStyle = style;
       ctx.lineWidth = width;
       for (const piece of drawn) {
@@ -515,7 +519,7 @@ export function mountFind(section) {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     // the space you could run into
-    if (f.space > 0) {
+    if (f.space > 0 && !glow) {
       const { at: [cx, cy], r: [rx, ry] } = lesson.space;
       polyline(Array.from({ length: 49 }, (_, i) => [cx + rx * Math.cos((i / 48) * Math.PI * 2), cy + ry * Math.sin((i / 48) * Math.PI * 2)]), fit);
       ctx.fillStyle = rgba(LIME, 0.1 * f.space);
@@ -535,12 +539,14 @@ export function mountFind(section) {
     const ghostAlpha = 0.85 * f.ghostFade;
     if (f.ghost > 0 && ghostAlpha > 0) {
       const part = partOf(lesson.ghost, f.ghost);
-      ctx.setLineDash([7, 7]);
-      ctx.strokeStyle = rgba(LIME, ghostAlpha);
-      ctx.lineWidth = 2;
-      polyline(part, fit);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      if (!glow) {
+        ctx.setLineDash([7, 7]);
+        ctx.strokeStyle = rgba(LIME, ghostAlpha);
+        ctx.lineWidth = 2;
+        polyline(part, fit);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
       if (f.ghost >= 0.98) {
         const [ex, ey] = at(part.at(-1));
         const [px, py] = at(part.at(-3) ?? part[0]);
@@ -567,7 +573,7 @@ export function mountFind(section) {
     }
     const run = partOf(lesson.run, f.run);
     if (run.length > 1) {
-      for (const [style, width] of [[rgba(LIME, 0.18), 9], [rgba(LIME, 0.95), 2.8]]) {
+      for (const [style, width] of glow ? [] : [[rgba(LIME, 0.18), 9], [rgba(LIME, 0.95), 2.8]]) {
         ctx.strokeStyle = style;
         ctx.lineWidth = width;
         polyline(run, fit);
@@ -623,7 +629,7 @@ export function mountFind(section) {
     // Skip the canvas when nothing on it would change (the match holds while you choose,
     // and scrolling within a held beat used to redraw the same picture every frame).
     const tagNow = pickedByYou ? 1 - ramp(progress, 0.71, 0.74) : f.tag;
-    const key = [f.rise, f.stage, f.kf, f.hint, f.others, tagNow, f.path, f.overlay, f.space, f.ghost, f.ghostFade, f.tryTag, f.pass, f.run, f.back, f.there, f.lit, f.cover]
+    const key = [f.rise, f.stage, f.kf, f.hint, f.others, tagNow, f.path, f.overlay, f.space, f.ghost, f.ghostFade, f.tryTag, f.pass, f.run, f.back, f.there, f.lit, f.cover, f.spaces]
       .map((value) => value.toFixed(4)).join() + `|${chosen}|${hovered}|${nudge.toFixed(3)}|${pulse.toFixed(3)}|${size.width}x${size.height}`;
     if (key === drawnKey) return;
     drawnKey = key;
@@ -646,6 +652,8 @@ export function mountFind(section) {
     const kfPath = lerp(first, last, f.path);
     if (clockOut) clockOut.textContent = clock((f.path > 0 ? kfPath : f.kf) / model.kfHz);
 
+    if (glow) glow.frame(glowState(f, fit, chosenTrack, kfPath));
+
     dots = [];
     if (f.rise < 1) {
       // 06: the camera is back down for your next match
@@ -660,7 +668,8 @@ export function mountFind(section) {
       if (track.gid === chosen) continue;
       const now = positionAt(track, f.kf);
       if (!now) continue;
-      const alpha = f.crowd * f.others;
+      // everyone comes back, faintly, while the open space around them is shown
+      const alpha = f.crowd * Math.max(f.others, glow ? 0.5 * f.spaces : 0);
       if (alpha <= 0.01) continue;
       const colour = colourOf(track);
       const [x, y] = fit.at(now.x, now.y);
@@ -673,7 +682,7 @@ export function mountFind(section) {
       }
       dot(x, y, radius, colour, 0.9 * alpha);
       if (track.gid === hovered && chosen === null) drawTag(x, y, radius, 'THIS PLAYER?', f.hint * alpha);
-      if (alpha > 0.3) dots.push({ gid: track.gid, x, y });
+      if (f.crowd * f.others > 0.3) dots.push({ gid: track.gid, x, y });
     }
 
     if (chosenTrack) {
@@ -692,8 +701,60 @@ export function mountFind(section) {
         const label = pickedByYou ? 'THAT’S ME' : 'EXAMPLE PLAYER';
         drawTag(x, y, radius, label, tag);
       }
+      if (glow && f.spaces > 0) {
+        const spot = spotFor(chosen, f.kf);
+        if (spot.clear > 5) label('OPEN SPACE', fit.at(...spot.at), '500 12px "DM Mono", monospace', rgba([158, 230, 250], 0.95 * f.spaces));
+      }
       if (f.overlay > 0) drawLesson(fit, f, radius, lessonFor(chosen));
     }
+  }
+
+  const othersAt = (kf) => model.tracks
+    .filter((track) => track.gid !== chosen)
+    .map((track) => positionAt(track, kf))
+    .filter(Boolean)
+    .map(({ x, y }) => [x, y]);
+
+  // the most open spot on the pitch at the held moment, for the label
+  function spotFor(gid, kf) {
+    const key = `${gid}|${Math.round(kf)}`;
+    if (!spots.has(key)) spots.set(key, openSpace(othersAt(kf), model.bounds));
+    return spots.get(key);
+  }
+
+  // What the shader layer lights this frame, in metres on the pitch, with the same
+  // projection the drawing uses (the three points give it the whole ground plane).
+  function glowState(f, fit, chosenTrack, kfPath) {
+    const a = fit.at(0, 0);
+    const b = fit.at(1, 0);
+    const c = fit.at(0, 1);
+    const state = { active: false, a, bx: [b[0] - a[0], b[1] - a[1]], cy: [c[0] - a[0], c[1] - a[1]], bounds: model.bounds };
+    if (!chosenTrack || (f.path <= 0 && f.overlay <= 0)) return state;
+    state.active = true;
+    const real = 1 - f.overlay;
+    if (f.path > 0 && real > 0) {
+      const head = positionAt(chosenTrack, kfPath, 30) ?? chosenTrack.points.at(-1);
+      const arriving = Math.min(1, f.path * 14);
+      state.heat = { id: chosen, points: chosenTrack.points, upTo: Math.floor(kfPath), amount: real * arriving };
+      state.head = [head.x, head.y, real * arriving * (1 - 0.6 * f.spaces)];
+      if (f.spaces > 0) {
+        state.others = othersAt(f.kf);
+        state.spaces = f.spaces * real;
+      }
+    }
+    if (f.overlay > 0) {
+      const lesson = lessonFor(chosen);
+      const settled = 1 - 0.55 * f.there;
+      state.rivals = lesson.rivals;
+      state.cover = f.space * settled;
+      state.pocket = { at: lesson.space.at, r: lesson.space.r, amount: f.space * settled };
+      const run = partOf(lesson.run, f.run);
+      if (run.length > 1) state.line = { points: run, amount: 1, dashed: false };
+      else if (f.ghost > 0 && f.ghostFade > 0) state.line = { points: partOf(lesson.ghost, f.ghost), amount: f.ghostFade, dashed: true };
+      const you = run.length ? run.at(-1) : lesson.you;
+      state.shock = [you[0], you[1], f.there];
+    }
+    return state;
   }
 
   const scene = {
@@ -717,6 +778,12 @@ export function mountFind(section) {
       };
       resize();
       wake();
+    },
+    // hand over the shader layer for steps 04–06; without one the scene draws its own lines
+    setGlow(layer) {
+      glow = layer;
+      drawnKey = '';
+      render();
     },
     update(p) {
       progress = p;

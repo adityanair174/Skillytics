@@ -12,6 +12,11 @@ import { TerritoryScene } from './modules/territory.js';
 import { V8_CARD_STAGES } from './card-stages.js';
 import { mountFind } from './find.js';
 import { mountFootballIntro } from './modules/football-intro.js';
+import { mountMemoryField } from './memory-field.js';
+import { mountSurfaces } from './surfaces.js';
+import { mountFindGlow } from './find-glow.js';
+import { addRunEntries, mountRunStudio } from './run-studio.js';
+import './styles/run.css';
 
 mountFootballIntro();
 
@@ -63,6 +68,8 @@ if ('ResizeObserver' in window) new ResizeObserver(measureProgress).observe(docu
 measureProgress();
 
 const find = mountFind(document.querySelector('[data-find]'));
+// Steps 04–06 are lit by a shader over the drawing: your heat, the open space, the run.
+find.setGlow(mountFindGlow(document.querySelector('[data-find]')));
 // The card holds the screen while scroll turns one match into a long-term record: its
 // picture is a contour model of the real zones that grows a plate at a time.
 const card = mountCard(document.querySelector('[data-card-scene]'), V8_CARD_STAGES, { relief: true });
@@ -87,6 +94,13 @@ if (reducedMotion.matches) {
   watchScenes(scenes);
 }
 
+// Night mist behind the pitch story, foil on the card, a contour map under the invitation.
+mountSurfaces();
+
+// Pick a player: a real run from the match becomes the visitor's first card.
+const runStudio = mountRunStudio();
+addRunEntries(runStudio);
+
 const heroCanvas = document.querySelector('[data-hero-pitch]');
 
 Promise.allSettled([
@@ -101,7 +115,13 @@ Promise.allSettled([
 ]).then(([trackingResult, portraitResult]) => {
   if (trackingResult.status !== 'fulfilled') return;
   const tracking = trackingResult.value;
-  if (heroCanvas && tracking?.meta?.n_kf) new TerritoryScene(heroCanvas, tracking);
+  if (heroCanvas && tracking?.meta?.n_kf) {
+    // The shader hero where the browser can run it; the 2D drawing everywhere else.
+    if (!mountMemoryField(heroCanvas, tracking)) {
+      new TerritoryScene(document.querySelector('[data-hero-pitch]'), tracking);
+    }
+  }
   find.setData(tracking);
+  runStudio?.setData(tracking);
   if (portraitResult.status === 'fulfilled') card.setData(portraitResult.value, tracking);
 });

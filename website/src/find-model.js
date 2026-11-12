@@ -47,6 +47,8 @@ export function findFrame(p, { start, freeze, idle = 0 }) {
     tag: ramp(p, 0.59, 0.62) * (1 - ramp(p, 0.72, 0.75)),
     // your game draws itself
     path: ramp(p, 0.61, 0.74),
+    // the open space at that moment shows up around your path, with everyone else back, faintly
+    spaces: ramp(p, 0.68, 0.71) * (1 - ramp(p, 0.75, 0.78)),
     // then one thing to try, as an illustration over the dimmed pitch
     overlay: ramp(p, 0.75, 0.79),
     space: ramp(p, 0.77, 0.81),
@@ -229,4 +231,19 @@ export function partOf(points, u) {
     break;
   }
   return out;
+}
+
+// The most open spot on the pitch: the point furthest from every player in `others`
+// ([x, y] in metres), kept `margin` metres inside the lines. Returns { at, clear } where
+// `clear` is the distance to the nearest player.
+export function openSpace(others, bounds, margin = 3.5, step = 1) {
+  let best = { at: [(bounds.x0 + bounds.x1) / 2, (bounds.y0 + bounds.y1) / 2], clear: -1 };
+  for (let x = bounds.x0 + margin; x <= bounds.x1 - margin; x += step) {
+    for (let y = bounds.y0 + margin; y <= bounds.y1 - margin; y += step) {
+      let clear = Infinity;
+      for (const [ox, oy] of others) clear = Math.min(clear, Math.hypot(ox - x, oy - y));
+      if (clear > best.clear) best = { at: [x, y], clear };
+    }
+  }
+  return best;
 }
