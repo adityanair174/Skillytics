@@ -6,7 +6,8 @@ import { positionAt, smoothForDisplay } from "../data/load";
 import { useMatch } from "../data/match";
 import { formatClock, numberWord } from "../data/trust";
 import type { ClaimPerson, PlayerReport } from "../data/types";
-import { ARRIVE_AT, type Arrival, SETTLED_AT, drawArrival } from "../lib/arrival";
+import { ARRIVE_AT, type Arrival, SETTLED_AT, arrivalGlow, drawArrival } from "../lib/arrival";
+import { type TurfGlow, createTurfGlow } from "../lib/turfGlow";
 import { loadImage, prepare, useElementSize } from "../lib/canvas";
 import { type Prepared, prepareFrame } from "../lib/frame";
 import { type Pt, fitRobust } from "../lib/homography";
@@ -57,6 +58,9 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
 
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const turfRef = useRef<HTMLCanvasElement>(null);
+  // undefined until first needed; null when this browser cannot run it
+  const turf = useRef<TurfGlow | null | undefined>(undefined);
   const pitchRef = useRef<HTMLCanvasElement>(null);
   const lightLayer = useRef<HTMLCanvasElement | null>(null);
   const size = useElementSize(stageRef);
@@ -331,6 +335,12 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
       const ctx = prepare(canvas, size);
       if (!ctx) return;
       drawArrival(ctx, a.scene, size.w, size.h, tau);
+      // your game warms the turf under the trail (a shader layer; absent without WebGL2)
+      if (turfRef.current && turf.current === undefined) turf.current = createTurfGlow(turfRef.current);
+      if (turf.current) {
+        const g = arrivalGlow(a.scene, size.w, size.h, tau);
+        turf.current.draw({ ...g, w: size.w, h: size.h, dpr: size.dpr, field: a.scene.field, trail: a.scene.trail, hz: a.scene.hz, id: a.scene.track.key });
+      }
       if (tau > SETTLED_AT + 0.3) settled.current = key;
       if (tau >= SETTLED_AT && arrivedBeat < 2) setArrivedBeat(2);
     },
@@ -476,6 +486,7 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
           aria-label={`A dark camera frame from ${data.bundle.match.title}. Move the light to reveal the players in it.`}
         />
         <canvas ref={pitchRef} className="find-pitch" aria-hidden={phase !== "arrived"} role="img" aria-label="Your movement through the match, drawn on the pitch." />
+        <canvas ref={turfRef} className="find-glow" aria-hidden="true" />
       </div>
 
       <div className="find-copy" aria-live="polite">

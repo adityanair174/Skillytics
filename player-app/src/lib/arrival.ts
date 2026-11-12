@@ -46,6 +46,23 @@ export function trailExtent(tau: number, full: number): number {
   return Math.min(full, 10 + Math.max(0, full - 10) * easeInOutCubic(clamp((tau - ARRIVE_AT) / (SETTLED_AT - ARRIVE_AT), 0, 1)));
 }
 
+/**
+ * What the turf-glow layer (lib/turfGlow) shows at this moment: where the pitch sits, which
+ * stretch of the trail has been laid out, and how strongly, once the turf has folded flat.
+ */
+export function arrivalGlow(a: Arrival, w: number, h: number, tau: number): { view: { ox: number; oy: number; s: number }; lo: number; hi: number; amount: number } {
+  const v = fitPitch(w, h, a.field, Math.max(24, w * 0.06));
+  const m = easeInOutCubic(clamp((tau - 2.4) / 1.6, 0, 1));
+  const ext = trailExtent(tau, Math.max(a.t0, a.duration - a.t0));
+  const n = a.trail.x.length;
+  return {
+    view: { ox: v.ox, oy: v.oy, s: v.s },
+    lo: Math.max(0, Math.floor((a.t0 - ext) * a.hz)),
+    hi: ext > 0 ? Math.min(n - 1, Math.ceil((a.t0 + ext) * a.hz)) : -1,
+    amount: smoothstep(0.8, 1, m),
+  };
+}
+
 const lerpPt = (a: Pt, b: Pt, t: number): Pt => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) });
 
 /** One textured triangle: the part of the frame at `s0..s2` drawn at `d0..d2`. */

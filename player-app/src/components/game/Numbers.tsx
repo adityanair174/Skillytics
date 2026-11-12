@@ -13,6 +13,8 @@ import { Link } from "../../router";
 import { LightBadge } from "../LightBadge";
 import { Reveal } from "../Reveal";
 import { PaceStrip } from "./PaceStrip";
+import { BallCard } from "./BallCard";
+import { ballCloseness } from "../../data/ballClose";
 import { Ruler } from "./Ruler";
 import { WhereCard } from "./WherePlayed";
 
@@ -103,6 +105,10 @@ export function YourNumbers({
   const kmh = speed ? kmhShown(speed.value) : null;
   const fastest = speed ? context.fastest : null;
   const strip = movementShown(report) && (zones || speed) ? paceSeconds(analysis.speed, data.hz, duration) : null;
+  // You and the ball, from positions alone (no touches needed). It is a distance, so it follows the same check
+  // as every other measurement of where you were.
+  const myTrack = data.byKey.get(report.key) ?? null;
+  const nearBall = myTrack && movementShown(report) ? ballCloseness(myTrack, data.ball, data.hz, duration) : null;
   // The team's share of the ball is about the match, not about you: shown as the report allows it.
   const ball = possessionLine(data.bundle, report.team);
   // Your own ball numbers: a slot each, dark until each passes its own check.
@@ -181,6 +187,11 @@ export function YourNumbers({
                 </div>
               )}
             </div>
+          </Reveal>
+        )}
+        {nearBall && myTrack && (
+          <Reveal delay={2}>
+            <BallCard close={nearBall} field={match.field} ball={data.ball} track={myTrack} hz={data.hz} id={`${match.id}-${report.key}`} duration={duration} onWatch={onWatch} />
           </Reveal>
         )}
       </div>
