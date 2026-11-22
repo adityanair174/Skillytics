@@ -73,6 +73,7 @@ def run_ball_tracking_single_camera(
     detector: RFDETRRoiBallDetector | None = None,
     start_frame: int = 0,
     end_frame: int | None = None,
+    log_sweeps: bool = False,
 ) -> Dict[str, Any]:
     """Run ball tracker on a single camera and return per-frame ball positions in metric coords.
 
@@ -87,6 +88,9 @@ def run_ball_tracking_single_camera(
     ``start_frame``/``end_frame`` limit the run to those frames (a match chunk). Frames keep their
     index in the whole video, so the tracker's frame-count rhythms (surveys, sweeps) stay in step
     with a whole-video run; the tracker starts fresh at ``start_frame``.
+
+    ``log_sweeps`` adds the tracker's search log (``sweep_log``: one record per detector search, see
+    ``BallTrackManagerV2``) for cost studies. It is off by default, and the result is then unchanged.
     """
     if config is None:
         config = load_ball_track_config()
@@ -120,6 +124,7 @@ def run_ball_tracking_single_camera(
         config=config,
         batch_tiles=compute_profile.batch_ball_tiles,
         field_of_play=field_of_play,
+        log_sweeps=log_sweeps,
     )
 
     frames: List[Dict[str, Any]] = []
@@ -157,7 +162,7 @@ def run_ball_tracking_single_camera(
                 "dropped_on_static_spot_px": frames[index - int(start_frame)]["center_px"],
             }
         stats["static_spot_retro_dropped_frames"] = len(dropped)
-    return {
+    result: Dict[str, Any] = {
         "camera_id": camera_id,
         "fps": fps,
         "total_frames": frame_index - int(start_frame),
@@ -173,6 +178,9 @@ def run_ball_tracking_single_camera(
             for s in manager.static_spot_history
         ],
     }
+    if manager.sweep_log is not None:
+        result["sweep_log"] = [{"camera": camera_id, **record} for record in manager.sweep_log]
+    return result
 
 
 def _observation_to_frame_entry(

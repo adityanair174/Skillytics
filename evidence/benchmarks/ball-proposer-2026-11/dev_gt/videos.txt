@@ -1,0 +1,8 @@
+mediamint_tournament_game_3_cam0.mp4 -> /Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-3/cam0_2025-11-14_21-29-36.mp4
+mediamint_tournament_game_3_cam1.mp4 -> /Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-3/cam1_2025-11-14_21-29-36.mp4
+practice_14th_nov_2025_cam0.mp4 -> /Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Practice/14th-Nov-2025/cam0_2025-11-07_21-41-58-001.mp4
+practice_14th_nov_2025_cam1.mp4 -> /Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Practice/14th-Nov-2025/cam1_2025-11-07_21-41-58-002.mp4
+qf2_cam0_780s_90s.mp4 -> /Users/adityanair/Dev/skillytics/output/qf2_reid_holdout_v1/clips/qf2_cam0_780s_90s.mp4
+qf2_cam1_780s_90s.mp4 -> /Users/adityanair/Dev/skillytics/output/qf2_reid_holdout_v1/clips/qf2_cam1_780s_90s.mp4
+tournament_prokick_26th_jan_2026_5_game_5_cam0.mp4 -> /Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-5/Game-5/cam0_2026-01-19_21-18-38.mp4
+tournament_prokick_26th_jan_2026_5_game_5_cam1.mp4 -> /Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-5/Game-5/cam1_2026-01-19_21-18-38.mp4

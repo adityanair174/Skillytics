@@ -1,0 +1,66 @@
+{
+ "pair": "anchor_jan19",
+ "calibration": "product_pipeline/calibration/calibration_game4_pose_recovered.yaml",
+ "cameras": {
+  "left": {
+   "labelled_frames": 127,
+   "visible_frames": 80,
+   "visible_frames_found": 73,
+   "false_sighting_frames": 21,
+   "5m": {
+    "gated_frames_of_labelled": 0,
+    "visible_frames_gated": 0,
+    "visible_frames_gated_yet_found": 0,
+    "false_sighting_frames_gated": 0
+   },
+   "10m": {
+    "gated_frames_of_labelled": 0,
+    "visible_frames_gated": 0,
+    "visible_frames_gated_yet_found": 0,
+    "false_sighting_frames_gated": 0
+   },
+   "15m": {
+    "gated_frames_of_labelled": 0,
+    "visible_frames_gated": 0,
+    "visible_frames_gated_yet_found": 0,
+    "false_sighting_frames_gated": 0
+   },
+   "other_camera_labelled_balls": {
+    "count": 11,
+    "visible_here_but_over_5m_outside": 0,
+    "not_visible_here": 1,
+    "max_outside_m_while_visible_here": 0.0
+   }
+  },
+  "right": {
+   "labelled_frames": 112,
+   "visible_frames": 58,
+   "visible_frames_found": 56,
+   "false_sighting_frames": 17,
+   "5m": {
+    "gated_frames_of_labelled": 0,
+    "visible_frames_gated": 0,
+    "visible_frames_gated_yet_found": 0,
+    "false_sighting_frames_gated": 0
+   },
+   "10m": {
+    "gated_frames_of_labelled": 0,
+    "visible_frames_gated": 0,
+    "visible_frames_gated_yet_found": 0,
+    "false_sighting_frames_gated": 0
+   },
+   "15m": {
+    "gated_frames_of_labelled": 0,
+    "visible_frames_gated": 0,
+    "visible_frames_gated_yet_found": 0,
+    "false_sighting_frames_gated": 0
+   },
+   "other_camera_labelled_balls": {
+    "count": 10,
+    "visible_here_but_over_5m_outside": 0,
+    "not_visible_here": 0,
+    "max_outside_m_while_visible_here": 0.0
+   }
+  }
+ }
+}
