@@ -8,11 +8,13 @@ import cv2
 import numpy as np
 
 from .ball_track_manager_v2 import (
+    PROPOSER_SMALL_TILE_BATCHES,
     BallTrackConfig,
     BallTrackManagerV2,
     BallTrackObservation,
     RFDETRRoiBallDetector,
     frames_on_static_spots,
+    static_spot_still_guarded,
 )
 from .compute_profile import ComputeProfile
 from .field_of_play import build_field_of_play_mask
@@ -49,7 +51,13 @@ def load_ball_track_config(config_json: Optional[Path] = None) -> BallTrackConfi
     return BallTrackConfig(**kwargs)
 
 
-def make_ball_detector(model_name: str, weights_path: Path, compute_profile: ComputeProfile) -> RFDETRRoiBallDetector:
+def make_ball_detector(
+    model_name: str,
+    weights_path: Path,
+    compute_profile: ComputeProfile,
+    *,
+    proposer_enabled: bool = False,
+) -> RFDETRRoiBallDetector:
     return RFDETRRoiBallDetector(
         model_name=model_name,
         pretrain_weights=str(weights_path),
@@ -57,6 +65,38 @@ def make_ball_detector(model_name: str, weights_path: Path, compute_profile: Com
         half_precision=compute_profile.half_precision,
         batch_size=compute_profile.ball_tile_batch,
         engine=compute_profile.ball_engine,
+        extra_tile_batches=PROPOSER_SMALL_TILE_BATCHES if proposer_enabled else (),
+    )
+
+
+def make_ball_proposer(
+    weights_path: Optional[Path],
+    config: BallTrackConfig,
+    frame_width: int,
+    frame_height: int,
+    fps: float,
+    compute_profile: ComputeProfile,
+):
+    """Build a per-camera BallProposer when enabled in config, or None when disabled."""
+    if not config.proposer_enabled:
+        return None
+    if weights_path is None:
+        raise ValueError("proposer_enabled is true in ball config: pass --ball-proposer weights")
+    import torch
+
+    from .ball_proposer import BallProposer
+
+    if compute_profile.gpu_inference:
+        device = "cuda"
+    else:
+        device = "mps" if torch.backends.mps.is_available() else "cpu"
+    return BallProposer(
+        weights_path,
+        frame_width,
+        frame_height,
+        device=device,
+        half_precision=compute_profile.half_precision,
+        frame_step=max(1, int(round(float(fps) / 30.0))),
     )
 
 
@@ -74,6 +114,7 @@ def run_ball_tracking_single_camera(
     start_frame: int = 0,
     end_frame: int | None = None,
     log_sweeps: bool = False,
+    proposer_weights: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Run ball tracker on a single camera and return per-frame ball positions in metric coords.
 
@@ -114,9 +155,22 @@ def run_ball_tracking_single_camera(
             image_point_transform,
             margin_m=float(config.field_of_play_margin_m),
         )
+    still_guard = None
+    if static_spot_still_guarded(config):
+        still_guard = build_field_of_play_mask(
+            width,
+            height,
+            homography_img_to_field,
+            field_spec,
+            image_point_transform,
+            margin_m=float(config.static_spot_still_off_pitch_m),
+        )
 
     if detector is None:
-        detector = make_ball_detector(model_name, weights_path, compute_profile)
+        detector = make_ball_detector(
+            model_name, weights_path, compute_profile, proposer_enabled=bool(config.proposer_enabled)
+        )
+    proposer = make_ball_proposer(proposer_weights, config, width, height, fps, compute_profile)
     manager = BallTrackManagerV2(
         detector=detector,
         frame_width=width,
@@ -125,6 +179,8 @@ def run_ball_tracking_single_camera(
         batch_tiles=compute_profile.batch_ball_tiles,
         field_of_play=field_of_play,
         log_sweeps=log_sweeps,
+        proposer=proposer,
+        still_guard=still_guard,
     )
 
     frames: List[Dict[str, Any]] = []

@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Protocol, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Protocol, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -184,6 +184,19 @@ class BallTrackConfig:
     static_spot_ttl_frames: int = 600
     static_spot_competitor_window_frames: int = 45
     static_spot_require_competitor: bool = True
+    # The rule above starts a place over whenever one sighting falls outside static_spot_max_wander_px. A tracker
+    # locked on a still object sees it every frame, so one jittery box in static_spot_min_frames starts it over and
+    # the object is never learned: on QF-2's right camera a spare ball behind the goal line held the lock for 74% of
+    # the match (2026-11-01; 90% of its sightings within 1.8 px of one point, 1% over 10 px away). With
+    # static_spot_still_fraction above 0, a stray sighting no longer starts a place over: a place starts over when
+    # fewer than this share of its sightings since it was first seen lie within static_spot_max_wander_px of their
+    # median, and becomes a spot when it has lasted static_spot_min_frames. 0 keeps the strict rule.
+    static_spot_still_fraction: float = 0.0
+    # With it, only places whose ground point lies more than this far outside the pitch are learned that way
+    # (the tracker needs a still_guard mask built with this margin); on the pitch every sighting in the window must
+    # stay put, so a ball resting there (before a kick-off, in a stoppage) is not learned by a looser rule. On QF-1 a
+    # ball resting 3.5 m in front of a goal for 58 s would otherwise have become a spot. None: everywhere.
+    static_spot_still_off_pitch_m: Optional[float] = None
     # A spot is only known once it has been static for static_spot_min_frames, but the tracker
     # may have reported it as the ball all along. With static_spot_retroactive_drop the runners
     # drop, after the run, every reported position within static_spot_radius_px of a learned
@@ -245,7 +258,10 @@ class RoiBallDetector(Protocol):
 
 
 # GPU compute profile: broad-search traces at every TILE_BATCH_STEP tiles up to the profile's batch.
+# When the ball proposer is enabled, most broad searches evaluate only 2-4 proposal crops, so
+# small traces avoid paying the 8-tile trace cost (BALL_PROPOSER_2026_11.md: 2.04x -> ~2.53x).
 TILE_BATCH_STEP = 8
+PROPOSER_SMALL_TILE_BATCHES = (2, 4)
 
 
 class RFDETRRoiBallDetector:
@@ -259,6 +275,7 @@ class RFDETRRoiBallDetector:
         half_precision: bool = False,
         batch_size: int = 1,
         engine: str = "torchscript",
+        extra_tile_batches: Sequence[int] = (),
     ):
         import supervision as sv
         from rfdetr import RFDETRBase, RFDETRLarge, RFDETRNano
@@ -297,7 +314,8 @@ class RFDETRRoiBallDetector:
             # the pitch (on QF-1 a call had 15, 23 or 28 real tiles of 32), and a trace's time grows
             # with its batch size, so there is a trace for every TILE_BATCH_STEP tiles up to
             # batch_size and a search uses the smallest that holds its tiles (padded up to it).
-            sizes = sorted({*range(TILE_BATCH_STEP, self._batch_size, TILE_BATCH_STEP), self._batch_size} - {1})
+            extra = {int(s) for s in extra_tile_batches if 1 < int(s) < self._batch_size}
+            sizes = sorted({*extra, *range(TILE_BATCH_STEP, self._batch_size, TILE_BATCH_STEP), self._batch_size} - {1})
             if engine == "tensorrt":
                 # gpu-tensorrt profile: TensorRT half-precision engines of the same batch sizes in
                 # place of the traces (gpu/ball_tensorrt.py); the rfdetr model stays for its input
@@ -446,6 +464,8 @@ class RFDETRRoiBallDetector:
 
     def _tile_model(self, count: int) -> Tuple[Any, int]:
         """The model for `count` broad-search tiles and the batch size it takes."""
+        if count <= 1:
+            return self._model, 1
         if self._tile_models:
             size = min((s for s in self._tile_models if s >= count), default=max(self._tile_models))
             return self._tile_models[size], size
@@ -596,6 +616,15 @@ class BallTrackObservation:
         }
 
 
+def static_spot_still_guarded(config: BallTrackConfig) -> bool:
+    """The mostly-still rule is on and limited to places off the pitch (the tracker then needs a still_guard)."""
+    return (
+        config.static_spot_memory_enabled
+        and float(config.static_spot_still_fraction) > 0.0
+        and config.static_spot_still_off_pitch_m is not None
+    )
+
+
 class BallTrackManagerV2:
     """Single-ball online track manager with tiled reacquire and explicit occlusion states."""
 
@@ -609,6 +638,7 @@ class BallTrackManagerV2:
         batch_tiles: bool = False,
         log_sweeps: bool = False,
         proposer: Optional[BallProposer] = None,
+        still_guard: Optional[FieldOfPlayMask] = None,
     ):
         self.detector = detector
         self.frame_width = int(frame_width)
@@ -623,6 +653,9 @@ class BallTrackManagerV2:
         self._last_full_sweep_frame: Optional[int] = None
         self._proposal_tiles_frame: Optional[int] = None  # frame of the proposal crops searched below
         self._proposal_tiles_searched: List[np.ndarray] = []
+        if static_spot_still_guarded(self.config) and still_guard is None:
+            raise ValueError("static_spot_still_off_pitch_m needs a still_guard FieldOfPlayMask built with that margin")
+        self.still_guard = still_guard if static_spot_still_guarded(self.config) else None
         # GPU compute profile: send all tiles of a broad search to the detector in one call. The
         # tiles, thresholds and candidate handling are the same as tile by tile.
         if batch_tiles and not hasattr(detector, "detect_batch"):
@@ -1086,6 +1119,9 @@ class BallTrackManagerV2:
     def _observe_static_candidates(self, candidates: List[BallCandidate]) -> None:
         """Accumulate where candidates appear; promote spots that never move to static spots."""
         cfg = self.config
+        if float(cfg.static_spot_still_fraction) > 0.0:
+            self._observe_static_candidates_mostly_still(candidates)
+            return
         frame_index = int(self.current_frame_index)
         for candidate in candidates:
             x, y = float(candidate.center_xy[0]), float(candidate.center_xy[1])
@@ -1127,6 +1163,59 @@ class BallTrackManagerV2:
                 cfg.static_spot_min_hits
             ):
                 spot = {"x": (x0 + x1) / 2.0, "y": (y0 + y1) / 2.0, "first": cell["first"], "last": frame_index}
+                self.static_spots.append(spot)
+                self.static_spot_history.append(spot)
+                self.static_cells.remove(cell)
+                self.stats["static_spots_created"] += 1
+
+    def _observe_static_candidates_mostly_still(self, candidates: List[BallCandidate]) -> None:
+        """static_spot_still_fraction > 0: a place keeps its sightings since it was first seen, starts over when
+        fewer than that share of them lie within static_spot_max_wander_px of their median, and becomes a spot
+        when it has lasted static_spot_min_frames. A stray sighting alone does not start it over."""
+        cfg = self.config
+        frame_index = int(self.current_frame_index)
+        for candidate in candidates:
+            x, y = float(candidate.center_xy[0]), float(candidate.center_xy[1])
+            spot = self._static_spot_at(x, y)
+            if spot is not None:
+                spot["last"] = frame_index
+                continue
+            cell = next(
+                (
+                    c
+                    for c in self.static_cells
+                    if float(np.hypot(x - c["cx"], y - c["cy"])) <= float(cfg.static_spot_cell_px)
+                ),
+                None,
+            )
+            if cell is None:
+                self.static_cells.append(
+                    {"cx": x, "cy": y, "first": frame_index, "last": frame_index, "hits": 1, "seen": [(x, y)]}
+                )
+                continue
+            cell["seen"].append((x, y))
+            cell.update({"last": frame_index, "hits": len(cell["seen"])})
+            # Judged now and then (every static_spot_survey_interval frames): a locked object is sighted every frame.
+            if frame_index - int(cell.get("checked", cell["first"])) < max(1, int(cfg.static_spot_survey_interval)):
+                continue
+            cell["checked"] = frame_index
+            xy = np.asarray(cell["seen"], dtype=np.float64)
+            cx, cy = float(np.median(xy[:, 0])), float(np.median(xy[:, 1]))
+            still = np.hypot(xy[:, 0] - cx, xy[:, 1] - cy) <= float(cfg.static_spot_max_wander_px)
+            needed = float(cfg.static_spot_still_fraction)
+            if self.still_guard is not None and self.still_guard.contains(cx, cy):
+                needed = 1.0  # on the pitch: every sighting, as the strict rule
+            if float(still.mean()) < needed:
+                # It moved: start this place over from the new position.
+                cell.update(
+                    {"cx": x, "cy": y, "first": frame_index, "checked": frame_index, "hits": 1, "seen": [(x, y)]}
+                )
+                continue
+            cell.update({"cx": cx, "cy": cy})
+            if frame_index - int(cell["first"]) >= int(cfg.static_spot_min_frames) and len(cell["seen"]) >= int(
+                cfg.static_spot_min_hits
+            ):
+                spot = {"x": cx, "y": cy, "first": cell["first"], "last": frame_index}
                 self.static_spots.append(spot)
                 self.static_spot_history.append(spot)
                 self.static_cells.remove(cell)

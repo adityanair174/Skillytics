@@ -40,6 +40,84 @@ def test_integrated_ball_config_defaults_to_promoted_static_spots_field_of_play(
     assert config.static_spot_require_competitor is False
     assert config.field_of_play_filter_enabled is True
     assert config.field_of_play_margin_m == 3.0
+    assert config.static_spot_still_fraction == 0.0  # the strict still rule stays the product's
+
+
+def test_still_lock_config_is_the_promoted_one_with_the_mostly_still_rule_off_the_pitch() -> None:
+    from dataclasses import asdict
+
+    promoted = load_ball_track_config()
+    path = default_product_ball_track_config_path().with_name(
+        "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.still_lock.json"
+    )
+    still_lock = load_ball_track_config(path)
+
+    differs = {k: v for k, v in asdict(still_lock).items() if asdict(promoted)[k] != v}
+    assert differs == {"static_spot_still_fraction": 0.9, "static_spot_still_off_pitch_m": 0.5}
+
+
+def test_proposer_still_lock_config_combines_both_candidates() -> None:
+    from dataclasses import asdict
+
+    promoted = load_ball_track_config()
+    path = default_product_ball_track_config_path().with_name(
+        "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.proposer_still_lock.json"
+    )
+    combined = load_ball_track_config(path)
+
+    differs = {k: v for k, v in asdict(combined).items() if asdict(promoted)[k] != v}
+    assert differs == {
+        "static_spot_still_fraction": 0.9,
+        "static_spot_still_off_pitch_m": 0.5,
+        "proposer_enabled": True,
+        "proposer_top_k": 7,
+    }
+    assert combined.proposer_min_score == 0.05
+    assert combined.proposer_full_sweep_interval == 15
+    assert combined.proposer_track_tile is True
+
+
+def test_tile_model_routes_small_batches_and_single_tile_without_padding_to_8() -> None:
+    from product_pipeline.ball_track_manager_v2 import RFDETRRoiBallDetector
+
+    det = RFDETRRoiBallDetector.__new__(RFDETRRoiBallDetector)
+    det._model = "m1"
+    det._batch_model = "m32"
+    det._batch_size = 32
+    det._tile_models = {2: "m2", 4: "m4", 8: "m8", 16: "m16", 24: "m24", 32: "m32"}
+
+    assert det._tile_model(1) == ("m1", 1)
+    assert det._tile_model(2) == ("m2", 2)
+    assert det._tile_model(3) == ("m4", 4)
+    assert det._tile_model(4) == ("m4", 4)
+    assert det._tile_model(5) == ("m8", 8)
+    assert det._tile_model(9) == ("m16", 16)
+
+
+def test_run_game_and_job_worker_accept_ball_proposer_flag() -> None:
+    from product_pipeline.job_worker import _settings_to_cli_args
+    from product_pipeline.run_game import build_parser
+
+    cli = _settings_to_cli_args({"ball_proposer": "/models/ball-proposer-v2.pt"})
+    assert cli == ["--ball-proposer", "/models/ball-proposer-v2.pt"]
+
+    args = build_parser().parse_args(
+        [
+            "--left-video",
+            "l.mp4",
+            "--right-video",
+            "r.mp4",
+            "--calibration-points",
+            "cal.yaml",
+            "--field-spec",
+            "field.yaml",
+            "--output-dir",
+            "out",
+            "--ball-proposer",
+            "/models/ball-proposer-v2.pt",
+        ]
+    )
+    assert str(args.ball_proposer) == "/models/ball-proposer-v2.pt"
 
 
 def test_fuse_picks_higher_confidence():

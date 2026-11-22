@@ -100,6 +100,13 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Write the tracker's search log (one JSON line per detector search) as sweep_log_<run-tag>.jsonl.",
     )
+    parser.add_argument(
+        "--still-guard-mask",
+        type=Path,
+        default=None,
+        help="Mask from research.build_field_of_play_mask with --margin-m static_spot_still_off_pitch_m; required "
+        "when the config sets it.",
+    )
     return parser
 
 
@@ -247,6 +254,8 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         int(np.ceil(frame_width / field_of_play.cell_px)),
     ):
         raise ValueError(f"Field-of-play mask {mask_path} was built for a different frame size")
+    guard_path = getattr(args, "still_guard_mask", None)
+    still_guard = load_field_of_play_mask(guard_path) if guard_path is not None else None
     compute_profile = resolve_compute_profile(getattr(args, "compute_profile", STANDARD))
     detector = RFDETRRoiBallDetector(
         model_name=args.model_name,
@@ -267,6 +276,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         proposer=_ball_proposer(
             getattr(args, "ball_proposer", None), config, frame_width, frame_height, fps, compute_profile
         ),
+        still_guard=still_guard,
     )
 
     coco_data = {

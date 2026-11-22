@@ -346,6 +346,12 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--ball-proposer",
+        type=Path,
+        default=None,
+        help="Path to motion ball proposer weights (.pt/.pth); required when --ball-config enables proposer_enabled.",
+    )
+    parser.add_argument(
         "--ball-proximity-m", type=float, default=2.0, help="Proximity threshold for possession assignment."
     )
     parser.add_argument(
@@ -634,6 +640,13 @@ def _validate_inputs(
             f"{ball_config}. Use {default_product_ball_track_config_path()} for "
             "the promoted 4x8 exit-gate recipe."
         )
+    ball_proposer = getattr(args, "ball_proposer", None)
+    if ball_proposer is not None and not ball_proposer.is_file():
+        raise FileNotFoundError(f"Missing --ball-proposer weights file: {ball_proposer}")
+    if ball_weights is not None:
+        resolved_ball_cfg = load_ball_track_config(ball_config or default_product_ball_track_config_path())
+        if resolved_ball_cfg.proposer_enabled and ball_proposer is None:
+            raise ValueError("Ball config enables proposer_enabled; pass --ball-proposer weights.")
     if str(getattr(args, "identity_mode", "geometry")) == "reid":
         resolved_identity = identity_config or merge_identity_config(None)
         osnet_required = (
@@ -1169,9 +1182,15 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         ball_config_path = getattr(args, "ball_config", None) or default_product_ball_track_config_path()
         ball_model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
         ball_config = load_ball_track_config(ball_config_path)
+        ball_proposer_path = getattr(args, "ball_proposer", None)
         # Both cameras at once share one detector; one after the other, each loads its own.
         shared_ball_detector = (
-            make_ball_detector(ball_model_name, args.ball_weights, compute_profile)
+            make_ball_detector(
+                ball_model_name,
+                args.ball_weights,
+                compute_profile,
+                proposer_enabled=bool(ball_config.proposer_enabled),
+            )
             if compute_profile.parallel_cameras
             else None
         )
@@ -1189,6 +1208,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
                     image_point_transform=image_point_transforms.get(f"{camera_id}_camera"),
                     compute_profile=compute_profile,
                     detector=shared_ball_detector,
+                    proposer_weights=ball_proposer_path,
                 )
                 for video, camera_id, homography in (
                     (args.left_video, "left", left_h),
