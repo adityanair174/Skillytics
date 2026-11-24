@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from product_pipeline.research import ball_window_test
 from product_pipeline.research.ball_window_test import plan_job, splice
 
 
@@ -37,3 +38,18 @@ def test_splice_replaces_only_window_frames_and_links_the_rest(tmp_path: Path):
     frames = json.loads((out / "ball_tracks_left_raw.json").read_text())["frames"]
     assert [f["tag"] for f in frames] == ["old"] * 10 + ["new"] * 5 + ["old"] * 5
     assert (out / "detections_left_tracks.json").is_symlink()
+
+
+def test_a_proposer_config_needs_the_proposer_weights(tmp_path: Path):
+    import pytest
+
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    (pack / "plan.json").write_text(json.dumps({"calibrations": {}, "jobs": []}), encoding="utf-8")
+    configs = Path(__file__).resolve().parents[1] / "configs"
+    config = (
+        configs / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.proposer.json"
+    )
+    argv = ["run", "--pack-dir", str(pack), "--weights", "p=x.pth", "--out-dir", str(tmp_path / "out")]
+    with pytest.raises(ValueError, match="--ball-proposer"):
+        ball_window_test.main(argv + ["--compute-profile", "standard", "--ball-config", str(config)])

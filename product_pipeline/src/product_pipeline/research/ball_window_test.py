@@ -11,6 +11,9 @@ difference is the weights; ``splice`` then puts each weights' tracks into a copy
 ``run``    for each weights file and each plan job, runs ``run_ball_tracking_single_camera`` exactly as
            ``run_game`` does (same calibration, transforms, promoted config and compute profile) with the clip's
            first frame declared, so frames keep the match's numbers. Results already written are skipped.
+           ``--ball-config`` tries a tracker config in place of the promoted one, under labels of its own;
+           ``--ball-proposer`` gives the weights a config with ``proposer_enabled`` needs. Each result keeps
+           its wall time, and ``--log-sweeps`` its broad searches' model time.
 ``splice`` copies a match bundle and replaces each camera's raw ball track inside the windows with a result.
 """
 
@@ -140,8 +143,16 @@ def run(
     out_dir: Path,
     compute_profile_name: str = "gpu",
     order: Optional[Sequence[str]] = None,
+    config_path: Optional[Path] = None,
+    proposer_path: Optional[Path] = None,
+    log_sweeps: bool = False,
+    limit_frames: Optional[int] = None,
+    matches: Optional[Sequence[str]] = None,
 ) -> None:
-    """Track the ball on every plan job with every weights file; one JSON per (weights, job)."""
+    """Track the ball on every plan job with every weights file; one JSON per (weights, job).
+    ``limit_frames`` stops each clip early (a smoke test, not a result)."""
+    import time
+
     from ..ball_tracking import (
         default_product_ball_track_config_path,
         load_ball_track_config,
@@ -155,8 +166,15 @@ def run(
 
     plan = json.loads((pack_dir / "plan.json").read_text(encoding="utf-8"))
     profile = resolve_compute_profile(compute_profile_name)
-    config_path = default_product_ball_track_config_path()
+    config_path = config_path or default_product_ball_track_config_path()
     config = load_ball_track_config(config_path)
+    if config.proposer_enabled and proposer_path is None:
+        raise ValueError(f"{config_path} turns the ball proposer on: pass --ball-proposer weights")
+    # With the proposer off the detector and tracker are called exactly as run_game calls them.
+    detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if config.proposer_enabled else {}
+    tracker_kwargs: Dict[str, Any] = {"proposer_weights": proposer_path} if config.proposer_enabled else {}
+    if log_sweeps:
+        tracker_kwargs["log_sweeps"] = True
     geometry: Dict[str, Dict[str, Any]] = {}
     for name, files in plan["calibrations"].items():
         field_spec = load_field_spec(pack_dir / files["field_spec"])
@@ -176,7 +194,11 @@ def run(
     # early still leaves comparable pairs.
     rank = {name: i for i, name in enumerate(order or [])}
     jobs = sorted(plan["jobs"], key=lambda j: rank.get(j["match"], len(rank)))
-    detectors = {label: make_ball_detector("rfdetr-base", path, profile) for label, path in weights.items()}
+    if matches:
+        jobs = [j for j in jobs if j["match"] in set(matches)]
+    detectors = {
+        label: make_ball_detector("rfdetr-base", path, profile, **detector_kwargs) for label, path in weights.items()
+    }
     for job in jobs:
         for label, weights_path in weights.items():
             detector = detectors[label]
@@ -187,6 +209,10 @@ def run(
             clip = pack_dir / job["clip"]
             set_first_frame(clip, int(job["first_frame"]))
             g = geometry[job["match"]]
+            end_frame = int(job["end_frame"])
+            if limit_frames is not None:
+                end_frame = min(end_frame, int(job["start_frame"]) + int(limit_frames))
+            started = time.time()
             track = run_ball_tracking_single_camera(
                 video_path=clip,
                 camera_id=job["camera"],
@@ -201,11 +227,26 @@ def run(
                 compute_profile=profile,
                 detector=detector,
                 start_frame=int(job["start_frame"]),
-                end_frame=int(job["end_frame"]),
+                end_frame=end_frame,
+                **tracker_kwargs,
             )
-            track["test"] = {"weights": label, "weights_path": str(weights_path), "config": str(config_path), **job}
+            wall_s = round(time.time() - started, 1)
+            sweeps = track.get("sweep_log") or []
+            track["test"] = {
+                "weights": label,
+                "weights_path": str(weights_path),
+                "config": str(config_path),
+                "proposer": str(proposer_path) if config.proposer_enabled else None,
+                "wall_s": wall_s,
+                "broad_search_model_s": round(sum(float(e.get("ms") or 0.0) for e in sweeps) / 1000.0, 1)
+                if sweeps
+                else None,
+                "limit_frames": limit_frames,
+                **job,
+            }
             target.write_text(json.dumps(track), encoding="utf-8")
-            print(f"{label} {target.name}: {sum(1 for f in track['frames'] if f.get('ball_detected'))} ball frames")
+            found = sum(1 for f in track["frames"] if f.get("ball_detected"))
+            print(f"{label} {target.name}: {found} ball frames, {wall_s} s")
 
 
 def splice(bundle: Path, results_dir: Path, match: str, out_bundle: Path) -> Dict[str, Any]:
@@ -247,6 +288,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     r.add_argument("--out-dir", type=Path, required=True)
     r.add_argument("--compute-profile", default="gpu")
     r.add_argument("--order", default="", help="Matches to run first, e.g. qf2,qf1.")
+    r.add_argument("--ball-config", type=Path, default=None, help="Tracker config in place of the promoted one.")
+    r.add_argument("--ball-proposer", type=Path, default=None, help="Proposer weights, for a proposer config.")
+    r.add_argument("--log-sweeps", action="store_true", help="Keep each broad search's model time.")
+    r.add_argument("--limit-frames", type=int, default=None, help="Stop each clip early (smoke test).")
+    r.add_argument("--matches", default="", help="Only these matches, e.g. qf2.")
     s = sub.add_parser("splice")
     s.add_argument("--bundle", type=Path, required=True)
     s.add_argument("--results-dir", type=Path, required=True, help="One weights label's results folder.")
@@ -270,7 +316,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
     elif args.command == "run":
         weights = {label: Path(path) for label, _, path in (w.partition("=") for w in args.weights)}
-        run(args.pack_dir, weights, args.out_dir, args.compute_profile, [m for m in args.order.split(",") if m])
+        run(
+            args.pack_dir,
+            weights,
+            args.out_dir,
+            args.compute_profile,
+            [m for m in args.order.split(",") if m],
+            config_path=args.ball_config,
+            proposer_path=args.ball_proposer,
+            log_sweeps=args.log_sweeps,
+            limit_frames=args.limit_frames,
+            matches=[m for m in args.matches.split(",") if m],
+        )
     else:
         print(json.dumps(splice(args.bundle, args.results_dir, args.match, args.out_bundle)))
     return 0

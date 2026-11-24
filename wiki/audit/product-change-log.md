@@ -35,6 +35,18 @@ This page answers what major product-facing truths changed, when they changed, a
 - decision_refs: none
 - evidence: [prokick.yaml](../../product_pipeline/calibration/grounds/prokick.yaml), [app_publish.py](../../product_pipeline/src/product_pipeline/app_publish.py), [ground_ingest.py](../../product_pipeline/src/product_pipeline/ground_ingest.py), [wrangler.toml](../../player-app/wrangler.toml), [app_store_secret.sh](../../deploy/aws/pilot/app_store_secret.sh)
 
+## [2026-11-24] proposer-colab-test | A Colab test of the ball proposer on the labelled windows, with and without it in one session
+
+- change_type: `benchmark`
+- summary: Colab is where tests run; AWS is the pilot. On AWS (24 Nov, QF-2's first slice) the proposer made ball tracking 1.7x faster, but QF-2's right camera kept 8.5% fewer ball frames after the post-filter. This test checks it on the windows with touch labels.
+  - `research/ball_window_test` (the 1 Nov held-out test) `run` takes `--ball-config`, `--ball-proposer`, `--log-sweeps` (each broad search's model time), `--matches` and `--limit-frames` (smoke test). Each result keeps its wall time. With the proposer off it calls the detector and tracker as `run_game` does.
+  - `product_pipeline/colab/ball_proposer_window_test.ipynb` runs the proposer and the baseline on the six clips (QF-2 first, then QF-1) on one T4, writing to Drive clip by clip, then prints the speed table.
+  - The rule is fixed before the run: at least 1.4x faster here. On the Mac, after splicing into the AWS bundles, QF-1's per-camera kept ball frames stay within 2% and the touch ceiling and touches found within 2 points. QF-2's stuck right camera is reported, not judged.
+  - Mac smoke run (one QF-2 clip, 30 frames, CPU): both labels write match frame numbers. The proposer took 20 s against 28 s, with 10 proposal searches.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [ball_window_test.py](../../product_pipeline/src/product_pipeline/research/ball_window_test.py), [notebook](../../product_pipeline/colab/ball_proposer_window_test.ipynb), [tests](../../product_pipeline/tests/test_ball_window_test.py)
+
 ## [2026-11-24] ball-proposer-wiring | The ball proposer, the still-lock rule and small GPU traces are on main, off; one switch turns the proposer on per ground
 
 - change_type: `product`
