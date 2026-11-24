@@ -24,6 +24,18 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-24] ball-proposer-wiring | The ball proposer, the still-lock rule and small GPU traces are on main, off; one switch turns the proposer on per ground
+
+- change_type: `product`
+- summary: The proposer's speed-up (BALL_PROPOSER_2026_11.md: 2.04x less ball model time on the benchmark, an estimated 1.7-1.8x on a whole match, about $2 of $6.20 per 60-min match on demand) can now run in the cloud. Nothing changes until a ground is switched on.
+  - Merged `feature/ball-proposer-still-lock` (Antigravity agent, 22 Nov): the opt-in proposer (`proposer_enabled` in a ball config, `--ball-proposer` weights) through `run_game`, live slices and the job worker; 2- and 4-tile GPU traces for proposer searches (built only when the proposer is on); the opt-in still-lock rule (`static_spot_still_fraction`, default 0.0 = the strict rule).
+  - With the proposer off, `run_game` and `match_chunks` call the detector and the trackers exactly as before. The finish job drops `ball_config` and `ball_proposer` with `ball_weights` (it runs no ball model).
+  - `1_setup.sh`: uploads `models/ball-proposer-v2.pt` when present; `BALL_PROPOSER=<ground,...>` publishes those grounds with the proposer-only config (`/app/configs/...field_of_play.proposer.json`) and the weights (`/models/ball-proposer-v2.pt`), and refuses without the weights. The still-lock rule has no switch (its GPU clip test is pending).
+  - Not yet measured on a T4: the proposer's whole-match run (about $1.20) and the 341-frame labelling its record asks for come before switching the real rig on.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [BALL_PROPOSER_2026_11.md](../../product_pipeline/BALL_PROPOSER_2026_11.md), [ball_track_manager_v2.py](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [1_setup.sh](../../deploy/aws/pilot/1_setup.sh)
+
 ## [2026-11-24] pilot-1080p30-prokick | The pilot records 1080p at 30 fps, the cloud refuses any other format, and the real rig's profile is published
 
 - change_type: `product`

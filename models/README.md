@@ -7,6 +7,8 @@ This folder should only hold product-facing model weights that are actively used
 - `rf-detr-large-2026.pth` - active RF-DETR person detector weight.
 - `ball-rfdetr-base-phase2i.pth` - promoted ball detector alias.
 - `osnet-ibn-x1-0-msmt17.pth` - pinned OSNet-IBN ReID checkpoint alias.
+- `ball-proposer-v2.pt` - opt-in ball proposer (TorchScript, 1.4 MB): tells the broad ball searches where
+  to look. Off unless a ball config sets `proposer_enabled` (product_pipeline/BALL_PROPOSER_2026_11.md).
 
 The ReID alias must contain the
 `kaiyangzhou/osnet` checkpoint from revision
@@ -37,6 +39,7 @@ after any restore — these are the authoritative hashes as of 2026-09-05:
 | `ball-rfdetr-base-phase2i.pth` | `1db0a7beb46936354551f4a3a317e6a6ff2962bac4101d206573db88319a3133` |
 | `osnet-ibn-x1-0-msmt17.pth` | `2aca54945043301c82fe1a08bb22b045adb0c210673cb8319f0d4f44778f0566` |
 | `rf-detr-large-2026.pth` | `0f4e20e19a99c0f8a62b5685f57f6c8b5c371c59081feda6752a0561a79ccf38` |
+| `ball-proposer-v2.pt` (added 2026-11-24) | `fcb0f24c4fed5c7da97d388c487523554155081d8f0962aca479ed9589301de9` |
 
 `ball-rfdetr-base-phase2i.pth` is the only irreplaceable file: it is fine-tuned
 and cannot be re-downloaded. The other two are public checkpoints; the OSNet

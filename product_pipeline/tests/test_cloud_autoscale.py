@@ -688,3 +688,61 @@ def test_the_build_setup_status_and_the_machines_tag_the_same_code_alike(fakes, 
     pull = next(c for c in _boot_image_step(fakes, code) if c.startswith("docker pull "))
     tags.append(pull.rsplit(":", 1)[1])
     assert tags == [tag] * 4
+
+
+def _publish_ground_snippet() -> str:
+    """1_setup.sh's ground-publishing block: the settings, the proposer switch and publish_ground()."""
+    lines = (PILOT / "1_setup.sh").read_text(encoding="utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("SETTINGS_JSON="))
+    end = next(i for i in range(start, len(lines)) if lines[i] == "}")
+    return "\n".join(lines[start : end + 1])
+
+
+def _published_settings(tmp_path: Path, ball_proposer: str | None, with_weights: bool = True):
+    models, pilot = tmp_path / "models", tmp_path / "pilot"
+    models.mkdir(exist_ok=True)
+    pilot.mkdir(exist_ok=True)
+    if with_weights:
+        (models / "ball-proposer-v2.pt").write_bytes(b"stub")
+    fake_python = tmp_path / "python"  # prints the --settings-json it is given, as publish-ground's output
+    fake_python.write_text(
+        '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --settings-json ] && { echo "$2"; exit 0; }; shift; done\nexit 1\n',
+        encoding="utf-8",
+    )
+    fake_python.chmod(0o755)
+    env = {**os.environ, "PYTHON": str(fake_python), "MODELS": str(models), "PILOT": str(pilot)}
+    env.update(REPO=str(REPO), BUCKET="b", AWS_REGION="ap-south-1")
+    env.pop("BALL_PROPOSER", None)
+    if ball_proposer is not None:
+        env["BALL_PROPOSER"] = ball_proposer
+    script = _publish_ground_snippet() + "\npublish_ground prokick rig.yaml\npublish_ground prokick-qf qf.yaml\n"
+    result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+    if result.returncode != 0:
+        return None, result
+    settings = {g: json.loads((pilot / f"ground_profile_{g}.json").read_text()) for g in ("prokick", "prokick-qf")}
+    return settings, result
+
+
+def test_the_ball_proposer_is_off_unless_1_setup_names_its_ground(tmp_path: Path) -> None:
+    settings, _ = _published_settings(tmp_path, None)
+    assert all("ball_proposer" not in s and "ball_config" not in s for s in settings.values())
+    assert settings["prokick"]["ball_weights"] == "/models/ball-rfdetr-base-phase2i.pth"
+
+    settings, result = _published_settings(tmp_path, "prokick-qf")
+    assert "prokick-qf: ball proposer ON" in result.stdout
+    assert "ball_proposer" not in settings["prokick"]  # the real rig stays as it was
+    replay = settings["prokick-qf"]
+    assert replay["ball_proposer"] == "/models/ball-proposer-v2.pt"
+    # The worker image copies product_pipeline/configs to /app/configs (deploy/gpu/Dockerfile).
+    config_name = replay["ball_config"].removeprefix("/app/configs/")
+    config = json.loads((REPO / "product_pipeline" / "configs" / config_name).read_text(encoding="utf-8"))
+    assert config["proposer_enabled"] is True
+    assert {k: v for k, v in replay.items() if not k.startswith("ball_")} == {
+        k: v for k, v in settings["prokick"].items() if not k.startswith("ball_")
+    }
+    assert "COPY configs ./configs" in (REPO / "deploy" / "gpu" / "Dockerfile").read_text(encoding="utf-8")
+
+
+def test_1_setup_refuses_the_ball_proposer_without_its_weights(tmp_path: Path) -> None:
+    settings, result = _published_settings(tmp_path, "prokick", with_weights=False)
+    assert settings is None and "ball-proposer-v2.pt is missing" in result.stderr

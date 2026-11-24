@@ -213,16 +213,14 @@ def _track_chunk(
         config = load_ball_track_config(getattr(args, "ball_config", None) or default_product_ball_track_config_path())
         model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
         ball_proposer_path = getattr(args, "ball_proposer", None)
+        # With the proposer off, the detector and the trackers are called exactly as before it existed.
+        detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if config.proposer_enabled else {}
         shared = (
-            make_ball_detector(
-                model_name,
-                args.ball_weights,
-                compute_profile,
-                proposer_enabled=bool(config.proposer_enabled),
-            )
+            make_ball_detector(model_name, args.ball_weights, compute_profile, **detector_kwargs)
             if compute_profile.parallel_cameras
             else None
         )
+        tracker_kwargs: Dict[str, Any] = {"proposer_weights": ball_proposer_path} if ball_proposer_path else {}
         tracks = run_cameras(
             [
                 partial(
@@ -241,7 +239,7 @@ def _track_chunk(
                     detector=shared,
                     start_frame=chunk.ball_from,
                     end_frame=chunk.end,
-                    proposer_weights=ball_proposer_path,
+                    **tracker_kwargs,
                 )
                 for video, camera in videos
             ],

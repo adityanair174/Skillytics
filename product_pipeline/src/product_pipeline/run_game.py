@@ -1203,16 +1203,14 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         ball_config = load_ball_track_config(ball_config_path)
         ball_proposer_path = getattr(args, "ball_proposer", None)
         # Both cameras at once share one detector; one after the other, each loads its own.
+        # With the proposer off, the detector and the trackers are called exactly as before it existed.
+        detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if ball_config.proposer_enabled else {}
         shared_ball_detector = (
-            make_ball_detector(
-                ball_model_name,
-                args.ball_weights,
-                compute_profile,
-                proposer_enabled=bool(ball_config.proposer_enabled),
-            )
+            make_ball_detector(ball_model_name, args.ball_weights, compute_profile, **detector_kwargs)
             if compute_profile.parallel_cameras
             else None
         )
+        tracker_kwargs: Dict[str, Any] = {"proposer_weights": ball_proposer_path} if ball_proposer_path else {}
         left_ball, right_ball = run_cameras(
             [
                 partial(
@@ -1227,7 +1225,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
                     image_point_transform=image_point_transforms.get(f"{camera_id}_camera"),
                     compute_profile=compute_profile,
                     detector=shared_ball_detector,
-                    proposer_weights=ball_proposer_path,
+                    **tracker_kwargs,
                 )
                 for video, camera_id, homography in (
                     (args.left_video, "left", left_h),

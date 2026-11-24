@@ -487,7 +487,7 @@ def finish_job(
     # The bundle holds the ball, and the slices the identity features (match_chunks computes a feature
     # for every person box under --identity-mode reid): the finish runs no model, so it runs with the
     # standard profile and needs no GPU. A profile changes how models run, never the results.
-    finish_settings = {k: v for k, v in settings.items() if k != "ball_weights"}
+    finish_settings = {k: v for k, v in settings.items() if k not in {"ball_weights", "ball_config", "ball_proposer"}}
     finish_settings["compute_profile"] = STANDARD
     job = {
         "job_id": job_id,

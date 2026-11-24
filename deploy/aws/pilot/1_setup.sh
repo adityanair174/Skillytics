@@ -47,14 +47,27 @@ aws s3 cp --quiet "$(dirname "$0")/user_data.sh" "s3://$BUCKET/deploy/user_data.
 echo "   uploaded (code at $(cd "$REPO" && git rev-parse --short HEAD))"
 
 echo "== 4/6 the ground profiles: $RIG_GROUND_ID (the real rig, Marking-3) and prokick-qf (QF-era replays), live processing"
-# The same settings for both. The new identity merge and the ball proposer stay off (not validated).
+# The same settings for both. The new identity merge stays off (not validated).
 SETTINGS_JSON='{"compute_profile": "gpu", "identity_mode": "reid", "ball_weights": "/models/ball-rfdetr-base-phase2i.pth", "undistort_mode": "fisheye", "fisheye_balance": 0.0, "period_breaks_s": "auto", "team_seeds": "auto"}'
+# The ball proposer (product_pipeline/BALL_PROPOSER_2026_11.md) is off unless its ground is named here, comma
+# separated: `BALL_PROPOSER=prokick-qf bash deploy/aws/pilot/1_setup.sh` tries it on the QF replays and leaves the
+# real rig as it was. Paths are the worker's: the image holds the configs in /app/configs, and every machine
+# copies s3://$BUCKET/deploy/models/ (above) to /models.
+BALL_PROPOSER=${BALL_PROPOSER:-}
+PROPOSER_SETTINGS='"ball_config": "/app/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.proposer.json", "ball_proposer": "/models/ball-proposer-v2.pt"'
 publish_ground() {  # $1: the ground id, $2: its registry entry
+  local settings=$SETTINGS_JSON
+  case ",$BALL_PROPOSER," in
+    *",$1,"*)
+      [ -f "$MODELS/ball-proposer-v2.pt" ] || { echo "BALL_PROPOSER names $1 but $MODELS/ball-proposer-v2.pt is missing" >&2; exit 1; }
+      settings="${SETTINGS_JSON%\}}, $PROPOSER_SETTINGS}"
+      echo "   $1: ball proposer ON" ;;
+  esac
   PYTHONPATH="$REPO/product_pipeline/src" "${PYTHON:-/Users/adityanair/Dev/skillytics/.vision/bin/python}" -m product_pipeline.ground_ingest \
     publish-ground "$2" --bucket "$BUCKET" \
     --field-spec "$REPO/product_pipeline/calibration/field_37_25x27_75.yaml" \
     --processing live --repo-root "$REPO" --region "$AWS_REGION" \
-    --settings-json "$SETTINGS_JSON" \
+    --settings-json "$settings" \
     > "$PILOT/ground_profile_$1.json"
   echo "   published $1"
 }
