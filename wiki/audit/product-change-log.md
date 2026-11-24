@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-11-01
+updated: 2026-11-24
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,19 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-11-24] pilot-1080p30-prokick | The pilot records 1080p at 30 fps, the cloud refuses any other format, and the real rig's profile is published
+
+- change_type: `product`
+- summary: Before the 30 Nov Pro Kick pilot. Every accuracy number is from 1080p30 footage, the identity timing and the tracker's frame counts assume 30 fps, and the calibrations are 1920x1080; the Pi was set to 4608x2592 at 15 fps.
+  - `deploy/ground/record_match.py` records 1920x1080 at 30 fps, 10 Mbit/s per camera, by default (QF-1 is 7 Mbit/s). `--floodlights` caps the shutter at 10 ms for 50 Hz lights; `--resolution`, `--fps`, `--bitrate` and `--max-shutter-us` are for format tests.
+  - `ground_ingest.check_pipeline_fps`: a match recorded more than 10% from 30 fps is refused when a segment lands (no slice is queued, so no GPU starts) and when its manifest lands (`ingest_status.json` FAILED, with the reason).
+  - `run_game` stops before any model runs when a video's size differs from the `image_size_px` its calibration or intrinsics declare, in live slices too.
+  - `1_setup.sh` publishes the real rig's `prokick` profile (Marking-3, the tracked registry entry) next to the QF-era `prokick-qf`, with the same settings; app publishing stays off until consent is recorded. The scripts' default ground stays `prokick-qf`, so the QF-2 smoke test keeps its calibration.
+  - Recorder and size check written by the Antigravity agent (`feature/dec-release`, daf19cc), taken without its research changes.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [record_match.py](../../deploy/ground/record_match.py), [ground_ingest.py](../../product_pipeline/src/product_pipeline/ground_ingest.py), [metric_projection.py](../../product_pipeline/src/product_pipeline/metric_projection.py), [1_setup.sh](../../deploy/aws/pilot/1_setup.sh)
 
 ## [2026-11-03] possession-segments-tackles | Who had the ball 5 minutes at a time; tackles gated per player (ADR-0011)
 

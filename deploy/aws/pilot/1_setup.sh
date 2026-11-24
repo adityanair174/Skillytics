@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Step 1 (run by Aditya): create (or update) the storage, queues and permissions, upload the code and
-# models, publish the QF-era ground profile, build the worker image for this code (CodeBuild to ECR),
+# models, publish the ground profiles (the real rig and the QF-era replay ground), build the worker
+# image for this code (CodeBuild to ECR),
 # and turn on the machines that start themselves (the scaler, deploy/aws/autoscale). From the end of
 # this script an upload starts machines: CHARGES START with the next match, and stop as the machines
 # leave by themselves; 4_teardown.sh pauses the scaler.
@@ -42,14 +43,26 @@ aws s3 cp --quiet "$(dirname "$0")/autostop.sh" "s3://$BUCKET/deploy/autostop.sh
 aws s3 cp --quiet "$(dirname "$0")/user_data.sh" "s3://$BUCKET/deploy/user_data.sh"
 echo "   uploaded (code at $(cd "$REPO" && git rev-parse --short HEAD))"
 
-echo "== 4/6 the ground profile for $GROUND_ID (QF-era calibration, live processing)"
-PYTHONPATH="$REPO/product_pipeline/src" "${PYTHON:-/Users/adityanair/Dev/skillytics/.vision/bin/python}" -m product_pipeline.ground_ingest \
-  publish-ground "$PILOT/ground_$GROUND_ID.yaml" --bucket "$BUCKET" \
-  --field-spec "$REPO/product_pipeline/calibration/field_37_25x27_75.yaml" \
-  --processing live --repo-root "$REPO" --region "$AWS_REGION" \
-  --settings-json '{"compute_profile": "gpu", "identity_mode": "reid", "ball_weights": "/models/ball-rfdetr-base-phase2i.pth", "undistort_mode": "fisheye", "fisheye_balance": 0.0, "period_breaks_s": "auto", "team_seeds": "auto"}' \
-  > "$PILOT/ground_profile.json"
-echo "   published"
+echo "== 4/6 the ground profiles: $RIG_GROUND_ID (the real rig, Marking-3) and prokick-qf (QF-era replays), live processing"
+# The same settings for both. The new identity merge and the ball proposer stay off (not validated).
+SETTINGS_JSON='{"compute_profile": "gpu", "identity_mode": "reid", "ball_weights": "/models/ball-rfdetr-base-phase2i.pth", "undistort_mode": "fisheye", "fisheye_balance": 0.0, "period_breaks_s": "auto", "team_seeds": "auto"}'
+publish_ground() {  # $1: the ground id, $2: its registry entry
+  PYTHONPATH="$REPO/product_pipeline/src" "${PYTHON:-/Users/adityanair/Dev/skillytics/.vision/bin/python}" -m product_pipeline.ground_ingest \
+    publish-ground "$2" --bucket "$BUCKET" \
+    --field-spec "$REPO/product_pipeline/calibration/field_37_25x27_75.yaml" \
+    --processing live --repo-root "$REPO" --region "$AWS_REGION" \
+    --settings-json "$SETTINGS_JSON" \
+    > "$PILOT/ground_profile_$1.json"
+  echo "   published $1"
+}
+# The real rig: the tracked registry entry (app publishing stays off until its consent block is filled in).
+publish_ground "$RIG_GROUND_ID" "$REPO/product_pipeline/calibration/grounds/$RIG_GROUND_ID.yaml"
+# The QF-era pose: a pilot-only entry (not committed), for the QF-1/QF-2 replays and the smoke test.
+if [ -f "$PILOT/ground_prokick-qf.yaml" ]; then
+  publish_ground prokick-qf "$PILOT/ground_prokick-qf.yaml"
+else
+  echo "   no $PILOT/ground_prokick-qf.yaml: the QF-era replay ground keeps its last published profile"
+fi
 
 echo "== 5/6 the machines that start themselves (stack $COMPUTE_STACK: two Auto Scaling groups, the scaler and the image build, ~3 min)"
 # `package` zips the scaler's folder to S3 and points the template at it (a new zip on every change).

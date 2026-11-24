@@ -151,12 +151,12 @@ it never takes time from the encoders. It never deletes anything.
 
 ## 4. Record
 
-**Either** use `record_match.py`: your June recorder (`dual_record_highres.py`) with the output
-changed and every change marked `[UPLINK]`; camera settings, AE/AWB lock and shutter cap are
-untouched:
+**Either** use `record_match.py` (defaults to `1920x1080 @ 30 fps`, `10 Mbit/s` per camera to match
+Pro Kick's Marking-3 calibration; pass `--floodlights` for 50 Hz night games):
 
 ```bash
-cd ~/skillytics-ground && venv/bin/python record_match.py --ground prokick              # [r] start, [s] stop
+cd ~/skillytics-ground && venv/bin/python record_match.py --ground prokick              # [r] start, [s] stop (daylight)
+cd ~/skillytics-ground && venv/bin/python record_match.py --ground prokick --floodlights
 cd ~/skillytics-ground && venv/bin/python record_match.py --ground prokick --session practice
 ```
 

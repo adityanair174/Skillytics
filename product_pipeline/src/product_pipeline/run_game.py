@@ -64,6 +64,7 @@ from .metric_projection import (
     project_detections_to_field,
     summarize_on_field_player_candidates,
     summarize_projection_support,
+    validate_video_resolution_matches_calibration,
 )
 from .overlay_export import export_global_overlay, export_review_combo_overlay
 from .parallel_cameras import run_cameras
@@ -597,6 +598,23 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
     }
 
 
+def _validate_video_capture_format(args: argparse.Namespace) -> None:
+    """Stop before any model runs when a video's size is not the one its calibration declares
+    (``image_size_px`` in the calibration or the camera intrinsics). The frame rate is checked where a
+    match arrives, before any GPU starts (ground_ingest.check_pipeline_fps)."""
+    calibration_payload = _load_yaml(args.calibration_points)
+    intrinsics_path = args.camera_intrinsics
+    if intrinsics_path is None:
+        candidate_intrinsics = args.calibration_points.parent / "camera_intrinsics.json"
+        if candidate_intrinsics.exists():
+            intrinsics_path = candidate_intrinsics
+    camera_intrinsics = _camera_intrinsics_map(_load_json(intrinsics_path))
+    for video, camera_key in ((args.left_video, "left_camera"), (args.right_video, "right_camera")):
+        validate_video_resolution_matches_calibration(
+            video, camera_key, calibration_payload, camera_intrinsics.get(camera_key)
+        )
+
+
 def _validate_inputs(
     args: argparse.Namespace,
     *,
@@ -609,6 +627,7 @@ def _validate_inputs(
         raise FileNotFoundError(f"Missing team seeds input: {args.team_seeds}")
     if args.camera_intrinsics is not None and not args.camera_intrinsics.exists():
         raise FileNotFoundError(f"Missing camera intrinsics input: {args.camera_intrinsics}")
+    _validate_video_capture_format(args)
     frame_times = getattr(args, "frame_times", None)
     if frame_times is not None and not frame_times.is_file():
         raise FileNotFoundError(f"Missing frame times input: {frame_times}")
