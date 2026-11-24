@@ -19,6 +19,14 @@ artifact_paths:
 
 This page answers what major infrastructure and operational truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-24] scaler-upload-events | The scaler starts T4s for the slices in waiting uploads, not one per upload
+
+- change_type: `infra`
+- summary: `skillytics-scaler` counted each upload event the ingest had not read as one slice worker. A whole recorded match uploaded at once (the 5-minute QF-2 proposer test, 11 events in 90 s, 5 slices) started 10 T4s; five booted, found nothing and idled 10 min, about $2 for a $1 test. A rig that loses its connection and catches up would do the same. Now `slice workers = min(cap, jobs waiting + running + ceil(ingest events / 5))`: about five events make a 4,440-frame slice (2 cameras x ~2.5 one-minute segments). One event still starts one T4 as the first upload lands, so a live match starts as before. Takes effect when `1_setup.sh` redeploys the `skillytics-compute` stack. Checked offline: tests. Not run on AWS.
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [scaler](../../deploy/aws/autoscale/scaler/scaler.py), [pilot README](../../deploy/aws/pilot/README.md), [tests](../../product_pipeline/tests/test_cloud_autoscale.py)
+
 ## [2026-11-24] ball-proposer-worker | The worker passes a ground's ball proposer to run_game; the finish drops it
 
 - change_type: `infra`

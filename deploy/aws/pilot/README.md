@@ -154,15 +154,19 @@ serves every ground that uploads to the bucket.
 The scaler's whole rule:
 
 ```
-cap            = min(MAX_SLICE_WORKERS, GPU quota vCPUs // 4)     # quota 8 -> 2 T4s, 40 -> 10
-slice workers  = min(cap, jobs waiting + jobs running + ingest events waiting)
+cap            = min(MAX_SLICE_WORKERS, GPU quota vCPUs // 4)     # quota 8 -> 2 T4s, 48 -> 10 (MAX_SLICE_WORKERS)
+slice workers  = min(cap, jobs waiting + jobs running + ceil(ingest events waiting / 5))
 match machine  = 1 if any of the three queues has a message waiting or running
 ```
 
 - **Ingest events waiting** are the uploads the ingest has not read. They pile up at about two a minute
   (one per camera per 60-s segment) while the match machine boots. So the T4s start with the first upload
-  and get ready while the match machine does, not later when the first slices exist. A single stray event starts one T4, not all of them. While the ingest runs it reads each event
-  within seconds.
+  and get ready while the match machine does, not later when the first slices exist. About five events
+  make a slice (2 cameras x ~2.5 one-minute segments in 4,440 frames), so they count as slices, rounded
+  up: one event starts one T4, and a whole match uploaded at once (a replay, or a rig catching up after
+  its connection came back) starts T4s for its slices. Counting one T4 per event started 10 T4s for a
+  5-slice match on 2026-11-24 (about $2 instead of $1). While the ingest runs it reads each event within
+  seconds.
 - **The quota is read live** (Service Quotas, `L-DB2E81BA`): once the appeal raises it, more T4s start
   with no redeploy, up to 10. If it cannot be read, the scaler uses the group's maximum, and launches
   over the quota fail and are retried by the group (shown in `status.sh`).
