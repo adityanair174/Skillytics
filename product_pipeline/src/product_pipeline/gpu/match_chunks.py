@@ -212,8 +212,14 @@ def _track_chunk(
         _projection_config, transforms = run_game.image_point_transforms_for(args)
         config = load_ball_track_config(getattr(args, "ball_config", None) or default_product_ball_track_config_path())
         model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
+        ball_proposer_path = getattr(args, "ball_proposer", None)
         shared = (
-            make_ball_detector(model_name, args.ball_weights, compute_profile)
+            make_ball_detector(
+                model_name,
+                args.ball_weights,
+                compute_profile,
+                proposer_enabled=bool(config.proposer_enabled),
+            )
             if compute_profile.parallel_cameras
             else None
         )
@@ -235,6 +241,7 @@ def _track_chunk(
                     detector=shared,
                     start_frame=chunk.ball_from,
                     end_frame=chunk.end,
+                    proposer_weights=ball_proposer_path,
                 )
                 for video, camera in videos
             ],

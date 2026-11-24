@@ -1,0 +1,903 @@
+{
+ "note": "ball proposer phase 1 (2026-10-30); paired_benchmark_v2 clips excluded: Jan-19 G1 and Pro Kick Game1 entirely, QF-1 2251-3600, Jan-19 G2 1050-2400, Night 16200-17550 (+/- 1800 frames); v2: QF-1 slices 1-4,6-8,10,11,13,14 (stride 5), pseudo score floor 0.35, 2 extra crops of balls < 8 px, human labels x6 | QF-1 slice files: s3://skillytics-data-202059356538-aps1/matches/prokick-qf/2025-07-05_16-52-17_qf1/live/slices/<slice>/{chunk,ball_left,ball_right}.json, copied to output/ball_proposer_2026_11/aws_qf1_slices",
+ "dev_groups": [
+  "human:mediamint_tournament_game_3",
+  "human:practice_14th_nov_2025",
+  "human:tournament_prokick_26th_jan_2026_5_game_5",
+  "pseudo:qf2_780s"
+ ],
+ "sources": [
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_final_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Final/cam0_2025-11-15_01-41-07.mp4",
+   "group": "human:mediamint_tournament_final",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_final_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Final/cam1_2025-11-15_01-41-07.mp4",
+   "group": "human:mediamint_tournament_final",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_1_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-1/cam0_2025-11-14_19-48-45.mp4",
+   "group": "human:mediamint_tournament_game_1",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_1_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-1/cam1_2025-11-14_19-48-45.mp4",
+   "group": "human:mediamint_tournament_game_1",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_2_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-2/cam0_2025-11-14_20-34-07.mp4",
+   "group": "human:mediamint_tournament_game_2",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_2_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-2/cam1_2025-11-14_20-34-07.mp4",
+   "group": "human:mediamint_tournament_game_2",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_3_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-3/cam0_2025-11-14_21-29-36.mp4",
+   "group": "human:mediamint_tournament_game_3",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_3_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-3/cam1_2025-11-14_21-29-36.mp4",
+   "group": "human:mediamint_tournament_game_3",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_4_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-4/cam0_2025-11-14_22-10-06.mp4",
+   "group": "human:mediamint_tournament_game_4",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_4_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-4/cam1_2025-11-14_22-10-06.mp4",
+   "group": "human:mediamint_tournament_game_4",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_5_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-5/cam0_2025-11-14_22-47-22.mp4",
+   "group": "human:mediamint_tournament_game_5",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_5_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-5/cam1_2025-11-14_22-47-22.mp4",
+   "group": "human:mediamint_tournament_game_5",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_6_top_4_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-6 (Top 4)/cam0_2025-11-14_23-14-15.mp4",
+   "group": "human:mediamint_tournament_game_6_top_4",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_6_top_4_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-6 (Top 4)/cam1_2025-11-14_23-14-15.mp4",
+   "group": "human:mediamint_tournament_game_6_top_4",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_7_top_4_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-7 (Top 4)/cam0_2025-11-14_23-55-54.mp4",
+   "group": "human:mediamint_tournament_game_7_top_4",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_7_top_4_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-7 (Top 4)/cam1_2025-11-14_23-55-54.mp4",
+   "group": "human:mediamint_tournament_game_7_top_4",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_8_top_4_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-8 (Top 4)/cam0_2025-11-15_00-20-38.mp4",
+   "group": "human:mediamint_tournament_game_8_top_4",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_8_top_4_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-8 (Top 4)/cam1_2025-11-15_00-20-38.mp4",
+   "group": "human:mediamint_tournament_game_8_top_4",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_9_top_4_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-9 (Top 4)/cam0_2025-11-15_00-44-32.mp4",
+   "group": "human:mediamint_tournament_game_9_top_4",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "mediamint_tournament_game_9_top_4_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/MediaMint - Tournament/Game-9 (Top 4)/cam1_2025-11-15_00-44-32.mp4",
+   "group": "human:mediamint_tournament_game_9_top_4",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "night_game_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Night Game/cam0_2026-01-02_20-15-25-001.mp4",
+   "group": "human:night_game",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": [
+    [
+     14400,
+     19350
+    ]
+   ]
+  },
+  {
+   "kind": "human",
+   "clip_id": "night_game_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Night Game/cam1_2026-01-02_20-15-25-002.mp4",
+   "group": "human:night_game",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": [
+    [
+     14400,
+     19350
+    ]
+   ]
+  },
+  {
+   "kind": "human",
+   "clip_id": "practice_14th_nov_2025_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Practice/14th-Nov-2025/cam0_2025-11-07_21-41-58-001.mp4",
+   "group": "human:practice_14th_nov_2025",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "practice_14th_nov_2025_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Practice/14th-Nov-2025/cam1_2025-11-07_21-41-58-002.mp4",
+   "group": "human:practice_14th_nov_2025",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "practice_2nd_jan_2026_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Practice/2nd-Jan-2026/cam0-left.mp4",
+   "group": "human:practice_2nd_jan_2026",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "practice_2nd_jan_2026_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Practice/2nd-Jan-2026/cam1-right.mp4",
+   "group": "human:practice_2nd_jan_2026",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "practice_31st_oct_2025_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Practice/31st-Oct-2025/cam0_2025-10-31_23-53-26-002.mp4",
+   "group": "human:practice_31st_oct_2025",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "practice_31st_oct_2025_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Practice/31st-Oct-2025/cam1_2025-10-31_23-53-26-001.mp4",
+   "group": "human:practice_31st_oct_2025",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "practice_5th_dec_2025_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Practice/5th-Dec-2025/cam0_2025-11-16_22-08-26-002.mp4",
+   "group": "human:practice_5th_dec_2025",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "practice_5th_dec_2025_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Practice/5th-Dec-2025/cam1_2025-11-16_22-08-26-001.mp4",
+   "group": "human:practice_5th_dec_2025",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "practice_7th_nov_2025_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Practice/7th-Nov-2025/cam0_2025-11-07_20-35-57-001.mp4",
+   "group": "human:practice_7th_nov_2025",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "practice_7th_nov_2025_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Practice/7th-Nov-2025/cam1_2025-11-07_20-35-57-002.mp4",
+   "group": "human:practice_7th_nov_2025",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "pro_kick_tournament_game2_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/Game2/cam0_2025-07-05_16-23-25.mp4",
+   "group": "human:pro_kick_tournament_game2",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "pro_kick_tournament_game2_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/Game2/cam1_2025-07-05_16-23-25.mp4",
+   "group": "human:pro_kick_tournament_game2",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "pro_kick_tournament_qf_2_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-2/cam0_2025-07-05_17-40-25.mp4",
+   "group": "human:pro_kick_tournament_qf_2",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "pro_kick_tournament_qf_2_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-2/cam1_2025-07-05_17-40-25.mp4",
+   "group": "human:pro_kick_tournament_qf_2",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "tournament_prokick_26th_jan_2026_3_game_3_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-3/Game-3/cam0_2026-01-19_20-15-23.mp4",
+   "group": "human:tournament_prokick_26th_jan_2026_3_game_3",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "tournament_prokick_26th_jan_2026_3_game_3_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-3/Game-3/cam1_2026-01-19_20-15-23.mp4",
+   "group": "human:tournament_prokick_26th_jan_2026_3_game_3",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "tournament_prokick_26th_jan_2026_4_game_4_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-4/Game-4/cam0_2026-01-19_20-44-31.mp4",
+   "group": "human:tournament_prokick_26th_jan_2026_4_game_4",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "tournament_prokick_26th_jan_2026_4_game_4_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-4/Game-4/cam1_2026-01-19_20-44-31.mp4",
+   "group": "human:tournament_prokick_26th_jan_2026_4_game_4",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "tournament_prokick_26th_jan_2026_5_game_5_cam0",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-5/Game-5/cam0_2026-01-19_21-18-38.mp4",
+   "group": "human:tournament_prokick_26th_jan_2026_5_game_5",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "human",
+   "clip_id": "tournament_prokick_26th_jan_2026_5_game_5_cam1",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Tournament-ProKick-26th Jan-2026-5/Game-5/cam1_2026-01-19_21-18-38.mp4",
+   "group": "human:tournament_prokick_26th_jan_2026_5_game_5",
+   "labels": "/Users/adityanair/Dev/skillytics/data_output/ball_track_v2_gt/ball_detector_diverse_mining_v1/ball_labels.json",
+   "repeat": 6,
+   "negatives_per_no_ball": 2,
+   "exclude": []
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Dev/skillytics/data/test_clips/game2_cam0_420s_to_510s.mp4",
+   "group": "pseudo:jan19_g2_420s",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/game2_prokick_90s_420s/ball_tracks_left.json",
+   "stride": 2,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   }
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Dev/skillytics/data/test_clips/game2_cam1_420s_to_510s.mp4",
+   "group": "pseudo:jan19_g2_420s",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/game2_prokick_90s_420s/ball_tracks_right.json",
+   "stride": 2,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   }
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Dev/skillytics/data/test_clips/game4_cam0_53s_to_223s.mp4",
+   "group": "pseudo:jan19_g4_53s",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/game4_prokick_90s_production_v4/ball_tracks_left.json",
+   "stride": 2,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   }
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Dev/skillytics/data/test_clips/game4_cam1_53s_to_223s.mp4",
+   "group": "pseudo:jan19_g4_53s",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/game4_prokick_90s_production_v4/ball_tracks_right.json",
+   "stride": 2,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   }
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Dev/skillytics/output/qf2_reid_holdout_v1/clips/qf2_cam0_780s_90s.mp4",
+   "group": "pseudo:qf2_780s",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v2/ball_tracks_left.json",
+   "stride": 2,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   }
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Dev/skillytics/output/qf2_reid_holdout_v1/clips/qf2_cam1_780s_90s.mp4",
+   "group": "pseudo:qf2_780s",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/qf2_reid_holdout_v1/qf2_90s_phase2i_ball_filtered_v2/ball_tracks_right.json",
+   "stride": 2,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   }
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0001/ball_left.json",
+   "first_frame": 4440,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam1_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0001/ball_right.json",
+   "first_frame": 4440,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0002/ball_left.json",
+   "first_frame": 8880,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam1_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0002/ball_right.json",
+   "first_frame": 8880,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0003/ball_left.json",
+   "first_frame": 13320,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam1_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0003/ball_right.json",
+   "first_frame": 13320,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0004/ball_left.json",
+   "first_frame": 17760,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam1_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0004/ball_right.json",
+   "first_frame": 17760,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0006/ball_left.json",
+   "first_frame": 26640,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam1_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0006/ball_right.json",
+   "first_frame": 26640,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0007/ball_left.json",
+   "first_frame": 31080,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam1_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0007/ball_right.json",
+   "first_frame": 31080,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0008/ball_left.json",
+   "first_frame": 35520,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam1_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0008/ball_right.json",
+   "first_frame": 35520,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0010/ball_left.json",
+   "first_frame": 38880,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam1_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0010/ball_right.json",
+   "first_frame": 38880,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0011/ball_left.json",
+   "first_frame": 40080,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam1_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0011/ball_right.json",
+   "first_frame": 40080,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0013/ball_left.json",
+   "first_frame": 42480,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam1_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0013/ball_right.json",
+   "first_frame": 42480,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam0_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0014/ball_left.json",
+   "first_frame": 43680,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  },
+  {
+   "kind": "pseudo",
+   "video": "/Users/adityanair/Desktop/Footy-videos-Adi/Game Data/Pro Kick - Tournament/QF-1/cam1_2025-07-05_16-52-17.mp4",
+   "group": "pseudo:qf1",
+   "ball_json": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/aws_qf1_slices/slice_0014/ball_right.json",
+   "first_frame": 43680,
+   "stride": 5,
+   "far_extra": 2,
+   "filter": {
+    "min_score": 0.35
+   },
+   "exclude": [
+    [
+     451,
+     5400
+    ]
+   ]
+  }
+ ]
+}

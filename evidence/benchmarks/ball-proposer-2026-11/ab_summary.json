@@ -1,0 +1,346 @@
+{
+ "baseline_config": "product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json",
+ "candidate_config": "product_pipeline/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.proposer.json",
+ "weights": "models/ball-rfdetr-base-phase2i.pth",
+ "post_stack": [
+  "static_object_filter",
+  "confirmed_static_locations",
+  "track_excursions"
+ ],
+ "per_clip": [
+  {
+   "clip": "anchor_jan19_cam0",
+   "baseline": {
+    "visible_labeled": 80,
+    "visible_hits": 72,
+    "boxed_frames": 25,
+    "boxed_hits": 19,
+    "iou_0_25_hits": 16,
+    "centre_within_1_bw": 18,
+    "centre_within_2_bw": 18,
+    "centre_beyond_5_bw": 1,
+    "non_visible_labeled": 47,
+    "non_visible_fp_frames": 21
+   },
+   "candidate": {
+    "visible_labeled": 80,
+    "visible_hits": 68,
+    "boxed_frames": 25,
+    "boxed_hits": 18,
+    "iou_0_25_hits": 14,
+    "centre_within_1_bw": 16,
+    "centre_within_2_bw": 16,
+    "centre_beyond_5_bw": 2,
+    "non_visible_labeled": 47,
+    "non_visible_fp_frames": 15
+   }
+  },
+  {
+   "clip": "anchor_jan19_cam1",
+   "baseline": {
+    "visible_labeled": 58,
+    "visible_hits": 56,
+    "boxed_frames": 17,
+    "boxed_hits": 17,
+    "iou_0_25_hits": 12,
+    "centre_within_1_bw": 14,
+    "centre_within_2_bw": 15,
+    "centre_beyond_5_bw": 2,
+    "non_visible_labeled": 54,
+    "non_visible_fp_frames": 17
+   },
+   "candidate": {
+    "visible_labeled": 58,
+    "visible_hits": 56,
+    "boxed_frames": 17,
+    "boxed_hits": 16,
+    "iou_0_25_hits": 13,
+    "centre_within_1_bw": 14,
+    "centre_within_2_bw": 15,
+    "centre_beyond_5_bw": 1,
+    "non_visible_labeled": 54,
+    "non_visible_fp_frames": 10
+   }
+  },
+  {
+   "clip": "jan19_g2_cam0",
+   "baseline": {
+    "visible_labeled": 34,
+    "visible_hits": 30,
+    "boxed_frames": 7,
+    "boxed_hits": 5,
+    "iou_0_25_hits": 4,
+    "centre_within_1_bw": 4,
+    "centre_within_2_bw": 4,
+    "centre_beyond_5_bw": 1,
+    "non_visible_labeled": 56,
+    "non_visible_fp_frames": 6
+   },
+   "candidate": {
+    "visible_labeled": 34,
+    "visible_hits": 31,
+    "boxed_frames": 7,
+    "boxed_hits": 6,
+    "iou_0_25_hits": 5,
+    "centre_within_1_bw": 6,
+    "centre_within_2_bw": 6,
+    "centre_beyond_5_bw": 0,
+    "non_visible_labeled": 56,
+    "non_visible_fp_frames": 2
+   }
+  },
+  {
+   "clip": "jan19_g2_cam1",
+   "baseline": {
+    "visible_labeled": 63,
+    "visible_hits": 54,
+    "boxed_frames": 18,
+    "boxed_hits": 15,
+    "iou_0_25_hits": 12,
+    "centre_within_1_bw": 14,
+    "centre_within_2_bw": 14,
+    "centre_beyond_5_bw": 1,
+    "non_visible_labeled": 18,
+    "non_visible_fp_frames": 2
+   },
+   "candidate": {
+    "visible_labeled": 63,
+    "visible_hits": 51,
+    "boxed_frames": 18,
+    "boxed_hits": 12,
+    "iou_0_25_hits": 11,
+    "centre_within_1_bw": 12,
+    "centre_within_2_bw": 12,
+    "centre_beyond_5_bw": 0,
+    "non_visible_labeled": 18,
+    "non_visible_fp_frames": 3
+   }
+  },
+  {
+   "clip": "night_cam0",
+   "baseline": {
+    "visible_labeled": 48,
+    "visible_hits": 36,
+    "boxed_frames": 24,
+    "boxed_hits": 15,
+    "iou_0_25_hits": 13,
+    "centre_within_1_bw": 13,
+    "centre_within_2_bw": 13,
+    "centre_beyond_5_bw": 2,
+    "non_visible_labeled": 30,
+    "non_visible_fp_frames": 7
+   },
+   "candidate": {
+    "visible_labeled": 48,
+    "visible_hits": 33,
+    "boxed_frames": 24,
+    "boxed_hits": 15,
+    "iou_0_25_hits": 14,
+    "centre_within_1_bw": 14,
+    "centre_within_2_bw": 14,
+    "centre_beyond_5_bw": 1,
+    "non_visible_labeled": 30,
+    "non_visible_fp_frames": 7
+   }
+  },
+  {
+   "clip": "night_cam1",
+   "baseline": {
+    "visible_labeled": 26,
+    "visible_hits": 13,
+    "boxed_frames": 21,
+    "boxed_hits": 10,
+    "iou_0_25_hits": 9,
+    "centre_within_1_bw": 9,
+    "centre_within_2_bw": 9,
+    "centre_beyond_5_bw": 1,
+    "non_visible_labeled": 132,
+    "non_visible_fp_frames": 32
+   },
+   "candidate": {
+    "visible_labeled": 26,
+    "visible_hits": 14,
+    "boxed_frames": 21,
+    "boxed_hits": 10,
+    "iou_0_25_hits": 10,
+    "centre_within_1_bw": 10,
+    "centre_within_2_bw": 10,
+    "centre_beyond_5_bw": 0,
+    "non_visible_labeled": 132,
+    "non_visible_fp_frames": 27
+   }
+  },
+  {
+   "clip": "prokick_game1_cam0",
+   "baseline": {
+    "visible_labeled": 41,
+    "visible_hits": 35,
+    "boxed_frames": 7,
+    "boxed_hits": 2,
+    "iou_0_25_hits": 2,
+    "centre_within_1_bw": 2,
+    "centre_within_2_bw": 2,
+    "centre_beyond_5_bw": 0,
+    "non_visible_labeled": 29,
+    "non_visible_fp_frames": 0
+   },
+   "candidate": {
+    "visible_labeled": 41,
+    "visible_hits": 38,
+    "boxed_frames": 7,
+    "boxed_hits": 4,
+    "iou_0_25_hits": 3,
+    "centre_within_1_bw": 3,
+    "centre_within_2_bw": 3,
+    "centre_beyond_5_bw": 1,
+    "non_visible_labeled": 29,
+    "non_visible_fp_frames": 4
+   }
+  },
+  {
+   "clip": "prokick_game1_cam1",
+   "baseline": {
+    "visible_labeled": 18,
+    "visible_hits": 17,
+    "boxed_frames": 3,
+    "boxed_hits": 2,
+    "iou_0_25_hits": 0,
+    "centre_within_1_bw": 0,
+    "centre_within_2_bw": 0,
+    "centre_beyond_5_bw": 2,
+    "non_visible_labeled": 80,
+    "non_visible_fp_frames": 17
+   },
+   "candidate": {
+    "visible_labeled": 18,
+    "visible_hits": 16,
+    "boxed_frames": 3,
+    "boxed_hits": 1,
+    "iou_0_25_hits": 0,
+    "centre_within_1_bw": 0,
+    "centre_within_2_bw": 0,
+    "centre_beyond_5_bw": 1,
+    "non_visible_labeled": 80,
+    "non_visible_fp_frames": 9
+   }
+  },
+  {
+   "clip": "qf1_cam0",
+   "baseline": {
+    "visible_labeled": 61,
+    "visible_hits": 51,
+    "boxed_frames": 2,
+    "boxed_hits": 2,
+    "iou_0_25_hits": 0,
+    "centre_within_1_bw": 0,
+    "centre_within_2_bw": 0,
+    "centre_beyond_5_bw": 2,
+    "non_visible_labeled": 13,
+    "non_visible_fp_frames": 1
+   },
+   "candidate": {
+    "visible_labeled": 61,
+    "visible_hits": 47,
+    "boxed_frames": 2,
+    "boxed_hits": 0,
+    "iou_0_25_hits": 0,
+    "centre_within_1_bw": 0,
+    "centre_within_2_bw": 0,
+    "centre_beyond_5_bw": 0,
+    "non_visible_labeled": 13,
+    "non_visible_fp_frames": 2
+   }
+  },
+  {
+   "clip": "qf1_cam1",
+   "baseline": {
+    "visible_labeled": 45,
+    "visible_hits": 39,
+    "boxed_frames": 9,
+    "boxed_hits": 4,
+    "iou_0_25_hits": 3,
+    "centre_within_1_bw": 3,
+    "centre_within_2_bw": 3,
+    "centre_beyond_5_bw": 1,
+    "non_visible_labeled": 53,
+    "non_visible_fp_frames": 4
+   },
+   "candidate": {
+    "visible_labeled": 45,
+    "visible_hits": 40,
+    "boxed_frames": 9,
+    "boxed_hits": 5,
+    "iou_0_25_hits": 4,
+    "centre_within_1_bw": 5,
+    "centre_within_2_bw": 5,
+    "centre_beyond_5_bw": 0,
+    "non_visible_labeled": 53,
+    "non_visible_fp_frames": 0
+   }
+  }
+ ],
+ "totals": {
+  "baseline": {
+   "visible_labeled": 474,
+   "visible_hits": 403,
+   "boxed_frames": 133,
+   "boxed_hits": 91,
+   "iou_0_25_hits": 71,
+   "centre_within_1_bw": 77,
+   "centre_within_2_bw": 78,
+   "centre_beyond_5_bw": 13,
+   "non_visible_labeled": 512,
+   "non_visible_fp_frames": 107,
+   "visible_recall": 0.8502,
+   "iou_0_25_recall": 0.5338
+  },
+  "candidate": {
+   "visible_labeled": 474,
+   "visible_hits": 394,
+   "boxed_frames": 133,
+   "boxed_hits": 87,
+   "iou_0_25_hits": 74,
+   "centre_within_1_bw": 80,
+   "centre_within_2_bw": 81,
+   "centre_beyond_5_bw": 6,
+   "non_visible_labeled": 512,
+   "non_visible_fp_frames": 79,
+   "visible_recall": 0.8312,
+   "iou_0_25_recall": 0.5564
+  }
+ },
+ "centre_error_ball_widths_pooled": {
+  "baseline": {
+   "count": 91,
+   "mean": 11.37845054945055,
+   "median": 0.2897,
+   "min": 0.0119,
+   "max": 166.3713,
+   "p10": 0.1063,
+   "p90": 36.3816
+  },
+  "candidate": {
+   "count": 87,
+   "mean": 2.8759,
+   "median": 0.2726,
+   "min": 0.0119,
+   "max": 55.8351,
+   "p10": 0.0898,
+   "p90": 0.7085
+  }
+ },
+ "delta_candidate_minus_baseline": {
+  "visible_labeled": 0,
+  "visible_hits": -9,
+  "boxed_frames": 0,
+  "boxed_hits": -4,
+  "iou_0_25_hits": 3,
+  "centre_within_1_bw": 3,
+  "centre_within_2_bw": 3,
+  "centre_beyond_5_bw": -7,
+  "non_visible_labeled": 0,
+  "non_visible_fp_frames": -28,
+  "visible_recall": -0.019,
+  "iou_0_25_recall": 0.0226
+ }
+}

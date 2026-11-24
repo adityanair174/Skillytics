@@ -38,6 +38,9 @@ aws s3 cp --quiet "$PILOT/code.tar.gz" "s3://$BUCKET/deploy/code.tar.gz"
 for m in ball-rfdetr-base-phase2i.pth osnet-ibn-x1-0-msmt17.pth rf-detr-large-2026.pth; do
   aws s3 cp --quiet "$MODELS/$m" "s3://$BUCKET/deploy/models/$m"
 done
+if [ -f "$MODELS/ball-proposer-v2.pt" ]; then
+  aws s3 cp --quiet "$MODELS/ball-proposer-v2.pt" "s3://$BUCKET/deploy/models/ball-proposer-v2.pt"
+fi
 # The scaler's machines boot from these copies (2_launch.sh sends user_data.sh itself).
 aws s3 cp --quiet "$(dirname "$0")/autostop.sh" "s3://$BUCKET/deploy/autostop.sh"
 aws s3 cp --quiet "$(dirname "$0")/user_data.sh" "s3://$BUCKET/deploy/user_data.sh"

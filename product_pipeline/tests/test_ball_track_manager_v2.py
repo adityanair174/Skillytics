@@ -31,7 +31,7 @@ def _frame():
     return np.zeros((200, 300, 3), dtype=np.uint8)
 
 
-def _manager(detector, **overrides):
+def _manager(detector, still_guard=None, **overrides):
     defaults = dict(
         base_roi_x0=0.0,
         base_roi_y0=0.0,
@@ -56,7 +56,9 @@ def _manager(detector, **overrides):
     )
     defaults.update(overrides)
     config = BallTrackConfig(**defaults)
-    return BallTrackManagerV2(detector=detector, frame_width=300, frame_height=200, config=config)
+    return BallTrackManagerV2(
+        detector=detector, frame_width=300, frame_height=200, config=config, still_guard=still_guard
+    )
 
 
 def test_track_acquires_then_transitions_to_short_occlusion_prediction():
@@ -1112,6 +1114,61 @@ def test_static_spots_can_be_dropped_without_a_competitor():
     centres = _run(detector, manager, 200)
     assert sum(c is not None for c in centres[100:]) <= 5, "a spot static for min_frames is never the ball"
     assert manager.stats["static_spot_suppressed_candidates"] > 0
+
+
+def _jittery_disc_then_ball(frame_index):
+    """As _disc_then_ball, but one disc sighting in fifteen lands 9 px off (more than static_spot_max_wander_px),
+    never on a survey frame."""
+    objects = _disc_then_ball(frame_index)
+    if frame_index % 15 == 7:
+        objects[0] = (69.0, 60.0, 0.92)
+    return objects
+
+
+def test_one_stray_sighting_in_fifteen_keeps_the_strict_rule_from_learning_the_disc():
+    detector = ScriptedSceneDetector(_jittery_disc_then_ball)
+    manager = _static_manager(detector, static_spot_memory_enabled=True)
+    centres = _run(detector, manager, 200)
+    tail = [c for c in centres[100:] if c is not None]
+    assert tail and all(abs(y - 60.0) < 5 for _x, y in tail), "the strict rule never sees the disc still for long"
+    assert manager.stats["static_spots_created"] == 0
+
+
+def test_mostly_still_rule_learns_a_jittery_disc_and_follows_the_moving_ball():
+    detector = ScriptedSceneDetector(_jittery_disc_then_ball)
+    manager = _static_manager(detector, static_spot_memory_enabled=True, static_spot_still_fraction=0.85)
+    centres = _run(detector, manager, 200)
+    tail = [c for c in centres[100:] if c is not None]
+    assert len(tail) >= 80
+    assert all(abs(y - 150.0) < 5 for _x, y in tail), "after release the tracker must follow the rolling ball"
+    assert manager.stats["static_spots_created"] >= 1
+
+
+def test_off_pitch_guard_keeps_the_strict_rule_on_the_pitch():
+    still = dict(static_spot_memory_enabled=True, static_spot_still_fraction=0.85, static_spot_still_off_pitch_m=0.5)
+    on_pitch = ScriptedSceneDetector(_jittery_disc_then_ball)
+    manager = _static_manager(on_pitch, still_guard=_pitch_from_row(0), **still)  # the disc is on the pitch
+    tail = [c for c in _run(on_pitch, manager, 200)[100:] if c is not None]
+    assert tail and all(abs(y - 60.0) < 5 for _x, y in tail)
+    assert manager.stats["static_spots_created"] == 0
+
+    off_pitch = ScriptedSceneDetector(_jittery_disc_then_ball)
+    # The disc (y = 60) is off the pitch, the ball (y = 150) on it.
+    manager = _static_manager(off_pitch, still_guard=_pitch_from_row(100), **still)
+    tail = [c for c in _run(off_pitch, manager, 200)[100:] if c is not None]
+    assert len(tail) >= 80 and all(abs(y - 150.0) < 5 for _x, y in tail)
+
+
+def test_off_pitch_guard_needs_a_mask():
+    config = BallTrackConfig(
+        static_spot_memory_enabled=True, static_spot_still_fraction=0.9, static_spot_still_off_pitch_m=0.5
+    )
+    try:
+        BallTrackManagerV2(detector=None, frame_width=300, frame_height=200, config=config)
+    except ValueError as exc:
+        assert "still_guard" in str(exc)
+    else:
+        raise AssertionError("a guarded mostly-still rule without a mask must be refused")
 
 
 class RecordingSceneDetector(ScriptedSceneDetector):
