@@ -12,13 +12,19 @@ They pull a worker image built once per code version instead of building it at b
 
 | Step | Who | What | Cost |
 |---|---|---|---|
-| `1_setup.sh` | Aditya | Creates or updates the CloudFormation stack (bucket, queues, alarms, policies), the machines' role, code, models, `autostop.sh` and `user_data.sh` to S3, the `prokick-qf` ground profile (its settings include `"period_breaks_s": "auto"`: the finish finds half-time from the footage), and the `skillytics-compute` stack (the machines that start themselves); builds the worker image for this code (CodeBuild to ECR) and turns the scaler on | ~$0.40/month for the four alarms, ~$0.55/month for the images; ~$0.05-0.20 per image build; machines only with uploads |
+| `1_setup.sh` | Aditya | Creates or updates the CloudFormation stack (bucket, queues, alarms, policies), the machines' role, code, models, `autostop.sh` and `user_data.sh` to S3, the ground profiles: `prokick`, the real rig (Marking-3 calibration, from the tracked registry entry), and `prokick-qf`, the QF-era replays (both settings include `"period_breaks_s": "auto"`: the finish finds half-time from the footage), and the `skillytics-compute` stack (the machines that start themselves); builds the worker image for this code (CodeBuild to ECR) and turns the scaler on | ~$0.40/month for the four alarms, ~$0.55/month for the images; ~$0.05-0.20 per image build; machines only with uploads |
 | `2_launch.sh` | Aditya | Manual fallback: starts one g4dn.xlarge; it pulls the image (or builds it, ~15 min, if there is none for this code) and runs the ingest and one GPU worker (`2_launch.sh worker`: a second T4 for slices). The ingest machine is refused while the scaler is on | ~$0.58/hour on demand each; switches itself off once every slice of `MATCH` is done (or after 9 h) |
 | `2_launch.sh finish` | Aditya | Manual fallback: starts the finish machine, an r7i.xlarge (4 vCPUs, 32 GiB, no GPU): one worker on the finish queue. Start it when the last slices are running; it needs ~3-4 min to pull the image (~15 to build it without one) | ~$0.27/hour on demand; switches itself off when the finish has succeeded (or failed for the last time) |
 | `make_spool.py`, `3_upload.sh` | Claude | Cuts QF-1 into Pi segments (no re-encode, right camera 1 frame later as measured), uploads them with the uplink | S3 storage, cents |
 | `status.sh` | anyone | The scaler, whether the image for the code last uploaded is built, both groups and their machines, the queues, then `MATCH`: ingest status, slices queued and done, the finish | — |
 | `4_teardown.sh` | Aditya | Pauses the scaler, sets both groups to 0 and terminates every machine (the groups' and the hand-started ones) | charges stop |
 | `profile_finish.py`, `compare_outputs.py` | Claude | Run a match's finish on the Mac with its memory recorded per stage; compare two output folders file by file | — |
+
+**The real rig.** The Pi uploads under `prokick` by itself (`SKILLYTICS_GROUND_ID` in its `uplink.env`), at
+1920x1080 and 30 fps (`deploy/ground/record_match.py`'s default). The scripts here default to the QF-era
+replay ground, so name both for a real match: `GROUND_ID=prokick MATCH=<match id> bash deploy/aws/pilot/status.sh`
+(and the same for a `2_launch.sh` fallback). The ingest refuses a match recorded more than 10% from 30 fps:
+no slice is queued, and `status.sh` shows it FAILED with the reason once the manifest lands.
 
 Infrastructure steps are run by hand: the agent's permission rules do not let it create AWS
 infrastructure. Expected: about 5-6 h of T4 time (QF-1 took 6.1 GPU-h on Modal with review videos,
@@ -230,10 +236,11 @@ created on AWS.
    aws lambda invoke --function-name skillytics-scaler --payload '{"dry_run": true}' --cli-binary-format raw-in-base64-out /dev/stdout
    ```
 
-   It prints the queues, the quota (8.0), each group's count and target. With nothing queued it
-   starts nothing.
+   It prints the queues, the quota (48.0 since November 2026), each group's count and target. With
+   nothing queued it starts nothing.
 2. **A short real match, about $1.00 (and ~$0.20 for the first image build in `1_setup.sh`):** cut 5 min of QF-2 (`ffmpeg -t 300 -c copy` on both videos),
-   then run `make_spool.py ... --match-id <new id>` and `3_upload.sh` with `MATCH=<new id>`. Expected:
+   then run `make_spool.py ... --ground prokick-qf --match-id <new id>` and `3_upload.sh` with `MATCH=<new id>`
+   (the scripts' default ground, `prokick-qf`: the QF-era calibration; never `GROUND_ID=prokick` here). Expected:
    within 1-2 min of the first segment, both groups want 1-2 machines (`status.sh`). ~3-4 min later the
    match machine's ingest queues the slices and the T4s take them (each boot log in
    `deploy/pilot-logs/` gives the measured boot). The last slice queues the finish,

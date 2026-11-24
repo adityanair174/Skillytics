@@ -254,6 +254,23 @@ def measured_fps(camera: Camera) -> Tuple[float, str]:
     raise IngestError(f"{camera.name}: no frame timestamps and no target frame rate to tag the video with")
 
 
+# The rate the pipeline's identity timing (the identity settings' fps) and the tracker's frame counts
+# assume; deploy/ground/record_match.py records it by default. A Pi that drops a few frames (29.x)
+# passes; a 15 or 25 fps recording does not: it would run, and give wrong numbers.
+PIPELINE_FPS = 30.0
+PIPELINE_FPS_TOLERANCE = 0.10
+
+
+def check_pipeline_fps(camera: str, fps: float, source: str) -> None:
+    """Refuse a camera recorded far from PIPELINE_FPS, before any slice or job is queued."""
+    if abs(float(fps) - PIPELINE_FPS) > PIPELINE_FPS_TOLERANCE * PIPELINE_FPS:
+        raise IngestError(
+            f"{camera}: recorded at {float(fps):.2f} fps ({source}), but the pipeline assumes "
+            f"{PIPELINE_FPS:g} fps (identity timing, tracker frame counts); record at 30 fps, "
+            "deploy/ground/record_match.py's default"
+        )
+
+
 def first_frame_sensor_us(camera: Camera) -> Optional[int]:
     first = camera.segments[0]
     if camera.sensor_origin_us is None or first.first_pts_us is None:
@@ -828,6 +845,10 @@ def process_segment(s3: Any, sqs: Any, bucket: str, sidecar_key: str, config: In
         video_key = sidecar_key.rsplit("/", 1)[0] + "/" + str(sidecar.get("file") or "")
         if not live_slices.record_segment(state, camera, sidecar, video_key):
             return state
+        fps = live_slices.measured_fps(state["segments"][camera], fallback=0.0)
+        if fps > 0:
+            # Before any slice is queued, so a match recorded at the wrong rate starts no GPU.
+            check_pipeline_fps(camera, fps, "sensor_timestamps")
         queued = live_slices.queue_ready_slices(
             state, bucket, base, profile["inputs"], _live_settings(profile, state), _sender(sqs, config)
         )
@@ -1006,6 +1027,7 @@ def accept_manifest(
         for name in (str(roles.get("left", "cam0")), str(roles.get("right", "cam1"))):
             if name not in match.cameras:
                 raise IngestError(f"the manifest has no {name} (cameras: {sorted(match.cameras)})")
+            check_pipeline_fps(name, *measured_fps(match.cameras[name]))
         live_tail = None
         pair_frames_by(profile)  # an unknown pairing fails the match now, not after the join
         if processing_mode(profile) == "live":

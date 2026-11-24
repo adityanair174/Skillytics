@@ -544,3 +544,41 @@ def test_e2e_smoke_writes_team_identification_artifacts(tmp_path: Path, monkeypa
     metrics = json.loads((out_dir / "player_metrics.json").read_text(encoding="utf-8"))
     assert any(row.get("team_id") == "team_a" for row in metrics)
     assert any(row.get("team_assignment_source") == "seed" for row in metrics if row.get("team_id") == "team_a")
+
+
+def test_video_vs_calibration_resolution_mismatch_fails_fast(tmp_path: Path) -> None:
+    """A video whose pixel size disagrees with calibration image_size_px fails before creating outputs."""
+    import yaml
+
+    args = _minimal_run_args(tmp_path)
+    calib = yaml.safe_load(args.calibration_points.read_text(encoding="utf-8"))
+    calib["left_camera"]["image_size_px"] = {"width_px": 1920, "height_px": 1080}
+    calib["right_camera"]["image_size_px"] = {"width_px": 1920, "height_px": 1080}
+    mismatched_calib = tmp_path / "calib_1080p.yaml"
+    mismatched_calib.write_text(yaml.safe_dump(calib), encoding="utf-8")
+    args.calibration_points = mismatched_calib
+
+    with pytest.raises(ValueError, match=r"Video resolution mismatch.*320x240.*1920x1080"):
+        run_game_module.run_pipeline(args)
+
+    assert not args.output_dir.exists()
+
+
+def test_calibration_and_intrinsics_resolution_mismatch_fails_fast(tmp_path: Path) -> None:
+    args = _minimal_run_args(tmp_path)
+    intrinsics = tmp_path / "intrinsics.json"
+    intrinsics.write_text(
+        json.dumps(
+            {
+                "cameras": {
+                    "left_camera": {"image_size_px": {"width_px": 1920, "height_px": 1080}},
+                    "right_camera": {"image_size_px": {"width_px": 320, "height_px": 240}},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    args.camera_intrinsics = intrinsics
+
+    with pytest.raises(ValueError, match=r"Calibration/intrinsics resolution mismatch.*320x240.*1920x1080"):
+        run_game_module._validate_inputs(args)

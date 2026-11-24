@@ -771,3 +771,89 @@ def test_a_join_that_fails_leaves_its_manifest_on_the_queue(tmp_path: Path, monk
     assert sqs.deleted == [] and sqs.messages == []  # retried after the visibility timeout
     status = s3.json(f"matches/prokick/{match.match_id}/ingest_status.json")
     assert status["status"] == "FAILED" and status["permanent"] is False
+
+
+def test_record_match_defaults_to_1080p30_and_supports_cli_presets() -> None:
+    record_match = importlib.import_module("record_match")
+    parser = record_match.build_parser()
+
+    default_cfg = record_match.apply_args(parser.parse_args(["--ground", "prokick"]))
+    assert default_cfg["resolution"] == (1920, 1080)
+    assert default_cfg["target_fps"] == 30
+    assert default_cfg["frame_us"] == 33333
+    assert default_cfg["bitrate"] == 10_000_000
+    assert default_cfg["max_shutter_us"] == 4000
+
+    night_cfg = record_match.apply_args(parser.parse_args(["--ground", "prokick", "--floodlights"]))
+    assert night_cfg["max_shutter_us"] == 10000
+
+    uncapped_cfg = record_match.apply_args(parser.parse_args(["--ground", "prokick", "--max-shutter-us", "none"]))
+    assert uncapped_cfg["max_shutter_us"] is None
+
+    custom_cfg = record_match.apply_args(
+        parser.parse_args(
+            [
+                "--ground",
+                "prokick",
+                "--resolution",
+                "4608x2592",
+                "--fps",
+                "15",
+                "--bitrate",
+                "30000000",
+                "--max-shutter-us",
+                "8333",
+            ]
+        )
+    )
+    assert custom_cfg["resolution"] == (4608, 2592)
+    assert custom_cfg["target_fps"] == 15
+    assert custom_cfg["frame_us"] == 66667
+    assert custom_cfg["bitrate"] == 30_000_000
+    assert custom_cfg["max_shutter_us"] == 8333
+
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--ground", "prokick", "--resolution", "not-a-size"])
+    with pytest.raises(ValueError, match="--fps"):
+        record_match.apply_args(parser.parse_args(["--ground", "prokick", "--fps", "0"]))
+
+    # Restore defaults so module globals stay clean for any later import in the same process.
+    record_match.apply_args(parser.parse_args(["--ground", "prokick"]))
+
+
+# ---- frame rate -------------------------------------------------------------------------------
+def _at_fps(frames, fps: float):
+    """synthetic_frames retimed to another frame rate."""
+    step = int(round(1_000_000 / fps))
+    return [(data, key, i * step) for i, (data, key, _pts) in enumerate(frames)]
+
+
+def test_check_pipeline_fps_passes_small_drift_and_refuses_other_rates() -> None:
+    for fps in (30.0, 29.97, 28.5, 32.0):
+        ground_ingest.check_pipeline_fps("cam0", fps, "sensor_timestamps")
+    for fps in (15.0, 25.0, 60.0):
+        with pytest.raises(ground_ingest.IngestError, match="pipeline assumes 30 fps") as failure:
+            ground_ingest.check_pipeline_fps("cam0", fps, "sensor_timestamps")
+        assert failure.value.permanent
+
+
+def test_ingest_refuses_a_match_recorded_at_15_fps_before_queueing_anything(tmp_path: Path) -> None:
+    match = new_match(tmp_path)
+    record(match, "cam0", _at_fps(synthetic_frames(40), 15))
+    record(match, "cam1", _at_fps(synthetic_frames(40), 15))
+    spool.finish_match(match)
+    s3, sqs = FakeS3(), FakeSqs()
+    make_uplink(tmp_path, s3).run_once()
+    _publish_test_ground(s3, processing={"mode": "live"})
+    config = ground_ingest.IngestConfig(pipeline_queue_url="https://sqs/jobs", work_root=tmp_path / "work")
+
+    # Live: the first segment already shows the rate, so no slice is queued and no GPU starts.
+    sidecar = next(k for k in s3.order if ground_ingest.SEGMENT_SIDECAR_RE.match(k))
+    with pytest.raises(ground_ingest.IngestError, match=r"15\.00 fps"):
+        ground_ingest.process_segment(s3, sqs, BUCKET, sidecar, config)
+    # The manifest fails the match, with the reason in its status.
+    with pytest.raises(ground_ingest.IngestError, match=r"15\.00 fps") as failure:
+        ground_ingest.process_manifest(s3, sqs, BUCKET, f"ingest/prokick/{match.match_id}/manifest.json", config)
+    assert failure.value.permanent and sqs.messages == []
+    status = s3.json(f"matches/prokick/{match.match_id}/ingest_status.json")
+    assert status["status"] == "FAILED" and "30 fps" in status["error"]
