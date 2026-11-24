@@ -1,0 +1,66 @@
+{
+ "pair": "prokick_game1",
+ "calibration": "/Users/adityanair/Dev/skillytics/output/ball_sweep_budget_2026_10/qf1_9000_10800/calibration_qf_era_camera_model.yaml",
+ "cameras": {
+  "left": {
+   "labelled_frames": 70,
+   "visible_frames": 41,
+   "visible_frames_found": 40,
+   "false_sighting_frames": 17,
+   "5m": {
+    "gated_frames_of_labelled": 0,
+    "visible_frames_gated": 0,
+    "visible_frames_gated_yet_found": 0,
+    "false_sighting_frames_gated": 0
+   },
+   "10m": {
+    "gated_frames_of_labelled": 0,
+    "visible_frames_gated": 0,
+    "visible_frames_gated_yet_found": 0,
+    "false_sighting_frames_gated": 0
+   },
+   "15m": {
+    "gated_frames_of_labelled": 0,
+    "visible_frames_gated": 0,
+    "visible_frames_gated_yet_found": 0,
+    "false_sighting_frames_gated": 0
+   },
+   "other_camera_labelled_balls": {
+    "count": 2,
+    "visible_here_but_over_5m_outside": 0,
+    "not_visible_here": 1,
+    "max_outside_m_while_visible_here": 0.0
+   }
+  },
+  "right": {
+   "labelled_frames": 98,
+   "visible_frames": 18,
+   "visible_frames_found": 17,
+   "false_sighting_frames": 19,
+   "5m": {
+    "gated_frames_of_labelled": 12,
+    "visible_frames_gated": 0,
+    "visible_frames_gated_yet_found": 0,
+    "false_sighting_frames_gated": 0
+   },
+   "10m": {
+    "gated_frames_of_labelled": 1,
+    "visible_frames_gated": 0,
+    "visible_frames_gated_yet_found": 0,
+    "false_sighting_frames_gated": 0
+   },
+   "15m": {
+    "gated_frames_of_labelled": 0,
+    "visible_frames_gated": 0,
+    "visible_frames_gated_yet_found": 0,
+    "false_sighting_frames_gated": 0
+   },
+   "other_camera_labelled_balls": {
+    "count": 6,
+    "visible_here_but_over_5m_outside": 0,
+    "not_visible_here": 4,
+    "max_outside_m_while_visible_here": 0.0
+   }
+  }
+ }
+}

@@ -1,0 +1,1674 @@
+{
+ "benchmark_frame_differencing": {
+  "weights": "None",
+  "frame_step": 1,
+  "summary": {
+   "all": {
+    "boxed": 133,
+    "top1": 29,
+    "top1_share": 0.218,
+    "top2": 59,
+    "top2_share": 0.444,
+    "top4": 86,
+    "top4_share": 0.647,
+    "top8": 113,
+    "top8_share": 0.85
+   },
+   "camera:cam0": {
+    "boxed": 65,
+    "top1": 16,
+    "top1_share": 0.246,
+    "top2": 34,
+    "top2_share": 0.523,
+    "top4": 47,
+    "top4_share": 0.723,
+    "top8": 60,
+    "top8_share": 0.923
+   },
+   "camera:cam1": {
+    "boxed": 68,
+    "top1": 13,
+    "top1_share": 0.191,
+    "top2": 25,
+    "top2_share": 0.368,
+    "top4": 39,
+    "top4_share": 0.574,
+    "top8": 53,
+    "top8_share": 0.779
+   },
+   "clip:anchor_jan19_cam0": {
+    "boxed": 25,
+    "top1": 8,
+    "top1_share": 0.32,
+    "top2": 18,
+    "top2_share": 0.72,
+    "top4": 23,
+    "top4_share": 0.92,
+    "top8": 25,
+    "top8_share": 1.0
+   },
+   "clip:anchor_jan19_cam1": {
+    "boxed": 17,
+    "top1": 6,
+    "top1_share": 0.353,
+    "top2": 12,
+    "top2_share": 0.706,
+    "top4": 15,
+    "top4_share": 0.882,
+    "top8": 17,
+    "top8_share": 1.0
+   },
+   "clip:jan19_g2_cam0": {
+    "boxed": 7,
+    "top1": 3,
+    "top1_share": 0.429,
+    "top2": 3,
+    "top2_share": 0.429,
+    "top4": 3,
+    "top4_share": 0.429,
+    "top8": 5,
+    "top8_share": 0.714
+   },
+   "clip:jan19_g2_cam1": {
+    "boxed": 18,
+    "top1": 0,
+    "top1_share": 0.0,
+    "top2": 1,
+    "top2_share": 0.056,
+    "top4": 5,
+    "top4_share": 0.278,
+    "top8": 11,
+    "top8_share": 0.611
+   },
+   "clip:night_cam0": {
+    "boxed": 24,
+    "top1": 4,
+    "top1_share": 0.167,
+    "top2": 12,
+    "top2_share": 0.5,
+    "top4": 19,
+    "top4_share": 0.792,
+    "top8": 23,
+    "top8_share": 0.958
+   },
+   "clip:night_cam1": {
+    "boxed": 21,
+    "top1": 5,
+    "top1_share": 0.238,
+    "top2": 10,
+    "top2_share": 0.476,
+    "top4": 16,
+    "top4_share": 0.762,
+    "top8": 19,
+    "top8_share": 0.905
+   },
+   "clip:prokick_game1_cam0": {
+    "boxed": 7,
+    "top1": 1,
+    "top1_share": 0.143,
+    "top2": 1,
+    "top2_share": 0.143,
+    "top4": 2,
+    "top4_share": 0.286,
+    "top8": 6,
+    "top8_share": 0.857
+   },
+   "clip:prokick_game1_cam1": {
+    "boxed": 3,
+    "top1": 2,
+    "top1_share": 0.667,
+    "top2": 2,
+    "top2_share": 0.667,
+    "top4": 2,
+    "top4_share": 0.667,
+    "top8": 3,
+    "top8_share": 1.0
+   },
+   "clip:qf1_cam0": {
+    "boxed": 2,
+    "top1": 0,
+    "top1_share": 0.0,
+    "top2": 0,
+    "top2_share": 0.0,
+    "top4": 0,
+    "top4_share": 0.0,
+    "top8": 1,
+    "top8_share": 0.5
+   },
+   "clip:qf1_cam1": {
+    "boxed": 9,
+    "top1": 0,
+    "top1_share": 0.0,
+    "top2": 0,
+    "top2_share": 0.0,
+    "top4": 1,
+    "top4_share": 0.111,
+    "top8": 3,
+    "top8_share": 0.333
+   },
+   "day_and_floodlit": {
+    "boxed": 88,
+    "top1": 20,
+    "top1_share": 0.227,
+    "top2": 37,
+    "top2_share": 0.42,
+    "top4": 51,
+    "top4_share": 0.58,
+    "top8": 71,
+    "top8_share": 0.807
+   },
+   "night": {
+    "boxed": 45,
+    "top1": 9,
+    "top1_share": 0.2,
+    "top2": 22,
+    "top2_share": 0.489,
+    "top4": 35,
+    "top4_share": 0.778,
+    "top8": 42,
+    "top8_share": 0.933
+   },
+   "production_found": {
+    "boxed": 78,
+    "top1": 15,
+    "top1_share": 0.192,
+    "top2": 35,
+    "top2_share": 0.449,
+    "top4": 49,
+    "top4_share": 0.628,
+    "top8": 67,
+    "top8_share": 0.859
+   },
+   "production_missed": {
+    "boxed": 55,
+    "top1": 14,
+    "top1_share": 0.255,
+    "top2": 24,
+    "top2_share": 0.436,
+    "top4": 37,
+    "top4_share": 0.673,
+    "top8": 46,
+    "top8_share": 0.836
+   },
+   "ball_side_lt_8px (far)": {
+    "boxed": 93,
+    "top1": 22,
+    "top1_share": 0.237,
+    "top2": 40,
+    "top2_share": 0.43,
+    "top4": 58,
+    "top4_share": 0.624,
+    "top8": 79,
+    "top8_share": 0.849
+   },
+   "ball_side_ge_8px (near)": {
+    "boxed": 40,
+    "top1": 7,
+    "top1_share": 0.175,
+    "top2": 19,
+    "top2_share": 0.475,
+    "top4": 28,
+    "top4_share": 0.7,
+    "top8": 34,
+    "top8_share": 0.85
+   },
+   "top1_score_out_of_frame": {
+    "n": 338,
+    "p10": 0.0646,
+    "p25": 0.0936,
+    "p50": 0.1389,
+    "p75": 0.198,
+    "p90": 0.2611
+   },
+   "top1_score_occluded": {
+    "n": 169,
+    "p10": 0.0873,
+    "p25": 0.099,
+    "p50": 0.1253,
+    "p75": 0.1789,
+    "p90": 0.2502
+   },
+   "top1_score_boxed_hit": {
+    "n": 29,
+    "p10": 0.0572,
+    "p25": 0.0619,
+    "p50": 0.0756,
+    "p75": 0.117,
+    "p90": 0.1469
+   },
+   "nearest_px_boxed": {
+    "n": 132,
+    "p10": 8.72,
+    "p25": 28.675,
+    "p50": 72.1,
+    "p75": 102.525,
+    "p90": 152.52
+   }
+  },
+  "top7": 110,
+  "proposer_ms_per_frame_mac_contended": {
+   "n": 986,
+   "p10": 3.6169,
+   "p25": 4.1989,
+   "p50": 4.8883,
+   "p75": 5.6948,
+   "p90": 6.5748
+  }
+ },
+ "benchmark_v1": {
+  "weights": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/train_v1/best.pth",
+  "frame_step": 1,
+  "summary": {
+   "all": {
+    "boxed": 133,
+    "top1": 46,
+    "top1_share": 0.346,
+    "top2": 63,
+    "top2_share": 0.474,
+    "top4": 80,
+    "top4_share": 0.602,
+    "top8": 98,
+    "top8_share": 0.737
+   },
+   "camera:cam0": {
+    "boxed": 65,
+    "top1": 22,
+    "top1_share": 0.338,
+    "top2": 32,
+    "top2_share": 0.492,
+    "top4": 40,
+    "top4_share": 0.615,
+    "top8": 50,
+    "top8_share": 0.769
+   },
+   "camera:cam1": {
+    "boxed": 68,
+    "top1": 24,
+    "top1_share": 0.353,
+    "top2": 31,
+    "top2_share": 0.456,
+    "top4": 40,
+    "top4_share": 0.588,
+    "top8": 48,
+    "top8_share": 0.706
+   },
+   "clip:anchor_jan19_cam0": {
+    "boxed": 25,
+    "top1": 6,
+    "top1_share": 0.24,
+    "top2": 10,
+    "top2_share": 0.4,
+    "top4": 14,
+    "top4_share": 0.56,
+    "top8": 17,
+    "top8_share": 0.68
+   },
+   "clip:anchor_jan19_cam1": {
+    "boxed": 17,
+    "top1": 7,
+    "top1_share": 0.412,
+    "top2": 9,
+    "top2_share": 0.529,
+    "top4": 12,
+    "top4_share": 0.706,
+    "top8": 12,
+    "top8_share": 0.706
+   },
+   "clip:jan19_g2_cam0": {
+    "boxed": 7,
+    "top1": 5,
+    "top1_share": 0.714,
+    "top2": 6,
+    "top2_share": 0.857,
+    "top4": 6,
+    "top4_share": 0.857,
+    "top8": 6,
+    "top8_share": 0.857
+   },
+   "clip:jan19_g2_cam1": {
+    "boxed": 18,
+    "top1": 1,
+    "top1_share": 0.056,
+    "top2": 1,
+    "top2_share": 0.056,
+    "top4": 3,
+    "top4_share": 0.167,
+    "top8": 7,
+    "top8_share": 0.389
+   },
+   "clip:night_cam0": {
+    "boxed": 24,
+    "top1": 7,
+    "top1_share": 0.292,
+    "top2": 11,
+    "top2_share": 0.458,
+    "top4": 13,
+    "top4_share": 0.542,
+    "top8": 18,
+    "top8_share": 0.75
+   },
+   "clip:night_cam1": {
+    "boxed": 21,
+    "top1": 7,
+    "top1_share": 0.333,
+    "top2": 12,
+    "top2_share": 0.571,
+    "top4": 14,
+    "top4_share": 0.667,
+    "top8": 18,
+    "top8_share": 0.857
+   },
+   "clip:prokick_game1_cam0": {
+    "boxed": 7,
+    "top1": 4,
+    "top1_share": 0.571,
+    "top2": 4,
+    "top2_share": 0.571,
+    "top4": 5,
+    "top4_share": 0.714,
+    "top8": 7,
+    "top8_share": 1.0
+   },
+   "clip:prokick_game1_cam1": {
+    "boxed": 3,
+    "top1": 3,
+    "top1_share": 1.0,
+    "top2": 3,
+    "top2_share": 1.0,
+    "top4": 3,
+    "top4_share": 1.0,
+    "top8": 3,
+    "top8_share": 1.0
+   },
+   "clip:qf1_cam0": {
+    "boxed": 2,
+    "top1": 0,
+    "top1_share": 0.0,
+    "top2": 1,
+    "top2_share": 0.5,
+    "top4": 2,
+    "top4_share": 1.0,
+    "top8": 2,
+    "top8_share": 1.0
+   },
+   "clip:qf1_cam1": {
+    "boxed": 9,
+    "top1": 6,
+    "top1_share": 0.667,
+    "top2": 6,
+    "top2_share": 0.667,
+    "top4": 8,
+    "top4_share": 0.889,
+    "top8": 8,
+    "top8_share": 0.889
+   },
+   "day_and_floodlit": {
+    "boxed": 88,
+    "top1": 32,
+    "top1_share": 0.364,
+    "top2": 40,
+    "top2_share": 0.455,
+    "top4": 53,
+    "top4_share": 0.602,
+    "top8": 62,
+    "top8_share": 0.705
+   },
+   "night": {
+    "boxed": 45,
+    "top1": 14,
+    "top1_share": 0.311,
+    "top2": 23,
+    "top2_share": 0.511,
+    "top4": 27,
+    "top4_share": 0.6,
+    "top8": 36,
+    "top8_share": 0.8
+   },
+   "ball_side_lt_8px (far)": {
+    "boxed": 93,
+    "top1": 24,
+    "top1_share": 0.258,
+    "top2": 35,
+    "top2_share": 0.376,
+    "top4": 47,
+    "top4_share": 0.505,
+    "top8": 61,
+    "top8_share": 0.656
+   },
+   "ball_side_ge_8px (near)": {
+    "boxed": 40,
+    "top1": 22,
+    "top1_share": 0.55,
+    "top2": 28,
+    "top2_share": 0.7,
+    "top4": 33,
+    "top4_share": 0.825,
+    "top8": 37,
+    "top8_share": 0.925
+   },
+   "top1_score_out_of_frame": {
+    "n": 338,
+    "p10": 0.086,
+    "p25": 0.0989,
+    "p50": 0.1138,
+    "p75": 0.1349,
+    "p90": 0.1639
+   },
+   "top1_score_occluded": {
+    "n": 169,
+    "p10": 0.0758,
+    "p25": 0.0914,
+    "p50": 0.1088,
+    "p75": 0.1488,
+    "p90": 0.1731
+   },
+   "top1_score_boxed_hit": {
+    "n": 46,
+    "p10": 0.1012,
+    "p25": 0.1299,
+    "p50": 0.1676,
+    "p75": 0.1961,
+    "p90": 0.2092
+   },
+   "nearest_px_boxed": {
+    "n": 132,
+    "p10": 2.4,
+    "p25": 3.675,
+    "p50": 76.45,
+    "p75": 141.225,
+    "p90": 252.09
+   }
+  },
+  "top7": 94,
+  "proposer_ms_per_frame_mac_contended": {
+   "n": 986,
+   "p10": 42.8967,
+   "p25": 65.7646,
+   "p50": 107.304,
+   "p75": 161.1921,
+   "p90": 200.786
+  }
+ },
+ "benchmark_v2_step1": {
+  "weights": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/train_v2/proposer_v2.pt",
+  "frame_step": 1,
+  "summary": {
+   "all": {
+    "boxed": 133,
+    "top1": 59,
+    "top1_share": 0.444,
+    "top2": 77,
+    "top2_share": 0.579,
+    "top4": 96,
+    "top4_share": 0.722,
+    "top8": 110,
+    "top8_share": 0.827
+   },
+   "camera:cam0": {
+    "boxed": 65,
+    "top1": 37,
+    "top1_share": 0.569,
+    "top2": 45,
+    "top2_share": 0.692,
+    "top4": 51,
+    "top4_share": 0.785,
+    "top8": 55,
+    "top8_share": 0.846
+   },
+   "camera:cam1": {
+    "boxed": 68,
+    "top1": 22,
+    "top1_share": 0.324,
+    "top2": 32,
+    "top2_share": 0.471,
+    "top4": 45,
+    "top4_share": 0.662,
+    "top8": 55,
+    "top8_share": 0.809
+   },
+   "clip:anchor_jan19_cam0": {
+    "boxed": 25,
+    "top1": 9,
+    "top1_share": 0.36,
+    "top2": 13,
+    "top2_share": 0.52,
+    "top4": 16,
+    "top4_share": 0.64,
+    "top8": 18,
+    "top8_share": 0.72
+   },
+   "clip:anchor_jan19_cam1": {
+    "boxed": 17,
+    "top1": 5,
+    "top1_share": 0.294,
+    "top2": 10,
+    "top2_share": 0.588,
+    "top4": 12,
+    "top4_share": 0.706,
+    "top8": 15,
+    "top8_share": 0.882
+   },
+   "clip:jan19_g2_cam0": {
+    "boxed": 7,
+    "top1": 6,
+    "top1_share": 0.857,
+    "top2": 7,
+    "top2_share": 1.0,
+    "top4": 7,
+    "top4_share": 1.0,
+    "top8": 7,
+    "top8_share": 1.0
+   },
+   "clip:jan19_g2_cam1": {
+    "boxed": 18,
+    "top1": 2,
+    "top1_share": 0.111,
+    "top2": 3,
+    "top2_share": 0.167,
+    "top4": 6,
+    "top4_share": 0.333,
+    "top8": 10,
+    "top8_share": 0.556
+   },
+   "clip:night_cam0": {
+    "boxed": 24,
+    "top1": 14,
+    "top1_share": 0.583,
+    "top2": 17,
+    "top2_share": 0.708,
+    "top4": 20,
+    "top4_share": 0.833,
+    "top8": 22,
+    "top8_share": 0.917
+   },
+   "clip:night_cam1": {
+    "boxed": 21,
+    "top1": 6,
+    "top1_share": 0.286,
+    "top2": 8,
+    "top2_share": 0.381,
+    "top4": 16,
+    "top4_share": 0.762,
+    "top8": 19,
+    "top8_share": 0.905
+   },
+   "clip:prokick_game1_cam0": {
+    "boxed": 7,
+    "top1": 6,
+    "top1_share": 0.857,
+    "top2": 6,
+    "top2_share": 0.857,
+    "top4": 6,
+    "top4_share": 0.857,
+    "top8": 6,
+    "top8_share": 0.857
+   },
+   "clip:prokick_game1_cam1": {
+    "boxed": 3,
+    "top1": 1,
+    "top1_share": 0.333,
+    "top2": 3,
+    "top2_share": 1.0,
+    "top4": 3,
+    "top4_share": 1.0,
+    "top8": 3,
+    "top8_share": 1.0
+   },
+   "clip:qf1_cam0": {
+    "boxed": 2,
+    "top1": 2,
+    "top1_share": 1.0,
+    "top2": 2,
+    "top2_share": 1.0,
+    "top4": 2,
+    "top4_share": 1.0,
+    "top8": 2,
+    "top8_share": 1.0
+   },
+   "clip:qf1_cam1": {
+    "boxed": 9,
+    "top1": 8,
+    "top1_share": 0.889,
+    "top2": 8,
+    "top2_share": 0.889,
+    "top4": 8,
+    "top4_share": 0.889,
+    "top8": 8,
+    "top8_share": 0.889
+   },
+   "day_and_floodlit": {
+    "boxed": 88,
+    "top1": 39,
+    "top1_share": 0.443,
+    "top2": 52,
+    "top2_share": 0.591,
+    "top4": 60,
+    "top4_share": 0.682,
+    "top8": 69,
+    "top8_share": 0.784
+   },
+   "night": {
+    "boxed": 45,
+    "top1": 20,
+    "top1_share": 0.444,
+    "top2": 25,
+    "top2_share": 0.556,
+    "top4": 36,
+    "top4_share": 0.8,
+    "top8": 41,
+    "top8_share": 0.911
+   },
+   "production_found": {
+    "boxed": 78,
+    "top1": 32,
+    "top1_share": 0.41,
+    "top2": 42,
+    "top2_share": 0.538,
+    "top4": 54,
+    "top4_share": 0.692,
+    "top8": 64,
+    "top8_share": 0.821
+   },
+   "production_missed": {
+    "boxed": 55,
+    "top1": 27,
+    "top1_share": 0.491,
+    "top2": 35,
+    "top2_share": 0.636,
+    "top4": 42,
+    "top4_share": 0.764,
+    "top8": 46,
+    "top8_share": 0.836
+   },
+   "ball_side_lt_8px (far)": {
+    "boxed": 93,
+    "top1": 37,
+    "top1_share": 0.398,
+    "top2": 51,
+    "top2_share": 0.548,
+    "top4": 62,
+    "top4_share": 0.667,
+    "top8": 72,
+    "top8_share": 0.774
+   },
+   "ball_side_ge_8px (near)": {
+    "boxed": 40,
+    "top1": 22,
+    "top1_share": 0.55,
+    "top2": 26,
+    "top2_share": 0.65,
+    "top4": 34,
+    "top4_share": 0.85,
+    "top8": 38,
+    "top8_share": 0.95
+   },
+   "top1_score_out_of_frame": {
+    "n": 338,
+    "p10": 0.0753,
+    "p25": 0.1114,
+    "p50": 0.1288,
+    "p75": 0.1554,
+    "p90": 0.1848
+   },
+   "top1_score_occluded": {
+    "n": 169,
+    "p10": 0.0881,
+    "p25": 0.1042,
+    "p50": 0.135,
+    "p75": 0.1627,
+    "p90": 0.1918
+   },
+   "top1_score_boxed_hit": {
+    "n": 59,
+    "p10": 0.0885,
+    "p25": 0.1187,
+    "p50": 0.1573,
+    "p75": 0.1867,
+    "p90": 0.2039
+   },
+   "nearest_px_boxed": {
+    "n": 132,
+    "p10": 2.11,
+    "p25": 3.75,
+    "p50": 41.9,
+    "p75": 103.65,
+    "p90": 190.47
+   }
+  },
+  "top7": 107,
+  "proposer_ms_per_frame_mac_contended": {
+   "n": 986,
+   "p10": 57.3198,
+   "p25": 72.1102,
+   "p50": 93.0482,
+   "p75": 116.4744,
+   "p90": 144.243
+  }
+ },
+ "benchmark_v2_step2_15fps": {
+  "weights": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/train_v2/proposer_v2.pt",
+  "frame_step": 2,
+  "summary": {
+   "all": {
+    "boxed": 133,
+    "top1": 54,
+    "top1_share": 0.406,
+    "top2": 77,
+    "top2_share": 0.579,
+    "top4": 93,
+    "top4_share": 0.699,
+    "top8": 110,
+    "top8_share": 0.827
+   },
+   "camera:cam0": {
+    "boxed": 65,
+    "top1": 33,
+    "top1_share": 0.508,
+    "top2": 46,
+    "top2_share": 0.708,
+    "top4": 49,
+    "top4_share": 0.754,
+    "top8": 56,
+    "top8_share": 0.862
+   },
+   "camera:cam1": {
+    "boxed": 68,
+    "top1": 21,
+    "top1_share": 0.309,
+    "top2": 31,
+    "top2_share": 0.456,
+    "top4": 44,
+    "top4_share": 0.647,
+    "top8": 54,
+    "top8_share": 0.794
+   },
+   "clip:anchor_jan19_cam0": {
+    "boxed": 25,
+    "top1": 9,
+    "top1_share": 0.36,
+    "top2": 15,
+    "top2_share": 0.6,
+    "top4": 15,
+    "top4_share": 0.6,
+    "top8": 19,
+    "top8_share": 0.76
+   },
+   "clip:anchor_jan19_cam1": {
+    "boxed": 17,
+    "top1": 3,
+    "top1_share": 0.176,
+    "top2": 9,
+    "top2_share": 0.529,
+    "top4": 13,
+    "top4_share": 0.765,
+    "top8": 15,
+    "top8_share": 0.882
+   },
+   "clip:jan19_g2_cam0": {
+    "boxed": 7,
+    "top1": 6,
+    "top1_share": 0.857,
+    "top2": 7,
+    "top2_share": 1.0,
+    "top4": 7,
+    "top4_share": 1.0,
+    "top8": 7,
+    "top8_share": 1.0
+   },
+   "clip:jan19_g2_cam1": {
+    "boxed": 18,
+    "top1": 1,
+    "top1_share": 0.056,
+    "top2": 2,
+    "top2_share": 0.111,
+    "top4": 5,
+    "top4_share": 0.278,
+    "top8": 9,
+    "top8_share": 0.5
+   },
+   "clip:night_cam0": {
+    "boxed": 24,
+    "top1": 12,
+    "top1_share": 0.5,
+    "top2": 16,
+    "top2_share": 0.667,
+    "top4": 19,
+    "top4_share": 0.792,
+    "top8": 21,
+    "top8_share": 0.875
+   },
+   "clip:night_cam1": {
+    "boxed": 21,
+    "top1": 7,
+    "top1_share": 0.333,
+    "top2": 9,
+    "top2_share": 0.429,
+    "top4": 15,
+    "top4_share": 0.714,
+    "top8": 19,
+    "top8_share": 0.905
+   },
+   "clip:prokick_game1_cam0": {
+    "boxed": 7,
+    "top1": 4,
+    "top1_share": 0.571,
+    "top2": 6,
+    "top2_share": 0.857,
+    "top4": 6,
+    "top4_share": 0.857,
+    "top8": 7,
+    "top8_share": 1.0
+   },
+   "clip:prokick_game1_cam1": {
+    "boxed": 3,
+    "top1": 2,
+    "top1_share": 0.667,
+    "top2": 3,
+    "top2_share": 1.0,
+    "top4": 3,
+    "top4_share": 1.0,
+    "top8": 3,
+    "top8_share": 1.0
+   },
+   "clip:qf1_cam0": {
+    "boxed": 2,
+    "top1": 2,
+    "top1_share": 1.0,
+    "top2": 2,
+    "top2_share": 1.0,
+    "top4": 2,
+    "top4_share": 1.0,
+    "top8": 2,
+    "top8_share": 1.0
+   },
+   "clip:qf1_cam1": {
+    "boxed": 9,
+    "top1": 8,
+    "top1_share": 0.889,
+    "top2": 8,
+    "top2_share": 0.889,
+    "top4": 8,
+    "top4_share": 0.889,
+    "top8": 8,
+    "top8_share": 0.889
+   },
+   "day_and_floodlit": {
+    "boxed": 88,
+    "top1": 35,
+    "top1_share": 0.398,
+    "top2": 52,
+    "top2_share": 0.591,
+    "top4": 59,
+    "top4_share": 0.67,
+    "top8": 70,
+    "top8_share": 0.795
+   },
+   "night": {
+    "boxed": 45,
+    "top1": 19,
+    "top1_share": 0.422,
+    "top2": 25,
+    "top2_share": 0.556,
+    "top4": 34,
+    "top4_share": 0.756,
+    "top8": 40,
+    "top8_share": 0.889
+   },
+   "production_found": {
+    "boxed": 78,
+    "top1": 26,
+    "top1_share": 0.333,
+    "top2": 44,
+    "top2_share": 0.564,
+    "top4": 54,
+    "top4_share": 0.692,
+    "top8": 64,
+    "top8_share": 0.821
+   },
+   "production_missed": {
+    "boxed": 55,
+    "top1": 28,
+    "top1_share": 0.509,
+    "top2": 33,
+    "top2_share": 0.6,
+    "top4": 39,
+    "top4_share": 0.709,
+    "top8": 46,
+    "top8_share": 0.836
+   },
+   "ball_side_lt_8px (far)": {
+    "boxed": 93,
+    "top1": 32,
+    "top1_share": 0.344,
+    "top2": 48,
+    "top2_share": 0.516,
+    "top4": 59,
+    "top4_share": 0.634,
+    "top8": 72,
+    "top8_share": 0.774
+   },
+   "ball_side_ge_8px (near)": {
+    "boxed": 40,
+    "top1": 22,
+    "top1_share": 0.55,
+    "top2": 29,
+    "top2_share": 0.725,
+    "top4": 34,
+    "top4_share": 0.85,
+    "top8": 38,
+    "top8_share": 0.95
+   },
+   "top1_score_out_of_frame": {
+    "n": 338,
+    "p10": 0.0753,
+    "p25": 0.1112,
+    "p50": 0.1304,
+    "p75": 0.1553,
+    "p90": 0.1826
+   },
+   "top1_score_occluded": {
+    "n": 169,
+    "p10": 0.0888,
+    "p25": 0.1063,
+    "p50": 0.1342,
+    "p75": 0.1587,
+    "p90": 0.1885
+   },
+   "top1_score_boxed_hit": {
+    "n": 54,
+    "p10": 0.0888,
+    "p25": 0.1352,
+    "p50": 0.1734,
+    "p75": 0.1934,
+    "p90": 0.2079
+   },
+   "nearest_px_boxed": {
+    "n": 132,
+    "p10": 2.11,
+    "p25": 3.6,
+    "p50": 38.95,
+    "p75": 107.075,
+    "p90": 201.28
+   }
+  },
+  "top7": 107,
+  "proposer_ms_per_frame_mac_contended": {
+   "n": 986,
+   "p10": 58.9409,
+   "p25": 74.031,
+   "p50": 91.0663,
+   "p75": 110.6131,
+   "p90": 132.737
+  }
+ },
+ "benchmark_v2_step3_10fps": {
+  "weights": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/train_v2/proposer_v2.pt",
+  "frame_step": 3,
+  "summary": {
+   "all": {
+    "boxed": 133,
+    "top1": 58,
+    "top1_share": 0.436,
+    "top2": 80,
+    "top2_share": 0.602,
+    "top4": 96,
+    "top4_share": 0.722,
+    "top8": 111,
+    "top8_share": 0.835
+   },
+   "camera:cam0": {
+    "boxed": 65,
+    "top1": 37,
+    "top1_share": 0.569,
+    "top2": 47,
+    "top2_share": 0.723,
+    "top4": 54,
+    "top4_share": 0.831,
+    "top8": 56,
+    "top8_share": 0.862
+   },
+   "camera:cam1": {
+    "boxed": 68,
+    "top1": 21,
+    "top1_share": 0.309,
+    "top2": 33,
+    "top2_share": 0.485,
+    "top4": 42,
+    "top4_share": 0.618,
+    "top8": 55,
+    "top8_share": 0.809
+   },
+   "clip:anchor_jan19_cam0": {
+    "boxed": 25,
+    "top1": 9,
+    "top1_share": 0.36,
+    "top2": 14,
+    "top2_share": 0.56,
+    "top4": 18,
+    "top4_share": 0.72,
+    "top8": 18,
+    "top8_share": 0.72
+   },
+   "clip:anchor_jan19_cam1": {
+    "boxed": 17,
+    "top1": 4,
+    "top1_share": 0.235,
+    "top2": 9,
+    "top2_share": 0.529,
+    "top4": 13,
+    "top4_share": 0.765,
+    "top8": 16,
+    "top8_share": 0.941
+   },
+   "clip:jan19_g2_cam0": {
+    "boxed": 7,
+    "top1": 5,
+    "top1_share": 0.714,
+    "top2": 6,
+    "top2_share": 0.857,
+    "top4": 7,
+    "top4_share": 1.0,
+    "top8": 7,
+    "top8_share": 1.0
+   },
+   "clip:jan19_g2_cam1": {
+    "boxed": 18,
+    "top1": 1,
+    "top1_share": 0.056,
+    "top2": 2,
+    "top2_share": 0.111,
+    "top4": 4,
+    "top4_share": 0.222,
+    "top8": 9,
+    "top8_share": 0.5
+   },
+   "clip:night_cam0": {
+    "boxed": 24,
+    "top1": 18,
+    "top1_share": 0.75,
+    "top2": 19,
+    "top2_share": 0.792,
+    "top4": 21,
+    "top4_share": 0.875,
+    "top8": 22,
+    "top8_share": 0.917
+   },
+   "clip:night_cam1": {
+    "boxed": 21,
+    "top1": 7,
+    "top1_share": 0.333,
+    "top2": 11,
+    "top2_share": 0.524,
+    "top4": 14,
+    "top4_share": 0.667,
+    "top8": 19,
+    "top8_share": 0.905
+   },
+   "clip:prokick_game1_cam0": {
+    "boxed": 7,
+    "top1": 3,
+    "top1_share": 0.429,
+    "top2": 6,
+    "top2_share": 0.857,
+    "top4": 6,
+    "top4_share": 0.857,
+    "top8": 7,
+    "top8_share": 1.0
+   },
+   "clip:prokick_game1_cam1": {
+    "boxed": 3,
+    "top1": 2,
+    "top1_share": 0.667,
+    "top2": 3,
+    "top2_share": 1.0,
+    "top4": 3,
+    "top4_share": 1.0,
+    "top8": 3,
+    "top8_share": 1.0
+   },
+   "clip:qf1_cam0": {
+    "boxed": 2,
+    "top1": 2,
+    "top1_share": 1.0,
+    "top2": 2,
+    "top2_share": 1.0,
+    "top4": 2,
+    "top4_share": 1.0,
+    "top8": 2,
+    "top8_share": 1.0
+   },
+   "clip:qf1_cam1": {
+    "boxed": 9,
+    "top1": 7,
+    "top1_share": 0.778,
+    "top2": 8,
+    "top2_share": 0.889,
+    "top4": 8,
+    "top4_share": 0.889,
+    "top8": 8,
+    "top8_share": 0.889
+   },
+   "day_and_floodlit": {
+    "boxed": 88,
+    "top1": 33,
+    "top1_share": 0.375,
+    "top2": 50,
+    "top2_share": 0.568,
+    "top4": 61,
+    "top4_share": 0.693,
+    "top8": 70,
+    "top8_share": 0.795
+   },
+   "night": {
+    "boxed": 45,
+    "top1": 25,
+    "top1_share": 0.556,
+    "top2": 30,
+    "top2_share": 0.667,
+    "top4": 35,
+    "top4_share": 0.778,
+    "top8": 41,
+    "top8_share": 0.911
+   },
+   "production_found": {
+    "boxed": 78,
+    "top1": 30,
+    "top1_share": 0.385,
+    "top2": 44,
+    "top2_share": 0.564,
+    "top4": 56,
+    "top4_share": 0.718,
+    "top8": 63,
+    "top8_share": 0.808
+   },
+   "production_missed": {
+    "boxed": 55,
+    "top1": 28,
+    "top1_share": 0.509,
+    "top2": 36,
+    "top2_share": 0.655,
+    "top4": 40,
+    "top4_share": 0.727,
+    "top8": 48,
+    "top8_share": 0.873
+   },
+   "ball_side_lt_8px (far)": {
+    "boxed": 93,
+    "top1": 33,
+    "top1_share": 0.355,
+    "top2": 49,
+    "top2_share": 0.527,
+    "top4": 62,
+    "top4_share": 0.667,
+    "top8": 73,
+    "top8_share": 0.785
+   },
+   "ball_side_ge_8px (near)": {
+    "boxed": 40,
+    "top1": 25,
+    "top1_share": 0.625,
+    "top2": 31,
+    "top2_share": 0.775,
+    "top4": 34,
+    "top4_share": 0.85,
+    "top8": 38,
+    "top8_share": 0.95
+   },
+   "top1_score_out_of_frame": {
+    "n": 336,
+    "p10": 0.0752,
+    "p25": 0.111,
+    "p50": 0.1305,
+    "p75": 0.1528,
+    "p90": 0.1837
+   },
+   "top1_score_occluded": {
+    "n": 169,
+    "p10": 0.089,
+    "p25": 0.1048,
+    "p50": 0.1314,
+    "p75": 0.1559,
+    "p90": 0.1908
+   },
+   "top1_score_boxed_hit": {
+    "n": 58,
+    "p10": 0.0898,
+    "p25": 0.1303,
+    "p50": 0.1688,
+    "p75": 0.1896,
+    "p90": 0.2079
+   },
+   "nearest_px_boxed": {
+    "n": 132,
+    "p10": 2.11,
+    "p25": 3.675,
+    "p50": 36.1,
+    "p75": 107.075,
+    "p90": 190.76
+   }
+  },
+  "top7": 106,
+  "proposer_ms_per_frame_mac_contended": {
+   "n": 986,
+   "p10": 57.6112,
+   "p25": 71.2647,
+   "p50": 88.2659,
+   "p75": 110.1091,
+   "p90": 132.8293
+  }
+ },
+ "dev_v1": {
+  "weights": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/train_v1/best.pth",
+  "frame_step": 1,
+  "summary": {
+   "all": {
+    "boxed": 261,
+    "top1": 205,
+    "top1_share": 0.785,
+    "top2": 231,
+    "top2_share": 0.885,
+    "top4": 246,
+    "top4_share": 0.943,
+    "top8": 251,
+    "top8_share": 0.962
+   },
+   "camera:90s": {
+    "boxed": 210,
+    "top1": 177,
+    "top1_share": 0.843,
+    "top2": 197,
+    "top2_share": 0.938,
+    "top4": 206,
+    "top4_share": 0.981,
+    "top8": 206,
+    "top8_share": 0.981
+   },
+   "camera:cam0": {
+    "boxed": 25,
+    "top1": 18,
+    "top1_share": 0.72,
+    "top2": 22,
+    "top2_share": 0.88,
+    "top4": 23,
+    "top4_share": 0.92,
+    "top8": 24,
+    "top8_share": 0.96
+   },
+   "camera:cam1": {
+    "boxed": 26,
+    "top1": 10,
+    "top1_share": 0.385,
+    "top2": 12,
+    "top2_share": 0.462,
+    "top4": 17,
+    "top4_share": 0.654,
+    "top8": 21,
+    "top8_share": 0.808
+   },
+   "clip:mediamint_tournament_game_3_cam0": {
+    "boxed": 9,
+    "top1": 7,
+    "top1_share": 0.778,
+    "top2": 9,
+    "top2_share": 1.0,
+    "top4": 9,
+    "top4_share": 1.0,
+    "top8": 9,
+    "top8_share": 1.0
+   },
+   "clip:mediamint_tournament_game_3_cam1": {
+    "boxed": 10,
+    "top1": 4,
+    "top1_share": 0.4,
+    "top2": 6,
+    "top2_share": 0.6,
+    "top4": 8,
+    "top4_share": 0.8,
+    "top8": 9,
+    "top8_share": 0.9
+   },
+   "clip:practice_14th_nov_2025_cam0": {
+    "boxed": 9,
+    "top1": 7,
+    "top1_share": 0.778,
+    "top2": 7,
+    "top2_share": 0.778,
+    "top4": 8,
+    "top4_share": 0.889,
+    "top8": 8,
+    "top8_share": 0.889
+   },
+   "clip:practice_14th_nov_2025_cam1": {
+    "boxed": 10,
+    "top1": 5,
+    "top1_share": 0.5,
+    "top2": 5,
+    "top2_share": 0.5,
+    "top4": 7,
+    "top4_share": 0.7,
+    "top8": 9,
+    "top8_share": 0.9
+   },
+   "clip:qf2_cam0_780s_90s": {
+    "boxed": 139,
+    "top1": 112,
+    "top1_share": 0.806,
+    "top2": 128,
+    "top2_share": 0.921,
+    "top4": 135,
+    "top4_share": 0.971,
+    "top8": 135,
+    "top8_share": 0.971
+   },
+   "clip:qf2_cam1_780s_90s": {
+    "boxed": 71,
+    "top1": 65,
+    "top1_share": 0.915,
+    "top2": 69,
+    "top2_share": 0.972,
+    "top4": 71,
+    "top4_share": 1.0,
+    "top8": 71,
+    "top8_share": 1.0
+   },
+   "clip:tournament_prokick_26th_jan_2026_5_game_5_cam0": {
+    "boxed": 7,
+    "top1": 4,
+    "top1_share": 0.571,
+    "top2": 6,
+    "top2_share": 0.857,
+    "top4": 6,
+    "top4_share": 0.857,
+    "top8": 7,
+    "top8_share": 1.0
+   },
+   "clip:tournament_prokick_26th_jan_2026_5_game_5_cam1": {
+    "boxed": 6,
+    "top1": 1,
+    "top1_share": 0.167,
+    "top2": 1,
+    "top2_share": 0.167,
+    "top4": 2,
+    "top4_share": 0.333,
+    "top8": 3,
+    "top8_share": 0.5
+   },
+   "day_and_floodlit": {
+    "boxed": 261,
+    "top1": 205,
+    "top1_share": 0.785,
+    "top2": 231,
+    "top2_share": 0.885,
+    "top4": 246,
+    "top4_share": 0.943,
+    "top8": 251,
+    "top8_share": 0.962
+   },
+   "ball_side_lt_8px (far)": {
+    "boxed": 34,
+    "top1": 20,
+    "top1_share": 0.588,
+    "top2": 23,
+    "top2_share": 0.676,
+    "top4": 27,
+    "top4_share": 0.794,
+    "top8": 28,
+    "top8_share": 0.824
+   },
+   "ball_side_ge_8px (near)": {
+    "boxed": 227,
+    "top1": 185,
+    "top1_share": 0.815,
+    "top2": 208,
+    "top2_share": 0.916,
+    "top4": 219,
+    "top4_share": 0.965,
+    "top8": 223,
+    "top8_share": 0.982
+   },
+   "top1_score_out_of_frame": {
+    "n": 9,
+    "p10": 0.0936,
+    "p25": 0.1051,
+    "p50": 0.1141,
+    "p75": 0.1425,
+    "p90": 0.1508
+   },
+   "top1_score_occluded": {
+    "n": 0
+   },
+   "top1_score_boxed_hit": {
+    "n": 205,
+    "p10": 0.1439,
+    "p25": 0.1546,
+    "p50": 0.1762,
+    "p75": 0.2082,
+    "p90": 0.224
+   },
+   "nearest_px_boxed": {
+    "n": 261,
+    "p10": 2.3,
+    "p25": 3.4,
+    "p50": 4.0,
+    "p75": 5.4,
+    "p90": 6.8
+   }
+  },
+  "top7": 251,
+  "proposer_ms_per_frame_mac_contended": {
+   "n": 270,
+   "p10": 69.5895,
+   "p25": 88.6693,
+   "p50": 114.673,
+   "p75": 143.8216,
+   "p90": 179.2036
+  }
+ },
+ "dev_v2": {
+  "weights": "/Users/adityanair/Dev/skillytics/output/ball_proposer_2026_11/train_v2/best.pth",
+  "frame_step": 1,
+  "summary": {
+   "all": {
+    "boxed": 261,
+    "top1": 169,
+    "top1_share": 0.648,
+    "top2": 222,
+    "top2_share": 0.851,
+    "top4": 244,
+    "top4_share": 0.935,
+    "top8": 256,
+    "top8_share": 0.981
+   },
+   "camera:90s": {
+    "boxed": 210,
+    "top1": 140,
+    "top1_share": 0.667,
+    "top2": 189,
+    "top2_share": 0.9,
+    "top4": 205,
+    "top4_share": 0.976,
+    "top8": 208,
+    "top8_share": 0.99
+   },
+   "camera:cam0": {
+    "boxed": 25,
+    "top1": 18,
+    "top1_share": 0.72,
+    "top2": 20,
+    "top2_share": 0.8,
+    "top4": 21,
+    "top4_share": 0.84,
+    "top8": 24,
+    "top8_share": 0.96
+   },
+   "camera:cam1": {
+    "boxed": 26,
+    "top1": 11,
+    "top1_share": 0.423,
+    "top2": 13,
+    "top2_share": 0.5,
+    "top4": 18,
+    "top4_share": 0.692,
+    "top8": 24,
+    "top8_share": 0.923
+   },
+   "clip:mediamint_tournament_game_3_cam0": {
+    "boxed": 9,
+    "top1": 7,
+    "top1_share": 0.778,
+    "top2": 8,
+    "top2_share": 0.889,
+    "top4": 9,
+    "top4_share": 1.0,
+    "top8": 9,
+    "top8_share": 1.0
+   },
+   "clip:mediamint_tournament_game_3_cam1": {
+    "boxed": 10,
+    "top1": 4,
+    "top1_share": 0.4,
+    "top2": 4,
+    "top2_share": 0.4,
+    "top4": 9,
+    "top4_share": 0.9,
+    "top8": 9,
+    "top8_share": 0.9
+   },
+   "clip:practice_14th_nov_2025_cam0": {
+    "boxed": 9,
+    "top1": 7,
+    "top1_share": 0.778,
+    "top2": 7,
+    "top2_share": 0.778,
+    "top4": 7,
+    "top4_share": 0.778,
+    "top8": 8,
+    "top8_share": 0.889
+   },
+   "clip:practice_14th_nov_2025_cam1": {
+    "boxed": 10,
+    "top1": 4,
+    "top1_share": 0.4,
+    "top2": 5,
+    "top2_share": 0.5,
+    "top4": 5,
+    "top4_share": 0.5,
+    "top8": 9,
+    "top8_share": 0.9
+   },
+   "clip:qf2_cam0_780s_90s": {
+    "boxed": 139,
+    "top1": 89,
+    "top1_share": 0.64,
+    "top2": 121,
+    "top2_share": 0.871,
+    "top4": 134,
+    "top4_share": 0.964,
+    "top8": 137,
+    "top8_share": 0.986
+   },
+   "clip:qf2_cam1_780s_90s": {
+    "boxed": 71,
+    "top1": 51,
+    "top1_share": 0.718,
+    "top2": 68,
+    "top2_share": 0.958,
+    "top4": 71,
+    "top4_share": 1.0,
+    "top8": 71,
+    "top8_share": 1.0
+   },
+   "clip:tournament_prokick_26th_jan_2026_5_game_5_cam0": {
+    "boxed": 7,
+    "top1": 4,
+    "top1_share": 0.571,
+    "top2": 5,
+    "top2_share": 0.714,
+    "top4": 5,
+    "top4_share": 0.714,
+    "top8": 7,
+    "top8_share": 1.0
+   },
+   "clip:tournament_prokick_26th_jan_2026_5_game_5_cam1": {
+    "boxed": 6,
+    "top1": 3,
+    "top1_share": 0.5,
+    "top2": 4,
+    "top2_share": 0.667,
+    "top4": 4,
+    "top4_share": 0.667,
+    "top8": 6,
+    "top8_share": 1.0
+   },
+   "day_and_floodlit": {
+    "boxed": 261,
+    "top1": 169,
+    "top1_share": 0.648,
+    "top2": 222,
+    "top2_share": 0.851,
+    "top4": 244,
+    "top4_share": 0.935,
+    "top8": 256,
+    "top8_share": 0.981
+   },
+   "ball_side_lt_8px (far)": {
+    "boxed": 34,
+    "top1": 23,
+    "top1_share": 0.676,
+    "top2": 25,
+    "top2_share": 0.735,
+    "top4": 26,
+    "top4_share": 0.765,
+    "top8": 32,
+    "top8_share": 0.941
+   },
+   "ball_side_ge_8px (near)": {
+    "boxed": 227,
+    "top1": 146,
+    "top1_share": 0.643,
+    "top2": 197,
+    "top2_share": 0.868,
+    "top4": 218,
+    "top4_share": 0.96,
+    "top8": 224,
+    "top8_share": 0.987
+   },
+   "top1_score_out_of_frame": {
+    "n": 9,
+    "p10": 0.0735,
+    "p25": 0.0837,
+    "p50": 0.0986,
+    "p75": 0.1546,
+    "p90": 0.16
+   },
+   "top1_score_occluded": {
+    "n": 0
+   },
+   "top1_score_boxed_hit": {
+    "n": 169,
+    "p10": 0.1393,
+    "p25": 0.1711,
+    "p50": 0.1895,
+    "p75": 0.2116,
+    "p90": 0.2207
+   },
+   "nearest_px_boxed": {
+    "n": 261,
+    "p10": 2.3,
+    "p25": 3.5,
+    "p50": 4.7,
+    "p75": 5.5,
+    "p90": 7.4
+   }
+  },
+  "top7": 254,
+  "proposer_ms_per_frame_mac_contended": {
+   "n": 270,
+   "p10": 55.0027,
+   "p25": 82.9714,
+   "p50": 106.6421,
+   "p75": 131.9971,
+   "p90": 152.8947
+  }
+ }
+}

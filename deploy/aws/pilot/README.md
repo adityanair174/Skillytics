@@ -26,6 +26,12 @@ replay ground, so name both for a real match: `GROUND_ID=prokick MATCH=<match id
 (and the same for a `2_launch.sh` fallback). The ingest refuses a match recorded more than 10% from 30 fps:
 no slice is queued, and `status.sh` shows it FAILED with the reason once the manifest lands.
 
+**The ball proposer (off by default).** `BALL_PROPOSER=prokick-qf bash deploy/aws/pilot/1_setup.sh` publishes the
+named grounds (comma separated) with the proposer on: the broad ball searches look where a small motion model points
+(`product_pipeline/BALL_PROPOSER_2026_11.md`). It needs `models/ball-proposer-v2.pt` (backed up with the other
+weights, `models/README.md`). Running `1_setup.sh` again without it switches it off. Try it on the QF replays
+and measure a whole match on a T4 before naming `prokick`.
+
 Infrastructure steps are run by hand: the agent's permission rules do not let it create AWS
 infrastructure. Expected: about 5-6 h of T4 time (QF-1 took 6.1 GPU-h on Modal with review videos,
 which production now skips), about $3.50-4 on demand.

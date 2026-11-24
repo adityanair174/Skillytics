@@ -2,7 +2,7 @@
 title: Infra Change Log
 page_type: log
 status: canonical
-updated: 2026-10-31
+updated: 2026-11-24
 summary: Append-only log of major backend, storage, queue, worker, deployment, and operational changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -18,6 +18,14 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major infrastructure and operational truths changed, when they changed, and where the evidence lives.
+
+## [2026-11-24] ball-proposer-worker | The worker passes a ground's ball proposer to run_game; the finish drops it
+
+- change_type: `infra`
+- summary: `job_worker` maps a job's `ball_proposer` setting to `run_game --ball-proposer` (next to `ball_config`), so a ground published with `BALL_PROPOSER=<ground>` (`1_setup.sh`) runs its live slices with the proposer: the image holds the config in `/app/configs`, and every machine copies `s3://<bucket>/deploy/models/` (now with `ball-proposer-v2.pt` when `models/` has it) to `/models`. The live finish drops `ball_config` and `ball_proposer` with `ball_weights`, as it runs no ball model. No ground has it on; nothing changes until one is named. Checked offline: tests, and a real QF-1 clip on the Mac (off: identical to main; on: about half the CPU time, same detections). Not run on AWS.
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [job_worker.py](../../product_pipeline/src/product_pipeline/job_worker.py), [live_slices.py](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [setup](../../deploy/aws/pilot/1_setup.sh), [tests](../../product_pipeline/tests/test_cloud_autoscale.py)
 
 ## [2026-10-31] worker-image-ecr | The worker image is built once per code version; machines pull it instead of building at boot
 
