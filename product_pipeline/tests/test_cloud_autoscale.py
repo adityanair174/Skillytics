@@ -58,9 +58,20 @@ def test_no_work_starts_nothing() -> None:
 def test_the_first_uploads_start_the_match_machine_and_t4s_before_any_slice_exists() -> None:
     # The match machine (the ingest) is booting: upload events wait on the ingest queue.
     assert _targets(ingest=Queue(visible=1), quota=40.0) == {SLICES: 1, MATCH: 1}
-    assert _targets(ingest=Queue(visible=6), quota=40.0) == {SLICES: 6, MATCH: 1}
-    assert _targets(ingest=Queue(visible=30), quota=40.0) == {SLICES: 10, MATCH: 1}
+    assert _targets(ingest=Queue(visible=6), quota=40.0) == {SLICES: 2, MATCH: 1}
+    assert _targets(ingest=Queue(visible=60), quota=48.0) == {SLICES: 10, MATCH: 1}
     assert _targets(ingest=Queue(visible=30), quota=8.0) == {SLICES: 2, MATCH: 1}
+
+
+def test_a_match_uploaded_at_once_starts_t4s_for_its_slices_not_its_events() -> None:
+    # 2026-11-24: a 5-minute recorded match (10 sidecars and its manifest) landed in 90 s and started
+    # 10 T4s for its 5 slices. About five events make a slice.
+    assert scaler.UPLOAD_EVENTS_PER_SLICE == 5
+    assert _targets(ingest=Queue(visible=11), quota=48.0) == {SLICES: 3, MATCH: 1}
+    # Once the ingest has queued the slices, they count one each.
+    assert _targets(jobs=Queue(visible=5), quota=48.0) == {SLICES: 5, MATCH: 1}
+    # A whole QF-sized match (24 one-minute segments a camera): 49 events, 15 slices.
+    assert _targets(ingest=Queue(visible=49), quota=48.0) == {SLICES: 10, MATCH: 1}
 
 
 def test_slices_waiting_and_running_each_want_a_worker() -> None:
@@ -138,13 +149,13 @@ def test_run_raises_the_groups_and_a_dry_run_only_says_so(capsys) -> None:
     autoscaling = _AutoScaling({SLICES: 0, MATCH: 0})
     summary = scaler.run(sqs, autoscaling, _Quotas(8.0), ENV, dry_run=True)
     assert autoscaling.set == []
-    assert summary["raised"] == [{"group": SLICES, "from": 0, "to": 2}, {"group": MATCH, "from": 0, "to": 1}]
+    assert summary["raised"] == [{"group": SLICES, "from": 0, "to": 1}, {"group": MATCH, "from": 0, "to": 1}]
     assert json.loads(capsys.readouterr().out.strip())["dry_run"] is True
 
     scaler.run(sqs, autoscaling, _Quotas(8.0), ENV)
-    assert autoscaling.set == [(SLICES, 2), (MATCH, 1)]
+    assert autoscaling.set == [(SLICES, 1), (MATCH, 1)]
     scaler.run(sqs, autoscaling, _Quotas(8.0), ENV)  # already there: nothing more
-    assert autoscaling.set == [(SLICES, 2), (MATCH, 1)]
+    assert autoscaling.set == [(SLICES, 1), (MATCH, 1)]
 
 
 def test_an_unreadable_quota_falls_back_to_the_groups_max_size(capsys) -> None:

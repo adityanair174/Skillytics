@@ -4,12 +4,16 @@ An EventBridge rule runs it every minute. It reads the three queues and the acco
 raises each Auto Scaling group's desired count to the work waiting:
 
     cap           = min(the slice group's MaxSize, GPU quota vCPUs // vCPUs per slice worker)
-    slice workers = min(cap, slices waiting + slices running + upload events the ingest has not read)
+    slice workers = min(cap, slices waiting + slices running + slices in the upload events the ingest
+                             has not read, UPLOAD_EVENTS_PER_SLICE events to a slice, rounded up)
     match machine = 1 if any queue has a message waiting or running, else 0
 
 Upload events the ingest has not read pile up while the match machine (which runs the ingest) boots,
 about two a minute while a match uploads, so the T4s start with the first upload instead of once its
-first slices exist. While the ingest runs it reads them within seconds.
+first slices exist. While the ingest runs it reads them within seconds. A slice takes about five of
+them, so a whole recorded match uploaded at once (a replay, or a rig catching up after its connection
+came back) starts T4s for its slices, not one per event: on 2026-11-24 a 5-minute match (11 events,
+5 slices) started 10 T4s, half of which found nothing to do.
 
 It never lowers a count. Every machine is protected from scale-in and leaves by itself when it has
 nothing to do (deploy/aws/pilot/autostop.sh), taking one off its group's count, so a busy machine is
@@ -27,6 +31,9 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 GPU_QUOTA_CODE = "L-DB2E81BA"  # EC2 "Running On-Demand G and VT instances", in vCPUs
+# Upload events in one live slice: 4,440 frames (148 s) are about 2.5 one-minute segments per camera, each
+# landing as one sidecar event (gpu/live_slices.py LivePlan, deploy/ground/record_match.py).
+UPLOAD_EVENTS_PER_SLICE = 5
 
 
 @dataclass(frozen=True)
@@ -78,7 +85,8 @@ def plan(
     """Each group's count now and the count the work wants. A group is changed only when the target is
     higher (Change.raises): machines lower the count themselves as they leave."""
     cap = slice_cap(slices.max_size, quota_vcpus, vcpus_per_worker)
-    slice_target = min(cap, jobs.total + ingest.visible)
+    upload_slices = -(-ingest.visible // UPLOAD_EVENTS_PER_SLICE)  # rounded up: one event starts a T4
+    slice_target = min(cap, jobs.total + upload_slices)
     match_target = min(match.max_size, 1 if ingest.total + jobs.total + finish.total > 0 else 0)
     return [
         Change(slices.name, slices.desired, slice_target),
