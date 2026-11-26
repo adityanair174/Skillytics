@@ -1,6 +1,6 @@
 import { type MutableRefObject, type RefObject, useMemo, useRef } from "react";
 import { edgeTarget } from "../../data/edge";
-import { computeTerritory, TERRITORY_STEP } from "../../data/game";
+import { computeTerritory } from "../../data/game";
 import { positionAt, smoothForDisplay } from "../../data/load";
 import type { PlayerView } from "../../data/match";
 import type { Hud, StageCue, StoryScene } from "../../data/storyScenes";
@@ -300,7 +300,7 @@ export function StoryStage({
     // each team's colour over the ground it held at this moment
     if (v.territory > 0.01) {
       const T = world.territory;
-      const pos = (matchT * data.hz) / TERRITORY_STEP;
+      const pos = matchT * T.hz;
       const i0 = clamp(Math.floor(pos), 0, T.frames.length - 1);
       const i1 = Math.min(T.frames.length - 1, i0 + 1);
       const mix = pos - i0;
