@@ -13,6 +13,7 @@ import { type Pt, fitRobust } from "../lib/homography";
 import { clamp, easeInOutCubic, follow, lerp, smoothstep, useCoarsePointer, useFrame, useReducedMotion } from "../lib/motion";
 import { lightPool, vignette } from "../lib/pitch";
 import { useRouter } from "../router";
+import { seenOfWords, spanWords } from "../data/duration";
 
 type Phase = "intro" | "explore" | "confirm" | "tags" | "name" | "transform" | "arrived";
 
@@ -548,8 +549,8 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
               ))}
             </div>
             <p className="t-small">
-              {kit?.kit && <span className={`kit-dot kit-dot--${kit.kit}`} />} {kit?.name} · in view for about {Math.round(selectedReport.coverage.observed_s ?? 0)} of the{" "}
-              {data.bundle.match.duration_s} seconds. Three moments the cameras caught of this player.
+              {kit?.kit && <span className={`kit-dot kit-dot--${kit.kit}`} />} {kit?.name} · in view for about{" "}
+              {seenOfWords(selectedReport.coverage.observed_s ?? 0, data.bundle.match.duration_s)}. Three moments the cameras caught of this player.
             </p>
             <div className="row">
               <button type="button" className="btn btn-light" onClick={() => (offerTags ? setPhase("tags") : afterConfirm())}>
@@ -616,7 +617,7 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
                       <strong>
                         {team?.kit && <span className={`kit-dot kit-dot--${team.kit}`} />} {team?.name}
                       </strong>
-                      <span className="t-small">In view for about {Math.round(r?.coverage.observed_s ?? 0)} seconds</span>
+                      <span className="t-small">In view for about {spanWords(r?.coverage.observed_s ?? 0)}</span>
                     </span>
                     <span className="arrow" aria-hidden="true">→</span>
                   </button>

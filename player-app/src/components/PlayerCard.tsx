@@ -7,6 +7,7 @@ import type { Field, TeamInfo } from "../data/types";
 import { heatFor } from "../lib/heat";
 import { reducedMotionNow, useCoarsePointer, useFrame } from "../lib/motion";
 import { drawRelief, hexRGB, reliefModel } from "../lib/relief";
+import { isWholeMatch, spanWords } from "../data/duration";
 
 // The Passport card: the same card as on skillytics.pro, filled with the player's own match.
 // Its level (Beginner, Amateur, Rising, Advanced) comes only from matches on camera; its
@@ -37,7 +38,11 @@ export function cardStats(view: PlayerView): CardStat[] {
   const sp = formatSpeed(view.report.metrics.sustained_top_speed);
   if (sp) stats.push({ label: "km/h top speed", value: sp.kmh.replace(" km/h", ""), light: sp.light });
   const seen = Math.round(view.report.coverage.observed_s ?? 0);
-  stats.push({ label: "seconds seen", value: String(seen), light: lightOf("directional") });
+  stats.push(
+    isWholeMatch(seen)
+      ? { label: "minutes seen", value: String(Math.round(seen / 60)), light: lightOf("directional") }
+      : { label: "seconds seen", value: String(seen), light: lightOf("directional") },
+  );
   return stats.slice(0, 3);
 }
 
@@ -299,7 +304,7 @@ export function PlayerCard({ view, name, team, field, matchLabel, matchCount, de
         </div>
         <div className="pcard-face pcard-back">
           <p className="pcard-back-label">How this card was made</p>
-          <p className="pcard-back-title">From {Math.round(view.report.coverage.observed_s ?? 0)} seconds of you we could see clearly.</p>
+          <p className="pcard-back-title">From {spanWords(view.report.coverage.observed_s ?? 0)} of you we could see clearly.</p>
           <div className="pcard-stats">
             {backStats.map((s) => (
               <div key={s.label}>

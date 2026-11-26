@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { TERRITORY_STEP as STEP, computeTerritory } from "../data/game";
+import { computeTerritory } from "../data/game";
 import { positionAt } from "../data/load";
 import { formatClock, roundTo } from "../data/trust";
 import type { MatchData, TeamId } from "../data/types";
@@ -53,7 +53,7 @@ export function Territory({ data, focusKey, focusTeam }: { data: MatchData; focu
       drawPitch(ctx, v, field, { grass: 0.5, lines: 0.12 });
 
       const f = territory.frames;
-      const pos = (c.t * data.hz) / STEP;
+      const pos = c.t * territory.hz;
       const i0 = Math.min(f.length - 1, Math.floor(pos));
       const i1 = Math.min(f.length - 1, i0 + 1);
       const mix = pos - i0;
@@ -100,7 +100,7 @@ export function Territory({ data, focusKey, focusTeam }: { data: MatchData; focu
     visible && size.w > 0,
   );
 
-  const i = Math.min(territory.share.length - 1, Math.floor((t * data.hz) / STEP));
+  const i = Math.min(territory.share.length - 1, Math.floor(t * territory.hz));
   const aShare = territory.share[i];
   const myShare = focusTeam === "team_a" ? aShare : 1 - aShare;
   const toggle = () => {

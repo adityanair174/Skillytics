@@ -16,6 +16,7 @@ import { replayHref } from "../data/replay";
 import { useTraining } from "../data/training";
 import { formatClock, movementShown, withheldReason } from "../data/trust";
 import { Link } from "../router";
+import { spanWords } from "../data/duration";
 
 // Journey answers: am I getting better? With one match the honest answer is "here's how
 // we'll know": the proof loop, the first lines of who you're becoming, the moments you
@@ -25,6 +26,8 @@ import { Link } from "../router";
  *  match doesn't firm them up. It counts here once traits are read across matches. */
 const TRAIT_MATCHES = 1;
 const SEASON_SLOTS = 12;
+
+const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function Journey() {
   const data = useMatch();
@@ -162,7 +165,7 @@ export function Journey() {
             <div className="fingerprint-cap">
               <span>
                 <strong>Your fingerprint</strong>
-                <span>{Math.round(analysis.observedS)} seconds of you. Brighter is faster.</span>
+                <span>{cap(spanWords(analysis.observedS))} of you. Brighter is faster.</span>
               </span>
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setReplay((n) => n + 1)}>
                 Draw again

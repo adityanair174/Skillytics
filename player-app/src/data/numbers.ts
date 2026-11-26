@@ -3,9 +3,10 @@ import type { Frame } from "./story";
 
 // Your numbers, read like a sentence before they're read like numbers: the line on top
 // comes from the story's own words (so the page and the story never disagree), the pace
-// strip is your 90 seconds one second at a time, and top speed sits on the pipeline's
-// own walk / jog / run / sprint boundaries, the one documented yardstick that needs no
-// other player to make a number mean something.
+// strip is your match one bar at a time (a second a bar for a 90-second sample, about 180
+// bars for a whole match), and top speed sits on the pipeline's own walk / jog / run /
+// sprint boundaries, the one documented yardstick that needs no other player to make a
+// number mean something.
 
 /** The pipeline's zone boundaries (2 / 4 / 6 m/s) in km/h, and the end of the scale. */
 export const ZONE_KMH = { jog: 7.2, run: 14.4, sprint: 21.6, max: 28 } as const;
@@ -24,17 +25,20 @@ export function numbersRead(frames: Frame[]): { lead: string; lit: string } | nu
 
 export interface PaceSecond {
   t: number;
-  /** mean m/s over the second, null when the cameras had you for less than half of it */
+  /** seconds this bar covers: 1 for a sample, more for a whole match (data/duration.ts paceBinS) */
+  dur: number;
+  /** mean m/s over the bar, null when the cameras had you for less than half of it */
   speed: number | null;
   pace: Pace | null;
 }
 
-/** Your pace one second at a time: a gap stays a gap. */
-export function paceSeconds(speed: Float32Array, hz: number, duration: number): PaceSecond[] {
+/** Your pace in bars of `bin` seconds: a gap stays a gap. */
+export function paceBars(speed: Float32Array, hz: number, duration: number, bin = 1): PaceSecond[] {
   const out: PaceSecond[] = [];
-  for (let s = 0; s < Math.floor(duration); s++) {
+  for (let s = 0; s < Math.floor(duration); s += bin) {
+    const end = Math.min(duration, s + bin);
     const from = Math.round(s * hz);
-    const to = Math.min(speed.length, Math.round((s + 1) * hz));
+    const to = Math.min(speed.length, Math.round(end * hz));
     let sum = 0;
     let k = 0;
     for (let i = from; i < to; i++) {
@@ -44,9 +48,14 @@ export function paceSeconds(speed: Float32Array, hz: number, duration: number): 
       }
     }
     const mean = k > 0 && k >= (to - from) / 2 ? sum / k : null;
-    out.push({ t: s, speed: mean, pace: mean === null ? null : paceOf(mean) });
+    out.push({ t: s, dur: end - s, speed: mean, pace: mean === null ? null : paceOf(mean) });
   }
   return out;
+}
+
+/** Your pace one second at a time: a gap stays a gap. */
+export function paceSeconds(speed: Float32Array, hz: number, duration: number): PaceSecond[] {
+  return paceBars(speed, hz, duration, 1);
 }
 
 /** A tidy end for a scale that has to fit both values with room to spare. */

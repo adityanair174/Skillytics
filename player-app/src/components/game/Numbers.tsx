@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import type { Span } from "../../data/analysis";
+import { paceBinS, seenFigure, spanWords } from "../../data/duration";
 import { lengthsPhrase } from "../../data/game";
 import type { PlayerView } from "../../data/match";
 import type { MatchMeta } from "../../data/matches";
 import { PACE_WORD, paceOf } from "../../data/moments";
-import { ZONE_KMH, numbersRead, paceSeconds, scaleMax } from "../../data/numbers";
+import { ZONE_KMH, numbersRead, paceBars, scaleMax } from "../../data/numbers";
 import type { Frame } from "../../data/story";
-import { type Light, type ZoneShare, formatCount, formatDistance, formatSpeed, formatWorkRate, formatZones, lightOf, movementShown, onTheBall, possessionLine, withheldReason } from "../../data/trust";
+import { type Light, type ZoneShare, formatCount, formatDistance, formatSpeed, formatWorkRate, formatZones, displayText, lightOf, movementShown, onTheBall, possessionLine, withheldReason } from "../../data/trust";
 import type { MatchData, MetricKey } from "../../data/types";
 import { type SelfCompare, kmhShown } from "../../lib/compare";
 import { Link } from "../../router";
@@ -102,7 +103,10 @@ export function YourNumbers({
   const decel = formatCount(m.decel_efforts);
   const kmh = speed ? kmhShown(speed.value) : null;
   const fastest = speed ? context.fastest : null;
-  const strip = movementShown(report) && (zones || speed) ? paceSeconds(analysis.speed, data.hz, duration) : null;
+  const bin = paceBinS(duration);
+  const strip = movementShown(report) && (zones || speed) ? paceBars(analysis.speed, data.hz, duration, bin) : null;
+  const metres = typeof m.distance.value === "number" ? m.distance.value : null;
+  const seenShort = seenFigure(seen, duration);
   // The team's share of the ball is about the match, not about you: shown as the report allows it.
   const ball = possessionLine(data.bundle, report.team);
   // Your own ball numbers: a slot each, dark until each passes its own check.
@@ -157,12 +161,12 @@ export function YourNumbers({
                 busiest={analysis.busiest}
                 fastest={fastest}
                 fastestLabel={kmh !== null ? `about ${kmh} km/h` : null}
-                label={`Your pace over the ${Math.round(duration)} seconds, one bar per second: taller is faster, gaps are where the cameras lost you.`}
+                label={`Your pace over the ${spanWords(duration)}, one bar ${bin === 1 ? "per second" : `every ${bin} seconds`}: taller is faster, gaps are where the cameras lost you.`}
                 onWatch={onWatch}
               />
               {zones && (
                 <div className="mg-mix">
-                  <p className="mg-mix-title">How you covered {distance ? `about ${distance.value} m` : "the ground"}</p>
+                  <p className="mg-mix-title">How you covered {distance ? displayText(distance) : "the ground"}</p>
                   <MixBar shares={zones.shares} label={match.title} solo={!compare?.pace} />
                   {compare?.pace && <MixBar shares={compare.pace.then} label={compare.title} then />}
                   <ul className="mg-mix-legend">
@@ -229,7 +233,7 @@ export function YourNumbers({
             <Figure label="Ground covered" light={distance.light}>
               <Value qualifier={distance.qualifier} value={distance.value} unit={distance.unit} />
               <p className="mg-figure-note">
-                {lengthsPhrase(Number(distance.value), match.field).replace(/^./, (c) => c.toUpperCase())}, in the {seen} s we saw you.
+                {metres !== null ? `${lengthsPhrase(metres, match.field).replace(/^./, (c) => c.toUpperCase())}, in` : "In"} the {spanWords(seen)} we saw you.
               </p>
             </Figure>
           ) : (
@@ -307,7 +311,7 @@ export function YourNumbers({
         <li>
           <LightBadge light="soft" label="" />
           <span>
-            Seen {seen} of {Math.round(duration)} s, by {report.coverage.camera_support === "both" ? "both cameras" : "one camera"}. Estimated numbers are rounded, and gaps stay gaps.
+            Seen {seenShort.value} of {seenShort.total} {seenShort.unit}, by {report.coverage.camera_support === "both" ? "both cameras" : "one camera"}. Estimated numbers are rounded, and gaps stay gaps.
           </span>
         </li>
       </ul>
