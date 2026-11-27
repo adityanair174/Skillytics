@@ -6,6 +6,7 @@ import { Reveal } from "../components/Reveal";
 import { SessionRunner } from "../components/SessionRunner";
 import { MatchDayPitch } from "../components/MatchDayPitch";
 import { ProfileCard } from "../components/ProfileCard";
+import { ReadCard } from "../components/ReadCard";
 import { usePassport } from "../data/passport";
 import { StoryDiagram } from "../components/story/StoryDiagram";
 import { type Session, sessionMinutes, sessionNeeds } from "../data/edge";
@@ -117,7 +118,7 @@ export function Today() {
   const steps: Step[] = [
     { id: "story", title: "Watch your story", meta: `${chapters.length} frames · ${storyLength(seconds)}`, done: watched },
     ...(hasReel ? [{ id: "highlights", title: "Watch your highlights", meta: "Real footage, the camera on you", done: reelSeen }] : []),
-    { id: "edge", title: "See what your edge means", meta: edge.short, done: !!marks.edgeUnderstood },
+    { id: "edge", title: "See what your focus means", meta: edge.short, done: !!marks.edgeUnderstood },
     ...training.map((s) => ({ id: s.id, title: s.title, meta: `${t.when(s.id)} · ${sessionMinutes(s)} min`, done: !!progress.done[s.id] })),
     { id: "match", title: "Match day", meta: `${match ? `${dayLabel(match, t.today)} · ` : ""}${plan.cue ? `“${plan.cue}”` : edge.short}`, done: false },
   ];
@@ -348,6 +349,9 @@ export function Today() {
           )}
         </Reveal>
 
+        <div className="today-side">
+        {stage !== "story" && <ReadCard />}
+
         {stage !== "find" && stage !== "proof" && stage !== "journey" && (
           <Reveal delay={1} className="week card">
             <div className="week-head">
@@ -383,6 +387,7 @@ export function Today() {
             </ol>
           </Reveal>
         )}
+        </div>
       </div>
 
       <MissionSheet

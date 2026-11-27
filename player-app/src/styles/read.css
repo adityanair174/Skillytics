@@ -1,0 +1,438 @@
+/* Read the game (screens/ReadGame.tsx): today's three questions under the lights. A frozen
+   pitch from above (lime is you, kits are kits, white is the ball), the question in the serif,
+   the answer drawn on the same picture. The top bar borrows the story's (.cs-*). */
+
+.rd {
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  background: var(--dusk);
+  color: var(--chalk);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.rd-top {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  width: min(620px, 100% - 2 * var(--gutter));
+  margin: 0 auto;
+  padding: calc(var(--safe-t) + 12px) 0 10px;
+  background: linear-gradient(var(--dusk) 72%, rgba(14, 20, 24, 0));
+}
+
+.rd-top .cs-bars i::after {
+  transition: transform 0.4s var(--ease-detect);
+}
+
+.rd-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--chalk-dim);
+}
+
+.rd-card {
+  width: min(560px, 100% - 2 * var(--gutter));
+  margin: 0 auto;
+  padding: 18px 0 calc(var(--safe-b) + 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: rd-rise 0.5s var(--ease-detect) both;
+}
+
+.rd-intro,
+.rd-end {
+  min-height: calc(100dvh - 96px);
+  justify-content: center;
+}
+
+.rd-card > .btn,
+.rd-answer > .btn {
+  align-self: flex-start;
+}
+
+.rd-kicker {
+  margin: 0;
+  font: 500 11.5px/1.3 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--chalk-2);
+}
+
+.rd-title {
+  margin: 0;
+  font: var(--serif-weight) clamp(28px, 7.6vw, 42px) / 1.06 var(--serif);
+  letter-spacing: -0.012em;
+  color: var(--chalk);
+  text-wrap: balance;
+}
+
+.rd-title em {
+  font-style: italic;
+  color: var(--lime);
+}
+
+.rd-ask {
+  font-size: clamp(24px, 6.4vw, 32px);
+}
+
+.rd-detail {
+  margin: 0;
+  font: 400 15px/1.45 var(--sans);
+  color: var(--chalk-2);
+  max-width: 40ch;
+}
+
+.rd-visual {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ---------- the pitch ---------- */
+
+.rd-pitch {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+  background: #0a1013;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.rd-pitch.is-live {
+  cursor: crosshair;
+}
+
+.rd-grass {
+  fill: #11201a;
+}
+
+.rd-stripe {
+  fill: rgba(255, 255, 255, 0.022);
+}
+
+.rd-line {
+  fill: none;
+  stroke: rgba(232, 237, 240, 0.28);
+  stroke-width: 0.12;
+}
+
+.rd-goal {
+  fill: rgba(232, 237, 240, 0.32);
+}
+
+.rd-person {
+  stroke: rgba(10, 16, 19, 0.8);
+  stroke-width: 0.16;
+}
+
+.rd-ball {
+  fill: #fff;
+  stroke: rgba(0, 0, 0, 0.55);
+  stroke-width: 0.1;
+}
+
+.rd-me-halo {
+  fill: rgba(215, 255, 83, 0.14);
+  stroke: rgba(215, 255, 83, 0.55);
+  stroke-width: 0.12;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rd-pulse 2.2s ease-in-out infinite;
+}
+
+.rd-me-dot {
+  fill: var(--lime);
+  stroke: rgba(10, 16, 19, 0.8);
+  stroke-width: 0.16;
+}
+
+.rd-around {
+  fill: rgba(232, 237, 240, 0.035);
+  stroke: rgba(232, 237, 240, 0.22);
+  stroke-width: 0.12;
+  stroke-dasharray: 0.6 0.5;
+}
+
+.rd-gap {
+  fill: rgba(215, 255, 83, 0.13);
+  stroke: var(--lime);
+  stroke-width: 0.16;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rd-grow 0.6s var(--ease-detect) both;
+}
+
+.rd-gap-dot {
+  fill: var(--lime);
+}
+
+.rd-tap line {
+  stroke: #fff;
+  stroke-width: 0.3;
+  stroke-linecap: round;
+}
+
+.rd-did {
+  fill: none;
+  stroke: rgba(232, 237, 240, 0.72);
+  stroke-width: 0.22;
+  stroke-dasharray: 0.45 0.45;
+  stroke-linecap: round;
+}
+
+.rd-run {
+  fill: none;
+  stroke: var(--lime);
+  stroke-width: 0.32;
+  stroke-linecap: round;
+  stroke-dasharray: 1 0.6;
+}
+
+.rd-ghost {
+  fill: rgba(215, 255, 83, 0.32);
+  stroke: var(--lime);
+  stroke-width: 0.16;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: rd-grow 0.6s 0.15s var(--ease-detect) both;
+}
+
+/* ---------- finding yourself: the frame and its boxes come from night.css (.tag-*) ---------- */
+
+.rd-frame .tag-person.is-you {
+  border-color: var(--lime);
+  box-shadow: 0 0 0 2px rgba(215, 255, 83, 0.45);
+}
+
+.rd-skip {
+  align-self: flex-start;
+  color: var(--chalk-2);
+}
+
+/* ---------- when: your match as one strip ---------- */
+
+.rd-strip {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 128px;
+  padding: 12px 6px 24px;
+  border-radius: 14px;
+  background: #0a1013;
+}
+
+.rd-strip.is-live {
+  cursor: crosshair;
+}
+
+.rd-strip i {
+  flex: 1;
+  min-width: 0;
+  border-radius: 1px;
+  background: rgba(232, 237, 240, 0.36);
+}
+
+.rd-strip i.is-gap {
+  background: rgba(232, 237, 240, 0.07);
+}
+
+.rd-strip-hit {
+  position: absolute;
+  top: 8px;
+  bottom: 20px;
+  border: 1px solid var(--lime);
+  border-radius: 4px;
+  background: rgba(215, 255, 83, 0.24);
+  animation: rd-fade 0.5s var(--ease-detect) both;
+}
+
+.rd-strip-tap {
+  position: absolute;
+  top: 6px;
+  bottom: 18px;
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+}
+
+.rd-strip-ends {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 5px;
+  display: flex;
+  justify-content: space-between;
+  font: 500 10px/1 var(--mono);
+  color: var(--chalk-dim);
+}
+
+/* ---------- early or late ---------- */
+
+.rd-choices {
+  display: grid;
+  gap: 10px;
+}
+
+.rd-choice {
+  min-height: 54px;
+  padding: 0 18px;
+  border: 1px solid rgba(232, 237, 240, 0.2);
+  border-radius: 14px;
+  background: rgba(232, 237, 240, 0.04);
+  color: var(--chalk);
+  font: 600 16px/1 var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rd-choice:disabled {
+  cursor: default;
+}
+
+.rd-choice.is-picked {
+  border-color: var(--chalk);
+}
+
+.rd-choice.is-truth {
+  border-color: transparent;
+  background: var(--lime);
+  color: var(--ink);
+}
+
+/* ---------- the answer ---------- */
+
+.rd-answer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 132px;
+}
+
+.rd-result {
+  font: var(--serif-weight) 28px/1.1 var(--serif);
+  letter-spacing: -0.01em;
+  animation: rd-rise 0.45s var(--ease-detect) both;
+}
+
+.rd-result--spot,
+.rd-result--tagged {
+  color: var(--lime);
+}
+
+.rd-result--close {
+  color: #e6f5a8;
+}
+
+.rd-result--miss,
+.rd-result--not-here {
+  color: var(--chalk);
+}
+
+.rd-hint {
+  font: 500 12px/1.3 var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--chalk-dim);
+}
+
+/* ---------- the week ---------- */
+
+.rd-week {
+  display: flex;
+  gap: 12px;
+  margin: 8px 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.rd-week li {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+}
+
+.rd-week i {
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid rgba(232, 237, 240, 0.3);
+  border-radius: 50%;
+}
+
+.rd-week .is-done i {
+  border-color: var(--lime);
+  background: var(--lime);
+}
+
+.rd-week .is-today i {
+  box-shadow: 0 0 0 3px rgba(215, 255, 83, 0.22);
+}
+
+.rd-week span {
+  font: 500 11px/1 var(--mono);
+  color: var(--chalk-dim);
+}
+
+@keyframes rd-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes rd-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rd-grow {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes rd-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 0.75;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rd-card,
+  .rd-result,
+  .rd-gap,
+  .rd-ghost,
+  .rd-strip-hit {
+    animation: none;
+  }
+  .rd-me-halo {
+    animation: none;
+  }
+}

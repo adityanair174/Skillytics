@@ -3,6 +3,8 @@ import { useMatch, usePlayer } from "../data/match";
 import { useBlockProgress } from "../data/progress";
 import { blockIdFor } from "../data/training";
 import { useReelWatched, useStoryWatched } from "../data/watched";
+import { todayISO } from "../data/plan";
+import { useReadGame } from "../data/read";
 import { movementShown } from "../data/trust";
 import { Link, useRouter } from "../router";
 
@@ -71,11 +73,14 @@ function useNavState() {
   const matchId = data.bundle.match.id;
   const watched = useStoryWatched(matchId, view?.report.key);
   const reelSeen = useReelWatched(matchId, view?.report.key);
+  const { record } = useReadGame(matchId, view?.report.key);
+  // today's questions waiting: a dot on Today, once the story's been seen (before that, the story is the thing)
+  const readWaiting = watched && !record[todayISO()]?.done;
   const progress = useBlockProgress(blockIdFor(matchId, view));
   const training = view ? view.edge.sessions.filter((s) => s.id !== "primer") : [];
   const done = training.filter((s) => progress.done[s.id]).length;
   const newHighlights = !!view && movementShown(view.report) && !reelSeen;
-  return { newStory: !watched || newHighlights, train: training.length ? { done, total: training.length } : null };
+  return { newStory: !watched || newHighlights, readWaiting, train: training.length ? { done, total: training.length } : null };
 }
 
 /** The next route change slides like a pan between tabs: to the right moves forward, to the left moves back. */
@@ -111,7 +116,7 @@ export function Nav() {
     <nav ref={navRef} className="nav" aria-label="Primary">
       {pool && <span className="nav-pool" style={{ transform: `translateX(${pool.x}px)`, width: pool.w }} aria-hidden="true" />}
       {TABS.map((tab, i) => {
-        const dot = tab.to === "/match" && state.newStory;
+        const dot = (tab.to === "/match" && state.newStory) || (tab.to === "/" && state.readWaiting);
         const ring = tab.to === "/" ? state.train : null;
         return (
           <Link key={tab.to} to={tab.to} aria-current={i === active ? "page" : undefined} onClick={() => slideTowards(i - active)}>

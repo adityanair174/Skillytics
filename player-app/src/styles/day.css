@@ -5463,3 +5463,83 @@
     animation: none;
   }
 }
+
+/* ---------- Today: Read the game (components/ReadCard.tsx) ---------- */
+
+.today-side {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+.read-card {
+  display: grid;
+  gap: 14px;
+  padding: 20px 20px 18px;
+  border-radius: 22px;
+}
+
+.read-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.read-card-week {
+  display: flex;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.read-card-week li {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+}
+
+.read-card-week i {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid rgba(232, 237, 240, 0.3);
+  border-radius: 50%;
+}
+
+.read-card-week .is-done i {
+  border-color: var(--lime);
+  background: var(--lime);
+}
+
+.read-card-week .is-today i {
+  box-shadow: 0 0 0 3px rgba(215, 255, 83, 0.2);
+}
+
+.read-card-week span {
+  font: 500 9.5px/1 var(--mono);
+  color: var(--chalk-faint);
+}
+
+.read-card-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: var(--serif-weight);
+  font-size: clamp(1.35rem, 2.4vw, 1.7rem);
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+  color: var(--chalk);
+}
+
+.read-card-title em {
+  font-style: italic;
+  color: var(--lime);
+}
+
+.read-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}

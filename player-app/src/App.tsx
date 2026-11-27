@@ -23,6 +23,8 @@ const Proof = lazy(() => import("./screens/Proof").then((m) => ({ default: m.Pro
 // The film carries its own renderer and video encoder; load them only when someone opens it.
 const Film = lazy(() => import("./screens/Film").then((m) => ({ default: m.Film })));
 const Ghost = lazy(() => import("./screens/Ghost").then((m) => ({ default: m.Ghost })));
+// Read the game draws its own pitches and asks its own questions; load it when opened.
+const ReadGame = lazy(() => import("./screens/ReadGame").then((m) => ({ default: m.ReadGame })));
 // Your highlights carry the follow-cam and the footage players; load them when opened.
 const Reel = lazy(() => import("./screens/Reel").then((m) => ({ default: m.Reel })));
 
@@ -45,6 +47,7 @@ function titleFor(path: string): string {
   if (path.startsWith("/story/")) return "Your match story";
   if (path.startsWith("/replay/")) return "Real footage";
   if (path.startsWith("/reel/")) return "Your highlights";
+  if (path === "/read") return "Read the game";
   if (path.startsWith("/film/")) return "Match film";
   if (path.startsWith("/ghost")) return "You vs you";
   if (path === "/proof" || path === "/dev/proof") return "The answer";
@@ -118,7 +121,7 @@ function Shell() {
 
   const claimed = !!data && !!claim && claim.matchId === data.bundle.match.id && data.bundle.players.some((p) => p.key === claim.playerKey);
   const finding = !!data && (path === "/find" || (!claimed && path !== "/how"));
-  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/reel/") || path.startsWith("/film/") || path.startsWith("/ghost") || path.startsWith("/find/") || path === "/follow" || path === "/proof" || path === "/dev/proof");
+  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/reel/") || path === "/read" || path.startsWith("/film/") || path.startsWith("/ghost") || path.startsWith("/find/") || path === "/follow" || path === "/proof" || path === "/dev/proof");
 
   if (error) return <Boot>We couldn't load your match. Try refreshing.</Boot>;
   if (!data) return <Boot />;
@@ -188,6 +191,15 @@ function Shell() {
       );
     }
     return <Replay matchId={id} />;
+  }
+
+  if (path === "/read") {
+    return (
+      <Suspense fallback={<Boot>Finding today's moments…</Boot>}>
+        <ReadGame />
+        <Grain />
+      </Suspense>
+    );
   }
 
   if (path.startsWith("/reel/")) {

@@ -19,6 +19,7 @@ import { useMatch, useMatchData, usePlayer } from "../data/match";
 import { allMoments } from "../data/moments";
 import { type CardShow, POSITIONS, clearPassport, usePassport } from "../data/passport";
 import { clearPlans, dayLabel, monthLabel } from "../data/plan";
+import { clearRead } from "../data/read";
 import { clearLocalProgress } from "../data/progress";
 import { clearSaved, useSavedMoments } from "../data/saved";
 import { illustrativeSeason } from "../data/season";
@@ -480,6 +481,7 @@ export function You() {
                       clearPassport();
                       clearLinks();
                       clearLifecycle();
+                      clearRead();
                       clearClaim();
                       navigate("/find", { replace: true });
                     }}

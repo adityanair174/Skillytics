@@ -60,7 +60,7 @@ Old links keep working.
 ## Phases
 
 1. **This PR (built 2026-11-27):** the demo-game fix, the three tabs, Your highlights, the personal focus.
-2. **Next:** Read the game, Your engine, season and personal bests on You.
+2. **In progress:** Read the game (built 2026-11-28), then Your engine, season and personal bests on You.
 3. **Needs your setup:** progress kept across devices (keyed by the sign-in email), "your match is in"
    notifications, teammate invites.
 4. **Pipeline:** re-run a match automatically after players tap themselves in (today `player_tags refinish` is
@@ -93,3 +93,26 @@ Tests: 430 (follow-cam, moments, highlights, focus, proof for the new focuses).
 Known limits: a player at the very edge of a camera's view stays at the edge of the shot (the footage ends there);
 highlight counts on cards are left out because the footage check only runs inside the player; tags still need a
 manual `player_tags refinish` before "Help the cameras find you" pays off.
+
+## Phase 2: Read the game (2026-11-28)
+
+`/read`, opened from a card on Today once the story's been watched (the Today tab carries a dot until today's set
+is done). Three questions a day from your own match, the same all day and new the next, never repeating until a
+pool runs out:
+
+1. **Which one is you?** A real frame from a stretch you haven't tapped yourself in yet (the tag moments). A tap
+   writes a real tag, the same as "Help us follow you". A player we couldn't follow gets three of these: that is
+   their focus.
+2. **Where's the biggest gap near the ball?** A frozen moment on the pitch from above. The gap is the point
+   furthest from everyone (officials left out, unassigned players kept: they take up space), within 12 m of the
+   ball and 2 m inside the lines. It only counts between 3 and 9 m with six or more others in view; a bigger gap
+   on a small pitch means missing players, so the sparse Game 4 demo asks none. Spot on at 80% as open, close at 55%.
+3. **Your focus.** "Ball's on the near side. Where would you go?" on the focus's own moments, answered against the
+   run "Show me what you mean" suggests, then the dotted line of what you really did. "When was your busiest
+   spell?" for busy-fifteen; "quicker early or late?" for finish-strong.
+
+Answers are "spot on", "close" or "it was here", never wrong. The week (Monday to Sunday) shows the days you came
+back; a missed day just stays empty. Stored on this device (`skillytics.read.v1`); "Forget this device" clears it.
+
+Measured on QF-1: 34 to 125 believable gap questions per player (months of days), 7 to 28 ms to find them.
+Files: `data/read.ts`, `screens/ReadGame.tsx` (lazy, 13 kB), `styles/read.css`, `components/ReadCard.tsx`.
