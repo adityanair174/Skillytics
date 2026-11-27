@@ -137,14 +137,20 @@ Three more gate-passing rows (p15 ×2, p05) are 42-76% one person.
 ## Not measured, and the next step
 
 Real match-to-match change for one player over whole matches was not observed: no such pair exists on disk. The
-cheapest real test would be to process **Jan-19 game 2 and game 4 in full**:
-- The red-bib team plays in both.
-- All five Jan-19 games share one camera pose with a held-out-validated Game-4 calibration.
-- Players only, without ball tracking, costs about 1.4 T4-hours per match (QF-2's slice timings without the
-  ball), so it belongs on Colab.
-- Someone who knows the team should confirm or correct the map, or tag the players.
+one open question is whether a real player's top speed changes between matches by more than the ±0.5 m/s band.
 
-After the pilot, matches with app tags replace the manual map.
+**Next step (decided 2026-11-27): wait for tagged Pro Kick pilot matches.**
+- Collect 2-3 whole matches per player.
+- Take identities from the players' app tags (`run_game --identity-seeds`), not from a manual map.
+- Run the matches through `sprint_profile_vs_usual`.
+
+**Parked: processing Jan-19 game 2 and game 4 in full.** Both pass the drift gate against the pose-recovered Game-4
+calibration (14/14 and 12/12 windows unchanged per camera). Players-only processing would cost about 2.7 T4-hours
+on Colab, or about 10 hours on the Mac. It was parked because:
+- it cannot change the verdict on accelerations or drop-off;
+- the red-bib map would stay an unconfirmed guess, since nobody here can name the youth team;
+- about 5 linkable players is an anecdote, not a rate;
+- the two games are about an hour apart on the same evening.
 
 ## Reproduce
 
