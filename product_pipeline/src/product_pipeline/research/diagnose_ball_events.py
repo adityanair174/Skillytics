@@ -211,7 +211,19 @@ def diagnose_window(
     pairs = match_in_time([e["aligned_frame"] for e in gt], [int(t["aligned_frame_index"]) for t in run], tolerance)
     matched_gt = {i for i, _ in pairs}
     matched_run = {j for _, j in pairs}
-    out: Dict[str, Any] = {"missed": [], "extra": [], "wrong_player": []}
+    out: Dict[str, Any] = {"missed": [], "extra": [], "wrong_player": [], "matched": []}
+    for i, j in pairs:
+        out["matched"].append(
+            {
+                "label_frame": int(gt[i]["aligned_frame"]),
+                "label_team": gt[i]["team"],
+                "frame": int(run[j]["aligned_frame_index"]),
+                "player": int(run[j]["player_id"]),
+                "team": run[j].get("team_id"),
+                "labelled_player": players_by_event.get(gt[i]["id"]),
+            }
+        )
+    out["stoppages"] = stops
 
     # ---- missed labelled touches
     peak_set = set(internals["peaks"])
@@ -224,6 +236,13 @@ def diagnose_window(
         lo, hi = g - tolerance, g + tolerance + 1
         known = float(np.mean(~np.isnan(xy[max(0, lo) : hi, 0])))
         detail: Dict[str, Any] = {"frame": g, "team": event["team"], "ball_known": round(known, 2)}
+        if event.get("camera") is not None:
+            detail["click"] = {
+                "camera": event["camera"],
+                "x": event["x"],
+                "y": event["y"],
+                "frame": int(event.get("pick_frame", g)),
+            }
         window_rows = [timeline.get(f) or {} for f in range(lo, hi)]
         rejected_rows = [r for r in window_rows if str(r.get("source") or "").startswith("rejected_")]
         rejected = Counter(r["source"] for r in rejected_rows)
@@ -233,6 +252,7 @@ def diagnose_window(
         labelled = players_by_event.get(event["id"])
         where = None
         if labelled is not None:
+            detail["labelled"] = labelled
             at = _players(internals, g)
             if labelled in at:
                 where = at[labelled]
@@ -296,7 +316,12 @@ def diagnose_window(
         if j in matched_run:
             continue
         t = int(touch["aligned_frame_index"])
-        detail = {"frame": t, "player": int(touch["player_id"]), "team": touch.get("team_id")}
+        detail = {
+            "frame": t,
+            "player": int(touch["player_id"]),
+            "team": touch.get("team_id"),
+            "probability": touch.get("probability"),
+        }
         detail.update(jumps_near(timeline, t, lag + 2))
         near = sorted((abs(f - t), f, other) for f, other in matched_run_frames if abs(f - t) <= DUPLICATE_S * fps)
         if any(a <= t <= b for a, b in dead):
@@ -383,6 +408,7 @@ def diagnose_window(
         "missed_causes": tally(out["missed"]),
         "extra_causes": tally(out["extra"]),
         "wrong_player_causes": tally(out["wrong_player"]),
+        "window": {"start": start, "end": end},
         "events": out,
     }
 

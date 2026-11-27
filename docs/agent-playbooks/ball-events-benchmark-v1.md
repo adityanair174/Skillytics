@@ -716,3 +716,38 @@ Five windows pooled (main's classifier, the round 15 numbers unchanged):
 Per person on QF-1's ten minutes: within 25% of their labelled touches 14% (no tags), 8% (9 tapping), 42% (all 18);
 touches credited to the right person's row 40% / 49% / 56%. A "busier than most of your team" band has a rank
 correlation of 0.0-0.43. The row-level "players within 25%" above (18-46%) flatters what a player sees.
+
+### Round 18 (2026-11-28): each team's totals, dead balls across matches, and pictures of the errors
+
+**Each team's totals.** A team stat shows each team's own count, so the scorer now reports `team_totals` per team
+and three checks (`team_touch_counts`, `team_pass_counts`, `team_completion`). Main's touches, five windows:
+
+| Window | Team touches A / B | Team passes A / B | Completion gap A / B (points) |
+|---|---|---|---|
+| QF-1 03:00-08:00 | +39% / +38% | +70% / +21% | 13.8 / 11.7 |
+| QF-1 16:00-21:00 | +32% / +33% | +47% / +33% | 6.8 / 19.4 |
+| QF-2 05:00-10:00 | -1% / -22% | +11% / -14% | 1.6 / 9.9 |
+| QF-2 15:00-20:00 | -7% / -18% | +16% / -22% | 3.6 / 13.4 |
+| QF-2 00:00-05:00 | -13% / +22% | 0% / +20% | 4.0 / 12.7 |
+
+Team touches pass on one window, team passes on none. QF-2's pooled counts passed because one team's misses
+cancelled the other's extras: QF-2 has as many extra touches as QF-1 (137 against 113), offset by misses while its
+right camera sat on a spare ball. The report's team gates (0.9.0) stay closed; the evidence is in the model config.
+
+**A dead-ball state does not transfer between the two matches (nothing adopted).** Logistic regression on per-second
+signals (ball speed, team speed relative to the match, ball seen, ball off the pitch, distance to a line), smoothed
+over time, trained on one match and tested on the other:
+- trained on QF-1, it calls 25-29% of QF-2's live play dead (ball found 0.68 -> 0.57) because it leans on "ball not
+  seen", and QF-2's ball goes unseen while its camera is stuck;
+- trained on QF-2, it barely touches QF-1 (counts +39 / +33% -> +39 / +26% at best);
+- without the coverage signals it no longer hurts QF-2 but leaves QF-1 at +39 / +21-30%.
+Re-test once QF-2's camera is fixed (the still-lock Colab test), when the coverage confound is gone.
+
+**Times on the ball (consecutive touches by one player counted once) is not a clean fix either.** Contact sheets show
+most same-player "duplicates" are dribble contacts the tap-along counts as one spell. Counting spells on both sides:
+QF-1 +39 / +33% -> +33 / +17%, but QF-2 -9 / -12 / -3% -> -22 / -25 / +6%, because QF-2's misses weigh more.
+
+**Tools.** `research/refuse_ball` redoes post-filter, fusion and touches from raw tracks with clip results spliced in
+(reproduces both runs' ball timelines exactly, 3 s). `research/ball_events_evidence` draws, per window, a timeline
+(labelled against run touches, dead balls shaded, ball found, camera on a still object) and contact sheets of extra,
+missed and wrong-player touches (three crops around each, with the ball, the credited and the labelled player).

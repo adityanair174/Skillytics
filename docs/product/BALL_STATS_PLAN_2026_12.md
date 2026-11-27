@@ -100,6 +100,13 @@ Game 4 has no touch labels: its ground truth scores the ball detector per camera
 Likelihood: possible, about even. QF-2 already passes; QF-1 needs about 20 points of over-count removed without
 pushing QF-2 under -20%.
 
+**Update, 28 Nov (later the same day): lower than even.** Measured per team, as a team stat would show it, team
+touches pass on one window of five and team passes on none: QF-2's pooled counts passed because one team's misses
+cancelled the other's extras. A dead-ball state learned on one match does not transfer to the other (playbook round
+18). The next evidence is the still-lock Colab test: with QF-2's stuck camera fixed, both matches should err the same
+way (too many touches), and a precision fix can then be judged on both. The report's team gates are built (0.9.0) and
+stay closed until a team check passes.
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.
