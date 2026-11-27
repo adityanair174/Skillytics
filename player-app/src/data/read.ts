@@ -350,6 +350,11 @@ export function useReadGame(matchId: string, player: string | null | undefined) 
   return { record, start, answer };
 }
 
+/** Days you finished Read the game on, for one match: a count for your season, read without subscribing. */
+export function readDaysFor(matchId: string, player: string | null | undefined): number {
+  return Object.values(read()[`${matchId}:${player ?? "none"}`] ?? {}).filter((d) => d.done).length;
+}
+
 export function clearRead() {
   write({});
 }

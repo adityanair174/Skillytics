@@ -48,6 +48,11 @@ export function useSavedMoments(matchId: string, player: string | null | undefin
   return { ids, toggle };
 }
 
+/** How many moments you kept from one match: a count for your season, read without subscribing. */
+export function savedCountFor(matchId: string, player: string | null | undefined): number {
+  return (read()[`${matchId}:${player ?? "none"}`] ?? []).length;
+}
+
 export function clearSaved() {
   try {
     window.localStorage.removeItem(KEY);

@@ -3867,59 +3867,6 @@
   height: 18px;
 }
 
-.season-frame {
-  display: grid;
-  justify-items: start;
-  gap: 14px;
-}
-
-.season {
-  width: 100%;
-  height: auto;
-  clip-path: inset(0 100% 0 0);
-}
-
-.season.is-in {
-  clip-path: inset(0 0 0 0);
-  transition: clip-path 1800ms var(--ease-transform);
-}
-
-.season-grid {
-  stroke: var(--line);
-}
-
-.season-tick {
-  fill: var(--fg-3);
-  font: 500 11px var(--sans);
-}
-
-.season-watermark {
-  fill: var(--fg-4);
-  font: 600 10px var(--sans);
-  letter-spacing: 0.14em;
-}
-
-.season-line {
-  fill: none;
-  stroke: rgba(37, 79, 232, 0.45);
-  stroke-width: 1.5;
-  stroke-dasharray: 0.006 0.008;
-}
-
-.season-dot--ill {
-  fill: var(--surface);
-  stroke: var(--fg-4);
-  stroke-width: 1.2;
-}
-
-.season-dot--real {
-  fill: var(--blue);
-}
-
-.season-halo {
-  fill: rgba(37, 79, 232, 0.15);
-}
-
 /* ================= Passport ================= */
 
 .passport-grid {
@@ -5729,4 +5676,212 @@
 
 .mg-more[open] > :not(summary) {
   padding: 0 12px;
+}
+
+/* ---------- You: your season and personal bests (components/SeasonSection.tsx) ---------- */
+
+.season-card {
+  display: grid;
+  gap: 14px;
+}
+
+.season-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.season-totals div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.season-totals dt {
+  font-size: 0.64rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+
+.season-totals dd {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.4rem;
+  line-height: 1.05;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.season-totals small {
+  font-family: var(--sans);
+  font-size: 0.7rem;
+  color: var(--fg-3);
+}
+
+.season-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.season-metric {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg-2);
+  font: 600 0.78rem/1 var(--sans);
+  cursor: pointer;
+}
+
+.season-metric.is-on {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.season-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.season-axis {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.season-tick {
+  fill: var(--surface-3);
+}
+
+.season-tick.is-played {
+  fill: var(--blue);
+}
+
+.season-line {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.season-dot {
+  fill: var(--blue);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.season-dot.is-latest {
+  fill: var(--lime);
+  stroke: var(--ink);
+  stroke-width: 1.6;
+}
+
+.season-held {
+  fill: none;
+  stroke: var(--fg-4);
+  stroke-width: 1.6;
+}
+
+.season-next {
+  fill: none;
+  stroke: var(--fg-4);
+  stroke-width: 1.4;
+  stroke-dasharray: 3 3;
+}
+
+.season-value {
+  font: 650 11.5px/1 var(--sans);
+  fill: var(--blue-deep);
+}
+
+.season-label {
+  font: 500 9.5px/1 var(--mono);
+  fill: var(--fg-3);
+}
+
+.season-label--next {
+  fill: var(--fg-4);
+}
+
+.season-note {
+  margin: 0;
+}
+
+.season-bests-head {
+  margin-top: 18px;
+}
+
+.season-bests {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.season-best {
+  display: grid;
+  gap: 6px;
+  padding: 14px 14px 12px;
+}
+
+.season-best-label {
+  font-size: 0.66rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+
+.season-best strong {
+  font-family: var(--serif);
+  font-weight: var(--serif-weight);
+  font-size: 1.7rem;
+  line-height: 1;
+  color: var(--fg);
+}
+
+.season-best strong small {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--fg-3);
+}
+
+.season-best-when {
+  font-size: 0.76rem;
+  color: var(--fg-3);
+}
+
+.season-new {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--lime);
+  color: var(--ink);
+  font-style: normal;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.season-best.is-new {
+  box-shadow: 0 0 0 2px rgba(215, 255, 83, 0.85), var(--shadow);
+}
+
+@media (max-width: 380px) {
+  .season-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 12px;
+  }
 }

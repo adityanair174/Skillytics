@@ -60,7 +60,7 @@ Old links keep working.
 ## Phases
 
 1. **This PR (built 2026-11-27):** the demo-game fix, the three tabs, Your highlights, the personal focus.
-2. **In progress:** Read the game and Your engine (built 2026-11-28), then season and personal bests on You.
+2. **Built 2026-11-28:** Read the game, Your engine, and your season with personal bests on You.
 3. **Needs your setup:** progress kept across devices (keyed by the sign-in email), "your match is in"
    notifications, teammate invites.
 4. **Pipeline:** re-run a match automatically after players tap themselves in (today `player_tags refinish` is
@@ -139,3 +139,21 @@ about 3.3 s a frame on QF-1, and with the draw-in moving at most 0.1 s a frame t
 the track is thinned to at most 3,000 segments, stroked a brightness level at a time onto offscreen layers that only
 receive the new stretch each frame, composed with one blur. Measured on QF-1: at most 34 ms a frame. With the
 long-task timer, Today, Match, You and Read the game show no main-thread blocking beyond one ~120 ms page render.
+
+## Phase 2: your season and personal bests (2026-11-28)
+
+On You, right after the focus, the made-up "Preview a season" chart ("Illustrative, not your data") is gone. **Your
+season** is now real, built from every match you've found yourself in (each read from its small match.json only, not
+the much bigger tracks):
+
+- totals: matches, minutes on camera, ground covered, days you read the game;
+- one number across your matches as a line (work rate, top speed or ground covered), a held-back match a hollow ring
+  with the line broken, the next match a dashed slot;
+- **personal bests**: fastest, hardest-working, most ground, most sprinting. A first match sets "first marks"; a best
+  is "new" when the latest match set it and otherwise says which match holds it; it only moves when the new figure
+  reads higher as the app rounds it (two "~23 km/h" aren't a new best); held-back numbers and a best of nothing
+  (no sprinting) never count. Yours alone, never anyone else's.
+
+The Cut shows from three matches. Files: `data/season.ts` (replaces the illustrative season), `data/useSeason.ts`,
+`data/load.ts` `loadBundle`, `components/SeasonSection.tsx`, `components/SeasonChart.tsx` (rewritten); the old chart's
+styles, including a `.season` rule that clipped anything with that class out of sight, are removed.

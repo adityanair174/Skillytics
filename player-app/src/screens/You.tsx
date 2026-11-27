@@ -3,10 +3,10 @@ import { Exposure } from "../components/Exposure";
 import { LightBadge } from "../components/LightBadge";
 import { PlayerCard, cardImage, cardSignature, cardStats } from "../components/PlayerCard";
 import { Reveal } from "../components/Reveal";
-import { SeasonChart } from "../components/SeasonChart";
 import { MiniPitch } from "../components/game/Moments";
 import { ProofLoop } from "../components/journey/ProofLoop";
 import { ProfileCard } from "../components/ProfileCard";
+import { SeasonSection } from "../components/SeasonSection";
 import { GOALS } from "../data/focus";
 import { spanWords } from "../data/duration";
 import { useHistory } from "../data/history";
@@ -22,7 +22,6 @@ import { clearPlans, dayLabel, monthLabel } from "../data/plan";
 import { clearRead } from "../data/read";
 import { clearLocalProgress } from "../data/progress";
 import { clearSaved, useSavedMoments } from "../data/saved";
-import { illustrativeSeason } from "../data/season";
 import { useTraining } from "../data/training";
 import { formatClock, movementShown, withheldReason } from "../data/trust";
 import { clearWatched } from "../data/watched";
@@ -37,7 +36,6 @@ import { Link, useRouter } from "../router";
 /** The lines in "How you play" are read from your main match only, so linking another match
  *  doesn't firm them up. It counts here once traits are read across matches. */
 const TRAIT_MATCHES = 1;
-const SEASON_SLOTS = 12;
 
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -53,7 +51,6 @@ export function You() {
   const [status, setStatus] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [preview, setPreview] = useState(false);
   const [replay, setReplay] = useState(0);
   const [profileOpen, setProfileOpen] = useState(false);
   const history = useHistory();
@@ -88,8 +85,6 @@ export function You() {
   const numbersLine = cardStats(view)
     .map((s) => `${s.value} ${s.label.split(" ")[0]}`)
     .join(" · ");
-  const real = report.metrics.work_rate.status !== "withheld" ? (report.metrics.work_rate.value ?? null) : null;
-  const season = illustrativeSeason(report.key, real);
   const kept = moments.filter((m) => saved.ids.includes(m.id));
 
   // The moments behind a trait, so every line about how you play can be checked.
@@ -278,6 +273,8 @@ export function You() {
             </Reveal>
           )}
 
+          <SeasonSection />
+
           <section className="jy-section" aria-labelledby="kept">
             <div className="sec-head">
               <p id="kept" className="t-label">
@@ -374,59 +371,6 @@ export function You() {
                   <LightBadge light="dark" />
                   <p className="t-small">{withheldReason("movement_heatmap", report, data.bundle)}</p>
                 </div>
-              )}
-            </div>
-          </section>
-
-          <section className="jy-section" aria-labelledby="season">
-            <div className="sec-head">
-              <p id="season" className="t-label">
-                Your season
-              </p>
-              {preview && (
-                <button type="button" className="btn-text sec-link" onClick={() => setPreview(false)}>
-                  Hide preview
-                </button>
-              )}
-            </div>
-            <div className="jy-season-grid">
-              <div className="card card-pad jy-season">
-                <ol className="jy-slots" aria-label={`${played} of ${SEASON_SLOTS} season slots filled`}>
-                  {Array.from({ length: SEASON_SLOTS }, (_, i) => {
-                    const slot = history.matches[i];
-                    const next = i === played;
-                    return (
-                      <li key={i} className={slot ? "is-real" : next ? "is-next" : ""}>
-                        <i aria-hidden="true" />
-                        {slot && <span>{slot.title}</span>}
-                        {next && <span>{t.match ? dayLabel(t.match, t.today) : "Next"}</span>}
-                      </li>
-                    );
-                  })}
-                </ol>
-                {preview ? (
-                  <div className="season-frame">
-                    <span className="illustrative-tag">Illustrative · not your data</span>
-                    <SeasonChart points={season} unit="m / min" />
-                    <p className="t-small">Only the filled point is real. The rest shows the uneven climb a season draws, including the weeks that go backwards.</p>
-                  </div>
-                ) : (
-                  <div className="jy-season-foot">
-                    <span className="t-small">Every match you play fills a slot. Nobody improves in a straight line.</span>
-                    <button type="button" className="btn btn-sm btn-quiet" onClick={() => setPreview(true)}>
-                      Preview a season
-                    </button>
-                  </div>
-                )}
-              </div>
-              {played >= PROFILE_MATCHES && (
-                <Link to="/cut" className="cut-row card card-pad">
-                  <span className="cut-row-text">
-                    <span className="t-label">The Cut</span>
-                    <strong>See where you stand</strong>
-                    <span>{played} matches on camera.</span>
-                  </span>
-                </Link>
               )}
             </div>
           </section>
