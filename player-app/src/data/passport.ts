@@ -1,3 +1,4 @@
+import { noteWrite } from "./sync";
 import { useCallback, useSyncExternalStore } from "react";
 
 // What the player says about themselves on their card, how it looks, and what goes on
@@ -71,6 +72,7 @@ export function usePassport(player: string | null | undefined) {
       cache = { ...all, [key]: { ...current, ...next, show: { ...current.show, ...(next.show ?? {}) } } };
       try {
         window.localStorage.setItem(KEY, JSON.stringify(cache));
+        noteWrite(KEY);
       } catch {
         // storage unavailable: the details last for this visit only
       }

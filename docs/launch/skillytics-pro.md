@@ -203,6 +203,25 @@ A re-run in the cloud puts the match in the app again by itself (next section); 
 Mac, publish it with `product-app-publish publish --outputs ...`. A run renumbers everyone: tagged
 players follow their tags to their new key, and anyone who didn't tag finds themselves again.
 
+## Progress across devices
+
+A player's progress (who they are in their matches, their card's details and goal, their week,
+sessions and practice log, Read the game, the moments they kept, what they've watched) is kept
+with their sign-in, so a new phone, or Safari after it clears a site's storage, picks up where
+they left off. The app merges this device's copy with `/api/progress` before it first draws and
+sends changes a moment after they happen (`src/data/sync.ts`); `edge/progress.ts` keeps one file
+per player, `progress/<player id>.json`, in the **player-tags bucket** (the same salted hash of
+the email as the tags, no email stored). Unlike the tag files it holds what the player typed: the
+name on their card and their practice notes.
+
+No setup beyond the tags': the bucket and `TAGS_SALT` already serve it. Without them
+`/api/progress` answers 503 and everything stays on the phone, as before. On You, "Forget this
+device" clears the phone and signs it out of Access (`/cdn-cgi/access/logout`), since the next
+visit would otherwise bring the progress back; "Delete my saved progress" removes the file too.
+Two phones that both change something between visits are merged: things that only grow (days
+read, sessions, the log, what's been watched) are combined, things a player changes (their card,
+the moments they kept, their plan, who they are) take the newer phone's version.
+
 ## Matches without a deploy
 
 When a match's finish succeeds in the cloud, the finish builds the match's bundle and writes it

@@ -17,10 +17,12 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { loadCatalog, rememberEntry } from "./data/matches";
+import { pullProgress } from "./data/sync";
 
 // The list of matches comes first: a match the cloud published since the last deploy is in it.
+// So does your progress from your sign-in, merged with this device's before any screen reads it.
 rememberEntry(window.location.search);
-void loadCatalog().finally(() =>
+void Promise.allSettled([loadCatalog(), pullProgress()]).finally(() =>
   createRoot(document.getElementById("root") as HTMLElement).render(
     <StrictMode>
       <App />

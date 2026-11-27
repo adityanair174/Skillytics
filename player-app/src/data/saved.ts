@@ -1,3 +1,4 @@
+import { noteWrite } from "./sync";
 import { useCallback, useSyncExternalStore } from "react";
 
 // Moments the player kept: "worth another look". Per player, local to this device.
@@ -38,6 +39,7 @@ export function useSavedMoments(matchId: string, player: string | null | undefin
       cache = { ...all, [key]: current.includes(id) ? current.filter((x) => x !== id) : [...current, id] };
       try {
         window.localStorage.setItem(KEY, JSON.stringify(cache));
+        noteWrite(KEY);
       } catch {
         // storage unavailable: saved for this visit only
       }

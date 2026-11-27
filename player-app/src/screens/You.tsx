@@ -20,6 +20,7 @@ import { allMoments } from "../data/moments";
 import { type CardShow, POSITIONS, clearPassport, usePassport } from "../data/passport";
 import { clearPlans, dayLabel, monthLabel } from "../data/plan";
 import { clearRead } from "../data/read";
+import { clearSyncStamps, deleteProgress, useSyncState } from "../data/sync";
 import { clearLocalProgress } from "../data/progress";
 import { clearSaved, useSavedMoments } from "../data/saved";
 import { useTraining } from "../data/training";
@@ -50,7 +51,9 @@ export function You() {
   const log = useLog();
   const [status, setStatus] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [confirm, setConfirm] = useState<"forget" | "delete" | null>(null);
+  const [privacyNote, setPrivacyNote] = useState<string | null>(null);
+  const sync = useSyncState();
   const [replay, setReplay] = useState(0);
   const [profileOpen, setProfileOpen] = useState(false);
   const history = useHistory();
@@ -99,6 +102,45 @@ export function You() {
             : undefined;
     return hit ? `/reel/${match.id}?m=${hit.id}` : null;
   };
+
+  // everything this device keeps about you; the sync stamps last, so no "cleared" note goes out after it
+  const clearDevice = () => {
+    clearLocalProgress();
+    clearWatched();
+    clearLog();
+    clearPlans();
+    clearSaved();
+    clearPassport();
+    clearLinks();
+    clearLifecycle();
+    clearRead();
+    clearClaim();
+    clearSyncStamps();
+  };
+  // Your progress lives with your sign-in now, so forgetting this device means signing out here:
+  // otherwise the next visit would bring it straight back.
+  const forgetDevice = () => {
+    clearDevice();
+    if (import.meta.env.DEV || sync.status === "off") navigate("/find", { replace: true });
+    else window.location.assign("/cdn-cgi/access/logout");
+  };
+  const deleteEverywhere = async () => {
+    setPrivacyNote("Deleting…");
+    if (!(await deleteProgress())) {
+      setPrivacyNote("Couldn't delete it just now. Try again in a moment.");
+      return;
+    }
+    clearDevice();
+    navigate("/find", { replace: true });
+  };
+  const savedWhen = sync.savedAt ? Math.round((Date.now() - Date.parse(sync.savedAt)) / 60000) : null;
+  const tail = "Nothing here is used for selection, scouting or medical decisions.";
+  const syncLine =
+    sync.status === "on"
+      ? `Private to you. Your progress is kept with your sign-in, so another phone picks up where you left off${savedWhen === null ? "" : savedWhen < 1 ? " (saved just now)" : ` (saved ${savedWhen} min ago)`}. ${tail}`
+      : sync.status === "error"
+        ? `Private to you. Your progress couldn't reach your sign-in just now: it's safe on this phone and goes next time. ${tail}`
+        : `Private to you, on this phone only. ${tail}`;
 
   const save = async () => {
     setStatus("Making your card…");
@@ -403,45 +445,49 @@ export function You() {
           </section>
 
           <div className="privacy">
-            <p className="t-small">
-              Private by default. Nothing leaves this device unless you send it, and nothing here is used for selection, scouting or medical decisions.
-            </p>
+            <p className="t-small">{syncLine}</p>
             <div className="row">
               <button type="button" className="btn-text" onClick={() => navigate("/find")}>
                 Not you? Find yourself again
               </button>
-              {confirmClear ? (
+              {confirm === "forget" ? (
                 <span className="row">
-                  <span className="t-small">Forget this device?</span>
-                  <button
-                    type="button"
-                    className="btn-text"
-                    onClick={() => {
-                      clearLocalProgress();
-                      clearWatched();
-                      clearLog();
-                      clearPlans();
-                      clearSaved();
-                      clearPassport();
-                      clearLinks();
-                      clearLifecycle();
-                      clearRead();
-                      clearClaim();
-                      navigate("/find", { replace: true });
-                    }}
-                  >
+                  <span className="t-small">Forget this device? You'll be signed out here; your progress stays with your sign-in.</span>
+                  <button type="button" className="btn-text" onClick={forgetDevice}>
                     Yes, forget
                   </button>
-                  <button type="button" className="btn-text" onClick={() => setConfirmClear(false)}>
+                  <button type="button" className="btn-text" onClick={() => setConfirm(null)}>
+                    Keep
+                  </button>
+                </span>
+              ) : confirm === "delete" ? (
+                <span className="row">
+                  <span className="t-small">Delete your saved progress everywhere? This can't be undone.</span>
+                  <button type="button" className="btn-text" onClick={() => void deleteEverywhere()}>
+                    Yes, delete
+                  </button>
+                  <button type="button" className="btn-text" onClick={() => setConfirm(null)}>
                     Keep
                   </button>
                 </span>
               ) : (
-                <button type="button" className="btn-text" onClick={() => setConfirmClear(true)}>
-                  Forget this device
-                </button>
+                <>
+                  <button type="button" className="btn-text" onClick={() => setConfirm("forget")}>
+                    Forget this device
+                  </button>
+                  {sync.status !== "off" && (
+                    <button type="button" className="btn-text" onClick={() => setConfirm("delete")}>
+                      Delete my saved progress
+                    </button>
+                  )}
+                </>
               )}
             </div>
+            {privacyNote && (
+              <p className="t-small" role="status">
+                {privacyNote}
+              </p>
+            )}
           </div>
         </div>
       </div>
