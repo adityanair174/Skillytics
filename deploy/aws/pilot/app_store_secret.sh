@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Saves the R2 token the cloud finish uses to publish finished matches into the player app, as one
+# encrypted SSM parameter (/skillytics/app-store; docs/launch/skillytics-pro.md, "Matches without a
+# deploy"). It asks for the three values Cloudflare shows once after "Create Account API token": the
+# secret isn't echoed, and none of them lands in your shell history or on a command line. It checks the
+# token can write to the bucket before saving. Run it again to replace the token.
+#
+#   bash deploy/aws/pilot/app_store_secret.sh
+#
+# DRY_RUN=1 checks the values' shape and prints what it would save, with the secret hidden.
+set -euo pipefail
+source "$(dirname "$0")/env.sh"
+NAME=/skillytics/app-store
+APP_BUCKET=skillytics-app-matches
+
+read -r -p "S3 endpoint (https://<account id>.r2.cloudflarestorage.com): " endpoint
+read -r -p "Access Key ID: " key_id
+read -r -s -p "Secret Access Key (hidden as you paste): " secret
+echo
+endpoint=${endpoint%/}
+if [[ ! $endpoint =~ ^https://[0-9a-f]{32}\.([a-z]+\.)?r2\.cloudflarestorage\.com$ ]]; then
+  echo "That endpoint should look like https://<32-character account id>.r2.cloudflarestorage.com" >&2
+  exit 1
+fi
+if [[ ! $key_id =~ ^[A-Za-z0-9]+$ || ! $secret =~ ^[A-Za-z0-9]+$ ]]; then
+  echo "Both keys are letters and digits only: check for a missing, extra or cut-off character." >&2
+  exit 1
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+chmod 700 "$tmp"
+# printf is a shell builtin, so the values never show in the process list.
+printf '{"endpoint_url": "%s", "bucket": "%s", "access_key_id": "%s", "secret_access_key": "%s"}' \
+  "$endpoint" "$APP_BUCKET" "$key_id" "$secret" >"$tmp/value.json"
+
+if [[ ${DRY_RUN:-} == 1 ]]; then
+  echo "Would save to $NAME in $AWS_REGION:"
+  sed "s/\"secret_access_key\": \"[A-Za-z0-9]*\"/\"secret_access_key\": \"<hidden, ${#secret} characters>\"/" "$tmp/value.json"
+  echo
+  exit 0
+fi
+
+# Check the token against the bucket with its own throwaway credentials file and an empty config,
+# so nothing from your usual AWS profile gets mixed in.
+printf '[r2]\naws_access_key_id = %s\naws_secret_access_key = %s\n' "$key_id" "$secret" >"$tmp/credentials"
+: >"$tmp/config"
+printf 'ok\n' >"$tmp/probe"
+probe="_skillytics_token_check_$(date +%s)"
+r2() {
+  env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN \
+    AWS_SHARED_CREDENTIALS_FILE="$tmp/credentials" AWS_CONFIG_FILE="$tmp/config" AWS_PROFILE=r2 \
+    AWS_REGION=auto AWS_DEFAULT_REGION=auto \
+    AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required \
+    aws s3api "$@" --endpoint-url "$endpoint" >/dev/null
+}
+echo "Checking the token can write to $APP_BUCKET..."
+if ! r2 put-object --bucket "$APP_BUCKET" --key "$probe" --body "$tmp/probe"; then
+  echo "Cloudflare refused that token for $APP_BUCKET. Check it is an Account API token with Object Read & Write" >&2
+  echo "on this bucket, and that each value was copied whole. Nothing was saved." >&2
+  exit 1
+fi
+r2 delete-object --bucket "$APP_BUCKET" --key "$probe" || echo "(couldn't remove the check file $probe; it's harmless)"
+
+# file:// keeps the value off the command line too.
+aws ssm put-parameter --region "$AWS_REGION" --type SecureString --name "$NAME" --value "file://$tmp/value.json" --overwrite >/dev/null
+echo "Saved (name, type, version, when):"
+aws ssm get-parameter --region "$AWS_REGION" --name "$NAME" --query 'Parameter.[Name,Type,Version,LastModifiedDate]' --output text
+echo "The finish can read it once 1_setup.sh has updated the stack."
