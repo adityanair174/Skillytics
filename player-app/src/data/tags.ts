@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Claim, useIdentity } from "./identity";
 import type { MatchData, MatchIdentity } from "./types";
 
@@ -188,6 +188,28 @@ function subscribe(listener: () => void) {
 export function useTags(matchId: string): [MatchTags | null, (entry: MatchTags) => void] {
   const entry = useSyncExternalStore(subscribe, () => read()[matchId] ?? null, () => null);
   return [entry, useCallback((next: MatchTags) => writeTags(next), [])];
+}
+
+/**
+ * Where you are in tapping yourself in this match (tagProgress): null while the moments load, and
+ * when the match has none for you (then there is nothing to offer).
+ */
+export function useTapProgress(data: MatchData, playerKey: string): Progress | null {
+  const file = data.bundle.identity?.tag_moments;
+  const run = data.bundle.identity?.run ?? null;
+  const [doc, setDoc] = useState<TagMomentsDoc | null>(null);
+  const [stored] = useTags(data.bundle.match.id);
+  useEffect(() => {
+    let alive = true;
+    if (file) loadTagMoments(data.base, file).then((d) => alive && setDoc(d));
+    return () => {
+      alive = false;
+    };
+  }, [data.base, file]);
+  const slots = doc?.players[playerKey] ?? [];
+  if (!slots.length) return null;
+  const answers = stored && stored.playerKey === playerKey && stored.run === run ? stored.answers : {};
+  return tagProgress(slots, answers);
 }
 
 /**

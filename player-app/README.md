@@ -196,15 +196,26 @@ that frame.
   read on top reuses the story's where and rhythm lines, so page and story agree. The
   pace strip is one bar per second for a short sample, and about 180 bars for a whole
   match (10 s each for 24 minutes, 20 s for an hour), in the pipeline's zones (walk < 2,
-  jog 2–4, run 4–6, sprint > 6 m/s), a gap where the cameras lost you. Top speed sits on
-  those same boundaries, the one documented yardstick that needs no other player.
+  jog 2–4, run 4–6, sprint > 6 m/s), a gap where the cameras lost you. Bars that average
+  several seconds scale to the strip's own peak (they never get near a sprint), while
+  their colours keep the zones. Top speed sits on those same boundaries, the one
+  documented yardstick that needs no other player.
+- **Held back for now** (`coverageWaits()` in `src/data/trust.ts`): the figures held back
+  only because the cameras didn't see enough of you share one card: how much of the match
+  they saw you for, and the mark each figure needs ("Ground covered from 70%"). A figure
+  held back for any other reason keeps its own tile and reason. Once you've answered your
+  first tap moment, the card offers the ones left (the top of My Game asks first, so the
+  page never asks twice). Touches, passes and tackles, while all three are dark, are one
+  quiet line instead of three rows of "Held back".
 
 **Whole matches** (`src/data/duration.ts`): from 150 s a recording reads as a match.
 Times are in minutes ("20 of the 24 minutes"), "the match" instead of "the sample",
 halves are the recording split at its middle and named as such ("Last 12 min", never
 "second half", which would claim the referee's half-time), and time axes tick at round
 steps that fit a phone (0:30 for a sample, 5 or 15 minutes for a match). The 90-second
-samples read exactly as before. Team territory (`computeTerritory`) keeps one keyframe a
+samples read exactly as before. The team territory animation plays a whole match as a
+time-lapse of about 90 seconds, the replay's lanes draw about 400 pace bars across it, and
+the match film opens on "Your 24 minutes". Team territory (`computeTerritory`) keeps one keyframe a
 second on a whole match (five on a sample) and builds each player's Gaussian as a row
 times a column, so a 24-minute match takes about 70 ms and 6 MB instead of 740 ms and
 31 MB (a Mac with an M5 chip). A distance of a kilometre or more keeps its own unit in
@@ -499,6 +510,15 @@ asserting a team.
 Only one match exists, so the season chart and The Cut preview are illustrative,
 drawn differently (hollow, dashed) and labelled "not your data". Every real
 number comes from Game 4.
+
+## On the home screen
+
+`public/manifest.webmanifest` and the icons make Add to Home Screen open full screen. The
+icons are rendered from the favicon's design by `scripts/make_icons.py`
+(`.vision/bin/python player-app/scripts/make_icons.py`); re-run it after changing the
+favicon. The whole app sits behind Cloudflare Access, and browsers fetch a manifest without
+cookies unless told to, so its `<link>` carries `crossorigin="use-credentials"`.
+`theme-color` follows day and night (`useNightMode` in `src/App.tsx`).
 
 ## Not done yet
 

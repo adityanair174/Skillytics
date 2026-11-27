@@ -98,6 +98,8 @@ function useNightMode(night: boolean) {
     const root = document.documentElement;
     if (night) root.dataset.mode = "night";
     else delete root.dataset.mode;
+    // The browser's bar (and an installed app's status bar) follows along: dusk at night, paper by day.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", night ? "#0E1418" : "#F7F8FA");
   }, [night]);
 }
 

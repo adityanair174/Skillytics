@@ -7,6 +7,13 @@
     <meta name="color-scheme" content="dark" />
     <meta name="description" content="Your game, lit. Find yourself in the match, watch your movement back, and take one clear thing into the next game." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- Add to Home Screen opens full screen. The whole app sits behind Cloudflare Access, and
+         browsers fetch the manifest without cookies unless told to, hence use-credentials. -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Skillytics" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <title>Skillytics</title>
   </head>
   <body>
