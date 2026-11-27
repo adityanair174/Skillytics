@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from product_pipeline.research import ball_window_test
-from product_pipeline.research.ball_window_test import plan_job, splice
+from product_pipeline.research.ball_window_test import keyframe_indices, plan_job, splice
 
 
 def test_clip_starts_on_the_keyframe_before_the_preroll():
@@ -14,6 +14,15 @@ def test_clip_starts_on_the_keyframe_before_the_preroll():
         window_start_cam=5401, window_end_cam=14401, preroll_frames=300, frames_available=[5040, 5070, 5100, 5130]
     )
     assert job == {"first_frame": 5100, "start_frame": 5100, "window_start": 5401, "end_frame": 14401}
+
+
+def test_keyframe_times_with_a_trailing_comma_on_the_first_frame():
+    assert keyframe_indices("0.000000,\n2.000000\n4.000000\n") == [0, 60, 120]
+
+
+def test_a_window_at_the_match_start_has_no_preroll():
+    job = plan_job(window_start_cam=0, window_end_cam=9000, preroll_frames=1800, frames_available=[0, 60, 120])
+    assert job["first_frame"] == 0 and job["window_start"] == 0
 
 
 def _track(n, camera, value):

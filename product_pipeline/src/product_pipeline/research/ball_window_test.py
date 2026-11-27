@@ -52,7 +52,14 @@ def keyframes(video: Path, around_s: float, span_s: float = 12.0) -> List[int]:
         capture_output=True,
         text=True,
     ).stdout
-    return sorted({int(round(float(t) * FPS)) for t in out.split() if t.strip()})
+    return keyframe_indices(out)
+
+
+def keyframe_indices(ffprobe_csv: str) -> List[int]:
+    """Frame indices from ffprobe's ``pts_time`` lines. A line can carry a trailing comma (side data on the first
+    frame of a file): only the first field is read."""
+    times = (line.split(",")[0].strip() for line in ffprobe_csv.split())
+    return sorted({int(round(float(t) * FPS)) for t in times if t})
 
 
 def plan_job(
@@ -116,8 +123,12 @@ def pack(matches: Dict[str, Dict[str, Any]], out_dir: Path, preroll_s: float = 1
             for side in ("left", "right"):
                 video = Path(inputs[f"{side}_video"])
                 window_start, window_end = int(a) + starts[side], int(b) + starts[side]
+                # A window at the start of the match has no room for a pre-roll: it starts cold, like the match.
                 job = plan_job(
-                    window_start, window_end, int(preroll_s * FPS), keyframes(video, window_start / FPS - preroll_s)
+                    window_start,
+                    window_end,
+                    int(preroll_s * FPS),
+                    keyframes(video, max(0.0, window_start / FPS - preroll_s)),
                 )
                 clip = out_dir / "clips" / f"{name}_w{w}_{side}.mp4"
                 cut_clip(video, job["first_frame"], window_end - job["first_frame"] + 30, clip)
