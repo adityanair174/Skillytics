@@ -11,17 +11,18 @@ ACCESS_TEAM_DOMAIN = "nameless-brook-47cf.cloudflareaccess.com"
 ACCESS_AUD = "fd5139bc010aaed4b97d7a7434a5c41431720ea6f0538b1cf4208304dcb7f80f"
 APP_ORIGIN = "https://app.skillytics.pro"
 
-# Player tags (edge/tags.ts): one file per player per match. Create the bucket first
-# (docs/launch/skillytics-pro.md, "Player tags"), then uncomment. The salt is a secret:
+# Player tags (edge/tags.ts): one file per player per match. The bucket has to exist before a
+# deploy with this block (docs/launch/skillytics-pro.md, "Player tags"). The salt is a secret:
 #   npx wrangler pages secret put TAGS_SALT --project-name skillytics-app
-# [[r2_buckets]]
-# binding = "TAGS"
-# bucket_name = "skillytics-player-tags"
+# Until the salt is set, /api/tags answers 503 and the taps wait on the phone.
+[[r2_buckets]]
+binding = "TAGS"
+bucket_name = "skillytics-player-tags"
 
 # Published matches (edge/store.ts): the cloud finish writes each match here
-# (product_pipeline/app_publish.py) and the app lists it with no deploy. Create the bucket first
-# (docs/launch/skillytics-pro.md, "Matches without a deploy"), then uncomment. Until then the app
-# shows the matches it ships with.
-# [[r2_buckets]]
-# binding = "MATCHES"
-# bucket_name = "skillytics-app-matches"
+# (product_pipeline/app_publish.py) and the app lists it with no deploy. The bucket has to exist
+# before a deploy with this block (docs/launch/skillytics-pro.md, "Matches without a deploy").
+# A ground publishes only once its registry entry records consent (grounds/<ground>.yaml, app:).
+[[r2_buckets]]
+binding = "MATCHES"
+bucket_name = "skillytics-app-matches"
