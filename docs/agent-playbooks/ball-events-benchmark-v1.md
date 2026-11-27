@@ -751,3 +751,36 @@ QF-1 +39 / +33% -> +33 / +17%, but QF-2 -9 / -12 / -3% -> -22 / -25 / +6%, becau
 (reproduces both runs' ball timelines exactly, 3 s). `research/ball_events_evidence` draws, per window, a timeline
 (labelled against run touches, dead balls shaded, ball found, camera on a still object) and contact sheets of extra,
 missed and wrong-player touches (three crops around each, with the ball, the credited and the labelled player).
+
+### Round 19 (2026-11-28): dead balls judged touch by touch (candidate, waiting for the still-lock test)
+
+How the 66 labelled stoppages start and end, from what the run saw:
+- they start with the ball seen leaving the pitch: in 62 of 66 its raw projection is over 0.3 m outside within 2 s of
+  the stoppage mark. But the ball is also "seen out" about 3 times per minute of live play (balls in the air project
+  outside, the cage), and real touches often follow those;
+- they do not end with a placed ball: only 1 of 66 restarts has the ball still for a second before it. 5-a-side
+  restarts are quick;
+- 85 of the 113 dead-ball extras are in stoppages of 5-20 s.
+
+So no per-second state; instead `research/dead_ball_touches` judges each kept touch, real or dead-ball extra, from
+positive evidence: time since the ball was last seen out and how far, ball speed before and after, the player's speed,
+team speed over +-3 s and +-8 s relative to the match, distance to a line, contacts within +-3 s, the two cameras'
+disagreement on the ball (in the air or in hands), and the previous touch.
+
+- Trained on one match, tested on the other: AUC 0.85 (QF-1 -> QF-2) and 0.87 (QF-2 -> QF-1). The ranking transfers;
+  the probability scale does not (a QF-1 threshold drops 27 of QF-2's 400 real touches, a QF-2 one only 7 of QF-1's
+  54 dead extras).
+- Trained on the other four windows (both matches), threshold losing 2% of their real touches:
+
+| Window | Dead extras dropped | Real touches lost | Touches | Real (precision) |
+|---|---|---|---|---|
+| QF-1 03:00-08:00 | 10 / 23 | 1 / 109 | +39% -> +30% | 0.63 -> 0.67 |
+| QF-1 16:00-21:00 | 5 / 31 | 0 / 76 | +33% -> +27% | 0.60 -> 0.63 |
+| QF-2 05:00-10:00 | 13 / 18 | 8 / 130 | -9% -> -20% | 0.75 -> 0.80 |
+| QF-2 15:00-20:00 | 5 / 17 | 8 / 149 | -12% -> -18% | 0.78 -> 0.79 |
+| QF-2 00:00-05:00 | 11 / 22 | 2 / 121 | -3% -> -11% | 0.70 -> 0.75 |
+
+Precision rises on every window; the counts move toward the labels on QF-1 and away from them on QF-2, whose counts
+were right only because its misses (the stuck camera) cancelled its extras. Not adopted: it is to be tested together
+with the still-lock setting, which should give QF-2 its missed touches back. `research/still_lock_decision` scores
+the Colab results by the rule fixed in the notebook (smoke-tested end to end, 80 s).

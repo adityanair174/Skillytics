@@ -1,0 +1,90 @@
+"""Dead-ball touch classifier helpers and the still-lock test's fixed decision rule."""
+
+from __future__ import annotations
+
+import numpy as np
+from product_pipeline.research.dead_ball_touches import ball_outs, fit, label_touches, leave_one_window_out, predict
+from product_pipeline.research.still_lock_decision import decide
+
+
+def test_the_ball_is_out_after_three_frames_over_the_margin():
+    raw = np.full((12, 2), np.nan)
+    raw[:, 1] = 10.0
+    raw[:, 0] = [5, 5, -0.5, -0.6, -0.7, -0.8, 5, -0.4, -0.4, 5, np.nan, 5]
+    outs, margin = ball_outs({"field_size": (37.25, 27.75), "raw_xy": raw, "n": 12})
+    assert outs.tolist() == [2]  # 7-8 are out for only two frames
+    assert margin[2] == -0.5 and margin[10] == np.inf
+
+
+def test_touches_are_real_dead_or_other_against_the_labels():
+    labels = {
+        "pack_dir": "/x/qf9_touches_v1",
+        "windows": ["w1"],
+        "pack": {"windows": [{"id": "w1", "start_aligned": 0, "end_aligned": 1000}]},
+        "labels": {
+            "events": [
+                {"window": "w1", "kind": "touch", "aligned_frame": 100},
+                {"window": "w1", "kind": "stoppage", "aligned_frame": 200},
+                {"window": "w1", "kind": "touch", "aligned_frame": 500},
+            ]
+        },
+    }
+    touches = [{"aligned_frame_index": f} for f in (102, 300, 510, 700, 1200)]
+    assert label_touches(touches, labels) == [
+        ("qf9_touches_v1:w1", "real", 102),
+        ("qf9_touches_v1:w1", "dead", 300),  # between the stoppage and the restart touch
+        ("qf9_touches_v1:w1", "real", 510),
+        ("qf9_touches_v1:w1", "other", 700),
+    ]
+
+
+def test_leave_one_window_out_drops_what_the_other_windows_call_dead():
+    rng = np.random.default_rng(0)
+    X = np.vstack([rng.normal(0, 1, (60, 2)), rng.normal(4, 1, (20, 2))])
+    labels = np.array(["real"] * 60 + ["dead"] * 20)
+    windows = np.array(["a", "b"] * 40)
+    model = fit(X, (labels == "dead").astype(float))
+    assert predict(model, np.array([[4.0, 4.0]]))[0] > 0.9 > predict(model, np.array([[0.0, 0.0]]))[0]
+    drop, tally = leave_one_window_out(X, labels, windows, real_loss=0.02)
+    # About 2% of real touches are lost by design; with 30 a window, sampling noise allows a few.
+    assert tally["a"]["dead"] + tally["b"]["dead"] >= 18 and tally["a"]["real"] + tally["b"]["real"] <= 4
+    assert drop.sum() == sum(t["dead"] + t["real"] + t["other"] for t in tally.values())
+
+
+def _headline(found, real, labelled=100, run=100, touch=0.0, passes=0.0, gap=5.0):
+    return {
+        "found": found,
+        "real": real,
+        "labelled": labelled,
+        "run": run,
+        "touch_count_error": touch,
+        "pass_count_error": passes,
+        "completion_gap": gap,
+    }
+
+
+def test_still_lock_passes_only_on_its_fixed_rule():
+    base = {
+        "qf1_touches_v1:w1": _headline(0.88, 0.63),
+        "qf2_touches_v1:w1": _headline(0.68, 0.75, touch=-0.09),
+        "qf2_touches_v2:w1": _headline(0.69, 0.78, touch=-0.12),
+    }
+    still = {
+        "qf1_touches_v1:w1": _headline(0.88, 0.64),
+        "qf2_touches_v1:w1": _headline(0.74, 0.74, touch=-0.05),
+        "qf2_touches_v2:w1": _headline(0.73, 0.77, touch=-0.08),
+    }
+    cameras = {
+        "base": {"qf2_w1_right": {"top_spot_share": 0.7}, "qf2_w2_right": {"top_spot_share": 0.8}},
+        "still": {"qf2_w1_right": {"top_spot_share": 0.1}, "qf2_w2_right": {"top_spot_share": 0.2}},
+        "kept_base": {"qf2_touches_v1:w1:right": 900, "qf2_touches_v2:w1:right": 800},
+        "kept_still": {"qf2_touches_v1:w1:right": 3000, "qf2_touches_v2:w1:right": 2500},
+    }
+    result = decide({"base": base, "still": still}, cameras)
+    assert result["passes"] is True and result["qf2_found_gain_points"] == 5.0
+    # Real touches down 4 points on QF-2: fails rule 2.
+    worse = {k: dict(v, real=v["real"] - 0.04) if k.startswith("qf2") else v for k, v in still.items()}
+    assert decide({"base": base, "still": worse}, cameras)["checks"]["2_qf2_found_up_3_real_down_at_most_3"] is False
+    # A window's touch count 4 points further off: fails rule 3.
+    off = dict(still, **{"qf2_touches_v1:w1": dict(still["qf2_touches_v1:w1"], touch_count_error=-0.13)})
+    assert decide({"base": base, "still": off}, cameras)["worse"] == ["qf2_touches_v1:w1 touch_count_error"]
