@@ -4,13 +4,18 @@
 // withheld: nothing here counts or attributes ball events.
 
 import type { Span } from "./analysis";
+import { isWholeMatch } from "./duration";
 import type { Field, MatchData, TeamId, Track } from "./types";
 
 // ---------------------------------------------------------------- territory
 
 const CELL = 1;
 const SIGMA = 3.2;
-export const TERRITORY_STEP = 2; // every 2nd sample: 5 Hz keyframes
+/** keyframes a second: 5 for a short sample; 1 for a whole match, whose blankets move slowly anyway */
+const SAMPLE_KEYFRAME_HZ = 5;
+const MATCH_KEYFRAME_HZ = 1;
+/** the time smoothing per keyframe at 5 Hz; other rates get the same time constant */
+const ALPHA_AT_5HZ = 0.22;
 
 export interface TerritoryField {
   nx: number;
@@ -19,10 +24,17 @@ export interface TerritoryField {
   frames: Float32Array[];
   /** per keyframe team_a share of the contested pitch, 0..1 */
   share: Float32Array;
+  /** keyframes per second: index a keyframe with `t * hz`, never with a fixed step */
   hz: number;
 }
 
 const territoryCache = new WeakMap<MatchData, TerritoryField>();
+
+/** Samples between keyframes for this match. */
+export function territoryStep(data: MatchData): number {
+  const rate = isWholeMatch(data.bundle.match.duration_s) ? MATCH_KEYFRAME_HZ : SAMPLE_KEYFRAME_HZ;
+  return Math.max(1, Math.round(data.hz / rate));
+}
 
 /** Per-team Gaussian influence on a 1 m grid, zero-phase smoothed in time. */
 export function computeTerritory(data: MatchData): TerritoryField {
@@ -31,35 +43,55 @@ export function computeTerritory(data: MatchData): TerritoryField {
   const { field } = data.bundle.match;
   const nx = Math.ceil(field.length_m / CELL);
   const ny = Math.ceil(field.width_m / CELL);
+  const step = territoryStep(data);
+  const hz = data.hz / step;
   const players = data.tracks.filter((t) => t.team === "team_a" || t.team === "team_b");
   const inv = 1 / (2 * SIGMA * SIGMA);
-  const raw: Float32Array[] = [];
-  for (let i = 0; i < data.n; i += TERRITORY_STEP) {
-    const a = new Float32Array(nx * ny);
-    const b = new Float32Array(nx * ny);
+  const a = new Float32Array(nx * ny);
+  const b = new Float32Array(nx * ny);
+  const ex = new Float32Array(nx);
+  const ey = new Float32Array(ny);
+  const frames: Float32Array[] = [];
+  for (let i = 0; i < data.n; i += step) {
+    a.fill(0);
+    b.fill(0);
     for (const p of players) {
       const x = p.x[i];
       if (!Number.isFinite(x)) continue;
       const y = p.y[i];
       const target = p.team === "team_a" ? a : b;
+      // a 2-D Gaussian is a row times a column: nx + ny exponentials instead of nx * ny
+      for (let gx = 0; gx < nx; gx++) {
+        const dx = gx + 0.5 - x;
+        ex[gx] = Math.exp(-dx * dx * inv);
+      }
       for (let gy = 0; gy < ny; gy++) {
         const dy = gy + 0.5 - y;
-        for (let gx = 0; gx < nx; gx++) {
-          const dx = gx + 0.5 - x;
-          target[gy * nx + gx] += Math.exp(-(dx * dx + dy * dy) * inv);
-        }
+        ey[gy] = Math.exp(-dy * dy * inv);
+      }
+      for (let gy = 0; gy < ny; gy++) {
+        const wy = ey[gy];
+        const row = gy * nx;
+        for (let gx = 0; gx < nx; gx++) target[row + gx] += wy * ex[gx];
       }
     }
     const c = new Float32Array(nx * ny);
     for (let k = 0; k < c.length; k++) c[k] = (a[k] - b[k]) / (a[k] + b[k] + 0.15);
-    raw.push(c);
+    frames.push(c);
   }
-  const alpha = 0.22;
-  const fwd = raw.map((f) => new Float32Array(f));
-  for (let t = 1; t < fwd.length; t++) for (let k = 0; k < fwd[t].length; k++) fwd[t][k] = fwd[t - 1][k] + alpha * (raw[t][k] - fwd[t - 1][k]);
-  const frames = fwd.map((f) => new Float32Array(f));
-  for (let t = frames.length - 2; t >= 0; t--)
-    for (let k = 0; k < frames[t].length; k++) frames[t][k] = frames[t + 1][k] + alpha * (fwd[t][k] - frames[t + 1][k]);
+  // Zero-phase smoothing in time, in place (forwards, then backwards over the result), so a whole
+  // match holds one set of keyframes rather than three.
+  const alpha = 1 - (1 - ALPHA_AT_5HZ) ** (SAMPLE_KEYFRAME_HZ / hz);
+  for (let t = 1; t < frames.length; t++) {
+    const prev = frames[t - 1];
+    const cur = frames[t];
+    for (let k = 0; k < cur.length; k++) cur[k] = prev[k] + alpha * (cur[k] - prev[k]);
+  }
+  for (let t = frames.length - 2; t >= 0; t--) {
+    const next = frames[t + 1];
+    const cur = frames[t];
+    for (let k = 0; k < cur.length; k++) cur[k] = next[k] + alpha * (cur[k] - next[k]);
+  }
   const share = new Float32Array(frames.length);
   frames.forEach((f, t) => {
     let pa = 0;
@@ -70,7 +102,7 @@ export function computeTerritory(data: MatchData): TerritoryField {
     }
     share[t] = pa + pb ? pa / (pa + pb) : 0.5;
   });
-  const out = { nx, ny, frames, share, hz: data.hz / TERRITORY_STEP };
+  const out = { nx, ny, frames, share, hz };
   territoryCache.set(data, out);
   return out;
 }

@@ -4,6 +4,7 @@
 //   withheld    -> "dark" : no number at all, only a plain-language reason
 // Precision follows docs/product/post-game-analytics-v2.md ("Exact Per-Metric Gates").
 
+import { matchNoun } from "./duration";
 import type { MatchBundle, MetricKey, MetricPayload, PlayerReport, SpeedZones, Status, TeamId } from "./types";
 
 export type Light = "lit" | "soft" | "dark";
@@ -51,6 +52,11 @@ export interface Display {
   /** Short qualifier shown before the value, e.g. "about". Empty when measured. */
   qualifier: string;
   light: Light;
+}
+
+/** A formatted number in words, with its own unit: "about 2270 m", "2.27 km". Never assume metres. */
+export function displayText(d: Display): string {
+  return [d.qualifier, d.value, d.unit].filter(Boolean).join(" ");
 }
 
 export function formatDistance(metric: MetricPayload | undefined): Display | null {
@@ -135,7 +141,7 @@ const GATE_KEY: Partial<Record<MetricKey, string>> = {
 
 const TEAM_REASONS: Partial<Record<MetricKey, string>> = {
   touches:
-    "We could follow the ball for most of the sample, but not tell clearly enough who touched it. Touches stay dark until we can.",
+    "We could follow the ball most of the time, but not tell clearly enough who touched it. Touches stay dark until we can.",
   possession_time: "Your own time on the ball needs us to know who touched it, so it stays dark for now.",
   passing:
     "We can see the ball move between teammates, but not yet reliably in every match. Passes stay dark until they match what people count by hand.",
@@ -153,7 +159,7 @@ export function withheldReason(key: MetricKey, report: PlayerReport, bundle: Mat
 
   if (codes.includes("coverage_below_minimum") && coverage != null && gate != null) {
     const verb = noun.endsWith("s") ? "need" : "needs";
-    return `We saw you for ${Math.round(coverage)}% of the sample. ${noun} ${verb} ${Math.round(gate)}% before we show it, so we never under-count you.`;
+    return `We saw you for ${Math.round(coverage)}% of the ${matchNoun(bundle.match.duration_s)}. ${noun} ${verb} ${Math.round(gate)}% before we show it, so we never under-count you.`;
   }
   if (codes.includes("player_speed_cap_hit")) {
     return "Your top speed hit our reliability cap, so we're not showing a number we can't stand behind.";

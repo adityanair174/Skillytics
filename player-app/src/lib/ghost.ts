@@ -2,6 +2,7 @@ import type { Span } from "../data/analysis";
 import type { BallSpell, Side } from "../data/game";
 import type { PlayerView } from "../data/match";
 import { type Light, formatWorkRate, lightOf, movementShown, roundTo } from "../data/trust";
+import { seenOfWords } from "../data/duration";
 
 // You vs you: the same player in two matches, compared with the same rules. Each match
 // passes its own trust gates; a row is only there when both matches have the evidence for
@@ -108,7 +109,7 @@ function workRow(then: Game, now: Game): GhostRow | null {
 }
 
 function seenRow(then: Game, now: Game): GhostRow {
-  const seen = (g: Game) => `${Math.round(g.view.report.coverage.observed_s ?? g.view.analysis.observedS)} of ${Math.round(g.duration)} seconds`;
+  const seen = (g: Game) => seenOfWords(g.view.report.coverage.observed_s ?? g.view.analysis.observedS, g.duration).replace(" the ", " ");
   return { id: "seen", title: "How much the cameras saw of you", then: seen(then), now: seen(now), verdict: "More time in view means more to go on.", light: "soft" };
 }
 

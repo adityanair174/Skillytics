@@ -194,9 +194,21 @@ that frame.
   then time order); saving a card saves every moment in it.
 - **Your numbers** (`src/components/game/Numbers.tsx`, `src/data/numbers.ts`): the
   read on top reuses the story's where and rhythm lines, so page and story agree. The
-  pace strip is one bar per second in the pipeline's zones (walk < 2, jog 2–4, run
-  4–6, sprint > 6 m/s), a gap where the cameras lost you. Top speed sits on those same
-  boundaries, the one documented yardstick that needs no other player.
+  pace strip is one bar per second for a short sample, and about 180 bars for a whole
+  match (10 s each for 24 minutes, 20 s for an hour), in the pipeline's zones (walk < 2,
+  jog 2–4, run 4–6, sprint > 6 m/s), a gap where the cameras lost you. Top speed sits on
+  those same boundaries, the one documented yardstick that needs no other player.
+
+**Whole matches** (`src/data/duration.ts`): from 150 s a recording reads as a match.
+Times are in minutes ("20 of the 24 minutes"), "the match" instead of "the sample",
+halves are the recording split at its middle and named as such ("Last 12 min", never
+"second half", which would claim the referee's half-time), and time axes tick at round
+steps that fit a phone (0:30 for a sample, 5 or 15 minutes for a match). The 90-second
+samples read exactly as before. Team territory (`computeTerritory`) keeps one keyframe a
+second on a whole match (five on a sample) and builds each player's Gaussian as a row
+times a column, so a 24-minute match takes about 70 ms and 6 MB instead of 740 ms and
+31 MB (a Mac with an M5 chip). A distance of a kilometre or more keeps its own unit in
+words (`displayText`), so "2.27 km" is never read as 2.27 m.
 - **You vs you, number by number** (`src/lib/compare.ts`): each figure next to the same
   figure from your latest match before this one, with Ghost's rules: both matches
   pass their own gates, a difference counts only at 15% or more and beyond the display

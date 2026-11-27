@@ -16,6 +16,7 @@ import { useTraining } from "../data/training";
 import { clearWatched } from "../data/watched";
 import { saveImage } from "../lib/diagram";
 import { Link, useRouter } from "../router";
+import { spanWords } from "../data/duration";
 
 // Passport answers: who am I as a player? The card from skillytics.pro, earned match by match,
 // a record that travels, and you decide what goes on the copy you send. The card counts your
@@ -84,7 +85,7 @@ export function Passport() {
 
   const history = [
     ...matchHistory.before.map((m) => ({ when: m.when, title: `${m.title} · ${match.occasion}`, sub: "Found yourself in it too", state: "done" as const, to: "/ghost" as string | null })),
-    { when: match.month, title: `${match.title} · ${match.occasion}`, sub: `${team.name} · ${seen} seconds on camera`, state: "done", to: "/game" },
+    { when: match.month, title: `${match.title} · ${match.occasion}`, sub: `${team.name} · ${spanWords(seen)} on camera`, state: "done", to: "/game" },
     {
       when: monthLabel(since),
       title: `Block 1 · ${view.edge.short}`,

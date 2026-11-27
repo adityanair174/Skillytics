@@ -1,3 +1,4 @@
+import { clockTicks, matchNoun } from "../../data/duration";
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { PlayerView } from "../../data/match";
 import { type KeyMoment, captionAt, paceOf } from "../../data/moments";
@@ -189,7 +190,7 @@ export function LaneScrubber({
         </div>
       </div>
       <div className="tl-axis" aria-hidden="true">
-        {[0, 30, 60, 90].filter((s) => s <= duration).map((s) => (
+        {clockTicks(duration).map((s) => (
           <span key={s} style={{ left: `${(s / duration) * 100}%` }}>
             {formatClock(s)}
           </span>
@@ -289,7 +290,7 @@ export function Timeline({
           speed={speed}
           initialTime={firstSeen}
           onTime={onTime}
-          ariaLabel="Replay of the whole sample from above. You are the lime dot; the ball is white."
+          ariaLabel={`Replay of the whole ${matchNoun(duration)} from above. You are the lime dot; the ball is white.`}
           className="tl-pitch"
         />
         <p className="tl-caption" aria-live="polite">

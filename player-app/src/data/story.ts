@@ -7,7 +7,7 @@ import { edgeTarget, sessionMinutes } from "./edge";
 import { lengthsPhrase } from "./game";
 import type { Overlay } from "./insights";
 import type { PlayerView } from "./match";
-import { type Light, formatClock, formatDistance, formatSpeed, formatWorkRate, formatZones, lightOf, numberWord, timesWord } from "./trust";
+import { type Light, displayText, formatClock, formatDistance, formatSpeed, formatWorkRate, formatZones, lightOf, numberWord, timesWord } from "./trust";
 import type { MatchData, TeamId } from "./types";
 
 export type FrameKind = "open" | "game" | "where" | "moment" | "rhythm" | "pattern" | "edge" | "week" | "promise" | "end";
@@ -217,7 +217,7 @@ export function buildStory(data: MatchData, view: PlayerView): Frame[] {
       lit,
       short,
       sub: distance
-        ? `About ${distance.value} m: ${lengthsPhrase(Number(distance.value), field)}.`
+        ? `${cap(displayText(distance))}: ${lengthsPhrase(typeof m.distance.value === "number" ? m.distance.value : Number(distance.value), field)}.`
         : workRate
           ? `About ${workRate.value} metres a minute while you were in view.`
           : "Gaps are moments the cameras lost you.",

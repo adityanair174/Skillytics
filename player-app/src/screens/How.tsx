@@ -2,6 +2,7 @@ import { LightBadge } from "../components/LightBadge";
 import { Reveal } from "../components/Reveal";
 import { useMatchState } from "../data/match";
 import { Link } from "../router";
+import { isWholeMatch, matchNoun, spanWords } from "../data/duration";
 
 // How sure are we: every number carries a light level, full, half or empty.
 
@@ -38,13 +39,17 @@ export function How() {
       <section className="read how-section">
         <p className="t-label">About this match</p>
         <ul className="facts">
-          <li>A {Math.round(bundle?.match.duration_s ?? 90)}-second sample from two touchline cameras, not a full match.</li>
+          <li>
+            {isWholeMatch(bundle?.match.duration_s ?? 90)
+              ? `The whole match, ${spanWords(bundle?.match.duration_s ?? 0)}, from two touchline cameras.`
+              : `A ${Math.round(bundle?.match.duration_s ?? 90)}-second sample from two touchline cameras, not a full match.`}
+          </li>
           <li>Where neither camera saw you clearly, that moment stays a gap.</li>
           <li>
             Team colours were checked against the kit in the footage.
             {bundle?.trust.players_held_for_review ? " One player's label didn't match their kit, so their report waits for a person to check it." : ""}
           </li>
-          <li>The ball was followed for about {Math.round(bundle?.trust.ball_coverage_pct ?? 0)}% of the sample: enough for where it was, not for who touched it.</li>
+          <li>The ball was followed for about {Math.round(bundle?.trust.ball_coverage_pct ?? 0)}% of the {matchNoun(bundle?.match.duration_s ?? 90)}: enough for where it was, not for who touched it.</li>
           {bundle?.possession?.call && bundle.possession.status !== "withheld" && (
             <li>Which team had more of the ball is shown from the touches we saw. How much more, and your own touches and passes, wait until they match what people count by hand.</li>
           )}

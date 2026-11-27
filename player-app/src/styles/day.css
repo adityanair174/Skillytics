@@ -953,6 +953,11 @@
   animation: mg-draw 2.8s var(--ease-transform) 0.35s forwards;
 }
 
+.mg-film-art.is-long .mg-film-trail {
+  stroke-width: 0.3;
+  stroke-opacity: 0.55;
+}
+
 @keyframes mg-draw {
   to {
     stroke-dashoffset: 0;
