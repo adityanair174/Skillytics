@@ -69,7 +69,7 @@ underestimates top-speed noise in short samples, because resampling can never pr
 
 ## The same players in two matches (Jan-19 red bibs, 90-s clips; game 2 = their usual)
 
-Map: `product_pipeline/docs/sprints_vs_usual_2026_11/player_map_jan19_red_bibs.json` (source `manual`, confidence per
+Map: `docs/research/sprints_vs_usual_2026_11/player_map_jan19_red_bibs.json` (source `manual`, confidence per
 player). Not the same person: game 2's G4 (white-blue shorts, black socks) and game 4's G3 (teal sleeves, white socks).
 
 | Player (link confidence) | Game 2 row: top speed, efforts (per 10 min) | Game 4 row: top speed, efforts (per 10 min) | Top speed change ± 2 err | Verdict |
@@ -82,7 +82,7 @@ player). Not the same person: game 2's G4 (white-blue shorts, black socks) and g
 
 Late drop-off is not counted for anyone: a 90-second clip has no late match.
 
-![Change against the usual for the linked red-bib players](docs/sprints_vs_usual_2026_11/sprints_vs_usual.png)
+![Change against the usual for the linked red-bib players](../docs/research/sprints_vs_usual_2026_11/sprints_vs_usual.png)
 
 The plot leaves out the two low-confidence links. Error bars are ±2 × the noise of the change. The grey band is the
 whole-match floor from QF-1's one-person rows. The clip changes sit inside error bars that are 4-5 times wider than
@@ -158,7 +158,7 @@ PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.
   --run jan19_game2=$O/game2_prokick_90s_420s_seeded --run jan19_game4=$O/game4_prokick_90s_production_v4 \
   --run qf1=$O/aws_pilot/qf1_heldout_validated --run qf1_autoteams=$O/aws_pilot/qf1_auto_teams_final \
   --run qf2=$O/aws_pilot/qf2_auto_teams --identity-labels qf1=$P --identity-labels qf1_autoteams=$P \
-  --player-map product_pipeline/docs/sprints_vs_usual_2026_11/player_map_jan19_red_bibs.json \
+  --player-map docs/research/sprints_vs_usual_2026_11/player_map_jan19_red_bibs.json \
   --floor-matches qf1 --out-dir $O/research_sprints_vs_usual_2026_11
 ```
 

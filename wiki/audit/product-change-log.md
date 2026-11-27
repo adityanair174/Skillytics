@@ -34,7 +34,7 @@ This page answers what major product-facing truths changed, when they changed, a
   - Verdict: top speed is worth showing against a player's usual later, for tag-anchored identities over whole matches only. Hard accelerations and late drop-off are not.
 - affected_areas: [[wiki/catalogs/benchmarks-and-gt]], [[wiki/core/outputs-and-data-contract]]
 - decision_refs: none
-- evidence: [SPRINTS_VS_USUAL_2026_11.md](../../product_pipeline/SPRINTS_VS_USUAL_2026_11.md), [sprint_profile_vs_usual.py](../../product_pipeline/src/product_pipeline/research/sprint_profile_vs_usual.py), [test_sprint_profile_vs_usual.py](../../product_pipeline/tests/test_sprint_profile_vs_usual.py), [player_map_jan19_red_bibs.json](../../product_pipeline/docs/sprints_vs_usual_2026_11/player_map_jan19_red_bibs.json)
+- evidence: [SPRINTS_VS_USUAL_2026_11.md](../../product_pipeline/SPRINTS_VS_USUAL_2026_11.md), [sprint_profile_vs_usual.py](../../product_pipeline/src/product_pipeline/research/sprint_profile_vs_usual.py), [test_sprint_profile_vs_usual.py](../../product_pipeline/tests/test_sprint_profile_vs_usual.py), [player_map_jan19_red_bibs.json](../../docs/research/sprints_vs_usual_2026_11/player_map_jan19_red_bibs.json)
 
 ## [2026-11-27] prokick-app-publish | Pro Kick's matches publish to the player app: consent recorded, storage switched on
 
