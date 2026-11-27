@@ -313,4 +313,18 @@ def test_score_with_who_touched_it_answers(tmp_path):
     assert report["player_touches"]["known_share"] == 1.0 and report["player_touches"]["players"] == []
     bar = report["proposed_bar"]
     assert bar["checks"]["completion"] is True and bar["checks"]["pass_count"] is True
-    assert bar["not_measured"] == ["player_touches"]
+    # Each team's own totals: labels A are the run's team_b. A touched it three times and passed twice (one
+    # completed, one intercepted); B touched it once and made no pass, so B's pass checks are not measured.
+    teams = report["team_totals"]
+    assert teams["A"]["run_team"] == "team_b" and teams["A"]["touch_count_error"] == 0.0
+    assert teams["A"]["labelled"] == {
+        "touches": 3,
+        "passes": 2,
+        "completed": 1,
+        "completion_pct": 50.0,
+        "tackles_won": 0,
+    }
+    assert teams["A"]["run"] == teams["A"]["labelled"]
+    assert teams["B"]["labelled"]["passes"] == 0 and teams["B"]["pass_count_error"] is None
+    assert bar["checks"]["team_touch_counts"] is True
+    assert bar["not_measured"] == ["player_touches", "team_completion", "team_pass_counts"]

@@ -57,6 +57,11 @@ def test_the_shipped_model_validates_only_what_its_evidence_passes():
     assert model.validation["possession_share"]["max_gap_points"] > 10.0
     assert at_30["possession_share_validated"] is False
     assert at_30["touches_validated"] is False and at_30["passing_validated"] is False
+    # Each team's totals have their own checks, none passed yet (QF-1 counts 33-44% high).
+    assert not any(at_30[f"team_{stat}_validated"] for stat in ("touches", "passing", "tackles"))
+    team = replace(model, validation={"team_touches": {"passes": True}})
+    assert touch_model_summary(team, 30.0)["team_touches_validated"] is True
+    assert touch_model_summary(team, 30.0)["touches_validated"] is False
     # Who had more of the ball matched on all five windows: the report shows that call alone.
     assert at_30["possession_edge_validated"] is True and at_30["possession_edge_even_band_pct"] == 5.0
     # A stat is validated only at a frame rate the model was checked at.
@@ -175,6 +180,11 @@ def test_game_analytics_counts_possession_and_passes_from_classifier_touches():
     assert "implausible_pass_candidates_rejected" not in out["quality"]["warnings"]
     assert out["quality"]["touch_model"] == {"detector": "classifier", "model": "test"}
     assert out["quality"]["rejected_short_possession_segments"] == 0
+    # Each team's totals: the keeper's touch counts for team_b, the tackle for team_a.
+    assert out["team_ball_stats"] == {
+        "team_a": {"touches": 3, "passes": 2, "passes_completed": 1, "passes_intercepted": 1, "tackles_won": 1},
+        "team_b": {"touches": 2, "passes": 1, "passes_completed": 1, "passes_intercepted": 0, "tackles_won": 0},
+    }
 
 
 def test_possession_is_counted_in_five_minute_stretches():

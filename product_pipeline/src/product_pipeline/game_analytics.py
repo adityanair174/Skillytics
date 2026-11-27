@@ -230,6 +230,39 @@ def passes_and_tackles_from_touches(
     )
 
 
+def team_ball_counts(
+    touch_events: Sequence[Mapping[str, Any]],
+    pass_events: Sequence[Mapping[str, Any]],
+    tackle_events: Sequence[Mapping[str, Any]],
+    team_map: Dict[int, Any],
+) -> Dict[str, Dict[str, int]]:
+    """Each team's touches, passes (completed, intercepted, out of play) and tackles won, as counted by
+    ``classify_ball_moves``. A touch's team is the one the touch stage gave it (a keeper's resolved from their
+    touches), else the player's match team. Only team_a and team_b are counted."""
+    counts = {
+        team: {"touches": 0, "passes": 0, "passes_completed": 0, "passes_intercepted": 0, "tackles_won": 0}
+        for team in ("team_a", "team_b")
+    }
+    for event in touch_events:
+        team = _touch_team(dict(event), team_map)
+        if team in counts:
+            counts[team]["touches"] += 1
+    for event in pass_events:
+        team = event.get("from_team")
+        if team not in counts:
+            continue
+        counts[team]["passes"] += 1
+        if event.get("success") is True:
+            counts[team]["passes_completed"] += 1
+        elif event.get("outcome") == "intercepted":
+            counts[team]["passes_intercepted"] += 1
+    for event in tackle_events:
+        team = event.get("won_by_team")
+        if team in counts:
+            counts[team]["tackles_won"] += 1
+    return counts
+
+
 def compute_possession_and_touches(
     ball_timeline: List[Dict[str, Any]],
     field_map_timeline: Dict[str, Any],
@@ -643,6 +676,10 @@ def compute_game_analytics(
         "team_stats": team_stats,
         "possession_segments": possession_segments(touch_events, team_map, fps, n_frames),
         "team_stats_raw": team_stats_raw,
+        # Raw counts per team; the report decides whether any of them may be shown.
+        "team_ball_stats": team_ball_counts(touch_events, pass_events, tackle_events, team_map)
+        if touches is not None
+        else None,
         "pass_events": pass_events,
         "tackle_events": tackle_events,
         "touch_events": touch_events,

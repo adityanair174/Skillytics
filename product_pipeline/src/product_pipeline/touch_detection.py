@@ -455,5 +455,9 @@ def touch_model_summary(model: TouchModel, fps: float) -> Dict[str, Any]:
         "touches_validated": passes("touches"),
         "passing_validated": passes("passing"),
         "tackles_validated": passes("tackles"),
+        # Each team's totals have their own checks: a count can be right per team while it is wrong per player.
+        "team_touches_validated": passes("team_touches"),
+        "team_passing_validated": passes("team_passing"),
+        "team_tackles_validated": passes("team_tackles"),
         "possession_share_max_gap_points": (model.validation.get("possession_share") or {}).get("max_gap_points"),
     }
