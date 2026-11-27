@@ -14,11 +14,16 @@ source "$(dirname "$0")/env.sh"
 NAME=/skillytics/app-store
 APP_BUCKET=skillytics-app-matches
 
-read -r -p "S3 endpoint, or just the account ID: " endpoint
+read -r -p "S3 endpoint (https://<account id>.r2.cloudflarestorage.com): " endpoint
 # Take the endpoint in any form the dashboard shows it: the bucket's own S3 API address (with
-# /skillytics-app-matches on the end), a trailing slash, upper case, or only the 32-character account ID.
+# /skillytics-app-matches on the end), a trailing slash, spaces or upper case. Never a bare 32-character
+# value: the account ID and the Access Key ID look alike, and taking one for the other is easy.
 endpoint=$(printf '%s' "$endpoint" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
-[[ $endpoint =~ ^[0-9a-f]{32}$ ]] && endpoint="https://$endpoint.r2.cloudflarestorage.com"
+if [[ $endpoint =~ ^[0-9a-f]{32}$ ]]; then
+  echo "That's a bare 32-character code, which is easy to mix up with the Access Key ID." >&2
+  echo "Paste the whole endpoint: https://<account id>.r2.cloudflarestorage.com. Nothing was saved." >&2
+  exit 1
+fi
 [[ $endpoint == https://* ]] || endpoint="https://$endpoint"
 endpoint=${endpoint%%\?*}
 host=${endpoint#https://}
