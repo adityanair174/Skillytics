@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-11-24
+updated: 2026-11-27
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,17 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-11-27] prokick-app-publish | Pro Kick's matches publish to the player app: consent recorded, storage switched on
+
+- change_type: `product`
+- summary: Pro Kick's registry entry now records consent (`app: {publish: true, consent: ...}`), so each finished match at the ground goes into app.skillytics.pro by itself once `1_setup.sh` republishes the profile. Until then, the published profile keeps publishing off.
+  - Consent, as confirmed by Aditya on 2026-11-27: Pro Kick management, the players and their parents or guardians agreed. It covers every finished match at the ground; take it out (and run `product-app-publish unpublish` for published matches) if any of them withdraw.
+  - The app's `MATCHES` and `TAGS` R2 bindings are on (`skillytics-app-matches` and `skillytics-player-tags`, both private, Asia Pacific). The finish reads its R2 token from the SecureString `/skillytics/app-store`, saved with `deploy/aws/pilot/app_store_secret.sh`, which checks the token can write to the bucket first. `TAGS_SALT` is set.
+  - First use: a 5-minute real-rig test at Pro Kick, about $1 of on-demand T4 time, checking the upload, the cloud processing and the app in one go.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: none
+- evidence: [prokick.yaml](../../product_pipeline/calibration/grounds/prokick.yaml), [app_publish.py](../../product_pipeline/src/product_pipeline/app_publish.py), [ground_ingest.py](../../product_pipeline/src/product_pipeline/ground_ingest.py), [wrangler.toml](../../player-app/wrangler.toml), [app_store_secret.sh](../../deploy/aws/pilot/app_store_secret.sh)
 
 ## [2026-11-24] ball-proposer-wiring | The ball proposer, the still-lock rule and small GPU traces are on main, off; one switch turns the proposer on per ground
 
