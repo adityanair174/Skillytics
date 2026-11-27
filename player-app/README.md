@@ -131,11 +131,9 @@ straight on the finished picture.
 ## Your match story (`/story/game4`)
 
 Watching it is the first step of the week on Today, and its cover leads My Game,
-where the frames also appear as glance tiles. Every frame is drawn as a clean diagram from
-real data (`src/components/story/StoryDiagram.tsx`) and opens at `/story/game4?frame=N`.
-The player adds "Watch the clip" for the real replay on the moment and pattern frames.
-Each frame has one line, a five-word `short` for tiles, and a short caption. The story is
-up to nine frames built per player by `src/data/story.ts`:
+where the frames also appear as glance tiles. Each frame has one line, a five-word `short`
+for tiles, and a short caption. The story is up to nine frames built per player by
+`src/data/story.ts`:
 
 1. Cold open
 2. The game's arc (team territory)
@@ -151,10 +149,39 @@ Each frame is skipped when its evidence is withheld. The pattern uses **ball pos
 context only** (user-approved), e.g. "ball far, you followed; ball near, you stayed
 central". It never counts touches. Your next edge, drills, mission and Proof of
 Transfer baseline all come from that pattern (`src/data/edge.ts`). Game context lives
-in `src/data/game.ts`.
+in `src/data/game.ts`. A whole match (150 s or more) reads in minutes ("24 minutes of
+Sat 5 Jul."); the short samples keep their seconds.
 
-Dev only: `?as=p8&name=Arjun` opens the app as a player, and `/story/game4?frame=4&pause=1`
-opens a frame.
+**How it plays: cut like a film, not paged like a slideshow.** `src/data/storyScenes.ts`
+stages the frames as scenes made of beats on one pitch at night
+(`src/components/story/StoryStage.tsx`, a single canvas for the whole story). A tap reveals
+the next beat and the picture builds on what is already there; a tap during a transition
+hurries it; the left edge goes back; holding pauses. `src/lib/storyEngine.ts` runs it (tested
+in `tests/story-engine.test.ts`). Each scene comes in through its own transition:
+
+| Scene | Way in | What builds |
+|---|---|---|
+| Cold open | daybreak | a plain mono slate in the dark, then the floodlights flicker on and the match plays as a time-lapse with comet tails, then everyone dims and your line draws ("We found you.") |
+| The game | wash | each team's colour over the ground it held, first stretch then the turn |
+| Where you were | rise | your heat rising off the turf |
+| Your moment | slam | one number slammed down (× your usual pace, or km/h), then the moment replayed close up |
+| Your rhythm | line | your line draws while the metres climb; then the pitch lengths pile up, slowly and then all at once; then walk / jog / run / sprint |
+| The ball | flaps | who had more of the ball on a split-flap board (only when the report shows the call), then each ball spell, `1 / 3`… |
+| Your next edge | line | the part of the pitch it's about, marked |
+| Your week | rise | the plan and its button |
+| Next | portal-out | the pitch pulls back into today's dot on your line of matches ("You are here."), then the slate comes back empty for the next match, with the mission |
+
+The counter in the top corner tells the story rather than counting pages: the match clock
+in the time-lapse, your team's share in the wash, `×61` while the lengths pile up, `MATCH 02`
+at the end. Words rise out of a mask one at a time (`src/components/story/StoryCopy.tsx`,
+`src/styles/story.css`). Reduced motion keeps every beat and line but cuts straight to them.
+The story's cover on Today and My Game shares the view-transition name `story-cover` with
+the stage, so the cover grows into the story and back; switching tabs pans the way you moved
+(`data-nav-dir`, set by the nav).
+
+Dev only: `?as=p8&name=Arjun` opens the app as a player (`&match=<id>` in another match,
+such as a published one in `.store`), and `/story/game4?frame=4` opens the scene telling
+that frame.
 
 ## My Game in detail
 

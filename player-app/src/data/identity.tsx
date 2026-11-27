@@ -19,13 +19,13 @@ export interface Claim {
 
 const STORAGE_KEY = "skillytics.claim.v1";
 
-/** Dev only: `?as=p8&name=Arjun` opens the app as that player, for demos and visual QA. */
+/** Dev only: `?as=p8&name=Arjun` opens the app as that player (`&match=<id>` in another match), for demos and visual QA. */
 function devClaim(): Claim | null {
   if (!import.meta.env.DEV || typeof window === "undefined") return null;
   const params = new URLSearchParams(window.location.search);
   const key = params.get("as");
   if (!key) return null;
-  return { matchId: MAIN_MATCH, playerKey: key, name: params.get("name") ?? "Arjun", claimedAt: new Date().toISOString() };
+  return { matchId: params.get("match") ?? MAIN_MATCH, playerKey: key, name: params.get("name") ?? "Arjun", claimedAt: new Date().toISOString() };
 }
 
 function readClaim(): Claim | null {

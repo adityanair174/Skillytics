@@ -94,6 +94,16 @@ function useNavState() {
   return { newStory: !watched, train: training.length ? { done, total: training.length } : null };
 }
 
+/** The next route change slides like a pan between tabs: to the right moves forward, to the left moves back. */
+let slideTimer: number | undefined;
+function slideTowards(step: number) {
+  if (step === 0) return;
+  const root = document.documentElement;
+  root.dataset.navDir = step > 0 ? "forward" : "back";
+  window.clearTimeout(slideTimer);
+  slideTimer = window.setTimeout(() => delete root.dataset.navDir, 700);
+}
+
 export function Nav() {
   const { path } = useRouter();
   const navRef = useRef<HTMLElement>(null);
@@ -120,7 +130,7 @@ export function Nav() {
         const dot = tab.to === "/game" && state.newStory;
         const ring = tab.to === "/train" ? state.train : null;
         return (
-          <Link key={tab.to} to={tab.to} aria-current={i === active ? "page" : undefined}>
+          <Link key={tab.to} to={tab.to} aria-current={i === active ? "page" : undefined} onClick={() => slideTowards(i - active)}>
             <span className="nav-icon">
               {tab.icon}
               {ring && ring.done > 0 && (

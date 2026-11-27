@@ -959,6 +959,47 @@ a {
   from { opacity: 0; transform: scale(1.008); }
 }
 
+/* Between tabs the page pans the way you moved; the top bar and the nav stay where they are. */
+.topbar {
+  view-transition-name: topbar;
+}
+
+.nav {
+  view-transition-name: nav;
+}
+
+:root[data-nav-dir="forward"]::view-transition-old(root) {
+  animation: vt-pan-out-left 240ms var(--ease-transform) both;
+}
+
+:root[data-nav-dir="forward"]::view-transition-new(root) {
+  animation: vt-pan-in-right 420ms var(--ease-detect) both;
+}
+
+:root[data-nav-dir="back"]::view-transition-old(root) {
+  animation: vt-pan-out-right 240ms var(--ease-transform) both;
+}
+
+:root[data-nav-dir="back"]::view-transition-new(root) {
+  animation: vt-pan-in-left 420ms var(--ease-detect) both;
+}
+
+@keyframes vt-pan-out-left {
+  to { opacity: 0; transform: translateX(-28px); }
+}
+
+@keyframes vt-pan-out-right {
+  to { opacity: 0; transform: translateX(28px); }
+}
+
+@keyframes vt-pan-in-right {
+  from { opacity: 0; transform: translateX(36px); }
+}
+
+@keyframes vt-pan-in-left {
+  from { opacity: 0; transform: translateX(-36px); }
+}
+
 /* ---------- Reduced motion: designed, not degraded ---------- */
 
 @media (prefers-reduced-motion: reduce) {

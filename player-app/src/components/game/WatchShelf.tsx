@@ -48,7 +48,7 @@ export function WatchShelf({ data, view, frames, watched, length }: { data: Matc
 
   return (
     <div className="mg-watch">
-      <Link to={`/story/${match.id}`} className={`mg-story night ${watched ? "is-watched" : ""}`} aria-label={`${watched ? "Watch again" : "Watch"}: your ${match.title} story, ${length}`}>
+      <Link to={`/story/${match.id}`} className={`mg-story night ${watched ? "is-watched" : ""}`} style={{ viewTransitionName: "story-cover" }} aria-label={`${watched ? "Watch again" : "Watch"}: your ${match.title} story, ${length}`}>
         <img className="mg-story-art" src={`${data.base}${data.bundle.claim.image}`} alt="" />
         <span className="mg-story-bars" aria-hidden="true">
           {chapters.map((f, i) => (

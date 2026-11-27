@@ -133,7 +133,7 @@ export function Today() {
               <h2 className="edge-card-title">
                 Your game is ready. <em>Watch its story first.</em>
               </h2>
-              <div className="now-photo">
+              <div className="now-photo" style={{ viewTransitionName: "story-cover" }}>
                 <img src={`${data.base}${data.bundle.claim.image}`} alt="" />
               </div>
               <div className="edge-card-foot">

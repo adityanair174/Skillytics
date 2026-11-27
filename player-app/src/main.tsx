@@ -8,6 +8,7 @@ import "@fontsource/dm-mono/400.css";
 import "@fontsource/dm-mono/500.css";
 import "./styles/app.css";
 import "./styles/night.css";
+import "./styles/story.css";
 import "./styles/day.css";
 
 import { StrictMode } from "react";
