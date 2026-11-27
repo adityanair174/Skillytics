@@ -5543,3 +5543,190 @@
   justify-content: space-between;
   gap: 10px 14px;
 }
+
+/* ---------- Match: Your engine (components/game/EngineCard.tsx) ---------- */
+
+.engine {
+  display: grid;
+  gap: 12px;
+  padding: 20px 20px 18px;
+  border-radius: 22px;
+}
+
+.engine-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-bottom: -6px;
+}
+
+.engine-line {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: var(--serif-weight);
+  font-size: clamp(1.45rem, 2.8vw, 2rem);
+  line-height: 1.1;
+  letter-spacing: -0.018em;
+  color: var(--chalk);
+  text-wrap: balance;
+}
+
+.engine-line em {
+  font-style: italic;
+  color: var(--lime);
+}
+
+.engine-sub {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--chalk-2);
+  max-width: 46ch;
+}
+
+.engine-strip {
+  display: block;
+  width: 100%;
+  height: 72px;
+  margin-top: 4px;
+}
+
+.engine-bar {
+  fill: rgba(232, 237, 240, 0.34);
+}
+
+.engine-bar.is-gap {
+  fill: rgba(232, 237, 240, 0.08);
+}
+
+.engine-busy {
+  fill: rgba(215, 255, 83, 0.16);
+}
+
+.engine-level {
+  stroke: var(--chalk);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+}
+
+.engine-level--late {
+  stroke: var(--lime);
+}
+
+.engine-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: -6px;
+  font: 500 10.5px/1 var(--mono);
+  letter-spacing: 0.06em;
+  color: var(--chalk-dim);
+}
+
+.engine-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 6px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid rgba(232, 237, 240, 0.1);
+}
+
+.engine-figures div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.engine-figures dt {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--chalk-dim);
+}
+
+.engine-figures dd {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.45rem;
+  line-height: 1.05;
+  color: var(--chalk);
+  white-space: nowrap;
+}
+
+.engine-figures small {
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  color: var(--chalk-2);
+}
+
+.engine-held {
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  color: var(--chalk-faint);
+}
+
+.engine-cta,
+.engine-focus {
+  justify-self: start;
+}
+
+.engine-focus {
+  color: var(--lime);
+}
+
+/* All your numbers: the rest of your running, one tap away */
+.mg-more {
+  margin-top: 12px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.mg-more > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 650;
+  color: var(--fg);
+}
+
+.mg-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mg-more > summary::after {
+  content: "+";
+  font-size: 1.2rem;
+  font-weight: 500;
+  color: var(--fg-3);
+}
+
+.mg-more-text {
+  display: grid;
+  gap: 3px;
+}
+
+.mg-more[open] > summary::after {
+  content: "−";
+}
+
+.mg-more-hint {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--fg-3);
+}
+
+.mg-more[open] {
+  padding-bottom: 14px;
+}
+
+.mg-more[open] > :not(summary) {
+  padding: 0 12px;
+}

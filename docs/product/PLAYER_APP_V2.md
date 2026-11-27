@@ -60,7 +60,7 @@ Old links keep working.
 ## Phases
 
 1. **This PR (built 2026-11-27):** the demo-game fix, the three tabs, Your highlights, the personal focus.
-2. **In progress:** Read the game (built 2026-11-28), then Your engine, season and personal bests on You.
+2. **In progress:** Read the game and Your engine (built 2026-11-28), then season and personal bests on You.
 3. **Needs your setup:** progress kept across devices (keyed by the sign-in email), "your match is in"
    notifications, teammate invites.
 4. **Pipeline:** re-run a match automatically after players tap themselves in (today `player_tags refinish` is
@@ -116,3 +116,26 @@ back; a missed day just stays empty. Stored on this device (`skillytics.read.v1`
 
 Measured on QF-1: 34 to 125 believable gap questions per player (months of days), 7 to 28 ms to find them.
 Files: `data/read.ts`, `screens/ReadGame.tsx` (lazy, 13 kB), `styles/read.css`, `components/ReadCard.tsx`.
+
+## Phase 2: Your engine (2026-11-28)
+
+On Match, "Your numbers" (six cards: where you played, pace strip, zones, top speed, work rate, ground covered,
+efforts, the ball) becomes **Your engine**: one line about how you ran, your pace across the match, and three numbers,
+with everything else folded under **All your numbers** (unchanged inside).
+
+The line (`data/engine.ts`), in order: *You started quicker than you finished* / *You finished stronger than you
+started* (whole matches only, first half against second, at least 15% apart, each half seen at least 30%), *Your
+busiest spell came at 3:57* (clips, or when busy-fifteen is your focus: over a whole match everyone's busiest fifteen
+seconds is far above their usual), else the story's pace line. A player whose movement or work rate is held back gets
+"Your engine is held back for now" and the taps. When the line is about your focus, the card links to it.
+
+QF-1: Dev (p8) "You started quicker than you finished. In the last 12 minutes you covered about 70% of the ground a
+minute you did in the first 12 minutes", ~2.3 km, ~95 m/min, ~23 km/h, "That's your focus: Finish strong".
+
+## Fixed: the fingerprint froze the page (2026-11-28)
+
+Your fingerprint (You) drew itself in by redrawing every sample on every frame, twice, the glow blurred per segment:
+about 3.3 s a frame on QF-1, and with the draw-in moving at most 0.1 s a frame the page froze for over a minute. Now
+the track is thinned to at most 3,000 segments, stroked a brightness level at a time onto offscreen layers that only
+receive the new stretch each frame, composed with one blur. Measured on QF-1: at most 34 ms a frame. With the
+long-task timer, Today, Match, You and Read the game show no main-thread blocking beyond one ~120 ms page render.

@@ -3,6 +3,7 @@ import { LightBadge } from "../components/LightBadge";
 import { Reveal } from "../components/Reveal";
 import { MomentRow } from "../components/game/Moments";
 import { YourNumbers } from "../components/game/Numbers";
+import { EngineCard } from "../components/game/EngineCard";
 import { HighlightsCard } from "../components/game/HighlightsCard";
 import { WatchShelf } from "../components/game/WatchShelf";
 import type { Span } from "../data/analysis";
@@ -136,13 +137,24 @@ export function Match() {
       <section className="mg-section" aria-labelledby="mg-numbers">
         <div className="sec-head mg-head">
           <p id="mg-numbers" className="t-label">
-            Your numbers
+            Your engine
           </p>
           <Link to="/how" className="btn-text sec-link">
             How sure are we? <span className="arrow">→</span>
           </Link>
         </div>
-        <YourNumbers data={data} view={view} frames={frames} compare={compare} compareWhen={target?.when ?? null} unlock={unlock} onWatch={watch} />
+        <Reveal>
+          <EngineCard data={data} view={view} frames={frames} />
+        </Reveal>
+        <details className="mg-more">
+          <summary>
+            <span className="mg-more-text">
+              <span>All your numbers</span>
+              <span className="mg-more-hint">Where you played, your pace mix, efforts, the ball</span>
+            </span>
+          </summary>
+          <YourNumbers data={data} view={view} frames={frames} compare={compare} compareWhen={target?.when ?? null} unlock={unlock} onWatch={watch} showRead={false} />
+        </details>
       </section>
 
       <div className="mg-next">
