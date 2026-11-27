@@ -8,15 +8,14 @@ import { Router, useRouter } from "./router";
 import { Cut } from "./screens/Cut";
 import { FindYourself } from "./screens/FindYourself";
 import { How } from "./screens/How";
-import { Journey } from "./screens/Journey";
 import { MatchStory } from "./screens/MatchStory";
-import { MyGame } from "./screens/MyGame";
+import { Match } from "./screens/Match";
 import { Story } from "./screens/Story";
-import { Passport } from "./screens/Passport";
 import { Replay } from "./screens/Replay";
 import { Today } from "./screens/Today";
 import { TagMoments } from "./components/TagMoments";
 import { Train } from "./screens/Train";
+import { You } from "./screens/You";
 
 const DrillGallery = import.meta.env.DEV ? lazy(() => import("./dev/DrillGallery")) : null;
 const ProofPreview = import.meta.env.DEV ? lazy(() => import("./dev/ProofPreview")) : null;
@@ -29,11 +28,13 @@ const Reel = lazy(() => import("./screens/Reel").then((m) => ({ default: m.Reel 
 
 const TITLES: Record<string, string> = {
   "/": "Today",
-  "/game": "My Game",
+  "/match": "Match",
+  "/game": "Match",
   "/train": "Train",
-  "/journey": "Journey",
+  "/you": "You",
+  "/journey": "You",
   "/cut": "The Cut",
-  "/passport": "Passport",
+  "/passport": "You",
   "/how": "How sure are we?",
   "/find": "Find yourself",
   "/follow": "Help us follow you",
@@ -79,12 +80,11 @@ function MatchGate({ children }: { children: ReactNode }) {
 
 function Screen({ path }: { path: string }) {
   if (path === "/") return <Today />;
-  if (path === "/game") return <MyGame />;
+  if (path === "/match" || path === "/game") return <Match />;
   if (path.startsWith("/game/")) return <MatchStory matchId={path.split("/")[2] ?? ""} />;
   if (path === "/train") return <Train />;
-  if (path === "/journey") return <Journey />;
+  if (path === "/you" || path === "/journey" || path === "/passport") return <You />;
   if (path === "/cut") return <Cut />;
-  if (path === "/passport") return <Passport />;
   if (path === "/how") return <How />;
   if (DrillGallery && path === "/dev/drills")
     return (

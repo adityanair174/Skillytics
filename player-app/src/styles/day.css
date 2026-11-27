@@ -706,6 +706,96 @@
   margin-top: 0;
 }
 
+/* Your highlights: the frame you found yourself in, zoomed onto you, over the watch shelf */
+
+.mg-reel {
+  position: relative;
+  display: grid;
+  align-content: end;
+  min-height: 232px;
+  margin-bottom: 10px;
+  border-radius: 22px;
+  overflow: hidden;
+  isolation: isolate;
+  text-decoration: none;
+  color: var(--chalk);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 22px 44px -26px rgba(14, 20, 24, 0.55);
+}
+
+@media (min-width: 760px) {
+  .mg-reel {
+    min-height: 300px;
+    margin-bottom: 14px;
+    border-radius: 26px;
+  }
+}
+
+.mg-reel-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+  filter: saturate(0.92) brightness(0.84);
+  transition: transform 1.2s var(--ease-detect);
+}
+
+.mg-reel-art[data-zoom] {
+  transform: scale(2.1);
+}
+
+.mg-reel:hover .mg-reel-art[data-zoom] {
+  transform: scale(2.25);
+}
+
+.mg-reel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(180deg, rgba(14, 20, 24, 0.18) 0%, rgba(14, 20, 24, 0.04) 34%, rgba(14, 20, 24, 0.8) 72%, rgba(14, 20, 24, 0.97) 100%);
+}
+
+.mg-reel-body {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 16px;
+}
+
+@media (min-width: 760px) {
+  .mg-reel-body {
+    gap: 14px;
+    padding: 24px 26px;
+  }
+}
+
+.mg-reel-title {
+  font-family: var(--serif);
+  font-weight: 380;
+  font-size: clamp(1.45rem, 2.6vw, 2.1rem);
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+  max-width: 18ch;
+  text-wrap: balance;
+}
+
+.mg-reel-title em {
+  font-style: italic;
+  color: var(--lime);
+}
+
+.mg-reel.is-watched .mg-story-tag {
+  color: var(--chalk-dim);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mg-reel-art {
+    transition: none;
+  }
+}
+
 /* Watch: the story big, the film and the full match story beside it */
 
 .mg-watch {
@@ -4899,6 +4989,31 @@
   height: 100%;
   object-fit: cover;
   filter: brightness(0.55) saturate(0.7);
+}
+
+/* your highlights: brighter than the story's still, it's footage, with a tag that says what it is */
+.now-photo--reel {
+  position: relative;
+  aspect-ratio: 16 / 8;
+}
+
+.now-photo--reel img {
+  filter: brightness(0.82) saturate(0.95);
+}
+
+.now-reel-tag {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(14, 20, 24, 0.7);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: var(--lime);
+  font: 600 0.66rem/1 var(--sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
 .now-demo {

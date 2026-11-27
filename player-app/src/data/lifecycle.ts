@@ -1,15 +1,19 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 // Where you are in the loop, so Today can show one thing: the single unresolved football
-// question for you right now. A match arrives, you watch its story, you understand your
-// edge, you train, you play, you find yourself in the new match, we look for your mission,
-// your journey updates. Each stage is decided from what you've actually done; the screens
+// question for you right now. A match arrives, you watch its story, then your highlights,
+// you understand your focus, you train, you play, you find yourself in the new match, we
+// look for your mission, your journey updates. Each stage is decided from what you've actually done; the screens
 // never pick for themselves.
 
-export type Stage = "story" | "edge" | "train" | "match-day" | "find" | "proof" | "journey";
+export type Stage = "story" | "highlights" | "edge" | "train" | "match-day" | "find" | "proof" | "journey";
 
 export interface LifecycleInput {
   storyWatched: boolean;
+  /** there are highlights of you to watch (the cameras followed you well enough) */
+  highlights?: boolean;
+  /** you've watched your highlights through */
+  highlightsWatched?: boolean;
   /** you've seen "Show me what you mean" through, or said you've got it */
   edgeUnderstood: boolean;
   sessionsLeft: number;
@@ -28,6 +32,7 @@ export function stageFor(s: LifecycleInput): Stage {
   if (s.nextMatch) return "find";
   if (s.latestTest) return s.proofSeen ? "journey" : "proof";
   if (!s.storyWatched) return "story";
+  if (s.highlights && !s.highlightsWatched) return "highlights";
   if (!s.edgeUnderstood) return "edge";
   if (s.matchToday || s.sessionsLeft === 0) return "match-day";
   return "train";

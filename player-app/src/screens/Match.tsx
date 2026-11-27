@@ -3,34 +3,37 @@ import { LightBadge } from "../components/LightBadge";
 import { Reveal } from "../components/Reveal";
 import { MomentRow } from "../components/game/Moments";
 import { YourNumbers } from "../components/game/Numbers";
+import { HighlightsCard } from "../components/game/HighlightsCard";
 import { WatchShelf } from "../components/game/WatchShelf";
 import type { Span } from "../data/analysis";
 import { useHistory } from "../data/history";
 import { playerView, useMatch, useMatchData, usePlayer } from "../data/match";
-import { type MomentGroup, groupMoments, keyMoments } from "../data/moments";
+import { type MomentGroup, allMoments, groupMoments } from "../data/moments";
 import { replayHref } from "../data/replay";
 import { useSavedMoments } from "../data/saved";
 import { useTags } from "../data/tags";
 import { buildStory } from "../data/story";
 import { overallLine, personalStatuses } from "../data/trust";
-import { useStoryWatched } from "../data/watched";
+import { useReelWatched, useStoryWatched } from "../data/watched";
 import { compareTarget, compareWithYourself } from "../lib/compare";
 import { Link, useRouter } from "../router";
 import { storyLength } from "./Today";
 
-// My Game answers: what happened? Three ways to watch it first (the story, the film, the
-// full match story), then the moments worth going back to, then your numbers: what they
-// say, where you played, how your pace went, and each figure next to the same figure
-// from your last match once you've found yourself in it. Every fact appears once here;
-// the story and the full match story tell it at length.
+// Match answers: what happened? You first: your highlights in the real footage, then the
+// story, the film and the full match story, then the moments worth going back to (each one
+// opens in your highlights), then your numbers: what they say, where you played, how your
+// pace went, and each figure next to the same figure from your last match once you've found
+// yourself in it. Every fact appears once here; the story and the full match story tell it
+// at length.
 
-export function MyGame() {
+export function Match() {
   const data = useMatch();
   const view = usePlayer();
   const match = data.bundle.match;
   const frames = useMemo(() => (view ? buildStory(data, view) : []), [data, view]);
-  const groups = useMemo(() => (view ? groupMoments(keyMoments(data, view)) : []), [data, view]);
+  const groups = useMemo(() => (view ? groupMoments(allMoments(data, view)) : []), [data, view]);
   const watched = useStoryWatched(match.id, view?.report.key);
+  const reelSeen = useReelWatched(match.id, view?.report.key);
   const saved = useSavedMoments(match.id, view?.report.key);
   const history = useHistory();
   const { navigate } = useRouter();
@@ -56,7 +59,8 @@ export function MyGame() {
   const chapters = frames.filter((f) => f.kind !== "end");
   const seconds = chapters.reduce((sum, f) => sum + f.duration, 0);
 
-  const open = (group: MomentGroup) => navigate(replayHref(match.id, { moments: group.moments.map((m) => m.id) }));
+  // every moment opens in your highlights, the camera on you; one the highlights left out opens in the replay
+  const open = (group: MomentGroup) => navigate(`/reel/${match.id}?m=${group.moments[0].id}`);
   const save = (group: MomentGroup) => {
     const ids = group.moments.map((m) => m.id);
     const all = ids.every((id) => saved.ids.includes(id));
@@ -69,10 +73,10 @@ export function MyGame() {
   const askTags = !!data.bundle.identity?.tag_moments && !(tags && tags.playerKey === report.key && Object.keys(tags.answers).length);
 
   return (
-    <main className="page my-game">
+    <main className="page my-game match-page">
       <header className="pillar-head">
         <p className="t-label">
-          My game · {match.occasion} · {match.month}
+          Match · {match.occasion} · {match.month}
         </p>
         <h1 className="t-headline">{match.title}</h1>
         <div className="row game-chips">
@@ -109,6 +113,9 @@ export function MyGame() {
             Watch
           </p>
         </div>
+        <Reveal>
+          <HighlightsCard data={data} view={view} watched={reelSeen} />
+        </Reveal>
         <Reveal>
           <WatchShelf data={data} view={view} frames={frames} watched={watched} length={storyLength(seconds)} />
         </Reveal>

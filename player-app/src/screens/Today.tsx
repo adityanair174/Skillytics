@@ -15,7 +15,10 @@ import { dayLabel } from "../data/plan";
 import { buildStory } from "../data/story";
 import { replayHref } from "../data/replay";
 import { useTraining } from "../data/training";
-import { useStoryWatched } from "../data/watched";
+import { useReelWatched, useStoryWatched } from "../data/watched";
+import { allMoments } from "../data/moments";
+import { reelItems } from "../data/reel";
+import { movementShown } from "../data/trust";
 import { Link } from "../router";
 
 // Today answers one question: what do I do now? Exactly one thing, decided by where you are
@@ -52,6 +55,7 @@ interface Step {
 
 const STAGE_LABEL: Record<Stage, string> = {
   story: "Your game is ready",
+  highlights: "Your highlights",
   edge: "This is what we're working on",
   train: "Next",
   "match-day": "Match day",
@@ -67,6 +71,9 @@ export function Today() {
   const matchId = data.bundle.match.id;
   const t = useTraining(matchId, view);
   const watched = useStoryWatched(matchId, view?.report.key);
+  const reelSeen = useReelWatched(matchId, view?.report.key);
+  // highlights only for a player the cameras followed well enough to show
+  const hasReel = useMemo(() => !!view && movementShown(view.report) && reelItems(allMoments(data, view), null, data.bundle.match.duration_s).length > 0, [data, view]);
   const frames = useMemo(() => (view ? buildStory(data, view) : []), [data, view]);
   const history = useHistory();
   // the next match, when one's in that you haven't found yourself in: its own frame on the card
@@ -90,6 +97,8 @@ export function Today() {
   const forced = import.meta.env.DEV ? (new URLSearchParams(window.location.search).get("stage") as Stage | null) : null;
   const stage: Stage = forced && forced in STAGE_LABEL ? forced : stageFor({
     storyWatched: watched,
+    highlights: hasReel,
+    highlightsWatched: reelSeen,
     edgeUnderstood: !!marks.edgeUnderstood,
     sessionsLeft: left.length,
     matchToday: !!match && dayLabel(match, t.today) === "Today",
@@ -102,11 +111,12 @@ export function Today() {
 
   const steps: Step[] = [
     { id: "story", title: "Watch your story", meta: `${chapters.length} frames · ${storyLength(seconds)}`, done: watched },
+    ...(hasReel ? [{ id: "highlights", title: "Watch your highlights", meta: "Real footage, the camera on you", done: reelSeen }] : []),
     { id: "edge", title: "See what your edge means", meta: edge.short, done: !!marks.edgeUnderstood },
     ...training.map((s) => ({ id: s.id, title: s.title, meta: `${t.when(s.id)} · ${sessionMinutes(s)} min`, done: !!progress.done[s.id] })),
     { id: "match", title: "Match day", meta: `${match ? `${dayLabel(match, t.today)} · ` : ""}${plan.cue ? `“${plan.cue}”` : edge.short}`, done: false },
   ];
-  const nowStep = { story: "story", edge: "edge", train: nextSession?.id, "match-day": "match", find: null, proof: null, journey: null }[stage];
+  const nowStep = { story: "story", highlights: "highlights", edge: "edge", train: nextSession?.id, "match-day": "match", find: null, proof: null, journey: null }[stage];
   const doneCount = steps.filter((s) => s.done).length;
 
   return (
@@ -143,6 +153,25 @@ export function Today() {
                 <Link to={`/story/${matchId}`} className="btn btn-cta">
                   <span className="play-glyph" aria-hidden="true" />
                   Watch your story
+                </Link>
+              </div>
+            </>
+          )}
+
+          {stage === "highlights" && (
+            <>
+              <h2 className="edge-card-title">
+                You, in the real footage. <em>The camera follows you.</em>
+              </h2>
+              <div className="now-photo now-photo--reel">
+                <img src={`${data.base}${data.bundle.claim.image}`} alt="" />
+                <span className="now-reel-tag">Following you</span>
+              </div>
+              <div className="edge-card-foot">
+                <span className="now-meta">Your moments · keep the ones you like</span>
+                <Link to={`/reel/${matchId}`} className="btn btn-cta">
+                  <span className="play-glyph" aria-hidden="true" />
+                  Watch your highlights
                 </Link>
               </div>
             </>

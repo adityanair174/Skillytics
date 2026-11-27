@@ -128,10 +128,27 @@ export function Reel({ matchId }: { matchId: string }) {
     };
   }, [data.base, view]);
 
+  // `?m=<moment>` opens straight onto that moment (from a moment card or one you kept), no intro.
+  // A moment the highlights left out (the cameras barely had you) opens in the replay instead.
+  const [startAt] = useState(() => new URLSearchParams(window.location.search).get("m"));
+  const started = useRef(false);
   useEffect(() => {
+    if (started.current || !footage || !items.length) return;
+    started.current = true;
+    if (!startAt) return;
+    const i = items.findIndex((it) => it.moment.id === startAt);
+    if (i >= 0) setIndex(i);
+    else if (moments.some((m) => m.id === startAt)) navigate(replayHref(data.bundle.match.id, { moments: [startAt] }), { replace: true });
+  }, [footage, items, startAt, moments, navigate, data.bundle.match.id]);
+
+  useEffect(() => {
+    if (startAt) {
+      setIntro(false);
+      return;
+    }
     const t = window.setTimeout(() => setIntro(false), reduced ? 900 : 2200);
     return () => window.clearTimeout(t);
-  }, [reduced]);
+  }, [reduced, startAt]);
 
   const all = () => CAMS.map((c) => videos.current[c]).filter((v): v is HTMLVideoElement => !!v);
 
@@ -205,7 +222,7 @@ export function Reel({ matchId }: { matchId: string }) {
 
   const close = useCallback(() => {
     pauseAll();
-    navigate("/game");
+    navigate("/match");
   }, [navigate, pauseAll]);
 
   useEffect(() => {
