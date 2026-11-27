@@ -59,7 +59,7 @@ Old links keep working.
 
 ## Phases
 
-1. **This PR:** the demo-game fix, the three tabs, Your highlights, the personal focus.
+1. **This PR (built 2026-11-27):** the demo-game fix, the three tabs, Your highlights, the personal focus.
 2. **Next:** Read the game, Your engine, season and personal bests on You.
 3. **Needs your setup:** progress kept across devices (keyed by the sign-in email), "your match is in"
    notifications, teammate invites.
@@ -71,3 +71,25 @@ Old links keep working.
 - Three tabs instead of five.
 - Footage highlights stay in the app; no saving or sending clips.
 - PR #63 stays unmerged; this branch is built on it.
+
+## Phase 1: what was built and measured (2026-11-27)
+
+Measured on the real 24-minute QF-1 match (AWS run of 30 Oct, the app's local store) and the Game 4 demo, at
+375 px, in the dev preview.
+
+| Area | Before | After |
+|---|---|---|
+| Demo games | QF-1's Today read "Your next match is in · Game 2"; a pilot player would be told "Your team played Game 2 too". | Real and demo matches never mix (`history.ts` `yourPool`). |
+| Highlights | None; a whole match had 2 moments per player (QF-1 Dev: busiest 15 s, fastest second). | `/reel/<match>`: 7 moments for Dev, about 40 s, footage zoomed on him, one a real on-the-ball moment at 22:18. |
+| Focus spread (18 QF-1 players) | wide-angle 7 (5 on one team), other-end 3, busy-fifteen 2, through-middle 1, nothing to do 5. | other-end 2, finish-strong 2, wide-angle 3 (each standing out), busy-fifteen 2, through-middle 1, help-cameras 5, starting point 3. |
+| Players we couldn't follow (5 of 18) | "Play your next game with the cameras on". | "Help the cameras find you", with the button going to the taps. |
+| Tabs | Today, My Game, Train, Journey, Passport (+ ~10 screens). | Today, Match, You. Old addresses still work. |
+
+Files: `lib/followcam.ts` (shot planning), `data/reel.ts` + `screens/Reel.tsx` + `styles/reel.css` (highlights),
+`data/moments.ts` `allMoments` (runs, ball moments), `data/focus.ts` (choosing a focus), `data/edge.ts` `edgeFor`
+(focuses by name, three new ones), `components/ProfileCard.tsx` (two taps), `screens/Match.tsx`, `screens/You.tsx`.
+Tests: 430 (follow-cam, moments, highlights, focus, proof for the new focuses).
+
+Known limits: a player at the very edge of a camera's view stays at the edge of the shot (the footage ends there);
+highlight counts on cards are left out because the footage check only runs inside the player; tags still need a
+manual `player_tags refinish` before "Help the cameras find you" pays off.
