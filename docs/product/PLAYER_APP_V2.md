@@ -1,0 +1,73 @@
+# Player app v2: the redesign for the December pilot
+
+Status: in progress on `feature/player-app-v2` (stacked on PR #63). Started 2026-11-27. The pilot moved to the
+end of December 2026, so this lands in phases, each one shippable on its own.
+
+## What the player should feel
+
+Open the app after a match and, within seconds, know three things: **what happened to me**, **what I do next**,
+and **who I'm becoming**. Then want to come back during the week, not just once after the match.
+
+The evidence for each choice below is the 2026-11-27 review of the live app (Game 4 demo and the real 24-minute
+QF-1 match at phone width):
+
+- The app's best moments are seeing yourself: the floodlight "Find yourself" and the story player.
+- The advice isn't personal: across 18 QF-1 players there were 5 different edges; 7 got "Offer one wide angle"
+  (5 of them on one team) and 5 got "Play your next game with the cameras on".
+- Numbers have no "so what"; held-back numbers are a dead end; full-match moments are data moments
+  ("busiest fifteen seconds"), not football moments.
+- Five tabs plus about ten more screens; Journey repeats My Game; after one match, Journey, The Cut and Passport are
+  mostly promises.
+- Bug: the shipped January demo games join every published match's list, so a pilot player is told "Your team
+  played Game 2 too".
+
+## Principles
+
+1. **One question per tab.** Today: what do I do now? Match: what happened? You: who am I becoming?
+2. **You on screen first.** Every match opens on footage and paths of the player, not on numbers.
+3. **Advice that fits the player.** Ask where they play and what they want; pick only patterns that stand out;
+   never give a whole team the same advice.
+4. **Honest numbers.** The trust gates and "held back" stay. A held-back number always comes with the thing the
+   player can do about it.
+5. **Come back for something new, not to protect a streak.** Daily content from the player's own match; no
+   leaderboards, no streak loss, no ranking of players (youth players are in the pilot).
+6. **Privacy holds.** Footage stays inside the sign-in-locked app. The shareable Match Film stays footage-free.
+
+## Structure: three tabs
+
+| Tab | Answers | Holds |
+|---|---|---|
+| **Today** (`/`) | What do I do now? | One hero card for where you are in the week (story, highlights, focus, session, match day, the answer), the week strip, and the daily "Read the game". Training sessions open from here (`/train` stays as the full plan page). |
+| **Match** (`/match`, old `/game`) | What happened? | Story, **Your highlights**, your game in one line, the ball, Go deeper, the film, past matches. |
+| **You** (`/you`, old `/journey`, `/passport`) | Who am I becoming? | Your card, your focus and whether it's showing up, moments you kept, your season, settings. |
+
+Old links keep working.
+
+## New in v2
+
+- **Your highlights (follow-cam).** Each player's moments played back in the real footage with a virtual camera
+  that follows them: it picks the camera that sees them best, crops a 9:16 window around them and glides with
+  them. Stories-style: tap for the next moment, hold to pause, keep the ones you like. In-app only.
+- **Your focus, personal.** After "That's me", two taps: where you usually play, and what you want right now.
+  Candidate focuses are scored by how much they stand out against the other players in the same match; roles and
+  goals filter them; teammates don't all get the same one. Players we couldn't follow get "Help the cameras find
+  you" (tap yourself in a few moments) as their focus instead of "play with the cameras on".
+- **Read the game (daily, phase 2).** Three quick questions from your own match each day: find yourself in a frame
+  (sharpens your numbers), where's the space, what would you try here.
+- **Your engine (phase 2).** One card that says one thing about your running (first vs last stretch, busiest
+  spell), with the rest behind Go deeper.
+
+## Phases
+
+1. **This PR:** the demo-game fix, the three tabs, Your highlights, the personal focus.
+2. **Next:** Read the game, Your engine, season and personal bests on You.
+3. **Needs your setup:** progress kept across devices (keyed by the sign-in email), "your match is in"
+   notifications, teammate invites.
+4. **Pipeline:** re-run a match automatically after players tap themselves in (today `player_tags refinish` is
+   manual).
+
+## Defaults taken (2026-11-27, user didn't choose; easy to change)
+
+- Three tabs instead of five.
+- Footage highlights stay in the app; no saving or sending clips.
+- PR #63 stays unmerged; this branch is built on it.

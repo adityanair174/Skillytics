@@ -203,7 +203,9 @@ export function buildStory(data: MatchData, view: PlayerView): Frame[] {
     let short = "Your pace";
     if (zones) {
       const z = Object.fromEntries(zones.shares.map((s) => [s.zone, s.share])) as Record<string, number>;
-      if (z.walk + z.jog >= 70 && z.run + z.sprint >= 10) [lead, lit, short] = ["Mostly a walk and a jog.", "Then you burst.", "Walk, jog, then burst"];
+      // "burst" only when there was some sprinting to show for it: Game 4 read "Then you burst" over "Sprint 0%"
+      if (z.walk + z.jog >= 70 && z.run + z.sprint >= 10)
+        [lead, lit, short] = z.sprint > 0 ? ["Mostly a walk and a jog.", "Then you burst.", "Walk, jog, then burst"] : ["Mostly a walk and a jog.", "Then you picked it up.", "Walk, jog, then a run"];
       else if (z.jog >= 50) [lead, lit, short] = ["You kept a steady jog going.", "Hardly ever stopping.", "A steady jog"];
       else if (z.run + z.sprint >= 35) [lead, lit, short] = ["You ran a lot of this game.", "Not much walking.", "You ran a lot"];
       else if (z.walk >= 60) [lead, lit, short] = ["A lot of this game was a walk.", "With a few quicker moments.", "Mostly walking"];

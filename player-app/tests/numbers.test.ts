@@ -10,7 +10,8 @@ const duration = bundle.match.duration_s;
 describe("the read over your numbers", () => {
   it("says Arjun's game in the story's own words", () => {
     const view = playerView(data, "p8")!;
-    expect(numbersRead(buildStory(data, view))).toEqual({ lead: "Through the middle. Mostly a walk and a jog.", lit: "Then you burst." });
+    // Game 4's p8 ran but never sprinted (sprint share 0%), so the line doesn't claim a burst
+    expect(numbersRead(buildStory(data, view))).toEqual({ lead: "Through the middle. Mostly a walk and a jog.", lit: "Then you picked it up." });
   });
 
   it.each(bundle.players.map((p) => p.key))("is a real sentence for %s, never the placeholder", (key) => {
