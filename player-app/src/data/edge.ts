@@ -15,6 +15,12 @@ export type EdgeId =
   | "wide-angle"
   | "other-end"
   | "busy-fifteen"
+  /** whole matches: you started quicker than you finished */
+  | "finish-strong"
+  /** we couldn't follow you well enough to read your game: tap yourself in */
+  | "help-cameras"
+  /** you play in goal: nothing here reads a keeper's game yet */
+  | "keeper"
   | "baseline";
 
 /** What a drill looks like, for the animated demo (src/components/DrillDemo.tsx). */
@@ -255,6 +261,55 @@ const BLOCKS: Record<EdgeId, Session[]> = {
     },
     primer("Two fifteen-second efforts with long walks between, then ten easy wall passes.", ["Ball", "Wall"], { kind: "burst", variant: "dribble" }),
   ],
+  "finish-strong": [
+    {
+      id: "s1",
+      when: "Session 1",
+      title: "Recover between efforts",
+      drills: [
+        { name: "Shuttle repeats", minutes: 6, needs: ["Space to run"], demo: { kind: "shuttle" }, how: "Easy twenty-metre jog, sharp ten-metre burst at the end, walk back. Eight reps.", why: "Recovering between efforts is the skill that lasts a match." },
+        { name: "Two in a row", minutes: 3, needs: ["Space to run"], demo: { kind: "burst", variant: "double" }, how: "Two five-metre bursts back to back, then a slow walk. Five sets.", why: "Late in a game, the second effort is the one that counts." },
+        { name: "Ball mastery, breathing hard", minutes: 3, needs: ["Ball"], demo: { kind: "mastery" }, how: "Straight after the bursts: toe taps and sole rolls for thirty seconds, both feet.", why: "Tidy feet when you're tired is what the last ten minutes need." },
+      ],
+    },
+    {
+      id: "s2",
+      when: "Session 2",
+      title: "Strong at the end",
+      drills: [
+        { name: "Fifteen-second efforts, best last", minutes: 8, needs: ["Ball", "Timer"], demo: { kind: "burst", variant: "dribble" }, how: "Six fifteen-second dribbles at match pace with forty-five seconds' walk between. Make the last two your sharpest.", why: "Practises finding pace when you're already tired." },
+        { name: "Chase your own pass", minutes: 4, needs: ["Ball", "Space to run"], demo: { kind: "chase" }, how: "Kick the ball ahead into space, chase it and control it in one touch. Ten reps, straight after the efforts.", why: "Arriving first when the game is tired is a habit." },
+        REHEARSE,
+      ],
+    },
+    primer("Three short bursts with long walks between, then ten easy wall passes.", ["Ball", "Wall", "Space to run"], { kind: "burst", variant: "double" }),
+  ],
+  "help-cameras": [
+    {
+      id: "s1",
+      when: "Session 1",
+      title: "Get game-ready",
+      drills: [
+        { name: "Ball mastery", minutes: 5, needs: ["Ball"], demo: { kind: "mastery" }, how: "Toe taps, sole rolls and inside-outside touches. Thirty seconds each, both feet.", why: "Sharp feet make everything else easier." },
+        { name: "Wall passing, both feet", minutes: 4, needs: ["Ball", "Wall"], demo: { kind: "wall-pass", to: "stay" }, how: "One-touch against a wall, switching feet every ten passes.", why: "Your weaker foot is where the next level hides." },
+        SHOULDER_CHECK,
+      ],
+    },
+    primer("Two minutes of ball mastery, then ten wall passes with each foot.", ["Ball", "Wall"], { kind: "mastery" }),
+  ],
+  keeper: [
+    {
+      id: "s1",
+      when: "Session 1",
+      title: "Hands and feet",
+      drills: [
+        { name: "Ball mastery", minutes: 5, needs: ["Ball"], demo: { kind: "mastery" }, how: "Toe taps, sole rolls and inside-outside touches. Thirty seconds each, both feet.", why: "Keepers play with their feet more than ever." },
+        { name: "Wall passing, both feet", minutes: 4, needs: ["Ball", "Wall"], demo: { kind: "wall-pass", to: "stay" }, how: "One-touch against a wall, switching feet every ten passes.", why: "A keeper who passes well starts every move." },
+        SHOULDER_CHECK,
+      ],
+    },
+    primer("Two minutes of ball mastery, then ten wall passes with each foot.", ["Ball", "Wall"], { kind: "mastery" }),
+  ],
   baseline: [
     {
       id: "s1",
@@ -281,147 +336,241 @@ function pctText(share: number): string {
   return `about ${roundTo(share * 100, 5)}%`;
 }
 
-export function buildEdge(findings: Finding[], analysis: PlayerAnalysis, pattern: BallPattern | null = null): NextEdge {
+export interface EdgeInput {
+  findings: Finding[];
+  analysis: PlayerAnalysis;
+  pattern: BallPattern | null;
+  /** first vs last part of a whole match, when it differs enough (insights.tempoFinding) */
+  tempo?: Finding | null;
+  /** share of the match the cameras saw you, 0-100 */
+  seenPct?: number | null;
+}
+
+/** The order a focus is picked in when nothing else decides: what the ball shows, then where you played, then your pace. */
+export const DEFAULT_ORDER: EdgeId[] = ["show-for-ball", "hold-the-outlet", "through-middle", "wide-angle", "other-end", "busy-fifteen"];
+
+/** One focus by name, from what this match shows; null when the match doesn't show it. */
+export function edgeFor(id: EdgeId, input: EdgeInput): NextEdge | null {
+  const { findings, analysis, pattern } = input;
   const ball = findings.find((f) => f.family === "ball");
   const space = findings.find((f) => f.family === "space");
   const intensity = findings.find((f) => f.family === "intensity");
 
-  if (ball && pattern && pattern.kind !== "followed-both") {
-    const side = pattern.side;
-    const count = pattern.spells.length;
-    return {
-      id: "show-for-ball",
-      title: `Show for the ball on the ${side} side.`,
-      headline: ["Show for the ball", `on the ${side} side.`],
-      short: `Show on the ${side} side`,
-      story: [`When the ball comes to the ${side} touchline,`, "go and show for it. Once."],
-      side,
-      why: `${timesWord(count).replace(/^./, (c) => c.toUpperCase())} the ball went to the ${side} touchline and you stayed in the middle. One run towards it gives the player on the ball another option.`,
-      whyShort: "One run towards it gives the passer another option.",
-      light: ball.light,
-      evidence: ball.evidence,
-      observation: ball,
-      mission: `When the ball goes to the ${side} touchline, move towards it once and show for a pass.`,
-      cue: [`Ball on the ${side} side?`, "Go and show for it. Once."],
-      missionNote: "Just once a half. We'll look for it in your next game.",
-      proof: { label: `Runs towards the ball on the ${side} side`, baseline: `0 of ${count}`, look: "At least one run towards it next match.", next: "once" },
-      sessions: BLOCKS["show-for-ball"],
-    };
+  switch (id) {
+    case "show-for-ball": {
+      if (!(ball && pattern && pattern.kind !== "followed-both")) return null;
+      const side = pattern.side;
+      const count = pattern.spells.length;
+      return {
+        id: "show-for-ball",
+        title: `Show for the ball on the ${side} side.`,
+        headline: ["Show for the ball", `on the ${side} side.`],
+        short: `Show on the ${side} side`,
+        story: [`When the ball comes to the ${side} touchline,`, "go and show for it. Once."],
+        side,
+        why: `${timesWord(count).replace(/^./, (c) => c.toUpperCase())} the ball went to the ${side} touchline and you stayed in the middle. One run towards it gives the player on the ball another option.`,
+        whyShort: "One run towards it gives the passer another option.",
+        light: ball.light,
+        evidence: ball.evidence,
+        observation: ball,
+        mission: `When the ball goes to the ${side} touchline, move towards it once and show for a pass.`,
+        cue: [`Ball on the ${side} side?`, "Go and show for it. Once."],
+        missionNote: "Just once a half. We'll look for it in your next game.",
+        proof: { label: `Runs towards the ball on the ${side} side`, baseline: `0 of ${count}`, look: "At least one run towards it next match.", next: "once" },
+        sessions: BLOCKS["show-for-ball"],
+      };
+    }
+    case "hold-the-outlet": {
+      if (!(ball && pattern && pattern.kind === "followed-both")) return null;
+      return {
+        id: "hold-the-outlet",
+        title: "Once a half, hold the middle.",
+        headline: ["Once a half,", "hold the middle."],
+        short: "Hold the middle once",
+        story: ["Wherever the ball went, you chased it.", "Once a half, stay and be the pass back."],
+        why: "You went with the ball every time it went wide. Sometimes the best option for your team is the player who stays.",
+        whyShort: "Sometimes the best option is the player who stays.",
+        light: ball.light,
+        evidence: ball.evidence,
+        observation: ball,
+        mission: "When the ball goes wide, stay central once and be the pass back.",
+        cue: ["Ball gone wide?", "Stay central once. Be the pass back."],
+        missionNote: "Once in each half. We'll look for it in your next game.",
+        proof: { label: "Times you held the middle while the ball was wide", baseline: `0 of ${pattern.spells.length}`, look: "At least one held position next match.", next: "once" },
+        sessions: BLOCKS["hold-the-outlet"],
+      };
+    }
+    case "through-middle": {
+      if (!(space && (space.id === "space-far" || space.id === "space-near"))) return null;
+      const side = space.id === "space-far" ? "far" : "near";
+      return {
+        id: "through-middle",
+        title: "Make one run through the middle.",
+        headline: ["Make one run", "through the middle."],
+        short: "One run through the middle",
+        story: [`From the ${side} side,`, "make one run through the middle."],
+        why: `Most of your game stayed on the ${side} side. One run inside gives your team a different way to find you.`,
+        whyShort: "One run inside gives your team a new way to find you.",
+        light: space.light,
+        evidence: space.evidence,
+        observation: space,
+        mission: `After you pass from the ${side} side, make one run into the middle.`,
+        cue: [`Passed from the ${side} side?`, "Make one run inside."],
+        missionNote: "Just one is enough. We'll look for it in your next game.",
+        proof: { label: "Time in the middle of the pitch", baseline: pctText(analysis.bands.centre), look: "More of your game in the middle than this match.", next: "more" },
+        sessions: BLOCKS["through-middle"],
+      };
+    }
+    case "wide-angle": {
+      if (!(space && space.id === "space-centre")) return null;
+      return {
+        id: "wide-angle",
+        title: "Offer one wide angle.",
+        headline: ["Offer one", "wide angle."],
+        short: "Offer one wide angle",
+        story: ["After you pass in the middle,", "drift wide once."],
+        why: "Most of your game stayed through the middle. One drift wide gives your team a new line to find you.",
+        whyShort: "One drift wide gives your team a new line to find you.",
+        light: space.light,
+        evidence: space.evidence,
+        observation: space,
+        mission: "After you pass in the middle, drift wide once to give a new angle.",
+        cue: ["Passed in the middle?", "Drift wide once."],
+        missionNote: "Just once a half. We'll look for it in your next game.",
+        proof: { label: "Time on the wings", baseline: pctText(analysis.bands.far + analysis.bands.near), look: "More of your game out wide than this match.", next: "more" },
+        sessions: BLOCKS["wide-angle"],
+      };
+    }
+    case "other-end": {
+      if (!(space && !["space-far", "space-near", "space-centre"].includes(space.id))) return null;
+      return {
+        id: "other-end",
+        title: "Join one move at the other end.",
+        headline: ["Join one move", "at the other end."],
+        short: "Join one move further",
+        story: ["When your team wins the ball,", "follow one move further."],
+        why: "Your game stayed mostly at one end. Following one move further gives your team an extra option.",
+        whyShort: "Following one move further gives your team an extra option.",
+        light: space.light,
+        evidence: space.evidence,
+        observation: space,
+        mission: "When your team wins the ball, follow one move into a third you don't usually reach.",
+        cue: ["Your team won the ball?", "Follow one move further."],
+        missionNote: "One move is enough. We'll look for it in your next game.",
+        proof: { label: "How much of the pitch you reached", baseline: pctText(analysis.reach), look: "A bigger share of the pitch than this match.", next: "more" },
+        sessions: BLOCKS["other-end"],
+      };
+    }
+    case "busy-fifteen": {
+      if (!intensity) return null;
+      return {
+        id: "busy-fifteen",
+        title: "Find your busy fifteen again.",
+        headline: ["Find your busy fifteen", "again."],
+        short: "Find your busy fifteen",
+        story: ["You found one busy spell.", "Find it again, on purpose."],
+        why: "You had one clear burst of work in this game. The next step is finding it on purpose.",
+        whyShort: "You found one burst. Next, find it on purpose.",
+        light: intensity.light,
+        evidence: intensity.evidence,
+        observation: intensity,
+        mission: "Pick one moment in each half to play at your busiest pace.",
+        cue: ["Once each half,", "play at your busiest pace."],
+        missionNote: "Two moments in total. We'll look for them in your next game.",
+        proof: { label: "Clear busy spells", baseline: "1", look: "More than one busy spell next time.", next: "twice" },
+        sessions: BLOCKS["busy-fifteen"],
+      };
+    }
+    case "finish-strong": {
+      const tempo = input.tempo;
+      const halves = analysis.halves;
+      if (!tempo || tempo.id !== "tempo-earlier" || !halves || !(halves.firstRate > 0)) return null;
+      const kept = roundTo((100 * halves.secondRate) / halves.firstRate, 5);
+      return {
+        id: "finish-strong",
+        title: "Finish as strong as you start.",
+        headline: ["Finish as strong", "as you start."],
+        short: "Finish strong",
+        story: ["You started quicker than you finished.", "Keep one burst for the last ten minutes."],
+        why: `Late in the match you appear to have covered about ${kept}% of the ground a minute you covered early on. Plenty of games turn late.`,
+        whyShort: "Plenty of games turn late.",
+        light: tempo.light,
+        evidence: tempo.evidence,
+        observation: tempo,
+        mission: "In the last ten minutes, try one sprint you'd usually let go.",
+        cue: ["Last ten minutes?", "One more sprint than feels easy."],
+        missionNote: "Just one. We'll look at the end of your next match.",
+        proof: { label: "Your pace late in the match, against early on", baseline: `${kept}%`, look: "Your late pace closer to your early pace.", next: "closer" },
+        sessions: BLOCKS["finish-strong"],
+      };
+    }
+    case "help-cameras": {
+      const seen = input.seenPct;
+      return {
+        id: "help-cameras",
+        title: "Help the cameras find you.",
+        headline: ["Help the cameras", "find you."],
+        short: "Help the cameras find you",
+        story: ["We only saw you for part of this match.", "Tap yourself in a few moments."],
+        why: "We saw you for only part of this match, so your numbers are held back. A few taps tell us which player is you, and the next version of this match follows you.",
+        whyShort: "A few taps, and the next version of this match follows you.",
+        light: "soft",
+        evidence: [],
+        observation: null,
+        mission: "Tap yourself in a few moments of this match.",
+        cue: ["Before your next match,", "tap yourself in a few moments."],
+        missionNote: "It takes a minute. Your numbers come back when the match is read again.",
+        proof: { label: "How much of the match we saw you", baseline: seen != null ? `about ${roundTo(seen, 5)}%` : null, look: "More of the match with you in it.", next: "more of you" },
+        sessions: BLOCKS["help-cameras"],
+      };
+    }
+    case "keeper":
+      return {
+        id: "keeper",
+        title: "Keepers get their own focus soon.",
+        headline: ["Keepers get", "their own focus soon."],
+        short: "Keeper focus soon",
+        story: ["You played in goal.", "Keepers get their own focus soon."],
+        why: "What we read so far (where outfield players run, and the ball around them) doesn't fit a keeper's game. Your story and highlights still work.",
+        whyShort: "Your story and highlights still work.",
+        light: "soft",
+        evidence: [],
+        observation: null,
+        mission: "Play your game.",
+        cue: ["In goal again?", "Play your game."],
+        missionNote: "We'll tell you when keepers get their own focus.",
+        proof: { label: "Your matches in goal", baseline: null, look: "Another match, so there's more to read.", next: "another match" },
+        sessions: BLOCKS.keeper,
+      };
+    case "baseline":
+      return {
+        id: "baseline",
+        title: "Play your next game with the cameras on.",
+        headline: ["Play your next game", "with the cameras on."],
+        short: "Play with the cameras on",
+        story: ["This match is your starting point.", "Play your next one with the cameras on."],
+        why: "We didn't see enough of you yet to pick something to change. This match is your starting point.",
+        whyShort: "One more match and we can pick something to change.",
+        light: "soft",
+        evidence: [],
+        observation: null,
+        mission: "Play as you normally would.",
+        cue: ["Play as you normally would.", "This match is your starting point."],
+        missionNote: "After three matches we can start comparing you with yourself.",
+        proof: { label: "Your baseline", baseline: null, look: "A second match, so there's something to compare.", next: "a second match" },
+        sessions: BLOCKS.baseline,
+      };
   }
-  if (ball && pattern) {
-    return {
-      id: "hold-the-outlet",
-      title: "Once a half, hold the middle.",
-      headline: ["Once a half,", "hold the middle."],
-      short: "Hold the middle once",
-      story: ["Wherever the ball went, you chased it.", "Once a half, stay and be the pass back."],
-      why: "You went with the ball every time it went wide. Sometimes the best option for your team is the player who stays.",
-      whyShort: "Sometimes the best option is the player who stays.",
-      light: ball.light,
-      evidence: ball.evidence,
-      observation: ball,
-      mission: "When the ball goes wide, stay central once and be the pass back.",
-      cue: ["Ball gone wide?", "Stay central once. Be the pass back."],
-      missionNote: "Once in each half. We'll look for it in your next game.",
-      proof: { label: "Times you held the middle while the ball was wide", baseline: `0 of ${pattern.spells.length}`, look: "At least one held position next match.", next: "once" },
-      sessions: BLOCKS["hold-the-outlet"],
-    };
-  }
+}
 
-  if (space && (space.id === "space-far" || space.id === "space-near")) {
-    const side = space.id === "space-far" ? "far" : "near";
-    return {
-      id: "through-middle",
-      title: "Make one run through the middle.",
-      headline: ["Make one run", "through the middle."],
-      short: "One run through the middle",
-      story: [`From the ${side} side,`, "make one run through the middle."],
-      why: `Most of your game stayed on the ${side} side. One run inside gives your team a different way to find you.`,
-      whyShort: "One run inside gives your team a new way to find you.",
-      light: space.light,
-      evidence: space.evidence,
-      observation: space,
-      mission: `After you pass from the ${side} side, make one run into the middle.`,
-      cue: [`Passed from the ${side} side?`, "Make one run inside."],
-      missionNote: "Just one is enough. We'll look for it in your next game.",
-      proof: { label: "Time in the middle of the pitch", baseline: pctText(analysis.bands.centre), look: "More of your game in the middle than this match.", next: "more" },
-      sessions: BLOCKS["through-middle"],
-    };
+/** The focus when nothing personal decides: the first one this match shows, in DEFAULT_ORDER. */
+export function buildEdge(findings: Finding[], analysis: PlayerAnalysis, pattern: BallPattern | null = null): NextEdge {
+  const input = { findings, analysis, pattern };
+  for (const id of DEFAULT_ORDER) {
+    const edge = edgeFor(id, input);
+    if (edge) return edge;
   }
-  if (space && space.id === "space-centre") {
-    return {
-      id: "wide-angle",
-      title: "Offer one wide angle.",
-      headline: ["Offer one", "wide angle."],
-      short: "Offer one wide angle",
-      story: ["After you pass in the middle,", "drift wide once."],
-      why: "Most of your game stayed through the middle. One drift wide gives your team a new line to find you.",
-      whyShort: "One drift wide gives your team a new line to find you.",
-      light: space.light,
-      evidence: space.evidence,
-      observation: space,
-      mission: "After you pass in the middle, drift wide once to give a new angle.",
-      cue: ["Passed in the middle?", "Drift wide once."],
-      missionNote: "Just once a half. We'll look for it in your next game.",
-      proof: { label: "Time on the wings", baseline: pctText(analysis.bands.far + analysis.bands.near), look: "More of your game out wide than this match.", next: "more" },
-      sessions: BLOCKS["wide-angle"],
-    };
-  }
-  if (space) {
-    return {
-      id: "other-end",
-      title: "Join one move at the other end.",
-      headline: ["Join one move", "at the other end."],
-      short: "Join one move further",
-      story: ["When your team wins the ball,", "follow one move further."],
-      why: "Your game stayed mostly at one end. Following one move further gives your team an extra option.",
-      whyShort: "Following one move further gives your team an extra option.",
-      light: space.light,
-      evidence: space.evidence,
-      observation: space,
-      mission: "When your team wins the ball, follow one move into a third you don't usually reach.",
-      cue: ["Your team won the ball?", "Follow one move further."],
-      missionNote: "One move is enough. We'll look for it in your next game.",
-      proof: { label: "How much of the pitch you reached", baseline: pctText(analysis.reach), look: "A bigger share of the pitch than this match.", next: "more" },
-      sessions: BLOCKS["other-end"],
-    };
-  }
-  if (intensity) {
-    return {
-      id: "busy-fifteen",
-      title: "Find your busy fifteen again.",
-      headline: ["Find your busy fifteen", "again."],
-      short: "Find your busy fifteen",
-      story: ["You found one busy spell.", "Find it again, on purpose."],
-      why: "You had one clear burst of work in this game. The next step is finding it on purpose.",
-      whyShort: "You found one burst. Next, find it on purpose.",
-      light: intensity.light,
-      evidence: intensity.evidence,
-      observation: intensity,
-      mission: "Pick one moment in each half to play at your busiest pace.",
-      cue: ["Once each half,", "play at your busiest pace."],
-      missionNote: "Two moments in total. We'll look for them in your next game.",
-      proof: { label: "Clear busy spells", baseline: "1", look: "More than one busy spell next time.", next: "twice" },
-      sessions: BLOCKS["busy-fifteen"],
-    };
-  }
-  return {
-    id: "baseline",
-    title: "Play your next game with the cameras on.",
-    headline: ["Play your next game", "with the cameras on."],
-    short: "Play with the cameras on",
-    story: ["This match is your starting point.", "Play your next one with the cameras on."],
-    why: "We didn't see enough of you yet to pick something to change. This match is your starting point.",
-    whyShort: "One more match and we can pick something to change.",
-    light: "soft",
-    evidence: [],
-    observation: null,
-    mission: "Play as you normally would.",
-    cue: ["Play as you normally would.", "This match is your starting point."],
-    missionNote: "After three matches we can start comparing you with yourself.",
-    proof: { label: "Your baseline", baseline: null, look: "A second match, so there's something to compare.", next: "a second match" },
-    sessions: BLOCKS.baseline,
-  };
+  return edgeFor("baseline", input)!;
 }
 
 /** The part of the pitch the edge asks the player to reach: the diagram becomes the work. */

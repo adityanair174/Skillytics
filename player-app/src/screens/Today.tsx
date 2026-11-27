@@ -5,6 +5,8 @@ import { MissionSheet } from "../components/MissionSheet";
 import { Reveal } from "../components/Reveal";
 import { SessionRunner } from "../components/SessionRunner";
 import { MatchDayPitch } from "../components/MatchDayPitch";
+import { ProfileCard } from "../components/ProfileCard";
+import { usePassport } from "../data/passport";
 import { StoryDiagram } from "../components/story/StoryDiagram";
 import { type Session, sessionMinutes, sessionNeeds } from "../data/edge";
 import { useHistory } from "../data/history";
@@ -80,6 +82,9 @@ export function Today() {
   const nextMatch = useMatchData(history.next?.id ?? null);
   const { marks, markEdgeUnderstood } = useLifecycleMarks(claim ? `${claim.matchId}:${claim.playerKey}` : null);
   const [running, setRunning] = useState<Session | null>(null);
+  const { details } = usePassport(claim?.playerKey);
+  // the two questions stay open, with the focus they lead to, until "Done"; they come back only from You
+  const [askProfile, setAskProfile] = useState(() => !details.goal);
   const [missionOpen, setMissionOpen] = useState(false);
   if (!view) return null;
 
@@ -125,6 +130,10 @@ export function Today() {
         <h1 className="today-name">{name === "you" ? "Today" : name}</h1>
         <span className="chip">After {latestTest ? latestTest.title : data.bundle.match.title}</span>
       </header>
+
+      {askProfile && (stage === "story" || stage === "highlights" || stage === "edge" || stage === "train") && (
+        <ProfileCard title={stage === "story" ? "Two taps before your story" : "Make your focus yours"} onDone={() => setAskProfile(false)} />
+      )}
 
       <div className={`today-grid today-grid--${stage}`}>
         <Reveal className={`edge-card now-card now-card--${stage} night night-card`}>
@@ -212,11 +221,17 @@ export function Today() {
                   <button type="button" className="btn-text edge-why" onClick={markEdgeUnderstood}>
                     I've got it
                   </button>
-                  {edge.evidence.length > 0 && (
-                    <Link to={replayHref(matchId, { edge: true })} className="btn btn-cta">
-                      <span className="play-glyph" aria-hidden="true" />
-                      Show me what you mean
+                  {edge.id === "help-cameras" ? (
+                    <Link to="/follow" className="btn btn-cta">
+                      A few quick taps
                     </Link>
+                  ) : (
+                    edge.evidence.length > 0 && (
+                      <Link to={replayHref(matchId, { edge: true })} className="btn btn-cta">
+                        <span className="play-glyph" aria-hidden="true" />
+                        Show me what you mean
+                      </Link>
+                    )
                   )}
                 </span>
               </div>

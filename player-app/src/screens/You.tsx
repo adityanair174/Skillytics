@@ -6,6 +6,8 @@ import { Reveal } from "../components/Reveal";
 import { SeasonChart } from "../components/SeasonChart";
 import { MiniPitch } from "../components/game/Moments";
 import { ProofLoop } from "../components/journey/ProofLoop";
+import { ProfileCard } from "../components/ProfileCard";
+import { GOALS } from "../data/focus";
 import { spanWords } from "../data/duration";
 import { useHistory } from "../data/history";
 import { displayName, useIdentity } from "../data/identity";
@@ -52,6 +54,7 @@ export function You() {
   const [confirmClear, setConfirmClear] = useState(false);
   const [preview, setPreview] = useState(false);
   const [replay, setReplay] = useState(0);
+  const [profileOpen, setProfileOpen] = useState(false);
   const history = useHistory();
   const saved = useSavedMoments(match.id, view?.report.key);
   const moments = useMemo(() => (view ? allMoments(data, view) : []), [data, view]);
@@ -227,7 +230,18 @@ export function You() {
               </span>
               <span className="chip chip--blue">{sessionsDone === t.training.length ? "Focus trained" : "Focus in progress"}</span>
             </div>
+            <p className="you-profile t-small">
+              <span>
+                Your focus fits{" "}
+                <strong>{[details.position, GOALS.find((g) => g.id === details.goal)?.label].filter(Boolean).join(" · ") || "what this match showed"}</strong>
+              </span>
+              <button type="button" className="btn-text" onClick={() => setProfileOpen((v) => !v)} aria-expanded={profileOpen}>
+                {profileOpen ? "Close" : "Change"}
+              </button>
+            </p>
           </Reveal>
+
+          {profileOpen && <ProfileCard title="Make your focus yours" onDone={() => setProfileOpen(false)} />}
 
           <Reveal>
             <ProofLoop data={data} view={view} />
