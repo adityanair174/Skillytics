@@ -15,6 +15,7 @@ import {
 } from "./game";
 import { type Finding, buildFindings } from "./insights";
 import { loadMatch } from "./load";
+import { formatSpeed } from "./trust";
 import type { MatchData, PlayerReport, Track } from "./types";
 
 interface MatchState {
@@ -101,6 +102,8 @@ export interface GameContext {
   spells: BallSpell[];
   pattern: BallPattern | null;
   partner: Partner | null;
+  /** your fastest second, or null whenever the report holds your top speed back: the fastest second of a row
+   * nobody has confirmed is only you can be someone else's sprint */
   fastest: number | null;
 }
 
@@ -127,7 +130,7 @@ export function playerView(data: MatchData, key: string): PlayerView | null {
     spells,
     pattern,
     partner: nearestTeammate(data, track, report.team),
-    fastest: fastestMoment(track, data.hz),
+    fastest: formatSpeed(report.metrics.sustained_top_speed) ? fastestMoment(track, data.hz) : null,
   };
   return { report, track, analysis, findings, edge: buildEdge(findings, analysis, pattern), context };
 }

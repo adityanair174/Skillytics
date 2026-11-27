@@ -167,6 +167,9 @@ export function withheldReason(key: MetricKey, report: PlayerReport, bundle: Mat
   if (codes.includes("sustained_windows_insufficient")) {
     return "We didn't see enough unbroken running to trust a top speed.";
   }
+  if (codes.includes("identity_not_tag_anchored")) {
+    return "Top speed is one moment, and we can't yet be sure that moment was you, so it stays dark until your tags confirm it.";
+  }
   if (TEAM_REASONS[key]) return TEAM_REASONS[key] as string;
   if (codes.includes("calibration_accuracy_unvalidated")) {
     return "The pitch measurements for this match haven't been independently checked yet, so distances and speeds stay dark.";
