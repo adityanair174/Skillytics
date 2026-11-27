@@ -224,12 +224,19 @@ export function Story({ matchId }: { matchId: string }) {
                   Show me
                 </Link>
               )}
-              {beat.cta === "edge" && (
-                <Link to={replayHref(data.bundle.match.id, { edge: true })} className="btn btn-light">
-                  <span className="play-glyph" aria-hidden="true" />
-                  Show me what you mean
-                </Link>
-              )}
+              {beat.cta === "edge" &&
+                (view.edge.id === "help-cameras" ? (
+                  <Link to="/follow" className="btn btn-light">
+                    A few quick taps <span className="arrow">→</span>
+                  </Link>
+                ) : (
+                  view.edge.evidence.length > 0 && (
+                    <Link to={replayHref(data.bundle.match.id, { edge: true })} className="btn btn-light">
+                      <span className="play-glyph" aria-hidden="true" />
+                      Show me what you mean
+                    </Link>
+                  )
+                ))}
               {beat.cta === "train" && (
                 <button type="button" className="btn btn-light" onClick={() => navigate("/train")}>
                   {nextSession >= 0 ? `Start session ${nextSession + 1}` : "Open your plan"} <span className="arrow">→</span>

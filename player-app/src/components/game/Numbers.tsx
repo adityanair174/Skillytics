@@ -150,6 +150,7 @@ export function YourNumbers({
   compareWhen,
   unlock,
   onWatch,
+  showRead = true,
 }: {
   data: MatchData;
   view: PlayerView;
@@ -158,6 +159,8 @@ export function YourNumbers({
   compareWhen: string | null;
   unlock: MatchMeta | null;
   onWatch: (span: Span, label: string) => void;
+  /** the one-line read at the top; off where Your engine has already said it */
+  showRead?: boolean;
 }) {
   const { report, analysis, context } = view;
   const m = report.metrics;
@@ -212,7 +215,7 @@ export function YourNumbers({
 
   return (
     <>
-      {read && (
+      {showRead && read && (
         <Reveal className="mg-read">
           <p className="mg-read-line">
             {read.lead} <em>{read.lit}</em>

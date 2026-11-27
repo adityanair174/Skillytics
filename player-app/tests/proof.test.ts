@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { data, data2 } from "./fixture";
 import type { Side } from "../src/data/game";
+import { edgeFor } from "../src/data/edge";
+import { focusInput } from "../src/data/focus";
 import { type PlayerView, playerView } from "../src/data/match";
 import { type ProofResult, LOOK_LIMIT, evidenceFrom, proofLine, proofResult } from "../src/lib/proof";
 
@@ -36,8 +38,11 @@ describe("the answer to a mission", () => {
   });
 
   it("compares shares for the space missions, and only calls more at 15 points", () => {
-    expect(g2.edge.id).toBe("wide-angle");
-    const r = proofResult(g2, g4);
+    // Game 2's p14 played mostly through the middle, but so did that match's other players: the
+    // focus picks their busy spell instead. The mission here is the wide-angle one, built by name.
+    expect(g2.edge.id).toBe("busy-fifteen");
+    const wide = { ...g2, edge: edgeFor("wide-angle", focusInput(data2, "p14")!)! };
+    const r = proofResult(wide, g4);
     expect(r.kind).toBe("not-yet");
     expect(r.before).toMatch(/^about \d+%$/);
   });

@@ -1,0 +1,296 @@
+/* Your highlights (screens/Reel.tsx): the real footage, a camera that follows you, your
+   moments one after another like stories. The footage fills the screen; words sit low in the
+   serif over a shade; lime marks you. The top bar and its controls borrow the story's (.cs-*). */
+
+.rl {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #05080a;
+  color: var(--chalk);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.rl-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.rl-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: filter 0.6s var(--ease-detect);
+}
+
+.rl[data-phase="done"] .rl-canvas {
+  filter: brightness(0.32) saturate(0.7) blur(3px);
+}
+
+/* the cameras decode here, out of sight; the canvas shows the shot */
+.rl-video {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2px;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rl-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, rgba(5, 8, 10, 0.62), rgba(5, 8, 10, 0) 20%),
+    linear-gradient(to top, rgba(5, 8, 10, 0.9), rgba(5, 8, 10, 0.55) 26%, rgba(5, 8, 10, 0) 48%);
+}
+
+.rl-top {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 50%;
+  width: min(620px, 100% - 2 * var(--gutter));
+  transform: translateX(-50%);
+  padding-top: calc(var(--safe-t) + 12px);
+  pointer-events: none;
+}
+
+.rl-zoom {
+  width: auto;
+  padding: 0 13px;
+  border-radius: 18px;
+  font-size: 12.5px;
+}
+
+.rl-tap {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  cursor: pointer;
+}
+
+.rl-caption,
+.rl-end {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-b) + 28px);
+  width: min(560px, 100% - 2 * var(--gutter));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rl-caption {
+  animation: rl-rise 0.55s var(--ease-detect) both;
+}
+
+.rl-kicker {
+  font: 500 11.5px/1.3 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--chalk-2);
+}
+
+.rl-title {
+  font: var(--serif-weight) clamp(30px, 8.6vw, 46px) / 1.03 var(--serif);
+  letter-spacing: -0.012em;
+  color: var(--chalk);
+  text-wrap: balance;
+}
+
+.rl-detail {
+  font: 400 15px/1.42 var(--sans);
+  color: var(--chalk-2);
+  max-width: 34ch;
+}
+
+.rl-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.rl-keep {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 18px;
+  border: 1px solid rgba(232, 237, 240, 0.24);
+  border-radius: 999px;
+  background: rgba(14, 20, 24, 0.5);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--chalk);
+  font: 600 14px/1 var(--sans);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s,
+    transform 0.2s var(--ease-detect);
+}
+
+.rl-keep svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.rl-keep.is-kept {
+  border-color: transparent;
+  background: var(--lime);
+  color: var(--ink);
+}
+
+.rl-keep.is-kept svg {
+  fill: currentColor;
+}
+
+.rl-keep:active {
+  transform: scale(0.96);
+}
+
+.rl-more {
+  padding: 10px 2px;
+  border: 0;
+  background: none;
+  color: var(--chalk-2);
+  font: 500 14px/1 var(--sans);
+  text-decoration: underline;
+  text-decoration-color: rgba(232, 237, 240, 0.35);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+/* the first seconds: what this is, before the first highlight's words */
+.rl-intro {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-b) + 28px);
+  width: min(560px, 100% - 2 * var(--gutter));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 150px;
+  animation: rl-intro 2.2s var(--ease-detect) both;
+  pointer-events: none;
+}
+
+.rl-intro strong {
+  font: var(--serif-weight) clamp(40px, 11vw, 60px) / 1 var(--serif);
+  letter-spacing: -0.015em;
+  color: var(--lime);
+}
+
+.rl-intro span:last-child {
+  font: 500 13px/1.3 var(--mono);
+  letter-spacing: 0.1em;
+  color: var(--chalk-2);
+}
+
+.rl-loading {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  border: 2px solid rgba(232, 237, 240, 0.18);
+  border-top-color: var(--lime);
+  border-radius: 50%;
+  animation: rl-spin 0.8s linear infinite;
+}
+
+.rl-end {
+  bottom: auto;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  gap: 12px;
+  animation: rl-fade 0.6s var(--ease-detect) both;
+}
+
+.rl-end .row {
+  margin-top: 10px;
+}
+
+.rl-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  width: min(520px, 100% - 2 * var(--gutter));
+  margin: 0 auto;
+}
+
+.rl-empty-title {
+  font: var(--serif-weight) 28px/1.12 var(--serif);
+  color: var(--chalk);
+}
+
+@keyframes rl-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes rl-intro {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  18%,
+  78% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+
+@keyframes rl-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rl-caption,
+  .rl-intro,
+  .rl-end {
+    animation: none;
+  }
+  .rl-loading {
+    animation-duration: 2.4s;
+  }
+}

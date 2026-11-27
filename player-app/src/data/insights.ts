@@ -206,7 +206,8 @@ function intensityFinding(report: PlayerReport, a: PlayerAnalysis, duration: num
   };
 }
 
-function tempoFinding(report: PlayerReport, a: PlayerAnalysis, duration: number): Finding | null {
+/** First vs last part of the match, when they differ by at least 15%. Exported for the focus, which reads it even when another pace finding was chosen. */
+export function tempoFinding(report: PlayerReport, a: PlayerAnalysis, duration: number): Finding | null {
   const light = lightOf(report.metrics.work_rate.status);
   if (light === "dark" || !a.halves) return null;
   const { firstRate, secondRate, firstSeen, secondSeen } = a.halves;
