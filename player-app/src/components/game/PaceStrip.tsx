@@ -29,7 +29,11 @@ export function PaceStrip({
   onWatch: (span: Span, label: string) => void;
 }) {
   const at = (t: number) => `${(t / duration) * 100}%`;
-  const height = (speed: number) => Math.max(1.5, Math.min(1, speed / TOP_MPS) * 46);
+  // One-second bars share a fixed scale. Wider bars average several seconds, so they never get near
+  // a sprint: they scale to the strip's own peak, and the colours still say walk, jog, run or sprint.
+  const binned = seconds.some((s) => s.dur > 1);
+  const top = binned ? Math.max(3, ...seconds.map((s) => s.speed ?? 0)) * 1.1 : TOP_MPS;
+  const height = (speed: number) => Math.max(1.5, Math.min(1, speed / top) * 46);
   const fastSpeed = fastest !== null ? seconds.find((s) => fastest >= s.t && fastest < s.t + s.dur)?.speed ?? null : null;
   const fastTop = fastSpeed ? ((BASE - height(fastSpeed)) / 50) * 100 : null;
 

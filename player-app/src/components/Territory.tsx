@@ -31,18 +31,21 @@ export function Territory({ data, focusKey, focusTeam }: { data: MatchData; focu
   const colA = hex(focusTeam === "team_a" ? mine : theirs);
   const colB = hex(focusTeam === "team_b" ? mine : theirs);
 
+  // A sample plays in real time; a whole match plays as a time-lapse of about a minute and a half.
+  const pace = Math.max(1, duration / 90);
+
   useFrame(
     (dt) => {
       const c = clock.current;
       if (c.playing) {
-        c.t += dt;
+        c.t += dt * pace;
         if (c.t >= duration) {
           c.t = duration;
           c.playing = false;
           setPlaying(false);
         }
       }
-      if (Math.abs(c.t - t) > 0.12 || !c.playing) setT(c.t);
+      if (Math.abs(c.t - t) > 0.12 * pace || !c.playing) setT(c.t);
       const canvas = canvasRef.current;
       if (!canvas || size.w === 0) return;
       const ctx = prepare(canvas, size);

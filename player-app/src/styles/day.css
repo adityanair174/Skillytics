@@ -1790,6 +1790,121 @@
   grid-column: 1 / -1;
 }
 
+/* numbers waiting on how much of you the cameras saw: one card on its own row (beside a lone
+   figure on a wide screen), and an odd tile out takes the full width on a phone */
+.mg-figures > .mg-cover-cell {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 900px) {
+  .mg-figures > .mg-cover-cell--after-1 {
+    grid-column: span 3;
+  }
+  .mg-figures > .mg-cover-cell--after-2 {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 899px) {
+  .mg-figures > .mg-wide-cell {
+    grid-column: 1 / -1;
+  }
+}
+
+.mg-cover {
+  display: grid;
+  gap: 12px;
+  padding: 16px 16px 18px;
+  border-radius: 20px;
+}
+
+.mg-cover-head {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.mg-cover-ring {
+  display: block;
+  width: 64px;
+  height: 64px;
+}
+
+.mg-cover-track {
+  fill: none;
+  stroke: var(--surface-3);
+  stroke-width: 7;
+}
+
+.mg-cover-fill {
+  fill: none;
+  stroke: var(--lit);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.mg-cover-mark {
+  stroke: var(--fg);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.mg-cover-pct {
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: lining-nums tabular-nums;
+  fill: var(--fg);
+}
+
+.mg-cover-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mg-cover-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.3rem;
+  font-weight: calc(var(--serif-weight) - 30);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.mg-cover-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.mg-cover-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.92rem;
+}
+
+.mg-cover-from {
+  font-size: 0.78rem;
+  color: var(--fg-3);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.mg-cover-tap {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding-top: 2px;
+}
+
 .mg-onball {
   list-style: none;
   margin: 0;

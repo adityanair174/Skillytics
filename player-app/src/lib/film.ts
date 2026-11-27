@@ -3,6 +3,7 @@ import { edgeTarget } from "../data/edge";
 import { positionAt, smoothForDisplay } from "../data/load";
 import type { PlayerView } from "../data/match";
 import { paceOf } from "../data/moments";
+import { spanWords } from "../data/duration";
 import { type Frame, buildStory } from "../data/story";
 import { formatClock, formatSpeed, formatWorkRate, movementShown } from "../data/trust";
 import type { MatchData } from "../data/types";
@@ -59,7 +60,7 @@ export function buildFilm(data: MatchData, view: PlayerView, o: FilmOptions, sto
 
   parts.push({ kind: "title", kicker: "Skillytics", lead: o.name ?? "My game", lit: match.title, sub: match.month });
   const open = frame("open");
-  if (open) parts.push({ ...blank, kind: "match", kicker: `Your ${Math.round(match.duration_s)} seconds`, lead: open.lead, lit: open.lit });
+  if (open) parts.push({ ...blank, kind: "match", kicker: `Your ${spanWords(match.duration_s)}`, lead: open.lead, lit: open.lit });
   const moment = frame("moment");
   if (moment?.clips[0]) parts.push({ ...blank, kind: "moment", kicker: "Your moment", lead: moment.lead, lit: moment.lit, span: moment.clips[0] });
   const where = frame("where");
