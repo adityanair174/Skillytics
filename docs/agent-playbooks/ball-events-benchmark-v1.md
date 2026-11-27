@@ -695,3 +695,24 @@ faster, at 38-43 touches a minute against about 25.
 differences between matches and from who-touched-it (round 12), not from a missing rule. The next evidence has to be
 more varied labelled matches (the first Pro Kick pilot matches) and better ball positions (the 12 MP recording test).
 Scratch: `deadball/dupes_learn.py`, `expected_count.py`, `pass_share.py`.
+
+### Round 17 (2026-11-28): one cause per error, and touches per person
+
+Two research tools, no pipeline change; the plan that follows from them is `docs/product/BALL_STATS_PLAN_2026_12.md`.
+
+- `research/diagnose_ball_events` redoes the touch stage with its internals kept (749 QF-2 touches, identical to the
+  pipeline) and gives every missed touch, extra touch and wrong player one cause.
+- `research/person_touch_counts` counts touches per person through the QF-1 identity labels, as a player would see
+  their own number, on the 27 Nov re-runs with no tags, 9 tapping and all 18 tapping.
+
+Five windows pooled (main's classifier, the round 15 numbers unchanged):
+
+| Errors | Causes |
+|---|---|
+| 250 extra touches | dead ball 44%; duplicate within 1 s 48% (same player 23, opponent 16, teammate 9); ball-track jump 1% |
+| 219 missed touches | ball lost while a camera sat on a spare ball 37% (QF-2 only, 79 of its 185); two touches within ~0.9 s, one kept 29%; toucher without a team 6%; real ball rejected by fusion 6%; no contact signal 6%; ball far from the player 5% |
+| 149 wrong players | duel 36%; ball position 3 m or more off 26%; one person split into two ids 16%; fusion picked the other camera 1% |
+
+Per person on QF-1's ten minutes: within 25% of their labelled touches 14% (no tags), 8% (9 tapping), 42% (all 18);
+touches credited to the right person's row 40% / 49% / 56%. A "busier than most of your team" band has a rank
+correlation of 0.0-0.43. The row-level "players within 25%" above (18-46%) flatters what a player sees.
