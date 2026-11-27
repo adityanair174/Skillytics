@@ -1,3 +1,4 @@
+import { noteWrite } from "./sync";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Claim, useIdentity } from "./identity";
 import type { MatchData, MatchIdentity } from "./types";
@@ -169,6 +170,7 @@ export function writeTags(entry: MatchTags): void {
   cache = { ...read(), [entry.matchId]: entry };
   try {
     window.localStorage.setItem(KEY, JSON.stringify(cache));
+    noteWrite(KEY);
   } catch {
     // storage unavailable: kept for this visit
   }

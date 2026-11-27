@@ -1,3 +1,4 @@
+import { noteWrite } from "./sync";
 import { useCallback, useSyncExternalStore } from "react";
 
 // Which Development Block sessions the player has finished. Local to this device.
@@ -27,6 +28,7 @@ function write(all: All) {
   cache = all;
   try {
     window.localStorage.setItem(KEY, JSON.stringify(all));
+    noteWrite(KEY);
   } catch {
     // storage unavailable: progress lasts for this visit only
   }

@@ -1,3 +1,4 @@
+import { noteWrite } from "./sync";
 import { useCallback, useSyncExternalStore } from "react";
 import { type Pt, showMeClips } from "../lib/showme";
 import type { NextEdge } from "./edge";
@@ -287,6 +288,7 @@ function write(next: Record<string, ReadRecord>) {
   cache = next;
   try {
     window.localStorage.setItem(KEY, JSON.stringify(next));
+    noteWrite(KEY);
   } catch {
     // storage unavailable: today's answers last for this visit
   }

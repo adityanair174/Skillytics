@@ -1,3 +1,4 @@
+import { noteWrite } from "./sync";
 import { useSyncExternalStore } from "react";
 
 // What this device has watched to the end, per player (each player's story and highlights are
@@ -36,6 +37,7 @@ function flagStore(KEY: string) {
     cache = { ...read(), [keyOf(matchId, player)]: new Date().toISOString() };
     try {
       window.localStorage.setItem(KEY, JSON.stringify(cache));
+      noteWrite(KEY);
     } catch {
       // storage unavailable: nothing to remember
     }

@@ -61,8 +61,8 @@ Old links keep working.
 
 1. **This PR (built 2026-11-27):** the demo-game fix, the three tabs, Your highlights, the personal focus.
 2. **Built 2026-11-28:** Read the game, Your engine, and your season with personal bests on You.
-3. **Needs your setup:** progress kept across devices (keyed by the sign-in email), "your match is in"
-   notifications, teammate invites.
+3. **Progress across devices: built 2026-11-28, no setup needed** (it uses the player-tags bucket and salt).
+   Still to come: "your match is in" notifications and teammate invites, which need your setup.
 4. **Pipeline:** re-run a match automatically after players tap themselves in (today `player_tags refinish` is
    manual).
 
@@ -157,3 +157,19 @@ the much bigger tracks):
 The Cut shows from three matches. Files: `data/season.ts` (replaces the illustrative season), `data/useSeason.ts`,
 `data/load.ts` `loadBundle`, `components/SeasonSection.tsx`, `components/SeasonChart.tsx` (rewritten); the old chart's
 styles, including a `.season` rule that clipped anything with that class out of sight, are removed.
+
+## Phase 3: progress across devices (2026-11-28)
+
+Every store that makes up a player's progress travels with their sign-in: `edge/progress.ts` (one file per player,
+`progress/<salted hash of the email>.json`, in the player-tags bucket; GET, PUT merged with what's stored, DELETE),
+`functions/api/progress.ts`, and `src/data/sync.ts` in the app: pulled and merged before the first draw (a new phone
+skips "Find yourself"), each store write noted (`noteWrite`) and sent 1.5 s later or when the page is hidden. Merge
+rules per store: the claim whole (newer wins); card details, links, plans and kept moments per entry (newer wins, so an
+unkept moment stays unkept); what only grows (watched, Read the game, sessions, the log, lifecycle marks, tag answers)
+combined. A cleared store travels as a clearing (null), so "Not you?" doesn't come back. Device preferences (sound,
+zoom, the entry link) stay on the device.
+
+On You: a line saying where progress is kept and when it was last saved; "Forget this device" clears the phone and
+signs it out of Access; "Delete my saved progress" deletes the file. Checked with the dev server's stand-in
+(`scripts/local-store.ts`, fixed dev player): localhost and 127.0.0.1 as two phones, a claim and a goal carried over,
+a change on the second phone winning on the first, delete clearing both. 486 tests.

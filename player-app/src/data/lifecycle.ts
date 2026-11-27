@@ -1,3 +1,4 @@
+import { noteWrite } from "./sync";
 import { useCallback, useSyncExternalStore } from "react";
 
 // Where you are in the loop, so Today can show one thing: the single unresolved football
@@ -63,6 +64,7 @@ function update(owner: string, change: (m: Marks) => Marks) {
   cache = { ...all, [owner]: change(all[owner] ?? {}) };
   try {
     window.localStorage.setItem(KEY, JSON.stringify(cache));
+    noteWrite(KEY);
   } catch {
     // storage unavailable: remembered for this visit only
   }
