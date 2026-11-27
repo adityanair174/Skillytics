@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Saves the R2 token the cloud finish uses to publish finished matches into the player app, as one
 # encrypted SSM parameter (/skillytics/app-store; docs/launch/skillytics-pro.md, "Matches without a
-# deploy"). It asks for the three values Cloudflare shows once after "Create Account API token": the
-# secret isn't echoed, and none of them lands in your shell history or on a command line. It checks the
-# token can write to the bucket before saving. Run it again to replace the token.
+# deploy"). It asks for the three values Cloudflare shows once after "Create Account API token" (the
+# endpoint first, and it says straight away if that looks wrong): the secret isn't echoed, and none of
+# them lands in your shell history or on a command line. It checks the token can write to the bucket
+# before saving. Run it again to replace the token.
 #
 #   bash deploy/aws/pilot/app_store_secret.sh
 #
@@ -13,15 +14,28 @@ source "$(dirname "$0")/env.sh"
 NAME=/skillytics/app-store
 APP_BUCKET=skillytics-app-matches
 
-read -r -p "S3 endpoint (https://<account id>.r2.cloudflarestorage.com): " endpoint
+read -r -p "S3 endpoint, or just the account ID: " endpoint
+# Take the endpoint in any form the dashboard shows it: the bucket's own S3 API address (with
+# /skillytics-app-matches on the end), a trailing slash, upper case, or only the 32-character account ID.
+endpoint=$(printf '%s' "$endpoint" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+[[ $endpoint =~ ^[0-9a-f]{32}$ ]] && endpoint="https://$endpoint.r2.cloudflarestorage.com"
+[[ $endpoint == https://* ]] || endpoint="https://$endpoint"
+endpoint=${endpoint%%\?*}
+host=${endpoint#https://}
+host=${host%%/*}
+endpoint="https://$host"
+if [[ ! $host =~ ^[0-9a-f]{32}\.([a-z]+\.)?r2\.cloudflarestorage\.com$ ]]; then
+  echo "That doesn't look like an R2 endpoint (${#host} characters before any path)." >&2
+  echo "It should be https://<32-character account id>.r2.cloudflarestorage.com, as shown after the token is" >&2
+  echo "created, or on the bucket's Settings page under S3 API. Nothing was saved." >&2
+  exit 1
+fi
+echo "Endpoint: $endpoint"
 read -r -p "Access Key ID: " key_id
 read -r -s -p "Secret Access Key (hidden as you paste): " secret
 echo
-endpoint=${endpoint%/}
-if [[ ! $endpoint =~ ^https://[0-9a-f]{32}\.([a-z]+\.)?r2\.cloudflarestorage\.com$ ]]; then
-  echo "That endpoint should look like https://<32-character account id>.r2.cloudflarestorage.com" >&2
-  exit 1
-fi
+key_id=$(printf '%s' "$key_id" | tr -d '[:space:]')
+secret=$(printf '%s' "$secret" | tr -d '[:space:]')
 if [[ ! $key_id =~ ^[A-Za-z0-9]+$ || ! $secret =~ ^[A-Za-z0-9]+$ ]]; then
   echo "Both keys are letters and digits only: check for a missing, extra or cut-off character." >&2
   exit 1
