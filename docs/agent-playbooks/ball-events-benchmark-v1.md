@@ -1191,3 +1191,12 @@ a resting ball is a large share of a short clip, hence the 2-minute floor, which
 minutes. The left camera's most crowded spot on QF-1 and QF-2 is the same point, 4-6% of the match: most likely the
 centre spot at kick-offs.
 
+
+### Round 32 (2026-11-29): the still-lock fix fails the benchmark of record
+
+The ADR-0004 per-camera benchmark (paired_benchmark_v2 on the Mac, rule fixed before the run) fails on one clip:
+`prokick_game1_cam0` gains 6 false-sighting frames (bound 5), on players while the ball is out of that camera's view;
+the other nine clips are unchanged. The fix stays opt-in, so QF-2's stuck camera is caught by the round 31 check (ball
+stats withheld) rather than fixed. Team touches are unaffected on matches whose cameras are not stuck; a stuck match is
+withheld. Details and the proposed next step: `product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md`; evidence
+`evidence/benchmarks/still-lock-benchmark-of-record-2026-11-29/summary.json`.

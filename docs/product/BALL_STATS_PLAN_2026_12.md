@@ -185,6 +185,14 @@ shows each team's touch count for the whole match as an estimate on a 30 fps mat
 A 284, team B 221; QF-2 stays withheld for its calibration). The pilot-rig windows are now a re-check rather than the
 gate: if either team is outside 20% there, team touches close again (`passes: false`). The app does not show them yet.
 
+**Update, 29 Nov: a stuck camera is caught, not fixed; the still-lock fix fails the benchmark of record.** The report
+flags a camera whose tracker sat on one spot for over 25% of the match and at least 2 minutes, and withholds that
+match's ball stats (playbook round 31: QF-2's right camera 76%; QF-1 3.5-5.9%, Pro Kick game 2 5.1-6.4%). The
+still-lock fix frees QF-2's camera on its windows but failed the per-camera benchmark of record (round 32): on the Pro
+Kick camera 0 clip it added 6 false sightings on players (bound 5) and found the ball in one more frame; the other
+nine clips were unchanged. It stays opt-in (`product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md`). A stricter
+version is proposed, not started.
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.

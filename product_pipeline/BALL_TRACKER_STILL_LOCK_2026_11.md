@@ -1,8 +1,11 @@
 # Ball tracker: a still object that the live memory never learned (QF-2, 2026-11-01)
 
 Status: **opt-in, not promoted.** The product config keeps the strict rule (`static_spot_still_fraction: 0.0`).
-The candidate config is `configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.still_lock.json`,
-which is the promoted config plus two keys. The GPU clip test is pending.
+The candidate configs are `configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.still_lock.json`
+(the promoted config plus two keys; failed its Colab window test) and `...field_of_play.still_lock_split.json` (plus
+neighbour splits; passed its Colab window test on 28 Nov, then failed the ADR-0004 benchmark of record on 29 Nov, see
+the last section). A stuck camera is caught by the report's stuck-camera check, which withholds that match's ball
+stats; it is not fixed.
 
 ## What happened
 
@@ -191,3 +194,46 @@ PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.
   --record data_output/ball_track_v2_runs/ab_static_spots_30s_2026_10_11/combined/anchor_jan19_cam0/detections_coco_combined.json \
   --out-json $R/decision.json
 ```
+
+## Benchmark of record: the fix fails its rule (29 Nov 2026)
+
+The run finished at 00:42 on 29 Nov (`decision.json` in the run folder; evidence
+`evidence/benchmarks/still-lock-benchmark-of-record-2026-11-29/summary.json`). The Mac hibernated on a flat battery
+from 22:58 to 00:25 during the last clip (`qf1_cam1`); the run picked up where it stopped, and that clip's scores equal
+the baseline's.
+
+| Check | Result |
+|---|---|
+| 1. The re-run baseline reproduces the run of record | passes: 1,074 of 1,074 boxes identical |
+| 2. Totals within bounds | fails: false-sighting frames +6 (bound +5); visible hits +2, IoU >= 0.25 hits +1 |
+| 3. No clip worse | fails: `prokick_game1_cam0` false-sighting frames +6 (bound +5) |
+
+Nine clips are unchanged in every scored number. On `prokick_game1_cam0`, the pilot ground:
+
+| | Baseline | Fix |
+|---|---|---|
+| Visible hits (of 41 visible frames) | 35 | 37 |
+| IoU >= 0.25 hits (of 7 boxed frames) | 2 | 3 |
+| False-sighting frames (of 29 frames labelled not visible) | 0 | 6 |
+
+What happened there (looked at by eye: `prokick_game1_cam0_new_false_sightings.jpg` in the run folder):
+- The clip has a still object on the far side, at about pixel (880, 205), for its whole length. The fix did its job:
+  it split that place into two neighbouring places and refused candidates there 147 times, against 20. The runs first
+  differ at frame 15, where the baseline takes the object for 9 frames (15-23) and the fix does not.
+- With the object refused, the tracker searched more: 83 full-frame sweeps against 61, 409 broad searches against
+  354, 36 track resets against 30, 29 re-acquisitions against 52.
+- The six new false sightings are all in the clip's last 2 s (frames 1,283-1,330), on frames the focus-window review
+  labelled out of this camera's view (the other camera has the ball visible at frame 1,290). They are low-score boxes
+  (0.24-0.39) on players' heads, hands and shoes; three were reported during full-frame sweeps and three by the local
+  follow-up of a track. Most likely the extra searches found them; that is not proven.
+- Of the two extra visible hits, frame 1,080 is the ball (2 px from the labelled centre, IoU 0.55). Frame 1,050 is a
+  player's head 278 px from the ball: the scorer counts any sighting on a visible frame as found
+  (`evaluate_ball_track_v2_gt`: "found" alone does not check the position). The real gain is one frame.
+
+Decision: the fix stays opt-in and the product config is unchanged. QF-2's stuck camera is not fixed; the report's
+stuck-camera check (playbook round 31) withholds that match's ball stats.
+
+Proposed next step (29 Nov, not started; needs Aditya's go-ahead): make the broad searches that follow a refused still
+object stricter about weak, short sightings, then run this benchmark again by the same rule (about 3 h on the Mac, on
+the charger) and, if it passes, QF-2's windows on Colab (about 4 T4-hours). The change would be tuned on the clip that
+failed, so a pass would show it no longer harms these 10 clips, not that it never will.
