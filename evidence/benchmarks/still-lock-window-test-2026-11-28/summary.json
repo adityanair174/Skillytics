@@ -733,5 +733,33 @@
   },
   "second_ball_learned": false,
   "note": "phase2i on the Mac's GPU (MPS), frames 25200-27900; the second ball is rarely found by broad searches, and the tracker never locked onto it."
+ },
+ "fix_real_tracker_qf2_05-10_first_90s": {
+  "config": "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.still_lock_split.json",
+  "spare_ball_learned_at_frame": 8100,
+  "first_sighting_frame": 7200,
+  "hand_overs": 8,
+  "ball_frames_on_spare_balls": {
+   "colab_base_same_frames_T4": [
+    2524,
+    2681
+   ],
+   "split_mac": [
+    29,
+    1426
+   ]
+  },
+  "other_spot_learned": {
+   "pixel": [
+    1414.3,
+    292.8
+   ],
+   "ground_m": [
+    24.9,
+    -1.63
+   ],
+   "what": "red object at seated spectators' feet beyond the far touchline; also learned by the first run's still-lock on QF-2 00:00"
+  },
+  "note": "phase2i on the Mac's GPU (MPS), frames 7200-9900; the comparison base is the Colab T4 run over the same frames."
  }
 }

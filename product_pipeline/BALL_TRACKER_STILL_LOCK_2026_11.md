@@ -139,6 +139,11 @@ the first spare ball was learned at frame 26,100, 900 frames after its first sig
 right camera's ball frames on the spare balls fell from 2,029 of 2,667 (76%) to 11 of 1,604 (0.7%), and its ball
 frames elsewhere rose from 638 to 1,593 as it searched the pitch (665 broad searches instead of 101). The second ball
 was not learned within the 90 s, but the tracker never locked onto it: the broad searches rarely find it.
+On the 05:00-10:00 clip's first 90 s (frames 7,200-9,900) the spare ball was learned at frame 8,100, again 900 frames
+after its first sighting, and 29 of 1,426 ball frames (2%) stayed on the spare balls, against 2,524 of 2,681 (94%) in
+the first Colab run's base over the same frames (T4, not the Mac). The fix also learned a red object 1.6 m beyond the
+far touchline, at the seated spectators' feet (pixel 1414, 293), while the match ball was on the pitch; the first
+Colab run's still-lock learned the same spot on the 00:00 window.
 
 Next test: `product_pipeline/colab/ball_still_lock_split_window_test.ipynb` runs only this config on the same clips
 (base reused), about 4 T4-hours. Its rule, fixed before it runs, judges what the tracker controls: the lock gone on all

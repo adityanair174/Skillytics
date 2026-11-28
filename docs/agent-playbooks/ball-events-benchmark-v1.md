@@ -827,7 +827,7 @@ place started over 50 times, each time with 14-48% of its sightings on the secon
 `static_spot_split_neighbours` (`...field_of_play.still_lock_split.json`) hands a still neighbour's sightings to a place
 of its own, off the pitch only (`product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md`). On the same 90 s with the
 fix, the real tracker learned the spare ball after 900 frames and the right camera's share of ball frames on the
-spare balls fell from 76% to 0.7%. Re-test:
+spare balls fell from 76% to 0.7%; on the 05:00-10:00 clip's first 90 s, from 94% (the Colab base) to 2%. Re-test:
 `product_pipeline/colab/ball_still_lock_split_window_test.ipynb` (this config only, base reused, about 4 T4-hours),
 scored with `still_lock_decision --candidate split`. Its rule judges what the tracker controls (lock gone, QF-2 found
 +3, no window losing 3 points of found, QF-1 within 2); the first rule's count checks cannot pass while the touch stage
