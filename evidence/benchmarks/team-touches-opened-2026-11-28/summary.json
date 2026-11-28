@@ -134,9 +134,9 @@
    "labelled_min": 15.0,
    "counted_touches_per_min_inside_windows": 34.9,
    "outside": 10.2,
-   "note": "split bundle: fixed ball track inside the windows only; outside them the old tracker follows the spare balls and the post-filter re-run with the split config keeps those frames (77% of the right camera's kept frames there in one 24-px spot; still-object removals 237 vs base 31,484), so whole-match QF-2 totals mean little outside the windows. The real QF-2 run's still-object share (75.6%) withholds team stats there."
+   "note": "split bundle: fixed ball track inside the windows only; outside them the old tracker follows the spare balls. The still-object post-filter (independent of tracker settings) needs one 12-px square within 8 px for at least half the match; the splice cut the only qualifying square to 21,028 frames (21,239 needed; base 37,256), so it kept those frames (77% of the right camera's kept frames outside the windows in one 24-px spot; removals 237 vs base 31,484). Whole-match QF-2 totals from this bundle mean little outside the windows. The real QF-2 run's still-object share (75.6%) withholds team stats there."
   }
  },
  "re_check": "two labelled windows of a pilot-rig match; close (passes: false) if either team is outside 20% on either window",
- "follow_up": "before the still-lock fix becomes the ball default, check the report's still-object check still sees a stuck camera"
+ "follow_up": "the report's stuck-camera check flags a camera only when the still-object rule fires (one 12-px square within 8 px for half the match); on QF-2 one of four squares passed. A camera stuck for under half a match would not be flagged: measure stuckness directly before relying on team touches at the pilot"
 }

@@ -1151,13 +1151,20 @@ calibration alone. Team passes and tackles stay withheld (`ball_events_unvalidat
 
 The whole-match counts lean on the labelled windows: 10 of QF-1's 24.4 minutes and 15 of QF-2's 23.6 minutes were
 labelled. QF-2's split bundle carries the fixed ball track only inside its three windows. Outside them the old tracker
-still follows the spare balls, and the post-filter, re-run with the split config, no longer removes those frames: 77%
-of the right camera's kept ball frames there sit in one 24-px spot (base: 12%, after removing 31,484 still-object
-frames over the match; split: 237). So the run finds 10 counted touches a minute outside the windows against 35
-inside (QF-1, never stuck: 19 against 23), and QF-2's whole-match totals from this bundle mean little outside the
-windows; the filter's before/after comparison is like for like (same ball track). On the real QF-2 run the report's
-still-object check reads 75.6% for the right camera and withholds team stats; the spliced bundle reads 0.7%. Before
-the still-lock fix becomes the ball default, check that this report check still sees a camera stuck on a still object.
+still follows the spare balls, and the still-object post-filter (`ball_static_object_filter`, which does not depend on
+the tracker's settings) no longer removes those frames: it needs one 12-px square of sightings that stays within 8 px
+for at least half the match, and the only such square around the two spare balls now spans 21,028 frames against
+21,239 needed, because the splice cut its early sightings (base: 37,256). So 77% of the right camera's kept ball
+frames outside the windows sit in one 24-px spot (base: 12%; still-object removals 237 against 31,484), the run finds
+10 counted touches a minute there against 35 inside (QF-1, never stuck: 19 against 23), and QF-2's whole-match totals
+from this bundle mean little outside the windows. The filter's before/after comparison is like for like (same ball
+track). On the real QF-2 run the report's still-object check reads 75.6% for the right camera and withholds team
+stats; the spliced bundle reads 0.7%.
+
+The check has a real gap: a camera counts as stuck only when that rule fires. On QF-2 one of the four 12-px squares
+around the two spare balls stayed within 8 px (2.6 px; the other three were 8.6-11.4 px wide, holding 28,500 of the
+sightings). A camera stuck for under half a match, or on two balls a little further apart, would not be flagged, and
+its team touch counts would come out low without a warning.
 
 Re-check: two labelled windows of a pilot-rig match; if either team is outside 20% on either window, set `passes`
 back to false (re-run the trainer without `--open-team-touches`).
