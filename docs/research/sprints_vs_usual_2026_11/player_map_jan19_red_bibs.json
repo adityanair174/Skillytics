@@ -1,0 +1,26 @@
+{
+  "schema": "sprint_profile_player_map/1",
+  "source": "manual",
+  "note": "Red-bib team of the 2026-01-19 Pro Kick tournament, seen in game 2 (19:38, clip 420-510 s, run output/game2_prokick_90s_420s_seeded, team_b) and game 4 (20:44, clip 53-143 s, run output/game4_prokick_90s_production_v4, team_b). No app tags exist for these games. Mapped by Claude on 2026-11-27 from side-by-side crop sheets (undershirt, shorts, socks, boots); NOT confirmed by anyone who knows the players. game2 G4 (white-blue shorts, black socks) has no counterpart: game4 G3 has teal sleeves and white socks, so it is a different player.",
+  "players": {
+    "white_tee_hooped_socks": {"jan19_game2": 14, "jan19_game4": 8},
+    "neon_socks": {"jan19_game2": 2, "jan19_game4": 11},
+    "light_blue_shorts": {"jan19_game2": 11, "jan19_game4": 2},
+    "dark_shirt_a": {"jan19_game2": 5, "jan19_game4": 5},
+    "dark_shirt_b": {"jan19_game2": 15, "jan19_game4": 6}
+  },
+  "confidence": {
+    "white_tee_hooped_socks": "high",
+    "neon_socks": "high",
+    "light_blue_shorts": "medium",
+    "dark_shirt_a": "low",
+    "dark_shirt_b": "low"
+  },
+  "labels": {
+    "white_tee_hooped_socks": "white tee, hooped socks",
+    "neon_socks": "neon socks",
+    "light_blue_shorts": "light-blue shorts",
+    "dark_shirt_a": "dark shirt A",
+    "dark_shirt_b": "dark shirt B"
+  }
+}

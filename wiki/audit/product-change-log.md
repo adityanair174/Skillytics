@@ -47,6 +47,18 @@ This page answers what major product-facing truths changed, when they changed, a
 - decision_refs: none
 - evidence: [app_bundle.py](../../product_pipeline/src/product_pipeline/app_bundle.py), [test_app_publish.py](../../product_pipeline/tests/test_app_publish.py), [trust.ts](../../player-app/src/data/trust.ts), [PLAYER_APP_V2.md](../../docs/product/PLAYER_APP_V2.md)
 
+## [2026-11-27] sprints-vs-usual | Your sprints vs your usual: how big a match-to-match change must be to beat the noise (research)
+
+- change_type: `benchmark`
+- summary: The research module `research/sprint_profile_vs_usual.py` scores three numbers per player per match: top speed, hard accelerations per 10 observed minutes, and late drop-off (last-quarter over first-quarter high-speed share). It uses the product's own `distance_metrics` and `post_game_report` player gates, and compares each player with their own earlier matches against measured noise. Pipeline unchanged.
+  - No two whole matches of one player are on disk: QF-1 and QF-2 are four different teams. The Jan-19 red-bib team, in 90-s clips of games 2 and 4, is linked by an unconfirmed manual map; every change there is within noise.
+  - Whole-match MDC95 on QF-1 rows that the hand labels show to be one person: top speed ±0.48 m/s (9%), hard accelerations ±5.4 per 10 min (60%), drop-off ratio ±1.5 (125%).
+  - 7 of 13 rows that pass the product's player gates mix players, and those rows hold the fastest top speeds.
+  - Verdict: top speed is worth showing against a player's usual later, for tag-anchored identities over whole matches only. Hard accelerations and late drop-off are not.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]], [[wiki/core/outputs-and-data-contract]]
+- decision_refs: none
+- evidence: [SPRINTS_VS_USUAL_2026_11.md](../../product_pipeline/SPRINTS_VS_USUAL_2026_11.md), [sprint_profile_vs_usual.py](../../product_pipeline/src/product_pipeline/research/sprint_profile_vs_usual.py), [test_sprint_profile_vs_usual.py](../../product_pipeline/tests/test_sprint_profile_vs_usual.py), [player_map_jan19_red_bibs.json](../../docs/research/sprints_vs_usual_2026_11/player_map_jan19_red_bibs.json)
+
 ## [2026-11-27] prokick-app-publish | Pro Kick's matches publish to the player app: consent recorded, storage switched on
 
 - change_type: `product`
