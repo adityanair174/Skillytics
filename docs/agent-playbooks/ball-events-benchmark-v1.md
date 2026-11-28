@@ -1136,3 +1136,29 @@ crosses show the real touches lost.
 Renders: the touch-sequence image draws marked touches grey and counts only the rest; the passing network places
 players by counted touches. `touch_events.csv` gains `dead_ball` and `dead_ball_score`. Next: two labelled windows
 of a pilot-rig match decide whether team touches open (`count_rules` rule C, then set `passes: true`).
+
+### Round 30 (2026-11-28): team touches opened on the labelled windows
+
+Aditya opened team touches on round 29's evidence rather than waiting for the pilot rig ("Open it now"). The dead-ball
+config's `validation.team_touches` now has `passes: true` and records the approval (`opened`);
+`train_dead_ball_filter --open-team-touches "<who, date: words>"` writes it (the model is unchanged) and refuses when
+the labelled windows fail. Evidence `evidence/benchmarks/team-touches-opened-2026-11-28/summary.json`; bundles
+`output/ball_events_evidence_2026_11_28/team_touches_open/`.
+
+Rebuilt with `reanalyse_touches`, the report changes in one block only: on QF-1 `team_ball_stats.touches` is
+directional (`team_ball_estimate`), team A 284 and team B 221 for the whole 24.4 minutes; on QF-2 it is withheld for
+calibration alone. Team passes and tackles stay withheld (`ball_events_unvalidated`).
+
+The whole-match counts lean on the labelled windows: 10 of QF-1's 24.4 minutes and 15 of QF-2's 23.6 minutes were
+labelled. QF-2's split bundle carries the fixed ball track only inside its three windows. Outside them the old tracker
+still follows the spare balls, and the post-filter, re-run with the split config, no longer removes those frames: 77%
+of the right camera's kept ball frames there sit in one 24-px spot (base: 12%, after removing 31,484 still-object
+frames over the match; split: 237). So the run finds 10 counted touches a minute outside the windows against 35
+inside (QF-1, never stuck: 19 against 23), and QF-2's whole-match totals from this bundle mean little outside the
+windows; the filter's before/after comparison is like for like (same ball track). On the real QF-2 run the report's
+still-object check reads 75.6% for the right camera and withholds team stats; the spliced bundle reads 0.7%. Before
+the still-lock fix becomes the ball default, check that this report check still sees a camera stuck on a still object.
+
+Re-check: two labelled windows of a pilot-rig match; if either team is outside 20% on either window, set `passes`
+back to false (re-run the trainer without `--open-team-touches`).
+

@@ -180,6 +180,11 @@ pilot-rig match keep both teams within 20%. Then its `validation.team_touches.pa
 shows each team's touches as an estimate (directional); passes and tackles stay withheld. Still to do: the pilot-rig
 windows (about an hour of labelling), the still-lock fix as the ball default, and the team touches line in the app.
 
+**Update, 28 Nov (late): team touches opened now, on the QF-1 and QF-2 windows (Aditya: "Open it now").** The report
+shows each team's touch count for the whole match as an estimate on a 30 fps match whose other checks pass (QF-1: team
+A 284, team B 221; QF-2 stays withheld for its calibration). The pilot-rig windows are now a re-check rather than the
+gate: if either team is outside 20% there, team touches close again (`passes: false`). The app does not show them yet.
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.
@@ -239,5 +244,6 @@ The dead-ball model is retrained from the still-lock evidence caches (`<still_lo
 PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.train_dead_ball_filter \
   --cache-dir <still_lock>/dead_ball_cache --timeline-root <still_lock> --run qf1_split:qf1_touches_v1 \
   --run qf2_split:qf2_touches_v1,qf2_touches_v2,qf2_touches_v3 \
-  --count-check <still_lock>/count_rules_split_ruleC.json --out product_pipeline/configs/dead_ball_filter.v1.json
+  --count-check <still_lock>/count_rules_split_ruleC.json \
+  --open-team-touches "adityanair174, 2026-11-28: Open it now" --out product_pipeline/configs/dead_ball_filter.v1.json
 ```

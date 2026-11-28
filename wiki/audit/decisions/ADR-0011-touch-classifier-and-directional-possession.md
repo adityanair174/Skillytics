@@ -65,6 +65,7 @@ possession as directional").
 - 2026-11-02, by adityanair174: possession is shown as who had more of the ball (even within 5 points of 50%), which matched all five labelled windows; no percentage is shown. The next labelled window is its first clean test (round 14)
 - 2026-11-02: the stoppage rule is in the pipeline: no touch while the team median speed over ±8 s is under 0.7 m/s (passed its pre-set check; round 15)
 - 2026-11-28, approved by adityanair174 ("Yes, build it", for rule C and the team touches gate): the dead-ball filter is in the pipeline (`dead_ball_filter`, `configs/dead_ball_filter.v1.json`). A touch while the ball is dead is marked: it still holds the ball (possession unchanged) but is not counted as a touch, pass or tackle. Checked leave-one-window-out, every team's touch count was within 20% on all five labelled windows (worst -18.5%); team touches stay withheld until two labelled windows of a pilot-rig match pass the same check (rounds 24, 28, 29)
+- 2026-11-28, by adityanair174 ("Open it now"): team touches are open on the labelled windows' evidence: each team's touch count is shown as directional on a 30 fps match whose other checks pass; two labelled windows of a pilot-rig match re-check it, and it closes again if either team is outside 20% there (round 30)
 
 - team possession can reach the player app as an estimate; per-player touches and passes cannot yet
 - touch counts are 39-61% high on QF-1 (dead balls, duplicates) and 9-12% low on QF-2, which is why touches stay

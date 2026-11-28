@@ -24,6 +24,17 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-28] team-touches-open | Each team's touch count is shown as an estimate, opened on the QF-1 and QF-2 windows
+
+- change_type: `product`
+- summary: adityanair174 opened team touches on the labelled windows' evidence before the pilot rig is checked ("Open it now", 2026-11-28). `configs/dead_ball_filter.v1.json` `validation.team_touches.passes` is now true, with the approval recorded (`opened`); `research/train_dead_ball_filter --open-team-touches` writes it and refuses when the labelled windows fail.
+  - The report's `team_ball_stats.touches` becomes directional (`team_ball_estimate`: "an estimate, not an exact count") on a 30 fps match whose other checks pass: QF-1 shows team A 284, team B 221 for the whole match; QF-2 stays withheld for its calibration alone. Team passes and tackles stay withheld; nothing else in the report changes.
+  - Evidence: every team's touch count within 20% on all five labelled windows, leave-one-window-out (worst -18.5%). QF-1 and QF-2 come from another camera pose, recorder and year: two labelled windows of a pilot-rig match re-check it, and team touches close again if either team is outside 20% there.
+  - The app does not show team touches yet; its display is a separate change.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [summary.json](../../evidence/benchmarks/team-touches-opened-2026-11-28/summary.json), [dead_ball_filter.v1.json](../../product_pipeline/configs/dead_ball_filter.v1.json), [train_dead_ball_filter.py](../../product_pipeline/src/product_pipeline/research/train_dead_ball_filter.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
 ## [2026-11-28] dead-ball-filter | Touches while the ball is dead are marked and not counted (on by default); team touches keep their gate
 
 - change_type: `product`

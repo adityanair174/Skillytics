@@ -4,13 +4,14 @@ The model of ``dead_ball_filter`` (rule C of the ball-stats benchmark): a logist
 real touches against dead-ball extras, on the touch classifier's touches without any dead-ball marks; each touch's
 log-odds averaged with its neighbours within ``--span-s`` (its own counted ``--own-weight`` times); the threshold loses
 ``--real-loss`` of the real touches. The validation block records the leave-one-window-out check of the same recipe
-and the team touch counts it gave (``count_rules``), and keeps team touches closed until a match from the ground
-itself passes the same check.
+and the team touch counts it gave (``count_rules``). Team touches stay closed (``passes: false``) unless
+``--open-team-touches`` records who opened them on the labelled windows' evidence, before a match from the ground itself
+is checked; it is refused when the labelled windows fail.
 
     PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.train_dead_ball_filter \\
       --cache-dir <touch_harness caches> --timeline-root <bundles> --run qf1_split:qf1_touches_v1 \\
       --run qf2_split:qf2_touches_v1,qf2_touches_v2,qf2_touches_v3 --count-check count_rules_ruleC.json \\
-      --out product_pipeline/configs/dead_ball_filter.v1.json
+      --open-team-touches "adityanair174, 2026-11-28: Open it now" --out product_pipeline/configs/dead_ball_filter.v1.json
 """
 
 from __future__ import annotations
@@ -36,6 +37,46 @@ from .dead_ball_touches import (
 )
 from .touch_harness import production_touches
 
+TEAM_TOUCH_BAR = 0.20  # every team's touch count within 20% of the labels on every labelled window
+
+
+def team_touches_validation(team_errors: Dict[str, List[float]], approval: Optional[str] = None) -> Dict[str, Any]:
+    """The team touches verdict the dead-ball model carries (``touch_model_summary`` reads ``passes``). Closed unless
+    ``approval`` (who opened them, and their words) is given and every labelled window passes."""
+    worst = max(abs(v) for pair in team_errors.values() for v in pair)
+    windows_pass = worst <= TEAM_TOUCH_BAR
+    if approval is not None and not windows_pass:
+        raise ValueError(f"the labelled windows fail the team touches check (worst {worst:.1%}): cannot open them")
+    opened = approval is not None
+    return {
+        "passes": opened,
+        **(
+            {"opened": {"approval": approval, "on": "the labelled windows; this ground not checked yet"}}
+            if opened
+            else {}
+        ),
+        "check": "every team's touch count within 20% of the labels on every labelled window",
+        "labelled_windows": {
+            "passes": windows_pass,
+            "worst": round(worst, 3),
+            "team_touch_count_errors_A_B": team_errors,
+            "how": "count_rules (rule C) with each window's dead-ball model trained on the other windows; "
+            "benchmark playbook rounds 24 and 28",
+        },
+        "this_ground": {
+            "passes": None,
+            "needed": "two labelled windows of a match recorded on the pilot rig (BALL_STATS_PLAN_2026_12)",
+        },
+        "why": (
+            "Opened on the QF-1 and QF-2 windows before the pilot rig was checked. QF-1 and QF-2 come from another "
+            "camera pose, recorder and year: two labelled windows of a pilot-rig match re-check it, and team touches "
+            "close again (passes: false) if either team is outside 20% there."
+            if opened
+            else "QF-1 and QF-2 come from another camera pose, recorder and year; team touches open (passes: true) "
+            "once a match from the pilot rig passes the same check."
+        ),
+    }
+
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Train the pipeline's dead-ball model on every labelled window.")
@@ -46,6 +87,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--span-s", type=float, default=5.0)
     parser.add_argument("--own-weight", type=float, default=3.0)
     parser.add_argument("--count-check", type=Path, required=True, help="count_rules --out-json of the same recipe")
+    parser.add_argument(
+        "--open-team-touches",
+        default=None,
+        metavar="APPROVAL",
+        help="Open team touches on the labelled windows' evidence, recording who approved it and their words.",
+    )
     parser.add_argument("--name", default="dead_ball_filter.v1")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -81,7 +128,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     team_errors = {
         key: [row["teams"][t]["touch_count_error"] for t in ("A", "B")] for key, row in sorted(check.items())
     }
-    worst = max(abs(v) for pair in team_errors.values() for v in pair)
+    try:
+        team_touches = team_touches_validation(team_errors, args.open_team_touches)
+    except ValueError as error:
+        parser.error(str(error))
     payload: Dict[str, Any] = {
         "schema": DEAD_BALL_MODEL_SCHEMA,
         "name": args.name,
@@ -103,23 +153,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         },
         "validation": {
             "dead_balls_leave_one_window_out": tally,
-            "team_touches": {
-                "passes": False,
-                "check": "every team's touch count within 20% of the labels on every labelled window",
-                "labelled_windows": {
-                    "passes": worst <= 0.20,
-                    "worst": round(worst, 3),
-                    "team_touch_count_errors_A_B": team_errors,
-                    "how": "count_rules (rule C) with each window's dead-ball model trained on the other windows; "
-                    "benchmark playbook rounds 24 and 28",
-                },
-                "this_ground": {
-                    "passes": None,
-                    "needed": "two labelled windows of a match recorded on the pilot rig (BALL_STATS_PLAN_2026_12)",
-                },
-                "why": "QF-1 and QF-2 come from another camera pose, recorder and year; team touches open (passes: true) "
-                "once a match from the pilot rig passes the same check.",
-            },
+            "team_touches": team_touches,
         },
     }
     args.out.write_text(json.dumps(payload, indent=1) + "\n", encoding="utf-8")
@@ -130,7 +164,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 "trained_on": payload["trained_on"]["touches"],
                 "in_sample_marked": in_sample,
                 "lowo": tally,
-                "worst_team_touch_error": worst,
+                "team_touches": {k: team_touches[k] for k in ("passes", "labelled_windows")},
             },
             indent=1,
         )

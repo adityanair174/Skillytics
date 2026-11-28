@@ -122,7 +122,11 @@
    }
   },
   "team_touches": {
-   "passes": false,
+   "passes": true,
+   "opened": {
+    "approval": "adityanair174, 2026-11-28: Open it now",
+    "on": "the labelled windows; this ground not checked yet"
+   },
    "check": "every team's touch count within 20% of the labels on every labelled window",
    "labelled_windows": {
     "passes": true,
@@ -155,7 +159,7 @@
     "passes": null,
     "needed": "two labelled windows of a match recorded on the pilot rig (BALL_STATS_PLAN_2026_12)"
    },
-   "why": "QF-1 and QF-2 come from another camera pose, recorder and year; team touches open (passes: true) once a match from the pilot rig passes the same check."
+   "why": "Opened on the QF-1 and QF-2 windows before the pilot rig was checked. QF-1 and QF-2 come from another camera pose, recorder and year: two labelled windows of a pilot-rig match re-check it, and team touches close again (passes: false) if either team is outside 20% there."
   }
  }
 }

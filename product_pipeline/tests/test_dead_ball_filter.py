@@ -19,6 +19,7 @@ from product_pipeline.dead_ball_filter import (
     neighbour_average,
     raw_ball_positions,
 )
+from product_pipeline.research.train_dead_ball_filter import team_touches_validation
 from product_pipeline.touch_detection import DEFAULT_TOUCH_MODEL_PATH, load_touch_model
 
 FIELD = (37.25, 27.75)
@@ -174,7 +175,7 @@ def test_loading_checks_the_schema_and_the_features(tmp_path):
             load_dead_ball_model(path)
 
 
-def test_the_shipped_touch_model_marks_dead_balls_but_keeps_team_touches_closed():
+def test_the_shipped_touch_model_marks_dead_balls_and_opens_team_touches_on_the_labelled_windows():
     model = load_touch_model()
     assert model.dead_ball is not None and load_touch_model(with_dead_ball=False).dead_ball is None
     config = json.loads(DEFAULT_TOUCH_MODEL_PATH.read_text(encoding="utf-8"))
@@ -182,6 +183,21 @@ def test_the_shipped_touch_model_marks_dead_balls_but_keeps_team_touches_closed(
     assert model.dead_ball.span_s == 5.0 and model.dead_ball.own_weight == 3.0
     assert np.isfinite(model.dead_ball.weights).all() and np.isfinite(model.dead_ball.threshold)
     team = model.dead_ball.validation["team_touches"]
-    # Rule C passed on all five labelled windows of QF-1 and QF-2 (worst 18.5%); the pilot rig is still to check.
+    # Rule C passed on all five labelled windows of QF-1 and QF-2 (worst 18.5%); opened on them by Aditya's call
+    # before the pilot rig is checked.
     assert team["labelled_windows"]["passes"] is True and team["labelled_windows"]["worst"] <= 0.20
-    assert team["this_ground"]["passes"] is None and team["passes"] is False
+    assert team["passes"] is True and "Open it now" in team["opened"]["approval"]
+    assert team["this_ground"]["passes"] is None
+
+
+def test_team_touches_open_only_with_an_approval_and_passing_windows():
+    passing = {"qf1:w1": [0.15, -0.05], "qf2:w1": [-0.185, 0.0]}
+    closed = team_touches_validation(passing)
+    assert closed["passes"] is False and "opened" not in closed and closed["labelled_windows"]["passes"] is True
+    opened = team_touches_validation(passing, "someone, 2026-11-28: open")
+    assert opened["passes"] is True and opened["opened"]["approval"] == "someone, 2026-11-28: open"
+    assert opened["labelled_windows"]["worst"] == 0.185 and opened["this_ground"]["passes"] is None
+    failing = {"qf1:w1": [0.25, 0.0]}
+    assert team_touches_validation(failing)["labelled_windows"]["passes"] is False
+    with pytest.raises(ValueError):
+        team_touches_validation(failing, "someone: open")

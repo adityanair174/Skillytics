@@ -57,19 +57,21 @@ def test_the_shipped_model_validates_only_what_its_evidence_passes():
     assert model.validation["possession_share"]["max_gap_points"] > 10.0
     assert at_30["possession_share_validated"] is False
     assert at_30["touches_validated"] is False and at_30["passing_validated"] is False
-    # Each team's totals have their own checks, none passed yet (QF-1 counts 33-44% high).
-    assert not any(at_30[f"team_{stat}_validated"] for stat in ("touches", "passing", "tackles"))
-    # Team touches were checked with the dead-ball filter on (rule C), so the filter's model holds their verdict;
-    # the classifier's own team_touches block decides only without the filter.
+    # Each team's totals have their own checks. Team touches were checked with the dead-ball filter on (rule C) and
+    # opened on 28 Nov 2026 on the labelled windows, so the filter's model holds their verdict; team passes and
+    # tackles have not passed.
     assert at_30["dead_ball_filter"]["model"] == "dead_ball_filter.v1"
-    team = replace(model, dead_ball=replace(model.dead_ball, validation={"team_touches": {"passes": True}}))
-    assert touch_model_summary(team, 30.0)["team_touches_validated"] is True
-    assert touch_model_summary(team, 30.0)["touches_validated"] is False
-    assert touch_model_summary(team, 15.0)["team_touches_validated"] is False
-    classifier_only = replace(model, validation={"team_touches": {"passes": True}})
+    assert at_30["team_touches_validated"] is True and at_30["touches_validated"] is False
+    assert not at_30["team_passing_validated"] and not at_30["team_tackles_validated"]
+    assert touch_model_summary(model, 15.0)["team_touches_validated"] is False  # only at a frame rate checked
+    closed = replace(model, dead_ball=replace(model.dead_ball, validation={"team_touches": {"passes": False}}))
+    assert touch_model_summary(closed, 30.0)["team_touches_validated"] is False
+    # The classifier's own team_touches block decides only without the filter (its counts fail: QF-1 33-44% high).
+    classifier_only = replace(closed, validation={"team_touches": {"passes": True}})
     assert touch_model_summary(classifier_only, 30.0)["team_touches_validated"] is False
-    without_filter = touch_model_summary(replace(classifier_only, dead_ball=None), 30.0)
-    assert without_filter["team_touches_validated"] is True and "dead_ball_filter" not in without_filter
+    without_filter = touch_model_summary(replace(model, dead_ball=None), 30.0)
+    assert without_filter["team_touches_validated"] is False and "dead_ball_filter" not in without_filter
+    assert touch_model_summary(replace(classifier_only, dead_ball=None), 30.0)["team_touches_validated"] is True
     # Who had more of the ball matched on all five windows: the report shows that call alone.
     assert at_30["possession_edge_validated"] is True and at_30["possession_edge_even_band_pct"] == 5.0
     # A stat is validated only at a frame rate the model was checked at.
