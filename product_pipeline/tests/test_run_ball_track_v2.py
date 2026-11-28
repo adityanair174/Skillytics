@@ -185,3 +185,20 @@ def test_load_finer_tiling_4x8_continuity_confirm_gate_config_json():
     assert config.continuity_confirm_min_hits == 2
     assert config.continuity_confirm_min_score == 0.85
     assert config.continuity_confirm_max_jump_px == 90.0
+
+
+def test_config_loader_reads_optional_fields_such_as_the_still_guard_margin(tmp_path):
+    still_lock = Path(
+        "product_pipeline/configs/"
+        "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.still_lock_split.json"
+    )
+    config = load_ball_track_config(still_lock)
+    assert config.static_spot_still_fraction == 0.9 and config.static_spot_still_off_pitch_m == 0.5
+    assert config.static_spot_split_neighbours is True
+    strict = load_ball_track_config(still_lock, ["static_spot_still_fraction=0", "static_spot_still_off_pitch_m=none"])
+    assert strict.static_spot_still_fraction == 0.0 and strict.static_spot_still_off_pitch_m is None
+    margin = load_ball_track_config(None, ["static_spot_still_off_pitch_m=1.5"]).static_spot_still_off_pitch_m
+    assert margin == 1.5 and isinstance(margin, float)
+    path = tmp_path / "null.json"
+    path.write_text(json.dumps({"static_spot_still_off_pitch_m": None}))
+    assert load_ball_track_config(path).static_spot_still_off_pitch_m is None

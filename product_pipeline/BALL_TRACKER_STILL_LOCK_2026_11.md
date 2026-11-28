@@ -165,3 +165,29 @@ count rules handle (playbook round 28).
 
 Not yet the default: that needs Aditya's OK and the per-camera benchmark of record (ADR-0004).
 
+
+## Benchmark of record (ADR-0004), started 28 Nov 2026: rule fixed before the run
+
+`ab_ball_track_v2_paired_benchmark` on paired_benchmark_v2 (10 camera clips of 45 s, Mac), production config
+(baseline) against `...field_of_play.still_lock_split.json` (candidate), the production post stack, the field-of-play
+masks of the run of record, and still-guard masks at 0.5 m (`still_guard_masks_0p5m_2026_11_28`, the run of record's
+calibrations; night clips have none and run the candidate with the strict rule). Each clip is one camera, scored on
+its own. Output `data_output/ball_track_v2_runs/ab_still_lock_split_2026_11_28/` (baseline: the run of record copied
+for 9 clips, `anchor_jan19_cam0` re-run first as the reproduction check; `BASELINE_PROVENANCE.md`).
+
+A 45-s clip gives the rule 15 s after its 30-s learning time, so this run mainly checks that the fix does no harm.
+Written before any result came in, the fix passes if:
+1. the re-run `anchor_jan19_cam0` baseline gives the run of record's boxes (otherwise every baseline is re-run);
+2. in total over the 10 clips, visible hits and IoU >= 0.25 hits fall by at most 2 each, and false-sighting frames
+   rise by at most 5;
+3. no clip loses more than 3 visible hits or 2 IoU >= 0.25 hits, or gains more than 5 false-sighting frames.
+
+The rule is code in `research/still_lock_benchmark_decision` (written and tested before the results):
+
+```bash
+R=data_output/ball_track_v2_runs/ab_still_lock_split_2026_11_28
+PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.still_lock_benchmark_decision \
+  --summary $R/ab_summary.json --rerun $R/baseline/anchor_jan19_cam0/detections_coco_baseline.json \
+  --record data_output/ball_track_v2_runs/ab_static_spots_30s_2026_10_11/combined/anchor_jan19_cam0/detections_coco_combined.json \
+  --out-json $R/decision.json
+```

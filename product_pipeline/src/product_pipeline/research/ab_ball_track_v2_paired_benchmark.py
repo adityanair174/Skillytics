@@ -125,6 +125,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Like --candidate-field-of-play-masks, for both variants (when both configs enable the filter).",
     )
     parser.add_argument(
+        "--candidate-still-guard-masks",
+        type=Path,
+        default=None,
+        help=(
+            "Folder of <clip>.npz still-guard masks (build_field_of_play_mask at the candidate's "
+            "static_spot_still_off_pitch_m) for a candidate with the still-lock rule; clips without one run the "
+            "candidate with the strict rule (static_spot_still_fraction=0)."
+        ),
+    )
+    parser.add_argument(
         "--candidate-compute-profile",
         default=None,
         help="Run the candidate with this compute profile (e.g. gpu); the baseline keeps the standard one.",
@@ -151,6 +161,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     else ["--config-override", "field_of_play_filter_enabled=false"]
                 )
                 row[f"{variant}_field_of_play"] = mask.exists()
+            if variant == "candidate" and args.candidate_still_guard_masks is not None:
+                guard = args.candidate_still_guard_masks / f"{clip}.npz"
+                extra += (
+                    ["--still-guard-mask", str(guard)]
+                    if guard.exists()
+                    else ["--config-override", "static_spot_still_fraction=0"]
+                )
+                row["candidate_still_guard"] = guard.exists()
             if variant == "candidate" and args.candidate_compute_profile:
                 extra += ["--compute-profile", str(args.candidate_compute_profile)]
             run_variant(args.video_root / f"{clip}.mp4", args.weights, configs[variant], out_dir, variant, extra)

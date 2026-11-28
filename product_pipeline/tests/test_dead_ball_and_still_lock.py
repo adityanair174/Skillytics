@@ -150,3 +150,31 @@ def test_tracker_only_rule_ignores_the_touch_stage_counts_but_not_lost_touches()
     assert decide_tracker(scores, cameras)["passes"] is True
     lost = dict(still, **{"qf1_touches_v1:w1": _headline(0.84, 0.63, touch=0.40)})
     assert decide_tracker({"base": base, "still": lost}, cameras)["found_lost"] == ["qf1_touches_v1:w1"]
+
+
+def test_benchmark_rule_bounds_totals_and_each_clip():
+    from product_pipeline.research.still_lock_benchmark_decision import decide_benchmark, same_boxes
+
+    def row(clip, base, cand):
+        keys = ("visible_hits", "iou_0_25_hits", "non_visible_fp_frames")
+        return {"clip": clip, "baseline": dict(zip(keys, base)), "candidate": dict(zip(keys, cand))}
+
+    ok = {"per_clip": [row("a", (50, 10, 20), (49, 10, 22)), row("b", (40, 8, 30), (41, 7, 31))]}
+    result = decide_benchmark(ok, reproduces=True)
+    assert result["passes"] is True and result["total_delta"] == {
+        "visible_hits": 0,
+        "iou_0_25_hits": -1,
+        "non_visible_fp_frames": 3,
+    }
+    assert decide_benchmark(ok, reproduces=False)["checks"]["1_baseline_reproduces"] is False
+    # One clip losing 4 visible hits fails rule 3 even when the total is fine.
+    one_bad = {"per_clip": [row("a", (50, 10, 20), (46, 10, 20)), row("b", (40, 8, 30), (43, 8, 30))]}
+    bad = decide_benchmark(one_bad, reproduces=True)
+    assert bad["checks"] == {"1_baseline_reproduces": True, "2_totals_within_bounds": True, "3_no_clip_worse": False}
+    assert bad["clips_failing"] == {"a": ["visible hits -4"]}
+    # Spread thinly, 6 more false sightings in total fails rule 2.
+    spread = {"per_clip": [row(c, (10, 2, 5), (10, 2, 8)) for c in ("a", "b")]}
+    assert decide_benchmark(spread, reproduces=True)["checks"]["2_totals_within_bounds"] is False
+    box = {"image_id": 3, "bbox": [1.0, 2.0, 3.0, 4.0], "score": 0.91}
+    assert same_boxes({"annotations": [box]}, {"annotations": [dict(box)]})
+    assert not same_boxes({"annotations": [box]}, {"annotations": [dict(box, score=0.5)]})
