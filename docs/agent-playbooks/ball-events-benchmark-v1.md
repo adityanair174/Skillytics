@@ -832,3 +832,42 @@ spare balls fell from 76% to 0.7%; on the 05:00-10:00 clip's first 90 s, from 94
 scored with `still_lock_decision --candidate split`. Its rule judges what the tracker controls (lock gone, QF-2 found
 +3, no window losing 3 points of found, QF-1 within 2); the first rule's count checks cannot pass while the touch stage
 over-counts, because a camera that sees more of the ball shows more of its extras.
+
+### Round 21 (2026-11-28): duplicate touches, and count rules for team touches
+
+On the still-lock runs (QF-2 00:00 sees the ball; QF-2 05:00 and 15:00 are still stuck), duplicates are as many extra
+touches as dead balls: 125 against 128 over the five windows (same player 60, opponent 40, teammate 25).
+
+**They cannot be told from real touches one by one** (rounds 11 and 16 found the same):
+- in a player's run of touches (gaps up to 3 s), middle contacts match a tapped touch as often as first ones (69% and
+  68%; lone touches 63%): the labels do count a player's repeat touches;
+- real second touches are as common as extras even 0.4-0.6 s apart (same player 30 real, 20 extra; opponent 13, 14),
+  and in 22 same-player pairs the extra comes first;
+- merging two different players' touches when close in time and space (0.6-0.8 s, within 1.5-2.5 m) changes almost
+  nothing;
+- fake passes move the ball as far as real ones (median 7.1-7.5 m against 6.1-7.8 m).
+
+**Where the extra passes come from** (run passes with no labelled pass, QF-1 03:00 / 16:00 / QF-2 00:00): a touch in a
+dead ball 21 / 19 / 30; another player's duplicate, often the ball passing a player, 17 / 12 / 15; the rest are timing
+shifts, a wrong player, or a labelled touch the run missed.
+
+**A count can be right when single touches are not.** `research/count_rules` scores each team's counts under the
+dead-ball filter (round 19, leave-one-window-out at a set loss of real touches) and `same_player_merge` (a player's
+touches within a set time count once, the likelier kept; it never changes passes):
+
+| Each team's counts, A / B | QF-1 03:00 | QF-1 16:00 | QF-2 00:00 | QF-2 05:00 (stuck) | QF-2 15:00 (stuck) |
+|---|---|---|---|---|---|
+| Today: touches | +38% / +43% | +32% / +38% | +8% / +32% | -1% / -22% | -8% / -18% |
+| Today: passes | +73% / +24% | +47% / +33% | +28% / +36% | +11% / -14% | +14% / -22% |
+| Dead-ball 2% + same player 0.8 s: touches | +10% / +8% | +9% / +2% | -15% / 0% | -30% / -38% | -35% / -37% |
+| passes | +53% / +18% | +65% / +26% | +22% / +16% | 0% / -17% | +10% / -28% |
+| Dead-ball 10%: touches | +7% / +11% | +15% / 0% | -7% / -2% | -24% / -35% | -14% / -34% |
+| passes | +33% / 0% | +24% / -4% | +12% / +4% | -21% / -19% | +8% / -37% |
+
+Touches found fall from 0.87 / 0.81 / 0.74 to about 0.63-0.77 on the three windows where the ball is seen. Both rules
+put every team's touch count within ±20% there; neither brings QF-1's team A passes within 20%, and the 10% filter
+leaves a 19-point completion gap on QF-1 03:00.
+
+**Fixed before the split Colab results are scored:** each rule passes if every team's touch count is within ±20% on
+all five windows once QF-2's camera is unstuck (the `still_lock_decision --candidate split` bundles); a rule that
+passes goes to the pilot-rig windows, which decide. Team passes and completion stay withheld.

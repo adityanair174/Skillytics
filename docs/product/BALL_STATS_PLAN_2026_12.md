@@ -117,6 +117,15 @@ setting only (about 4 T4-hours, about 8 units; base results are reused), judged 
 controls; the duplicate fix; then the pilot-rig windows as the clean test. Ball defaults stay as they are until a rule
 passes and the ADR-0004 per-camera benchmark is run.
 
+**Update, 28 Nov (later): duplicate touches, and what Stage 1 can still deliver.** Duplicates cannot be told from real
+touches one by one (timing, a player's run of touches and ball travel all overlap; playbook round 21, as rounds 11 and
+16). Counts can still be right: with the dead-ball filter plus counting a player's touches within 0.8 s once, or the
+dead-ball filter at 10% real loss alone, every team's touch count is within ±20% on the three windows where the ball
+is seen (QF-1 both, QF-2 00:00). The rule fixed for the next check: each team within ±20% on all five windows once
+QF-2's camera is unstuck (the split Colab run), then the pilot-rig windows decide. Team passes and completion are out
+of reach for the pilot: QF-1's team A passes stay 24-65% over under every rule, from dead-ball knock-abouts and the
+ball brushing past players, so Stage 1 narrows to team touches and passes move to Stage 3.
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.
