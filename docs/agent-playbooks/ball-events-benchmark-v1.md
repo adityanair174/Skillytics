@@ -1090,3 +1090,49 @@ Rule C's worst team is QF-2 05:00 A at -18.5%. Team passes (known players) withi
 teams 7 of 10, A and B 5 of 10. Team touches are the candidate stat for the pilot, under rule C; the pilot-rig windows
 decide. No default changed: the still-lock fix becomes the ball default only with Aditya's OK and the ADR-0004
 per-camera benchmark.
+
+### Round 29 (2026-11-28): rule C in the pipeline, team touches still gated
+
+Built on Aditya's "Yes, build it" (rule C and the team touches gate). Evidence
+`evidence/benchmarks/dead-ball-filter-pipeline-2026-11-28/summary.json`; bundles, diagnoses, scores and pictures in
+`output/ball_events_evidence_2026_11_28/dead_ball_filter/`.
+
+**What runs.** `dead_ball_filter` (product module) is rounds 19 and 24's dead-ball model inside `detect_touches`:
+after the decision and the keepers' teams, each touch gets its 12 features, the model's log-odds averaged with the
+touches within 5 s (own weight 3), and `dead_ball: true` over the threshold (-1.0246: loses 10% of real touches after
+the average). The model is `configs/dead_ball_filter.v1.json`, trained on all five windows (627 real, 159 dead, 160
+other) by `research/train_dead_ball_filter`, which reproduces the file exactly; `touch_classifier.v1.json` names it
+under `decisions.dead_ball`, so it is on by default. A marked touch is kept: it holds the ball for possession (removing
+them turned one who-had-more call wrong, round 24) but is not counted as a touch, pass or tackle (`game_analytics`
+totals, `team_ball_stats`, per-player touches, the scorer). Research that judges the filter itself loads the model
+with `load_touch_model(with_dead_ball=False)`.
+
+**Same as the harness.** `reanalyse_touches` on the split bundles marks the same touches as `touch_harness` (QF-1
+190 of 190, QF-2 218 of 218). Possession, its five-minute stretches and who had more are identical with and without
+the filter. Totals: QF-1 touches 695 -> 505, passes 359 -> 260, tackles 78 -> 56; QF-2 829 -> 611, 412 -> 299,
+66 -> 44.
+
+| Each team's touches, A / B | QF-1 03:00 | QF-1 16:00 | QF-2 05:00 | QF-2 15:00 | QF-2 00:00 |
+|---|---|---|---|---|---|
+| Leave one window out (the evidence, round 28) | +15 / +5% | 0 / 0% | -18 / -18% | -6 / -11% | -12 / -2% |
+| Shipped model (in-sample: it saw every window) | +15 / +8% | -3 / -3% | -15 / -18% | -7 / -10% | -9 / -2% |
+
+In-sample the filter costs 70 of 804 labelled touches (8.7%; `diagnose_ball_events` now names this cause
+`dead_ball_filter`) and leaves 38 extras inside labelled dead balls. Team passes (known players) within 20% on 5 of
+10 team-windows.
+
+**The gate.** The dead-ball model holds the team touches verdict, because the check was made with it on:
+`validation.team_touches` records the five windows (pass, worst 18.5%) and the ground (`this_ground.passes: null`:
+two labelled windows of a pilot-rig match needed), and `passes: false`. So `touch_model_summary` gives
+`team_touches_validated: false` and the report withholds team touches (`ball_events_unvalidated`) on QF-1 and QF-2;
+the match checks pass (ball found 73.6% / 77.1%, still objects at most 1.3%). On a scratch copy with `passes: true`,
+QF-1's team touches become directional (`team_ball_estimate`, about 284 and 221) and passing and tackles stay
+withheld.
+
+**Pictures.** `ball_events_evidence --timelines-only` draws the marked touches as grey ticks under the run's touches
+(`pictures/*_timeline.png`); most sit in the shaded labelled dead balls, and where they fall on live play the red
+crosses show the real touches lost.
+
+Renders: the touch-sequence image draws marked touches grey and counts only the rest; the passing network places
+players by counted touches. `touch_events.csv` gains `dead_ball` and `dead_ball_score`. Next: two labelled windows
+of a pilot-rig match decide whether team touches open (`count_rules` rule C, then set `passes: true`).

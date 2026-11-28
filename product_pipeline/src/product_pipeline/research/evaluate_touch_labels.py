@@ -322,8 +322,9 @@ def score_touch_labels(
         own = [e for e in events if e["window"] == window["id"]]
         gt_touches = sorted((e for e in own if e["kind"] == "touch"), key=lambda e: e["aligned_frame"])
         players = labelled_players(own, resolve)
+        # Dead-ball touches (dead_ball_filter) hold the ball for possession (run_possession, below) but do not count.
         run_touches = sorted(
-            (t for t in run_touches_all if start <= int(t["aligned_frame_index"]) < end),
+            (t for t in run_touches_all if start <= int(t["aligned_frame_index"]) < end and not t.get("dead_ball")),
             key=lambda t: int(t["aligned_frame_index"]),
         )
         counts["labelled"] += len(gt_touches)

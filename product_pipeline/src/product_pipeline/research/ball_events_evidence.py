@@ -4,8 +4,9 @@ Reads a ``diagnose_ball_events`` result (one cause per missed touch, extra touch
 was made from, and writes, per labelled window:
 
 - ``<window>_timeline.png``: labelled touches against the run's touches. Labelled dead balls are shaded; extra touches
-  are black ticks with a letter for their cause; missed labelled touches are red crosses; the bottom rows show when the
-  ball was found and when a camera sat on a still object (such as a spare ball);
+  are black ticks with a letter for their cause; missed labelled touches are red crosses; touches the dead-ball filter
+  marked (kept for possession, not counted) are grey ticks below them; the bottom rows show when the ball was found and
+  when a camera sat on a still object (such as a spare ball);
 - ``<window>_<kind>_<cause>_<page>.jpg``: contact sheets, one row per event: three crops from the camera that saw the
   ball, 0.2 s before, at and after the moment, with the ball (yellow; red on a still object), the player the run
   credited (green) and the labelled player (cyan; the click as a cross);
@@ -15,7 +16,7 @@ The contact sheets are for people: is an "extra" touch really not a touch (or a 
 touch a ball the cameras never saw?
 
     PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.ball_events_evidence \\
-      --diagnosis diag.json --out-dir <out>
+      --diagnosis diag.json --out-dir <out> [--timelines-only]
 """
 
 from __future__ import annotations
@@ -226,13 +227,18 @@ def timeline_png(window_id: str, diag: Mapping[str, Any], run: Mapping[str, Any]
     for e in events["extra"]:
         ax.vlines(t(e["frame"]), 1.6, 2.4, color="black", lw=1.4)
         ax.text(t(e["frame"]), 1.45, CAUSE_LETTERS.get(e["cause"], "?"), fontsize=6, ha="center", va="top")
+    marked = events.get("dead_ball_marked", [])  # dead_ball_filter: kept for possession, not counted
+    for e in marked:
+        ax.vlines(t(e["frame"]), 1.0, 1.25, color="0.55", lw=1.4)
     found = run["found"][start:end]
     still = run["still"][start:end]
     xs = np.arange(start, end)
     ax.fill_between(t(xs), 0.55, 0.95, where=found, color="0.45", step="mid", lw=0)
     ax.fill_between(t(xs), 0.1, 0.5, where=still, color="red", step="mid", lw=0)
-    ax.set_yticks([0.3, 0.75, 2.0, 3.0])
-    ax.set_yticklabels(["camera on a still object", "ball found", "run touches", "labelled touches"])
+    ax.set_yticks([0.3, 0.75, 1.12, 2.0, 3.0])
+    ax.set_yticklabels(
+        ["camera on a still object", "ball found", "marked dead ball", "run touches", "labelled touches"]
+    )
     ax.set_ylim(0, 3.8)
     ax.set_xlim(0, (end - start) / fps)
     ticks = np.arange(0, (end - start) / fps + 1, 30)
@@ -246,7 +252,8 @@ def timeline_png(window_id: str, diag: Mapping[str, Any], run: Mapping[str, Any]
         f"{window_id}: labelled {len(events['matched']) + len(events['missed'])}, run "
         f"{len(events['matched']) + len(events['extra'])}, matched {len(events['matched'])}, missed (red x) "
         f"{len(events['missed'])}; extras {legend} (D dead ball, S/O/T duplicate by the same player/opponent/teammate, "
-        "t timing, J ball jump); grey = labelled dead ball",
+        f"t timing, J ball jump); grey = labelled dead ball; {len(marked)} more run touches marked dead ball "
+        "(not counted)",
         fontsize=8,
         loc="left",
     )
@@ -255,7 +262,9 @@ def timeline_png(window_id: str, diag: Mapping[str, Any], run: Mapping[str, Any]
     plt.close(fig)
 
 
-def build_evidence(diagnosis: Mapping[str, Any], out_dir: Path, per_group: int = 12) -> Dict[str, Any]:
+def build_evidence(
+    diagnosis: Mapping[str, Any], out_dir: Path, per_group: int = 12, sheets: bool = True
+) -> Dict[str, Any]:
     run_dir = Path(diagnosis["run_dir"])
     manifest = _load(run_dir / "run_manifest.json")
     fps = float(manifest.get("fps") or 30.0)
@@ -279,7 +288,7 @@ def build_evidence(diagnosis: Mapping[str, Any], out_dir: Path, per_group: int =
         if 0 <= i < n and row.get("ball_detected"):
             found[i] = True
     groups: List[Tuple[str, str, str, List[Mapping[str, Any]]]] = []
-    for window_id, diag in diagnosis["windows"].items():
+    for window_id, diag in diagnosis["windows"].items() if sheets else ():
         for kind in ("extra", "missed", "wrong_player"):
             by_cause: Dict[str, List[Mapping[str, Any]]] = defaultdict(list)
             for event in diag["events"][kind]:
@@ -292,13 +301,15 @@ def build_evidence(diagnosis: Mapping[str, Any], out_dir: Path, per_group: int =
             for camera in ("left", "right"):
                 for offset in OFFSETS:
                     wanted[camera].add(int(event["frame"]) + offset + starts[camera])
-    detections = {}
-    for camera, name in (("left", "detections_left_tracks.json"), ("right", "detections_right_tracks.json")):
-        payload = _load(run_dir / name)
-        detections[camera] = person_boxes_at(payload, sorted(wanted[camera]))
-        del payload
-    inputs = manifest["inputs"]
-    readers = {camera: FrameReader(Path(inputs[f"{camera}_video"])) for camera in ("left", "right")}
+    detections: Dict[str, Any] = {}
+    readers: Dict[str, Any] = {}
+    if groups:
+        for camera, name in (("left", "detections_left_tracks.json"), ("right", "detections_right_tracks.json")):
+            payload = _load(run_dir / name)
+            detections[camera] = person_boxes_at(payload, sorted(wanted[camera]))
+            del payload
+        inputs = manifest["inputs"]
+        readers = {camera: FrameReader(Path(inputs[f"{camera}_video"])) for camera in ("left", "right")}
     out_dir.mkdir(parents=True, exist_ok=True)
     index: Dict[str, Any] = {"run_dir": str(run_dir), "pack_dir": diagnosis.get("pack_dir"), "windows": {}}
     run = {"fps": fps, "found": found, "still": still}
@@ -346,8 +357,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--diagnosis", type=Path, required=True, help="A diagnose_ball_events result.")
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--per-group", type=int, default=12, help="Events per (window, kind, cause) sheet.")
+    parser.add_argument("--timelines-only", action="store_true", help="No contact sheets (no video is read).")
     args = parser.parse_args(argv)
-    index = build_evidence(_load(args.diagnosis), args.out_dir, args.per_group)
+    index = build_evidence(_load(args.diagnosis), args.out_dir, args.per_group, sheets=not args.timelines_only)
     sheets = sum(len(w["sheets"]) for w in index["windows"].values())
     print(f"wrote {len(index['windows'])} timelines and {sheets} sheets to {args.out_dir}")
     return 0

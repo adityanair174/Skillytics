@@ -97,6 +97,10 @@
    "span_s": 8.0,
    "max_team_speed_mps": 0.7,
    "why": "No touch while play is stopped: team median speed over +-8 s under 0.7 m/s. QF-1 16:00-21:00 25 dead-ball extras removed for 2 real touches; no change on the other windows; passed its pre-set check on QF-2 00:00-05:00 (benchmark playbook, rounds 12-13)."
+  },
+  "dead_ball": {
+   "model": "dead_ball_filter.v1.json",
+   "why": "Each decided touch judged with its neighbours within 5 s and marked dead_ball when over the model's threshold: it still holds the ball for possession, but is not counted as a touch, pass or tackle. Every team's touch count within 20% on all five labelled windows (benchmark playbook rounds 24 and 28); possession unchanged."
   }
  },
  "validated_fps": [

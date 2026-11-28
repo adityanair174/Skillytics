@@ -41,6 +41,10 @@ def _cache_with(rows, probability, stopped, n=400):
         "pos_xy": np.asarray([[1.0, 2.0], [3.0, 4.0], [1.5, 2.5]], dtype=np.float32),
         "pos_team": np.asarray([1, 2, 1], dtype=np.int8),
         "pos_start": np.searchsorted(pos_frame, np.arange(n + 1)),
+        # What the dead-ball step reads: the touch stage's lag, the ball on the ground, the cameras' ball positions.
+        "lag": 4,
+        "raw_xy": np.tile(np.asarray([5.0, 5.0], dtype=np.float32), (n, 1)),
+        "camera_xy": {},
     }
 
 
@@ -65,6 +69,7 @@ def test_harness_players_and_production_decision_from_the_cache():
     # 105 merges into 100 (within 0.4 s; 100 is likelier); 200 is inside a stoppage, so it is dropped.
     assert [(t["aligned_frame_index"], t["player_id"]) for t in touches] == [(100, 1)]
     assert touches[0]["segment_length_frames"] == 300  # held to the 10 s cap
+    assert "dead_ball" in touches[0] and "dead_ball_score" in touches[0]  # judged, as detect_touches judges it
 
 
 def test_evidence_picks_spread_events_and_crops_inside_the_frame():

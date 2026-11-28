@@ -1,0 +1,315 @@
+{
+ "date": "2026-11-28",
+ "what": "Rule C (dead-ball filter judged with neighbours) built into the touch stage, on by default; touches marked, not removed",
+ "model": {
+  "config": "product_pipeline/configs/dead_ball_filter.v1.json",
+  "threshold_log_odds": -1.024632,
+  "neighbours": {
+   "span_s": 5.0,
+   "own_weight": 3.0
+  },
+  "trained_on": {
+   "real": 627,
+   "dead": 159,
+   "other": 160
+  },
+  "retrain_reproduces_config": true,
+  "team_touches_validation": {
+   "passes": false,
+   "check": "every team's touch count within 20% of the labels on every labelled window",
+   "labelled_windows": {
+    "passes": true,
+    "worst": 0.185,
+    "team_touch_count_errors_A_B": {
+     "qf1_touches_v1:w1": [
+      0.148,
+      0.048
+     ],
+     "qf1_touches_v1:w2": [
+      0.0,
+      0.0
+     ],
+     "qf2_touches_v1:w1": [
+      -0.185,
+      -0.181
+     ],
+     "qf2_touches_v2:w1": [
+      -0.063,
+      -0.111
+     ],
+     "qf2_touches_v3:w1": [
+      -0.117,
+      -0.02
+     ]
+    },
+    "how": "count_rules (rule C) with each window's dead-ball model trained on the other windows; benchmark playbook rounds 24 and 28"
+   },
+   "this_ground": {
+    "passes": null,
+    "needed": "two labelled windows of a match recorded on the pilot rig (BALL_STATS_PLAN_2026_12)"
+   },
+   "why": "QF-1 and QF-2 come from another camera pose, recorder and year; team touches open (passes: true) once a match from the pilot rig passes the same check."
+  }
+ },
+ "parity": "pipeline (reanalyse_touches) marks the same touches as research/touch_harness: QF-1 190/190, QF-2 218/218",
+ "matches": {
+  "qf1": {
+   "bundle": "output/ball_events_evidence_2026_11_28/still_lock/qf1_split (still-lock split ball track)",
+   "dead_ball_touches_marked": 190,
+   "totals_before_after": {
+    "total_touches": [
+     695,
+     505
+    ],
+    "total_passes": [
+     359,
+     260
+    ],
+    "total_tackles": [
+     78,
+     56
+    ]
+   },
+   "team_ball_stats_after": {
+    "team_a": {
+     "touches": 284,
+     "passes": 136,
+     "passes_completed": 83,
+     "passes_intercepted": 53,
+     "tackles_won": 21
+    },
+    "team_b": {
+     "touches": 221,
+     "passes": 124,
+     "passes_completed": 56,
+     "passes_intercepted": 68,
+     "tackles_won": 35
+    }
+   },
+   "possession_unchanged": true,
+   "report": {
+    "schema": "post_game_report/0.9.0",
+    "team_touches": {
+     "status": "withheld",
+     "reason_codes": [
+      "ball_events_unvalidated"
+     ]
+    },
+    "team_passing": {
+     "status": "withheld",
+     "reason_codes": [
+      "ball_events_unvalidated"
+     ]
+    },
+    "team_tackles": {
+     "status": "withheld",
+     "reason_codes": [
+      "ball_events_unvalidated"
+     ]
+    },
+    "checks": {
+     "ball_coverage_pct": 73.6,
+     "ball_coverage_min_pct": 60.0,
+     "still_object_share_pct": {
+      "left": 0.5,
+      "right": 1.3
+     },
+     "still_object_share_max_pct": 25.0
+    }
+   }
+  },
+  "qf2": {
+   "bundle": "output/ball_events_evidence_2026_11_28/still_lock/qf2_split (still-lock split ball track)",
+   "dead_ball_touches_marked": 218,
+   "totals_before_after": {
+    "total_touches": [
+     829,
+     611
+    ],
+    "total_passes": [
+     412,
+     299
+    ],
+    "total_tackles": [
+     66,
+     44
+    ]
+   },
+   "team_ball_stats_after": {
+    "team_a": {
+     "touches": 224,
+     "passes": 119,
+     "passes_completed": 56,
+     "passes_intercepted": 63,
+     "tackles_won": 24
+    },
+    "team_b": {
+     "touches": 387,
+     "passes": 180,
+     "passes_completed": 120,
+     "passes_intercepted": 60,
+     "tackles_won": 20
+    }
+   },
+   "possession_unchanged": true,
+   "report": {
+    "schema": "post_game_report/0.9.0",
+    "team_touches": {
+     "status": "withheld",
+     "reason_codes": [
+      "calibration_accuracy_unvalidated",
+      "ball_events_unvalidated"
+     ]
+    },
+    "team_passing": {
+     "status": "withheld",
+     "reason_codes": [
+      "calibration_accuracy_unvalidated",
+      "ball_events_unvalidated"
+     ]
+    },
+    "team_tackles": {
+     "status": "withheld",
+     "reason_codes": [
+      "calibration_accuracy_unvalidated",
+      "ball_events_unvalidated"
+     ]
+    },
+    "checks": {
+     "ball_coverage_pct": 77.1,
+     "ball_coverage_min_pct": 60.0,
+     "still_object_share_pct": {
+      "left": 0.6,
+      "right": 0.7
+     },
+     "still_object_share_max_pct": 25.0
+    }
+   }
+  }
+ },
+ "windows": {
+  "qf1_touches_v1:w1": {
+   "match_clock": "QF-1 03:00-08:00",
+   "team_touch_count_error_A_B": {
+    "leave_one_window_out": [
+     0.148,
+     0.048
+    ],
+    "shipped_model_in_sample": [
+     0.148,
+     0.079
+    ]
+   },
+   "team_pass_count_error_known_players_A_B_in_sample": [
+    0.333,
+    -0.212
+   ],
+   "touches_found": 0.7742,
+   "touches_real": 0.6957,
+   "marked_dead_ball": 36,
+   "labelled_touches_lost_to_the_filter_in_sample": 11,
+   "labelled": 124,
+   "dead_ball_extras_left": 6
+  },
+  "qf1_touches_v1:w2": {
+   "match_clock": "QF-1 16:00-21:00",
+   "team_touch_count_error_A_B": {
+    "leave_one_window_out": [
+     0.0,
+     0.0
+    ],
+    "shipped_model_in_sample": [
+     -0.029,
+     -0.033
+    ]
+   },
+   "team_pass_count_error_known_players_A_B_in_sample": [
+    0.0,
+    -0.037
+   ],
+   "touches_found": 0.7053,
+   "touches_real": 0.7283,
+   "marked_dead_ball": 37,
+   "labelled_touches_lost_to_the_filter_in_sample": 12,
+   "labelled": 95,
+   "dead_ball_extras_left": 7
+  },
+  "qf2_touches_v1:w1": {
+   "match_clock": "QF-2 05:00-10:00",
+   "team_touch_count_error_A_B": {
+    "leave_one_window_out": [
+     -0.185,
+     -0.181
+    ],
+    "shipped_model_in_sample": [
+     -0.151,
+     -0.181
+    ]
+   },
+   "team_pass_count_error_known_players_A_B_in_sample": [
+    -0.213,
+    -0.278
+   ],
+   "touches_found": 0.6597,
+   "touches_real": 0.7875,
+   "marked_dead_ball": 45,
+   "labelled_touches_lost_to_the_filter_in_sample": 14,
+   "labelled": 191,
+   "dead_ball_extras_left": 1
+  },
+  "qf2_touches_v2:w1": {
+   "match_clock": "QF-2 15:00-20:00",
+   "team_touch_count_error_A_B": {
+    "leave_one_window_out": [
+     -0.063,
+     -0.111
+    ],
+    "shipped_model_in_sample": [
+     -0.071,
+     -0.1
+    ]
+   },
+   "team_pass_count_error_known_players_A_B_in_sample": [
+    0.143,
+    -0.217
+   ],
+   "touches_found": 0.7315,
+   "touches_real": 0.798,
+   "marked_dead_ball": 32,
+   "labelled_touches_lost_to_the_filter_in_sample": 15,
+   "labelled": 216,
+   "dead_ball_extras_left": 12
+  },
+  "qf2_touches_v3:w1": {
+   "match_clock": "QF-2 00:00-05:00",
+   "team_touch_count_error_A_B": {
+    "leave_one_window_out": [
+     -0.117,
+     -0.02
+    ],
+    "shipped_model_in_sample": [
+     -0.094,
+     -0.02
+    ]
+   },
+   "team_pass_count_error_known_players_A_B_in_sample": [
+    0.059,
+    0.08
+   ],
+   "touches_found": 0.6573,
+   "touches_real": 0.7091,
+   "marked_dead_ball": 43,
+   "labelled_touches_lost_to_the_filter_in_sample": 18,
+   "labelled": 178,
+   "dead_ball_extras_left": 12
+  }
+ },
+ "labelled_touches_lost_to_the_filter_in_sample": {
+  "lost": 70,
+  "labelled": 804,
+  "share": 0.087
+ },
+ "gate_opening_check": "scratch copy with validation.team_touches.passes true: QF-1 team touches directional (team_ball_estimate), team_a 284 / team_b 221; passing and tackles still withheld",
+ "verdict": "Team touches keep every team within 20% on all five windows (leave-one-window-out worst -18.5%; shipped model in-sample worst -18.1%) but stay withheld until two labelled windows of a pilot-rig match pass the same check. Possession unchanged.",
+ "outputs": "output/ball_events_evidence_2026_11_28/dead_ball_filter/ (qf1, qf2 bundles; diag_*.json; score_*.json; pictures/*_timeline.png, grey ticks = marked touches)"
+}

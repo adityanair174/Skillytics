@@ -24,6 +24,17 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-28] dead-ball-filter | Touches while the ball is dead are marked and not counted (on by default); team touches keep their gate
+
+- change_type: `product`
+- summary: The touch stage marks each decided touch `dead_ball` with the dead-ball filter, rule C of the ball-stats benchmark: a logistic model over 12 features (time since the ball was seen leaving the pitch and how far, ball and player speed, the teams' speed against the match's, distance to a line, contacts nearby, the cameras' disagreement, the previous touch), each touch's log-odds averaged with its neighbours within 5 s (its own counted 3 times), threshold set to lose 10% of real touches. Model `configs/dead_ball_filter.v1.json` (`research/train_dead_ball_filter`, which reproduces it exactly), referenced from `configs/touch_classifier.v1.json` `decisions.dead_ball`: on by default.
+  - A marked touch still holds the ball: possession, possession segments and who had more of the ball are unchanged (identical on QF-1 and QF-2). It is not counted as a touch, pass or tackle (`game_analytics` totals, `team_ball_stats`, per-player touches, the touch scorer). QF-1: touches 695 -> 505, passes 359 -> 260, tackles 78 -> 56; QF-2: 829 -> 611, 412 -> 299, 66 -> 44.
+  - Evidence: with each window's model trained on the other windows, every team's touch count is within 20% on all five labelled windows of QF-1 and QF-2 (worst -18.5%; playbook rounds 24, 28 and 29). The model holds the team touches verdict (`validation.team_touches.passes: false`) until two labelled windows of a pilot-rig match pass the same check, so the report still withholds team touches (`ball_events_unvalidated`) on every match. Nothing in the app changes.
+  - `touch_events.csv` gains `dead_ball` and `dead_ball_score`; the touch-sequence render draws marked touches grey; the passing network places players by counted touches; `diagnose_ball_events` lists marked touches per window and names the cause of a labelled touch lost to the filter; `ball_events_evidence --timelines-only` draws them as grey ticks.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [dead_ball_filter.py](../../product_pipeline/src/product_pipeline/dead_ball_filter.py), [dead_ball_filter.v1.json](../../product_pipeline/configs/dead_ball_filter.v1.json), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md), [BALL_STATS_PLAN_2026_12.md](../../docs/product/BALL_STATS_PLAN_2026_12.md)
+
 ## [2026-11-28] touch-teams | Teamless players can be credited with touches (opt-in, off by default)
 
 - change_type: `product`

@@ -172,6 +172,14 @@ team's touch count within 20% on all five windows (worst -18.5%); rules A and B 
 rule C are the pilot candidate. Still to do: rule C in the pipeline and the report's team touches gate, the still-lock
 fix as the ball default (Aditya's OK and the ADR-0004 benchmark), and the pilot-rig windows as the clean test.
 
+**Update, 28 Nov (late): rule C is in the pipeline; team touches stay gated.** The touch stage now marks touches while
+the ball is dead (`dead_ball_filter`, `configs/dead_ball_filter.v1.json`, on by default; playbook round 29). A marked
+touch keeps the ball for possession, so possession and who had more of the ball are unchanged, but it is not counted as
+a touch, pass or tackle. The dead-ball model holds the team touches verdict: closed until two labelled windows of a
+pilot-rig match keep both teams within 20%. Then its `validation.team_touches.passes` becomes true and the report
+shows each team's touches as an estimate (directional); passes and tackles stay withheld. Still to do: the pilot-rig
+windows (about an hour of labelling), the still-lock fix as the ball default, and the team touches line in the app.
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.
@@ -223,3 +231,13 @@ PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.
 ```
 
 QF-1 windows use `output/aws_pilot/qf1_heldout_validated` and `qf1_touches_v1` (score each window with `--window`).
+
+The dead-ball model is retrained from the still-lock evidence caches (`<still_lock>` is
+`output/ball_events_evidence_2026_11_28/still_lock`); the output matches the shipped config exactly:
+
+```bash
+PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.train_dead_ball_filter \
+  --cache-dir <still_lock>/dead_ball_cache --timeline-root <still_lock> --run qf1_split:qf1_touches_v1 \
+  --run qf2_split:qf2_touches_v1,qf2_touches_v2,qf2_touches_v3 \
+  --count-check <still_lock>/count_rules_split_ruleC.json --out product_pipeline/configs/dead_ball_filter.v1.json
+```

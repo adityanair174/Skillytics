@@ -29,6 +29,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+from ..dead_ball_filter import dead_ball_features
 from ..game_analytics import compute_game_analytics
 from ..touch_detection import (
     DEFAULT_TOUCH_MODEL_PATH,
@@ -39,6 +40,7 @@ from ..touch_detection import (
     hold_possession,
     load_touch_model,
     resolve_keeper_teams,
+    team_speed,
     touch_model_summary,
 )
 from .build_player_identity_label_pack import person_boxes_at
@@ -164,12 +166,55 @@ def finish_touches(
     }
 
 
-def production_touches(cache: Mapping[str, Any], model: TouchModel) -> Dict[str, Any]:
-    """The pipeline's decision on the cached candidates: identical to ``detect_touches``."""
+def team_activity(cache: Dict[str, Any]) -> np.ndarray:
+    """The teams' median speed at each frame, as ``detect_touches`` computes it (kept in the cache once computed)."""
+    if cache.get("activity") is None:
+        n, lag, fps = cache["n"], cache["lag"], cache["fps"]
+        activity = np.full(n, np.nan)
+        for i in range(lag, n - lag):
+            before, after = players_in_frame(cache, i - lag), players_in_frame(cache, i + lag)
+            if before and after:
+                activity[i] = team_speed(before, after, 2 * lag / fps)
+        cache["activity"] = activity
+    return cache["activity"]
+
+
+def camera_positions_of(cache: Dict[str, Any]) -> Dict[int, Any]:
+    """Each frame's per-camera ball positions (``camera_xy_m``); older caches read them from the run's timeline."""
+    if cache.get("camera_xy") is None:
+        timeline = json.loads((Path(cache["run_dir"]) / "ball_timeline.json").read_text(encoding="utf-8"))
+        cache["camera_xy"] = {
+            int(r["aligned_frame_index"]): r["camera_xy_m"]
+            for r in timeline
+            if r.get("camera_xy_m") and len(r["camera_xy_m"]) == 2
+        }
+    return cache["camera_xy"]
+
+
+def production_touches(cache: Dict[str, Any], model: TouchModel) -> Dict[str, Any]:
+    """The pipeline's decision on the cached candidates: identical to ``detect_touches`` (dead-ball marks included
+    when the model has its dead-ball model)."""
     probability = np.where(cache["stopped"], 0.0, cache["raw_probability"])
     fps = cache["fps"]
     touches = decide(cache["rows"], probability, model.threshold, _frames(model.merge_s, fps), model.spell_s * fps)
-    return finish_touches(cache, touches, model)
+    extra: Dict[str, Any] = {}
+    if model.dead_ball is not None and touches:
+        resolve_keeper_teams(touches, cache["field_size"], _frames(KEEPER_FALLBACK_WINDOW_S, fps))
+        X = dead_ball_features(
+            touches,
+            cache["rows"],
+            team_activity(cache),
+            cache["raw_xy"],
+            camera_positions_of(cache),
+            cache["field_size"],
+            fps,
+        )
+        scores = model.dead_ball.scores(X, [int(t["aligned_frame_index"]) for t in touches], fps)
+        for touch, score in zip(touches, scores):
+            touch["dead_ball"] = bool(score > model.dead_ball.threshold)
+            touch["dead_ball_score"] = round(float(score), 4)
+        extra["dead_ball_touches"] = int(sum(1 for t in touches if t["dead_ball"]))
+    return finish_touches(cache, touches, model, extra)
 
 
 def build_label_cache(pack_dir: Path, run_dir: Path) -> Dict[str, Any]:

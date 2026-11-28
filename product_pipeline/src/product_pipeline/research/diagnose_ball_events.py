@@ -37,6 +37,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+from ..dead_ball_filter import counted, mark_dead_balls
 from ..touch_detection import (
     DEFAULT_TOUCH_MODEL_PATH,
     KEEPER_FALLBACK_WINDOW_S,
@@ -115,13 +116,14 @@ def touch_internals(run_dir: Path, model: TouchModel) -> Dict[str, Any]:
     probability = model.probability(np.asarray([r["x"] for r in rows], dtype=np.float64)) if rows else np.zeros(0)
     raw_probability = probability.copy()
     stopped = np.zeros(len(rows), dtype=bool)
-    if model.stoppage_span_s is not None and model.stoppage_max_team_speed_mps is not None:
-        activity = np.full(n, np.nan)
+    activity = np.full(n, np.nan)
+    if model.stoppage_span_s is not None or model.dead_ball is not None:
         by_frame = {i: players_at(p) for i, p in positions.items()}
         for centre in range(lag, n - lag):
             before, after = by_frame.get(centre - lag), by_frame.get(centre + lag)
             if before and after:
                 activity[centre] = team_speed(before, after, 2 * lag / fps)
+    if model.stoppage_span_s is not None and model.stoppage_max_team_speed_mps is not None:
         span = _frames(model.stoppage_span_s, fps)
         for k, row in enumerate(rows):
             if in_stoppage(activity, row["frame"], span, model.stoppage_max_team_speed_mps):
@@ -129,6 +131,8 @@ def touch_internals(run_dir: Path, model: TouchModel) -> Dict[str, Any]:
                 stopped[k] = True
     touches = decide(rows, probability, model.threshold, _frames(model.merge_s, fps), model.spell_s * fps)
     resolve_keeper_teams(touches, field_size, _frames(KEEPER_FALLBACK_WINDOW_S, fps))
+    if model.dead_ball is not None:
+        mark_dead_balls(touches, model.dead_ball, rows, activity, timeline, n, field_size, fps)
     hold_possession(touches, n, _frames(model.max_hold_s, fps))
     return {
         "manifest": manifest,
@@ -211,7 +215,8 @@ def diagnose_window(
     start, end = int(window["start"]), int(window["end"])
     gt = sorted((e for e in events if e["kind"] == "touch"), key=lambda e: e["aligned_frame"])
     stops = sorted(e["aligned_frame"] for e in events if e["kind"] == "stoppage")
-    run = [t for t in internals["touches"] if start <= int(t["aligned_frame_index"]) < end]
+    counted_touches = counted(internals["touches"])  # dead-ball touches (dead_ball_filter) are not counted
+    run = [t for t in counted_touches if start <= int(t["aligned_frame_index"]) < end]
     pairs = match_in_time([e["aligned_frame"] for e in gt], [int(t["aligned_frame_index"]) for t in run], tolerance)
     matched_gt = {i for i, _ in pairs}
     matched_run = {j for _, j in pairs}
@@ -228,11 +233,21 @@ def diagnose_window(
             }
         )
     out["stoppages"] = stops
+    out["dead_ball_marked"] = [
+        {
+            "frame": int(touch["aligned_frame_index"]),
+            "player": int(touch["player_id"]),
+            "team": touch.get("team_id"),
+            "score": touch.get("dead_ball_score"),
+        }
+        for touch in internals["touches"]
+        if touch.get("dead_ball") and start <= int(touch["aligned_frame_index"]) < end
+    ]
 
     # ---- missed labelled touches
     peak_set = set(internals["peaks"])
     row_at = {r["frame"]: k for k, r in enumerate(rows)}
-    kept_frames = [int(t["aligned_frame_index"]) for t in internals["touches"]]
+    kept_frames = [int(t["aligned_frame_index"]) for t in counted_touches]
     for i, event in enumerate(gt):
         if i in matched_gt:
             continue
@@ -304,8 +319,13 @@ def diagnose_window(
             cause = "classifier_rejected"
             detail["best_probability"] = round(float(max(raw[k] for k in cands)), 3)
         else:
+            marked = [
+                t
+                for t in internals["touches"]
+                if t.get("dead_ball") and abs(int(t["aligned_frame_index"]) - g) <= tolerance
+            ]
             near_kept = [f for f in kept_frames if abs(f - g) <= int(round(model.merge_s * fps)) + tolerance]
-            cause = "merged" if near_kept else "decision_other"
+            cause = "dead_ball_filter" if marked else "merged" if near_kept else "decision_other"
         detail["cause"] = cause
         out["missed"].append(detail)
 
@@ -407,6 +427,7 @@ def diagnose_window(
     return {
         "labelled": len(gt),
         "run": len(run),
+        "dead_ball_marked": len(out["dead_ball_marked"]),
         "matched": len(pairs),
         "matched_with_known_player": known_player,
         "missed_causes": tally(out["missed"]),

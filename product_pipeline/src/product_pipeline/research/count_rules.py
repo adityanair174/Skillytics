@@ -108,7 +108,7 @@ def rule_touches(
 ) -> Dict[str, Dict[str, Any]]:
     """Each run's touches under the rules: {run name: {"cache", "labels", "touches"}}, ``touches`` as
     ``finish_touches`` returns them. ``run_specs`` are RUN_NAME:PACK[,PACK...]."""
-    model = load_touch_model()
+    model = load_touch_model(with_dead_ball=False)  # the touches the dead-ball filter is judged on
     runs: Dict[str, Dict[str, Any]] = {}
     X_all, labels, windows, frames, owners = [], [], [], [], []
     for spec in run_specs:

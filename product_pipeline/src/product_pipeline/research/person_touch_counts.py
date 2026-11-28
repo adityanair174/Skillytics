@@ -29,6 +29,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from ..dead_ball_filter import counted
 from .build_player_identity_label_pack import person_boxes_at
 from .build_touch_label_pack import run_alignment
 from .evaluate_player_identity_labels import match_crops_to_run
@@ -145,7 +146,7 @@ def score_run(
             shown_row[person] = ("tagged", int(seeds[person]))
         elif person_rows[person]:
             shown_row[person] = ("untagged_best_row", person_rows[person].most_common(1)[0][0])
-    touches = _load(run_dir / "game_analytics.json")["touch_events"]
+    touches = counted(_load(run_dir / "game_analytics.json")["touch_events"])  # as the report counts them
     per: Dict[str, Dict[str, Any]] = {}
     known = credited = 0
     for window in touch_pack["windows"]:

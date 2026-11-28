@@ -33,52 +33,19 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
-from ..touch_detection import load_touch_model, team_speed
+from .. import dead_ball_filter as product_filter
+from ..touch_detection import load_touch_model
 from .evaluate_touch_labels import match_in_time
-from .touch_harness import finish_touches, headline, players_in_frame, production_touches, score_windows
+from .touch_harness import finish_touches, headline, production_touches, score_windows, team_activity
 
-FEATURES = (
-    "since_out_s",
-    "out_depth_m",
-    "ball_speed_before",
-    "ball_speed_after",
-    "team_rel_3s",
-    "team_rel_8s",
-    "edge_m",
-    "candidates_3s",
-    "camera_disagreement_m",
-    "same_player_as_previous",
-    "gap_to_previous_s",
-    "player_speed",
-)
-OUT_MARGIN_M = 0.3
-OUT_FRAMES = 3
+OUT_MARGIN_M = product_filter.OUT_MARGIN_M
+OUT_FRAMES = product_filter.OUT_FRAMES
+FEATURES = product_filter.FEATURES
 
 
 def ball_outs(cache: Mapping[str, Any]) -> Tuple[np.ndarray, np.ndarray]:
-    """Frames where the ball was seen leaving the pitch, and each frame's distance inside the nearest line (negative:
-    outside; +inf: unknown)."""
-    length, width = cache["field_size"]
-    raw = cache["raw_xy"]
-    known = np.isfinite(raw[:, 0])
-    margin = np.full(cache["n"], np.inf)
-    margin[known] = np.minimum.reduce([raw[known, 0], length - raw[known, 0], raw[known, 1], width - raw[known, 1]])
-    outs, run = [], 0
-    for i, outside in enumerate(margin < -OUT_MARGIN_M):
-        run = run + 1 if outside else 0
-        if run == OUT_FRAMES:
-            outs.append(i - OUT_FRAMES + 1)
-    return np.asarray(outs, dtype=np.int64), margin
-
-
-def team_activity(cache: Mapping[str, Any]) -> np.ndarray:
-    n, lag, fps = cache["n"], cache["lag"], cache["fps"]
-    activity = np.full(n, np.nan)
-    for i in range(lag, n - lag):
-        before, after = players_in_frame(cache, i - lag), players_in_frame(cache, i + lag)
-        if before and after:
-            activity[i] = team_speed(before, after, 2 * lag / fps)
-    return activity
+    """``dead_ball_filter.ball_outs`` on a touch_harness cache."""
+    return product_filter.ball_outs(cache["raw_xy"], cache["field_size"])
 
 
 def touch_features(
@@ -87,47 +54,12 @@ def touch_features(
     camera_xy: Mapping[int, Mapping[str, Sequence[float]]],
     activity: Optional[np.ndarray] = None,
 ) -> np.ndarray:
-    """One row of ``FEATURES`` per touch (touches in time order)."""
-    fps = cache["fps"]
-    outs, margin = ball_outs(cache)
+    """One row of ``FEATURES`` per touch (touches in time order): ``dead_ball_filter.dead_ball_features`` on a
+    touch_harness cache, so the research and the pipeline compute the same numbers."""
     activity = team_activity(cache) if activity is None else activity
-    match_speed = float(np.nanmedian(activity))
-    candidate_frames = np.asarray([row["frame"] for row in cache["rows"]], dtype=np.int64)
-    row_of = {row["frame"]: row for row in cache["rows"]}
-    span3, span8 = int(round(3 * fps)), int(round(8 * fps))
-    rows: List[List[float]] = []
-    previous: Optional[Mapping[str, Any]] = None
-    for touch in touches:
-        f = int(touch["aligned_frame_index"])
-        before = outs[outs <= f]
-        since = (f - before[-1]) / fps if len(before) else 60.0
-        depth = float(-np.min(margin[before[-1] : before[-1] + 15])) if len(before) else 0.0
-        x = (row_of.get(f) or {}).get("x") or [0.0] * 14
-        w3, w8 = activity[max(0, f - span3) : f + span3 + 1], activity[max(0, f - span8) : f + span8 + 1]
-        cams = camera_xy.get(f) or {}
-        disagreement = (
-            float(np.hypot(*(np.asarray(cams["left"]) - np.asarray(cams["right"]))))
-            if "left" in cams and "right" in cams
-            else -1.0
-        )
-        rows.append(
-            [
-                min(since, 60.0),
-                min(depth, 10.0),
-                float(x[1]),
-                float(x[2]),
-                float(np.nanmedian(w3)) / match_speed if np.isfinite(w3).any() else 1.0,
-                float(np.nanmedian(w8)) / match_speed if np.isfinite(w8).any() else 1.0,
-                float(min(max(margin[f], -2.0), 10.0)) if np.isfinite(margin[f]) else 5.0,
-                float(((candidate_frames >= f - span3) & (candidate_frames <= f + span3)).sum()),
-                min(disagreement, 10.0),
-                1.0 if previous is not None and previous["player_id"] == touch["player_id"] else 0.0,
-                min((f - int(previous["aligned_frame_index"])) / fps, 10.0) if previous is not None else 10.0,
-                float(x[12]),
-            ]
-        )
-        previous = touch
-    return np.asarray(rows, dtype=np.float64).reshape(-1, len(FEATURES))
+    return product_filter.dead_ball_features(
+        touches, cache["rows"], activity, cache["raw_xy"], camera_xy, cache["field_size"], cache["fps"]
+    )
 
 
 def camera_positions(timeline_path: Path) -> Dict[int, Dict[str, Sequence[float]]]:
@@ -210,16 +142,14 @@ def leave_one_window_out(
 def neighbour_average(
     score: np.ndarray, windows: np.ndarray, frames: np.ndarray, span_frames: int, own_weight: float
 ) -> np.ndarray:
-    """Each touch's score averaged with the scores of its window's other touches within ``span_frames``; its own
-    counts ``own_weight`` times. A dead ball lasts from the stoppage to the restart, so its touches come in runs."""
+    """``dead_ball_filter.neighbour_average`` within each window: a touch's score averaged with its window's other
+    touches within ``span_frames``; its own counts ``own_weight`` times."""
     out = np.asarray(score, dtype=float).copy()
     for window in set(windows.tolist()):
         idx = np.flatnonzero(windows == window)
-        f = frames[idx]
-        for k, i in enumerate(idx):
-            near = idx[(np.abs(f - f[k]) <= span_frames) & (idx != i)]
-            if len(near):
-                out[i] = (own_weight * score[i] + score[near].sum()) / (own_weight + len(near))
+        out[idx] = product_filter.neighbour_average(
+            np.asarray(score, dtype=float)[idx], frames[idx], span_frames, own_weight
+        )
     return out
 
 
@@ -260,7 +190,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--real-loss", type=float, default=0.02)
     parser.add_argument("--out-json", type=Path, default=None)
     args = parser.parse_args(argv)
-    model = load_touch_model()
+    model = load_touch_model(with_dead_ball=False)  # the touches the dead-ball filter is judged on
     runs: Dict[str, Any] = {}
     X_all, labels, windows, frames, owners = [], [], [], [], []
     for spec in args.run:

@@ -59,9 +59,17 @@ def test_the_shipped_model_validates_only_what_its_evidence_passes():
     assert at_30["touches_validated"] is False and at_30["passing_validated"] is False
     # Each team's totals have their own checks, none passed yet (QF-1 counts 33-44% high).
     assert not any(at_30[f"team_{stat}_validated"] for stat in ("touches", "passing", "tackles"))
-    team = replace(model, validation={"team_touches": {"passes": True}})
+    # Team touches were checked with the dead-ball filter on (rule C), so the filter's model holds their verdict;
+    # the classifier's own team_touches block decides only without the filter.
+    assert at_30["dead_ball_filter"]["model"] == "dead_ball_filter.v1"
+    team = replace(model, dead_ball=replace(model.dead_ball, validation={"team_touches": {"passes": True}}))
     assert touch_model_summary(team, 30.0)["team_touches_validated"] is True
     assert touch_model_summary(team, 30.0)["touches_validated"] is False
+    assert touch_model_summary(team, 15.0)["team_touches_validated"] is False
+    classifier_only = replace(model, validation={"team_touches": {"passes": True}})
+    assert touch_model_summary(classifier_only, 30.0)["team_touches_validated"] is False
+    without_filter = touch_model_summary(replace(classifier_only, dead_ball=None), 30.0)
+    assert without_filter["team_touches_validated"] is True and "dead_ball_filter" not in without_filter
     # Who had more of the ball matched on all five windows: the report shows that call alone.
     assert at_30["possession_edge_validated"] is True and at_30["possession_edge_even_band_pct"] == 5.0
     # A stat is validated only at a frame rate the model was checked at.
@@ -93,6 +101,25 @@ def test_a_contact_next_to_a_team_player_is_a_touch_that_holds_until_the_next():
     ]
     assert out["contact_peaks"] == 3 and out["candidates"] == 2
     assert [(t["segment_length_frames"], t["segment_end_frame"]) for t in touches] == [(100, 199), (100, 299)]
+
+
+def test_dead_ball_touches_are_marked_not_removed_so_possession_holds():
+    ball, base = _ball_path(), _keep_every_candidate()
+    positions = _positions(len(ball))
+    weights = np.zeros(len(base.dead_ball.weights))
+    weights[0] = 20.0  # every touch dead
+    everything = replace(base.dead_ball, weights=weights, threshold=0.0)
+    off = detect_touches(ball, positions, len(ball), 30.0, FIELD, replace(base, dead_ball=None))
+    marked = detect_touches(ball, positions, len(ball), 30.0, FIELD, replace(base, dead_ball=everything))
+    assert "dead_ball_touches" not in off and not any("dead_ball" in t for t in off["touch_events"])
+    assert marked["dead_ball_touches"] == 2 and marked["model"]["dead_ball_touches"] == 2
+    assert [t["dead_ball"] for t in marked["touch_events"]] == [True, True]
+    assert marked["model"]["dead_ball_filter"]["threshold"] == 0.0
+    # Everything else, the possession segments included, is as without the filter.
+    unmarked = [
+        {k: v for k, v in t.items() if k not in ("dead_ball", "dead_ball_score")} for t in marked["touch_events"]
+    ]
+    assert unmarked == off["touch_events"]
 
 
 def test_no_touch_while_the_players_are_standing():
@@ -185,6 +212,41 @@ def test_game_analytics_counts_possession_and_passes_from_classifier_touches():
         "team_a": {"touches": 3, "passes": 2, "passes_completed": 1, "passes_intercepted": 1, "tackles_won": 1},
         "team_b": {"touches": 2, "passes": 1, "passes_completed": 1, "passes_intercepted": 0, "tackles_won": 0},
     }
+
+
+def test_a_dead_ball_touch_holds_the_ball_but_is_not_a_touch_pass_or_tackle():
+    ball = [{"aligned_frame_index": i, "ball_detected": True, "ball_xy_m": [10.0, 10.0]} for i in range(300)]
+    events = [
+        {"aligned_frame_index": 0, "player_id": 1, "team_id": "team_a", "ball_xy_m": [10.0, 10.0]},
+        {"aligned_frame_index": 60, "player_id": 2, "team_id": "team_a", "ball_xy_m": [16.0, 10.0]},
+        # Player 3 fetches the ball after it went out: dead, though team_b has it until the restart.
+        {"aligned_frame_index": 120, "player_id": 3, "team_id": "team_b", "ball_xy_m": [16.5, 10.0], "dead_ball": True},
+        {"aligned_frame_index": 200, "player_id": 4, "team_id": "team_b", "ball_xy_m": [20.0, 10.0]},
+    ]
+    for event, length in zip(events, (60, 60, 80, 100)):
+        event["segment_length_frames"] = length
+        event["player_xy_m"] = event["ball_xy_m"]
+    team_map = {1: "team_a", 2: "team_a", 3: "team_b", 4: "team_b"}
+    touches = {"touch_events": events, "model": {"detector": "classifier", "model": "test"}}
+    out = compute_game_analytics(ball, {"frames": []}, team_map, fps=30.0, touches=touches)
+    assert out["team_stats"]["team_a"]["possession_frames"] == 120
+    assert out["team_stats"]["team_b"]["possession_frames"] == 180
+    assert out["player_analytics"][3]["possession_frames"] == 80 and out["player_analytics"][3]["touches"] == 0
+    # Counted, player 3's touch would make 2 -> 3 a tackle half a metre on and 3 -> 4 a pass; without it 2 -> 4 is
+    # an interception 4 m on.
+    assert [(p["from_player"], p["to_player"], p["outcome"]) for p in out["pass_events"]] == [
+        (1, 2, "completed"),
+        (2, 4, "intercepted"),
+    ]
+    assert out["tackle_events"] == [] and out["summary"]["total_touches"] == 3
+    assert out["team_ball_stats"]["team_b"] == {
+        "touches": 1,
+        "passes": 0,
+        "passes_completed": 0,
+        "passes_intercepted": 0,
+        "tackles_won": 0,
+    }
+    assert [s["team_b_frames"] for s in out["possession_segments"]] == [180]
 
 
 def test_possession_is_counted_in_five_minute_stretches():

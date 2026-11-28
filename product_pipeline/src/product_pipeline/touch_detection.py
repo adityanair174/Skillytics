@@ -27,6 +27,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, 
 
 import numpy as np
 
+from .dead_ball_filter import DeadBallModel, load_dead_ball_model, mark_dead_balls
 from .team_detection import GOALKEEPER, TEAM_A, TEAM_B, UNASSIGNED
 
 DEFAULT_TOUCH_MODEL_PATH = Path(__file__).resolve().parents[2] / "configs" / "touch_classifier.v1.json"
@@ -81,6 +82,8 @@ class TouchModel:
     # Stoppages: no touch while the team median speed over +- span is under this (None: off).
     stoppage_span_s: Optional[float] = None
     stoppage_max_team_speed_mps: Optional[float] = None
+    # Dead balls: decided touches judged with their neighbours and marked dead_ball (dead_ball_filter; None: off).
+    dead_ball: Optional[DeadBallModel] = None
 
     def probability(self, rows: np.ndarray) -> np.ndarray:
         with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
@@ -91,9 +94,11 @@ class TouchModel:
         return any(abs(float(fps) - rate) <= FPS_TOLERANCE for rate in self.validated_fps)
 
 
-def load_touch_model(path: Path | None = None) -> TouchModel:
-    path = path or DEFAULT_TOUCH_MODEL_PATH
-    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+def load_touch_model(path: Path | None = None, with_dead_ball: bool = True) -> TouchModel:
+    """The touch classifier, and its dead-ball model (``decisions.dead_ball.model``, beside it) unless
+    ``with_dead_ball`` is off (research that judges the dead-ball filter itself needs the touches without it)."""
+    path = Path(path or DEFAULT_TOUCH_MODEL_PATH)
+    payload = json.loads(path.read_text(encoding="utf-8"))
     if payload.get("schema") != TOUCH_MODEL_SCHEMA:
         raise ValueError(f"{path}: schema must be {TOUCH_MODEL_SCHEMA}")
     if list(payload["features"]) != list(FEATURES):
@@ -119,6 +124,11 @@ def load_touch_model(path: Path | None = None) -> TouchModel:
         validation=dict(payload.get("validation") or {}),
         stoppage_span_s=_optional_float((decisions.get("stoppage") or {}).get("span_s")),
         stoppage_max_team_speed_mps=_optional_float((decisions.get("stoppage") or {}).get("max_team_speed_mps")),
+        dead_ball=(
+            load_dead_ball_model(path.parent / str(decisions["dead_ball"]["model"]))
+            if with_dead_ball and (decisions.get("dead_ball") or {}).get("model")
+            else None
+        ),
     )
 
 
@@ -431,7 +441,7 @@ def detect_touches(
         ]
         if index in needed:
             positions[index] = {"players": players}
-        if gate:
+        if gate or model.dead_ball is not None:
             recent[index] = players_at({"players": players})
             centre = index - lag
             before, after = recent.get(centre - lag), recent[index]
@@ -450,13 +460,20 @@ def detect_touches(
                 stopped += 1
     touches = decide(rows, probability, model.threshold, _frames(model.merge_s, fps), model.spell_s * fps)
     resolve_keeper_teams(touches, field_size_m, _frames(KEEPER_FALLBACK_WINDOW_S, fps))
+    extra: Dict[str, Any] = {}
+    if model.dead_ball is not None:
+        # Marked, not removed: a dead-ball touch still holds the ball for possession, but is not counted.
+        extra["dead_ball_touches"] = mark_dead_balls(
+            touches, model.dead_ball, rows, activity, ball_timeline, n_frames, field_size_m, fps
+        )
     hold_possession(touches, n_frames, _frames(model.max_hold_s, fps))
     return {
         "touch_events": touches,
         "contact_peaks": len(peaks),
         "candidates": len(rows),
         "candidates_in_stoppages": stopped,
-        "model": {**touch_model_summary(model, fps), "candidates_in_stoppages": stopped},
+        **extra,
+        "model": {**touch_model_summary(model, fps), "candidates_in_stoppages": stopped, **extra},
     }
 
 
@@ -486,8 +503,14 @@ def touch_model_summary(model: TouchModel, fps: float) -> Dict[str, Any]:
         "passing_validated": passes("passing"),
         "tackles_validated": passes("tackles"),
         # Each team's totals have their own checks: a count can be right per team while it is wrong per player.
-        "team_touches_validated": passes("team_touches"),
+        # Team touches were checked with the dead-ball filter on (rule C), so its model holds their verdict.
+        "team_touches_validated": (
+            bool(validated_at_fps and (model.dead_ball.validation.get("team_touches") or {}).get("passes") is True)
+            if model.dead_ball is not None
+            else passes("team_touches")
+        ),
         "team_passing_validated": passes("team_passing"),
         "team_tackles_validated": passes("team_tackles"),
         "possession_share_max_gap_points": (model.validation.get("possession_share") or {}).get("max_gap_points"),
+        **({"dead_ball_filter": model.dead_ball.summary()} if model.dead_ball is not None else {}),
     }

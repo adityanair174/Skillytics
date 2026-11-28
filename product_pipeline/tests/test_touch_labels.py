@@ -254,6 +254,23 @@ def test_score_on_a_small_run(tmp_path):
     assert report["proposed_bar"]["all_pass"] is False
 
 
+def test_a_dead_ball_touch_is_not_scored_as_a_touch(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "run_manifest.json").write_text(
+        json.dumps({"alignment": {"left_start_frame": 1, "right_start_frame": 0, "aligned_frames": 1000}})
+    )
+    touches = [
+        {"aligned_frame_index": 102, "segment_end_frame": 125, "player_id": 7},
+        {"aligned_frame_index": 400, "segment_end_frame": 420, "player_id": 7, "dead_ball": True},  # marked
+    ]
+    (run / "game_analytics.json").write_text(json.dumps({"touch_events": touches, "pass_events": []}))
+    (run / "player_metrics.json").write_text(json.dumps([{"global_player_id": 7, "team_id": "team_b"}]))
+    labels = {"events": [tap("e1", 100, "A")], "done_windows": ["w1"]}
+    report = score_touch_labels(PACK, labels, run, tolerance_frames=15, boxes_by_camera={"left": {}, "right": {}})
+    assert report["touches"]["run"] == 1 and report["touches"]["precision"] == 1.0
+
+
 def test_score_with_who_touched_it_answers(tmp_path):
     run = tmp_path / "run"
     run.mkdir()
