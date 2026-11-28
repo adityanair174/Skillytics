@@ -973,3 +973,28 @@ found fall to 0.65-0.74. The span, the weight and the 10% were chosen on these f
 alongside rules A and B of round 21; each passes if every team's touch count is within ±20% on all five windows once
 QF-2's camera is unstuck. Team passes are reported for each rule against the same ±20% per team (known players); QF-1
 03:00 already fails it. The pilot-rig windows decide.
+
+### Round 25 (2026-11-28): team errors are duels; four fixes tried (nothing adopted)
+
+**What they are** (`research/team_errors`, still-lock runs). Matched touches with the wrong team: QF-1 03:00 27 of 108
+(25%), 16:00 13 of 77, QF-2 00:00 25 of 132, 05:00 14 of 130, 15:00 25 of 150. By cause over the five windows: given
+to an opponent's row (a duel or a crowd) about 80%; the labelled player's row has no team, 20 of 104 (split-off pieces
+of a player's track, under 15% presence, are left out of the team step, so the run cannot credit them); rows that the
+labels put on both teams, 2-4 a window; a whole row on the wrong team, once. When the run gives a touch to an opponent,
+the labelled player is the second nearest in 49 of 71, a median 0.85 m further away, within 1 m in 54%; on the touches
+it gets right, the runner-up is a median 2.2 m away.
+
+**Fixes tried for who touched it** (the right player on the 579 matched touches with a labelled player; today 73.1%):
+- the team of the touches around it (Viterbi over the window's touches; distance spread 0.5-1 m, 0.8 to stay with the
+  team): team accuracy falls (QF-1 03:00 80% -> 78-79%, 16:00 86% -> 82-83%) and team touch counts skew, because the
+  run's own extras and misses break the sequence it leans on;
+- the ball's motion (away from the kicker after the contact, towards the receiver before): 73.9% at best (20 fixed, 15
+  broken);
+- image space (the teamed player box holding the ball, within 2 frames, in either camera): 71.6% (31 fixed, 40
+  broken); used only when clear, 73.7%;
+- the split-off rows given the labels' team (an upper bound, in sample): team accuracy up 2-3 points (QF-1 03:00
+  80% -> 83%); QF-1 03:00 passes +23% / -30% -> +20% / -18%, completion gap for B 18.9 -> 7.4 points.
+
+Who touched it in a duel is at the limit of these positions (players about 80 px tall). The one concrete lever is
+giving split-off rows a team from their colour profile, with the kit gate that keeps referees out: a change to the
+team step (`team_detection`), validated against the labels' teams for those rows.

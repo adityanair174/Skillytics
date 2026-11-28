@@ -146,6 +146,12 @@ windows where the ball is seen, and team passes within 10% on two of them (QF-1 
 passes fail from team errors (identity). This is rule C in the check fixed for the split Colab results, next to rules
 A and B. Passes still wait on identity, but less than round 22 suggested.
 
+**Update, 28 Nov (night): team errors.** 11-25% of matched touches have the wrong team, about 80% from duels (the
+touch given to an opponent beside the ball) and about a fifth from split-off rows with no team (playbook round 25).
+The team of neighbouring touches, the ball's motion and image-space boxes did not improve who touched it. Giving
+split-off rows a team from their colour is the one lever left (upper bound: +2-3 points of team accuracy, QF-1 03:00
+passes to +20% / -18%); it changes the team step, so it is a follow-up, not part of Stage 1.
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.
