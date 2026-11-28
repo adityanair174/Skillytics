@@ -1,20 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { type PlayerAnalysis, analysePlayer } from "./analysis";
+import type { PlayerAnalysis } from "./analysis";
 import { useIdentity } from "./identity";
-import { type NextEdge, buildEdge } from "./edge";
-import {
-  type BallPattern,
-  type BallSpell,
-  type GameArc,
-  type Partner,
-  ballPattern,
-  ballSpells,
-  fastestMoment,
-  gameArc,
-  nearestTeammate,
-} from "./game";
-import { type Finding, buildFindings } from "./insights";
+import { type NextEdge, edgeFor } from "./edge";
+import { type FocusChoice, NO_PROFILE, type Profile, chooseFocus, focusInput, goalOf, matchNorms, positionKind, teammatesOf } from "./focus";
+import { type BallPattern, type BallSpell, type GameArc, type Partner, fastestMoment, gameArc, nearestTeammate } from "./game";
+import type { Finding } from "./insights";
 import { loadMatch } from "./load";
+import { usePassport } from "./passport";
+import { formatSpeed } from "./trust";
 import type { MatchData, PlayerReport, Track } from "./types";
 
 interface MatchState {
@@ -101,6 +94,8 @@ export interface GameContext {
   spells: BallSpell[];
   pattern: BallPattern | null;
   partner: Partner | null;
+  /** your fastest second, or null whenever the report holds your top speed back: the fastest second of a row
+   * nobody has confirmed is only you can be someone else's sprint */
   fastest: number | null;
 }
 
@@ -109,27 +104,28 @@ export interface PlayerView {
   track: Track;
   analysis: PlayerAnalysis;
   findings: Finding[];
+  /** your focus for the next match (data/focus.ts chose it) */
   edge: NextEdge;
+  /** how it was chosen: its strength, and the others it beat */
+  focus: FocusChoice;
   context: GameContext;
 }
 
-export function playerView(data: MatchData, key: string): PlayerView | null {
-  const report = data.bundle.players.find((p) => p.key === key);
-  const track = data.byKey.get(key);
-  if (!report || !track) return null;
-  const field = data.bundle.match.field;
-  const analysis = analysePlayer(track, data.hz, field);
-  const spells = ballSpells(data, track);
-  const pattern = ballPattern(spells);
-  const findings = buildFindings(report, analysis, field, data.hz, data.bundle.match.duration_s, pattern);
+/** One player in one match. `profile` is what that player told us (where they play, what they want); it only changes their focus. */
+export function playerView(data: MatchData, key: string, profile: Profile = NO_PROFILE): PlayerView | null {
+  const input = focusInput(data, key);
+  if (!input) return null;
+  const { report, track, analysis, findings, pattern, spells } = input;
   const context: GameContext = {
     arc: gameArc(data, report.team),
     spells,
     pattern,
     partner: nearestTeammate(data, track, report.team),
-    fastest: fastestMoment(track, data.hz),
+    fastest: formatSpeed(report.metrics.sustained_top_speed) ? fastestMoment(track, data.hz) : null,
   };
-  return { report, track, analysis, findings, edge: buildEdge(findings, analysis, pattern), context };
+  const focus = chooseFocus(input, matchNorms(data), profile, teammatesOf(data, key));
+  const edge = edgeFor(focus.id, input) ?? edgeFor("baseline", input)!;
+  return { report, track, analysis, findings, edge, focus, context };
 }
 
 /** The claimed player's view, or null when nobody has claimed a player yet. */
@@ -137,5 +133,13 @@ export function usePlayer(): PlayerView | null {
   const data = useMatch();
   const { claim } = useIdentity();
   const key = claim?.playerKey;
-  return useMemo(() => (key ? playerView(data, key) : null), [data, key]);
+  const profile = useProfile();
+  return useMemo(() => (key ? playerView(data, key, profile) : null), [data, key, profile]);
+}
+
+/** What the claimed player told us about themselves: where they play (from their card) and what they want. */
+export function useProfile(): Profile {
+  const { claim } = useIdentity();
+  const { details } = usePassport(claim?.playerKey);
+  return useMemo(() => ({ position: positionKind(details.position), goal: goalOf(details.goal) }), [details.position, details.goal]);
 }

@@ -46,6 +46,21 @@ export async function loadMatch(matchId: string): Promise<MatchData> {
   return { bundle, tracks, byKey: new Map(tracks.map((t) => [t.key, t])), ball, hz: doc.sample_hz, n, base };
 }
 
+const bundles = new Map<string, Promise<MatchBundle>>();
+
+/** Just a match's summary (match.json): what your season reads, without the much bigger tracks. Once per match. */
+export function loadBundle(matchId: string): Promise<MatchBundle> {
+  const cached = bundles.get(matchId);
+  if (cached) return cached;
+  const pending = fetch(`${matchBase(matchId)}match.json`).then((r) => {
+    if (!r.ok) throw new Error(`match.json ${r.status}`);
+    return r.json() as Promise<MatchBundle>;
+  });
+  pending.catch(() => bundles.delete(matchId));
+  bundles.set(matchId, pending);
+  return pending;
+}
+
 /** Position at time t (seconds), linearly interpolated; null across real gaps. */
 export function positionAt(track: { x: Float32Array; y: Float32Array }, t: number, hz: number): [number, number] | null {
   const s = t * hz;

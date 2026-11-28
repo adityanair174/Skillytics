@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
-from product_pipeline.app_bundle import iter_array_items, possession_payload
+from product_pipeline.app_bundle import iter_array_items, possession_payload, team_ball_payload
 from product_pipeline.app_publish import (
     DirStore,
     app_match_id,
@@ -349,6 +349,36 @@ def test_the_app_gets_possession_exactly_as_the_report_allows_it() -> None:
     # Withheld, or a report from before team possession existed: nothing reaches the app.
     assert possession_payload({"team_possession": {"status": "withheld", "edge": None, "teams": None}}) is None
     assert possession_payload({}) is None
+
+
+def test_the_app_gets_team_touches_exactly_as_the_report_allows_them() -> None:
+    held = {"status": "withheld", "reason_codes": ["ball_events_unvalidated"], "teams": None}
+    # QF-1's report: team touches opened as an estimate, passing and tackles still withheld.
+    qf1 = {
+        "touches": {
+            "status": "directional",
+            "reason_codes": ["team_ball_estimate"],
+            "teams": {"team_a": 284, "team_b": 221},
+        },
+        "passing": held,
+        "tackles": held,
+    }
+    assert team_ball_payload({"team_ball_stats": qf1}) == {
+        "touches": {
+            "status": "directional",
+            "reason_codes": ["team_ball_estimate"],
+            "teams": {"team_a": 284, "team_b": 221},
+        }
+    }
+    # QF-2's report: everything withheld (calibration), so nothing reaches the app; nor from a report without the block.
+    calibration = {"status": "withheld", "reason_codes": ["calibration_accuracy_unvalidated"], "teams": None}
+    assert (
+        team_ball_payload({"team_ball_stats": {"touches": calibration, "passing": calibration, "tackles": calibration}})
+        is None
+    )
+    assert team_ball_payload({}) is None
+    # A shown status without counts says nothing either.
+    assert team_ball_payload({"team_ball_stats": {"touches": {"status": "directional", "teams": None}}}) is None
 
 
 def test_tackles_reach_the_app_like_passing() -> None:

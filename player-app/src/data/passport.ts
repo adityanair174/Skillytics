@@ -1,3 +1,4 @@
+import { noteWrite } from "./sync";
 import { useCallback, useSyncExternalStore } from "react";
 
 // What the player says about themselves on their card, how it looks, and what goes on
@@ -19,6 +20,8 @@ export interface CardShow {
 export interface PassportDetails {
   number: string;
   position: string;
+  /** what the player wants from their football right now (focus.ts GOALS), "" until they say */
+  goal: string;
   place: string;
   style: CardStyle;
   show: CardShow;
@@ -33,7 +36,7 @@ export const CARD_STYLES: { id: CardStyle; label: string }[] = [
 
 const KEY = "skillytics.passport.v2";
 const DEFAULT_SHOW: CardShow = { team: true, place: true, signature: true, numbers: false };
-const EMPTY: PassportDetails = { number: "", position: "", place: "", style: "blue", show: DEFAULT_SHOW };
+const EMPTY: PassportDetails = { number: "", position: "", goal: "", place: "", style: "blue", show: DEFAULT_SHOW };
 const listeners = new Set<() => void>();
 let cache: Record<string, PassportDetails> | null = null;
 
@@ -69,6 +72,7 @@ export function usePassport(player: string | null | undefined) {
       cache = { ...all, [key]: { ...current, ...next, show: { ...current.show, ...(next.show ?? {}) } } };
       try {
         window.localStorage.setItem(KEY, JSON.stringify(cache));
+        noteWrite(KEY);
       } catch {
         // storage unavailable: the details last for this visit only
       }

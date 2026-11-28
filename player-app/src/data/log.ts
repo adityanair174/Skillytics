@@ -1,3 +1,4 @@
+import { noteWrite } from "./sync";
 import { useCallback, useSyncExternalStore } from "react";
 
 // The practice log: the work between games, in the player's own record. Finished sessions
@@ -50,6 +51,7 @@ function write(entries: LogEntry[]) {
   cache = entries;
   try {
     window.localStorage.setItem(KEY, JSON.stringify(entries));
+    noteWrite(KEY);
   } catch {
     // storage unavailable: the log lasts for this visit only
   }

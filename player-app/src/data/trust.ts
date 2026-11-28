@@ -139,6 +139,35 @@ const GATE_KEY: Partial<Record<MetricKey, string>> = {
   decel_efforts: "physical_efforts",
 };
 
+export interface CoverageWait {
+  key: MetricKey;
+  label: string;
+  /** the share of the match (0-100) the cameras must see the player for before it shows */
+  gate: number;
+}
+
+const MOVEMENT_FIGURES: { key: MetricKey; label: string }[] = [
+  { key: "sustained_top_speed", label: "Top speed" },
+  { key: "work_rate", label: "Work rate" },
+  { key: "distance", label: "Ground covered" },
+  { key: "accel_efforts", label: "Strong efforts" },
+];
+
+/**
+ * The movement figures held back only because the cameras didn't see enough of the player, each with the
+ * coverage it needs. One held back for any other reason (a speed cap, unchecked pitch measurements) is left
+ * out: it keeps its own reason. `shown` says which figures the screen could draw.
+ */
+export function coverageWaits(report: PlayerReport, bundle: MatchBundle, shown: Partial<Record<MetricKey, boolean>>): CoverageWait[] {
+  if (report.coverage.pct == null) return [];
+  const gates = bundle.trust.coverage_gates_pct ?? {};
+  return MOVEMENT_FIGURES.flatMap(({ key, label }) => {
+    const gate = gates[GATE_KEY[key] ?? ""];
+    const codes = report.metrics[key]?.reason_codes ?? [];
+    return !shown[key] && gate != null && codes.includes("coverage_below_minimum") ? [{ key, label, gate }] : [];
+  });
+}
+
 const TEAM_REASONS: Partial<Record<MetricKey, string>> = {
   touches:
     "We could follow the ball most of the time, but not tell clearly enough who touched it. Touches stay dark until we can.",
@@ -166,6 +195,9 @@ export function withheldReason(key: MetricKey, report: PlayerReport, bundle: Mat
   }
   if (codes.includes("sustained_windows_insufficient")) {
     return "We didn't see enough unbroken running to trust a top speed.";
+  }
+  if (codes.includes("identity_not_tag_anchored")) {
+    return "Top speed is one moment, and we can't yet be sure that moment was you, so it stays dark until your tags confirm it.";
   }
   if (TEAM_REASONS[key]) return TEAM_REASONS[key] as string;
   if (codes.includes("calibration_accuracy_unvalidated")) {
@@ -203,6 +235,42 @@ export function possessionLine(bundle: MatchBundle, team: TeamId): { light: Ligh
     light,
     title,
     body: "From the touches we saw. Who had more, not by how much, until our numbers match what people count by hand.",
+  };
+}
+
+export interface TeamTouches {
+  light: Light;
+  /** your team first */
+  rows: { team: TeamId; label: string; value: string }[];
+  note: string;
+}
+
+/**
+ * Each team's touches, for one team's player, as the report allows them: an estimate is rounded (to 10 from 100
+ * touches up, to 5 below) and always "about"; withheld, absent, or too few to round to anything says nothing.
+ */
+export function teamTouchesLine(bundle: MatchBundle, team: TeamId): TeamTouches | null {
+  const stat = bundle.team_ball?.touches;
+  const light = lightOf(stat?.status);
+  if (!stat || light === "dark") return null;
+  const other: TeamId = team === "team_a" ? "team_b" : "team_a";
+  const yours = stat.teams?.[team];
+  const theirs = stat.teams?.[other];
+  if (typeof yours !== "number" || typeof theirs !== "number") return null;
+  const soft = light === "soft";
+  const step = Math.max(yours, theirs) >= 100 ? 10 : 5;
+  const shown = (n: number) => (soft ? roundTo(n, step) : Math.round(n));
+  if (shown(yours) === 0 && shown(theirs) === 0) return null;
+  const value = (n: number) => `${soft ? "about " : ""}${shown(n)} touches`;
+  return {
+    light,
+    rows: [
+      { team, label: "Your team", value: value(yours) },
+      { team: other, label: bundle.teams[other].name, value: value(theirs) },
+    ],
+    note:
+      bundle.trust.eligibility.team_touches?.explanation ??
+      (soft ? "Each team's total comes from the touches we detected: an estimate, not an exact count." : "Each team's total comes from the touches we detected."),
   };
 }
 

@@ -706,6 +706,96 @@
   margin-top: 0;
 }
 
+/* Your highlights: the frame you found yourself in, zoomed onto you, over the watch shelf */
+
+.mg-reel {
+  position: relative;
+  display: grid;
+  align-content: end;
+  min-height: 232px;
+  margin-bottom: 10px;
+  border-radius: 22px;
+  overflow: hidden;
+  isolation: isolate;
+  text-decoration: none;
+  color: var(--chalk);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 22px 44px -26px rgba(14, 20, 24, 0.55);
+}
+
+@media (min-width: 760px) {
+  .mg-reel {
+    min-height: 300px;
+    margin-bottom: 14px;
+    border-radius: 26px;
+  }
+}
+
+.mg-reel-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+  filter: saturate(0.92) brightness(0.84);
+  transition: transform 1.2s var(--ease-detect);
+}
+
+.mg-reel-art[data-zoom] {
+  transform: scale(2.1);
+}
+
+.mg-reel:hover .mg-reel-art[data-zoom] {
+  transform: scale(2.25);
+}
+
+.mg-reel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(180deg, rgba(14, 20, 24, 0.18) 0%, rgba(14, 20, 24, 0.04) 34%, rgba(14, 20, 24, 0.8) 72%, rgba(14, 20, 24, 0.97) 100%);
+}
+
+.mg-reel-body {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 16px;
+}
+
+@media (min-width: 760px) {
+  .mg-reel-body {
+    gap: 14px;
+    padding: 24px 26px;
+  }
+}
+
+.mg-reel-title {
+  font-family: var(--serif);
+  font-weight: 380;
+  font-size: clamp(1.45rem, 2.6vw, 2.1rem);
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+  max-width: 18ch;
+  text-wrap: balance;
+}
+
+.mg-reel-title em {
+  font-style: italic;
+  color: var(--lime);
+}
+
+.mg-reel.is-watched .mg-story-tag {
+  color: var(--chalk-dim);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mg-reel-art {
+    transition: none;
+  }
+}
+
 /* Watch: the story big, the film and the full match story beside it */
 
 .mg-watch {
@@ -1790,6 +1880,121 @@
   grid-column: 1 / -1;
 }
 
+/* numbers waiting on how much of you the cameras saw: one card on its own row (beside a lone
+   figure on a wide screen), and an odd tile out takes the full width on a phone */
+.mg-figures > .mg-cover-cell {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 900px) {
+  .mg-figures > .mg-cover-cell--after-1 {
+    grid-column: span 3;
+  }
+  .mg-figures > .mg-cover-cell--after-2 {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 899px) {
+  .mg-figures > .mg-wide-cell {
+    grid-column: 1 / -1;
+  }
+}
+
+.mg-cover {
+  display: grid;
+  gap: 12px;
+  padding: 16px 16px 18px;
+  border-radius: 20px;
+}
+
+.mg-cover-head {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.mg-cover-ring {
+  display: block;
+  width: 64px;
+  height: 64px;
+}
+
+.mg-cover-track {
+  fill: none;
+  stroke: var(--surface-3);
+  stroke-width: 7;
+}
+
+.mg-cover-fill {
+  fill: none;
+  stroke: var(--lit);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.mg-cover-mark {
+  stroke: var(--fg);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.mg-cover-pct {
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: lining-nums tabular-nums;
+  fill: var(--fg);
+}
+
+.mg-cover-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mg-cover-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.3rem;
+  font-weight: calc(var(--serif-weight) - 30);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.mg-cover-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.mg-cover-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.92rem;
+}
+
+.mg-cover-from {
+  font-size: 0.78rem;
+  color: var(--fg-3);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.mg-cover-tap {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding-top: 2px;
+}
+
 .mg-onball {
   list-style: none;
   margin: 0;
@@ -1821,6 +2026,11 @@
   font-family: inherit;
   font-size: 0.78rem;
   color: var(--fg-3);
+}
+
+/* each team's touches, under who had more of the ball */
+.mg-ball-call + .mg-teamtouches {
+  margin-top: 12px;
 }
 
 .mg-ball-call {
@@ -3662,59 +3872,6 @@
   height: 18px;
 }
 
-.season-frame {
-  display: grid;
-  justify-items: start;
-  gap: 14px;
-}
-
-.season {
-  width: 100%;
-  height: auto;
-  clip-path: inset(0 100% 0 0);
-}
-
-.season.is-in {
-  clip-path: inset(0 0 0 0);
-  transition: clip-path 1800ms var(--ease-transform);
-}
-
-.season-grid {
-  stroke: var(--line);
-}
-
-.season-tick {
-  fill: var(--fg-3);
-  font: 500 11px var(--sans);
-}
-
-.season-watermark {
-  fill: var(--fg-4);
-  font: 600 10px var(--sans);
-  letter-spacing: 0.14em;
-}
-
-.season-line {
-  fill: none;
-  stroke: rgba(37, 79, 232, 0.45);
-  stroke-width: 1.5;
-  stroke-dasharray: 0.006 0.008;
-}
-
-.season-dot--ill {
-  fill: var(--surface);
-  stroke: var(--fg-4);
-  stroke-width: 1.2;
-}
-
-.season-dot--real {
-  fill: var(--blue);
-}
-
-.season-halo {
-  fill: rgba(37, 79, 232, 0.15);
-}
-
 /* ================= Passport ================= */
 
 .passport-grid {
@@ -4786,6 +4943,31 @@
   filter: brightness(0.55) saturate(0.7);
 }
 
+/* your highlights: brighter than the story's still, it's footage, with a tag that says what it is */
+.now-photo--reel {
+  position: relative;
+  aspect-ratio: 16 / 8;
+}
+
+.now-photo--reel img {
+  filter: brightness(0.82) saturate(0.95);
+}
+
+.now-reel-tag {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(14, 20, 24, 0.7);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: var(--lime);
+  font: 600 0.66rem/1 var(--sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
 .now-demo {
   margin: 2px -6px 0;
   border-radius: 14px;
@@ -5095,4 +5277,616 @@
   display: block;
   width: 100%;
   height: 100%;
+}
+
+/* ---------- Two taps: where you play, what you want (components/ProfileCard.tsx) ---------- */
+
+.profile-card {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.profile-q {
+  display: grid;
+  gap: 10px;
+}
+
+.profile-ask {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: var(--serif-weight);
+  font-size: 1.15rem;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+}
+
+.profile-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.profile-chip {
+  min-height: 38px;
+  padding: 0 15px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg);
+  font: 600 0.86rem/1 var(--sans);
+  cursor: pointer;
+  transition:
+    background 0.18s,
+    color 0.18s,
+    border-color 0.18s,
+    transform 0.18s var(--ease-detect);
+}
+
+.profile-goals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.profile-goal {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  min-height: 72px;
+  padding: 12px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.18s,
+    color 0.18s,
+    border-color 0.18s,
+    transform 0.18s var(--ease-detect);
+}
+
+.profile-goal strong {
+  font: 650 0.92rem/1.2 var(--sans);
+}
+
+.profile-goal span {
+  font: 400 0.78rem/1.3 var(--sans);
+  color: var(--fg-3);
+}
+
+.profile-chip.is-on,
+.profile-goal.is-on {
+  border-color: transparent;
+  background: var(--blue);
+  color: #fff;
+}
+
+.profile-goal.is-on span {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.profile-chip:active,
+.profile-goal:active {
+  transform: scale(0.97);
+}
+
+.profile-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--blue-wash);
+  color: var(--fg);
+  font-size: 0.9rem;
+  animation: profile-in 0.45s var(--ease-detect) both;
+}
+
+.profile-result strong {
+  color: var(--blue-deep);
+}
+
+.you-profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  margin-top: 10px;
+}
+
+@keyframes profile-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-result {
+    animation: none;
+  }
+}
+
+/* ---------- Today: Read the game (components/ReadCard.tsx) ---------- */
+
+.today-side {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+.read-card {
+  display: grid;
+  gap: 14px;
+  padding: 20px 20px 18px;
+  border-radius: 22px;
+}
+
+.read-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.read-card-week {
+  display: flex;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.read-card-week li {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+}
+
+.read-card-week i {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid rgba(232, 237, 240, 0.3);
+  border-radius: 50%;
+}
+
+.read-card-week .is-done i {
+  border-color: var(--lime);
+  background: var(--lime);
+}
+
+.read-card-week .is-today i {
+  box-shadow: 0 0 0 3px rgba(215, 255, 83, 0.2);
+}
+
+.read-card-week span {
+  font: 500 9.5px/1 var(--mono);
+  color: var(--chalk-faint);
+}
+
+.read-card-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: var(--serif-weight);
+  font-size: clamp(1.35rem, 2.4vw, 1.7rem);
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+  color: var(--chalk);
+}
+
+.read-card-title em {
+  font-style: italic;
+  color: var(--lime);
+}
+
+.read-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+/* ---------- Match: Your engine (components/game/EngineCard.tsx) ---------- */
+
+.engine {
+  display: grid;
+  gap: 12px;
+  padding: 20px 20px 18px;
+  border-radius: 22px;
+}
+
+.engine-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-bottom: -6px;
+}
+
+.engine-line {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: var(--serif-weight);
+  font-size: clamp(1.45rem, 2.8vw, 2rem);
+  line-height: 1.1;
+  letter-spacing: -0.018em;
+  color: var(--chalk);
+  text-wrap: balance;
+}
+
+.engine-line em {
+  font-style: italic;
+  color: var(--lime);
+}
+
+.engine-sub {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--chalk-2);
+  max-width: 46ch;
+}
+
+.engine-strip {
+  display: block;
+  width: 100%;
+  height: 72px;
+  margin-top: 4px;
+}
+
+.engine-bar {
+  fill: rgba(232, 237, 240, 0.34);
+}
+
+.engine-bar.is-gap {
+  fill: rgba(232, 237, 240, 0.08);
+}
+
+.engine-busy {
+  fill: rgba(215, 255, 83, 0.16);
+}
+
+.engine-level {
+  stroke: var(--chalk);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+}
+
+.engine-level--late {
+  stroke: var(--lime);
+}
+
+.engine-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: -6px;
+  font: 500 10.5px/1 var(--mono);
+  letter-spacing: 0.06em;
+  color: var(--chalk-dim);
+}
+
+.engine-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 6px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid rgba(232, 237, 240, 0.1);
+}
+
+.engine-figures div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.engine-figures dt {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--chalk-dim);
+}
+
+.engine-figures dd {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.45rem;
+  line-height: 1.05;
+  color: var(--chalk);
+  white-space: nowrap;
+}
+
+.engine-figures small {
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  color: var(--chalk-2);
+}
+
+.engine-held {
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  color: var(--chalk-faint);
+}
+
+.engine-cta,
+.engine-focus {
+  justify-self: start;
+}
+
+.engine-focus {
+  color: var(--lime);
+}
+
+/* All your numbers: the rest of your running, one tap away */
+.mg-more {
+  margin-top: 12px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.mg-more > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 650;
+  color: var(--fg);
+}
+
+.mg-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mg-more > summary::after {
+  content: "+";
+  font-size: 1.2rem;
+  font-weight: 500;
+  color: var(--fg-3);
+}
+
+.mg-more-text {
+  display: grid;
+  gap: 3px;
+}
+
+.mg-more[open] > summary::after {
+  content: "−";
+}
+
+.mg-more-hint {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--fg-3);
+}
+
+.mg-more[open] {
+  padding-bottom: 14px;
+}
+
+.mg-more[open] > :not(summary) {
+  padding: 0 12px;
+}
+
+/* ---------- You: your season and personal bests (components/SeasonSection.tsx) ---------- */
+
+.season-card {
+  display: grid;
+  gap: 14px;
+}
+
+.season-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.season-totals div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.season-totals dt {
+  font-size: 0.64rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+
+.season-totals dd {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.4rem;
+  line-height: 1.05;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.season-totals small {
+  font-family: var(--sans);
+  font-size: 0.7rem;
+  color: var(--fg-3);
+}
+
+.season-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.season-metric {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg-2);
+  font: 600 0.78rem/1 var(--sans);
+  cursor: pointer;
+}
+
+.season-metric.is-on {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.season-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.season-axis {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.season-tick {
+  fill: var(--surface-3);
+}
+
+.season-tick.is-played {
+  fill: var(--blue);
+}
+
+.season-line {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.season-dot {
+  fill: var(--blue);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+
+.season-dot.is-latest {
+  fill: var(--lime);
+  stroke: var(--ink);
+  stroke-width: 1.6;
+}
+
+.season-held {
+  fill: none;
+  stroke: var(--fg-4);
+  stroke-width: 1.6;
+}
+
+.season-next {
+  fill: none;
+  stroke: var(--fg-4);
+  stroke-width: 1.4;
+  stroke-dasharray: 3 3;
+}
+
+.season-value {
+  font: 650 11.5px/1 var(--sans);
+  fill: var(--blue-deep);
+}
+
+.season-label {
+  font: 500 9.5px/1 var(--mono);
+  fill: var(--fg-3);
+}
+
+.season-label--next {
+  fill: var(--fg-4);
+}
+
+.season-note {
+  margin: 0;
+}
+
+.season-bests-head {
+  margin-top: 18px;
+}
+
+.season-bests {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.season-best {
+  display: grid;
+  gap: 6px;
+  padding: 14px 14px 12px;
+}
+
+.season-best-label {
+  font-size: 0.66rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+
+.season-best strong {
+  font-family: var(--serif);
+  font-weight: var(--serif-weight);
+  font-size: 1.7rem;
+  line-height: 1;
+  color: var(--fg);
+}
+
+.season-best strong small {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--fg-3);
+}
+
+.season-best-when {
+  font-size: 0.76rem;
+  color: var(--fg-3);
+}
+
+.season-new {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--lime);
+  color: var(--ink);
+  font-style: normal;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.season-best.is-new {
+  box-shadow: 0 0 0 2px rgba(215, 255, 83, 0.85), var(--shadow);
+}
+
+@media (max-width: 380px) {
+  .season-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 12px;
+  }
 }

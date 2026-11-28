@@ -79,6 +79,47 @@ describe("a match after your block began", () => {
   });
 });
 
+describe("real matches and the demo games", () => {
+  // A match the cloud published: it carries the folder its files are in.
+  const real = { id: "prokick-2026-12-30-qf", title: "Wed 30 Dec", order: 20261230190000, when: "Your first match here", base: "store/matches/prokick-2026-12-30-qf/runs/1/" };
+  const realLater = { ...real, id: "prokick-2027-01-06-qf", title: "Wed 6 Jan", order: 20270106190000, base: "store/matches/prokick-2027-01-06-qf/runs/1/" };
+  const pilot: Claim = { matchId: real.id, playerKey: "p4", name: "Dev", claimedAt: "2026-12-30T21:00:00Z" };
+
+  it("never offers a real player the demo games", () => {
+    MATCHES.push(real);
+    try {
+      const h = buildHistory(pilot, {});
+      expect(h.set?.id).toBe(real.id);
+      expect(h.unfound).toEqual([]);
+      expect(h.next).toBeNull();
+    } finally {
+      MATCHES.pop();
+    }
+  });
+
+  it("still offers a real player their next real match", () => {
+    MATCHES.push(real, realLater);
+    try {
+      const h = buildHistory(pilot, {});
+      expect(h.next?.id).toBe(realLater.id);
+      expect(h.unfound.map((m) => m.id)).toEqual([realLater.id]);
+    } finally {
+      MATCHES.splice(MATCHES.length - 2, 2);
+    }
+  });
+
+  it("keeps the demo a demo: a demo player is never asked about real matches", () => {
+    MATCHES.push(realLater);
+    try {
+      const h = buildHistory(claim, {});
+      expect(h.unfound.map((m) => m.id)).toEqual(["game2"]);
+      expect(h.next).toBeNull();
+    } finally {
+      MATCHES.pop();
+    }
+  });
+});
+
 describe("the match list", () => {
   it("is sound as shipped", () => {
     expect(catalogProblems({ main: "game4", matches: MATCHES })).toEqual([]);

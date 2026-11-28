@@ -1,3 +1,4 @@
+import { noteWrite } from "./sync";
 import { useCallback, useSyncExternalStore } from "react";
 
 // Who you are in your other matches. Recognising the same player across two matches is
@@ -31,6 +32,7 @@ function write(next: Record<string, Record<string, Link>>) {
   cache = next;
   try {
     window.localStorage.setItem(KEY, JSON.stringify(next));
+    noteWrite(KEY);
   } catch {
     // storage unavailable: linked for this visit only
   }

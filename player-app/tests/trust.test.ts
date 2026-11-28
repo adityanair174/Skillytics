@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  coverageWaits,
   formatCount,
   formatDistance,
   formatSpeed,
@@ -10,8 +11,9 @@ import {
   overallLine,
   possessionLine,
   possessionStrip,
+  teamTouchesLine,
 } from "../src/data/trust";
-import type { MatchBundle, MetricPayload, PlayerReport, SpeedZones, TeamPossession } from "../src/data/types";
+import type { MatchBundle, MetricPayload, PlayerReport, SpeedZones, TeamBallStat, TeamPossession } from "../src/data/types";
 import { bundle } from "./fixture";
 
 const withheld: MetricPayload = { status: "withheld", value: null };
@@ -107,6 +109,46 @@ describe("who had more of the ball", () => {
   });
 });
 
+describe("each team's touches", () => {
+  // QF-1's report with `team_ball_stats`: team touches open as an estimate
+  const qf1: TeamBallStat = { status: "directional", reason_codes: ["team_ball_estimate"], teams: { team_a: 284, team_b: 221 } };
+  const explanation = "Each team's total comes from detected touches. Checked against hand-labelled match minutes: an estimate, not an exact count.";
+  const withTouches = (touches: TeamBallStat): MatchBundle => ({
+    ...bundle,
+    team_ball: { touches },
+    trust: { ...bundle.trust, eligibility: { ...bundle.trust.eligibility, team_touches: { status: touches.status, explanation } } },
+  });
+
+  it("says nothing unless the report shows them", () => {
+    expect(teamTouchesLine({ ...bundle, team_ball: undefined }, "team_a")).toBeNull(); // a bundle from a report without the block
+    expect(teamTouchesLine({ ...bundle, team_ball: null }, "team_a")).toBeNull(); // QF-2: withheld for calibration
+    expect(teamTouchesLine(withTouches({ ...qf1, status: "withheld" }), "team_a")).toBeNull();
+  });
+
+  it("rounds an estimate to about 10, your team first, in the report's own words", () => {
+    const line = teamTouchesLine(withTouches(qf1), "team_b");
+    expect(line?.light).toBe("soft");
+    expect(line?.rows).toEqual([
+      { team: "team_b", label: "Your team", value: "about 220 touches" },
+      { team: "team_a", label: bundle.teams.team_a.name, value: "about 280 touches" },
+    ]);
+    expect(line?.note).toBe(explanation);
+    expect(JSON.stringify(line)).not.toMatch(/284|221/); // never an estimate's exact count
+  });
+
+  it("rounds smaller counts to 5, and says nothing when there are too few to round", () => {
+    const small = teamTouchesLine(withTouches({ ...qf1, teams: { team_a: 43, team_b: 27 } }), "team_a");
+    expect(small?.rows.map((row) => row.value)).toEqual(["about 45 touches", "about 25 touches"]);
+    expect(teamTouchesLine(withTouches({ ...qf1, teams: { team_a: 2, team_b: 1 } }), "team_a")).toBeNull();
+  });
+
+  it("shows exact counts only once the report verifies them", () => {
+    const line = teamTouchesLine(withTouches({ ...qf1, status: "available" }), "team_a");
+    expect(line?.light).toBe("lit");
+    expect(line?.rows.map((row) => row.value)).toEqual(["284 touches", "221 touches"]);
+  });
+});
+
 describe("your own ball numbers", () => {
   const player = bundle.players[0];
   const withBall = (metrics: Partial<PlayerReport["metrics"]>): PlayerReport => ({ ...player, metrics: { ...player.metrics, ...metrics } });
@@ -161,5 +203,33 @@ describe("who had the ball, 5 minutes at a time", () => {
     expect(possessionStrip({ ...bundle, possession: undefined }, "team_a")).toBeNull();
     // A 90-second sample is one stretch: no strip, the ball card's call is enough.
     expect(possessionStrip(withSegments("directional", [{ start_s: 0, end_s: 90, call: "team_a" }]), "team_a")).toBeNull();
+  });
+});
+
+describe("numbers waiting on how much of you the cameras saw", () => {
+  const player = (key: string) => bundle.players.find((p) => p.key === key)!;
+
+  it("folds the figures held back only for coverage, each with the mark it needs", () => {
+    // p3 was seen for 55% of Game 4: top speed shows, the other three wait
+    expect(coverageWaits(player("p3"), bundle, { sustained_top_speed: true })).toEqual([
+      { key: "work_rate", label: "Work rate", gate: 60 },
+      { key: "distance", label: "Ground covered", gate: 70 },
+      { key: "accel_efforts", label: "Strong efforts", gate: 60 },
+    ]);
+    expect(coverageWaits(player("p2"), bundle, { sustained_top_speed: true, work_rate: true, accel_efforts: true })).toEqual([
+      { key: "distance", label: "Ground covered", gate: 70 },
+    ]);
+    expect(coverageWaits(player("p8"), bundle, { sustained_top_speed: true, work_rate: true, distance: true, accel_efforts: true })).toEqual([]);
+  });
+
+  it("leaves out a figure held back for any other reason", () => {
+    const p = player("p3");
+    const capped = { ...p, metrics: { ...p.metrics, work_rate: { status: "withheld", value: null, reason_codes: ["player_speed_cap_hit"] } } } as PlayerReport;
+    expect(coverageWaits(capped, bundle, { sustained_top_speed: true }).map((w) => w.key)).toEqual(["distance", "accel_efforts"]);
+  });
+
+  it("has nothing to say when the report has no coverage figure", () => {
+    const p = player("p3");
+    expect(coverageWaits({ ...p, coverage: { ...p.coverage, pct: null } } as PlayerReport, bundle, {})).toEqual([]);
   });
 });

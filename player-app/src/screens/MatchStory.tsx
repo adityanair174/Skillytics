@@ -503,7 +503,10 @@ export function MatchStory({ matchId }: { matchId: string }) {
               ? `This covers the whole match the cameras recorded: ${spanWords(duration)}.`
               : `This is a ${Math.round(duration)}-second sample, not a full match, so nothing here is stretched to 60 minutes.`}
           </li>
-          <li>Team colours come from the kit our cameras saw. One player's label didn't match their kit, so their report is on hold.</li>
+          <li>
+            Team colours come from the kit our cameras saw.
+            {data.bundle.trust.players_held_for_review ? " One player's label didn't match their kit, so their report is on hold." : ""}
+          </li>
           <li>
             {ballCall ? "We show which team had more of the ball. Your own ball numbers stay dark" : "Ball-based numbers stay dark"}: we tracked the ball for about {Math.round(data.bundle.trust.ball_coverage_pct)}% of the {matchNoun(duration)} but couldn't always tell who touched it.
           </li>
