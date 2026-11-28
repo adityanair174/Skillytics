@@ -1,7 +1,8 @@
 # The ground rig: from the Pi's SD card to S3 while the match is played
 
-Last updated 2026-10-13. Status: built and tested on the Mac (below); **not yet run on the Pi or
-against AWS**.
+Last updated 2026-11-27. Status: running on the Pro Kick Pi since 2026-11-27 (uplink heartbeat in
+S3, a 2-minute 1080p30 test held 30.0 fps on both cameras); no real match uploaded from the Pi yet.
+Start and stop from a phone: section 8.
 
 The Pi records each camera as 60-second segments. A small service on the Pi (the **uplink**)
 sends every segment to S3 as soon as it closes, so by the final whistle almost everything is
@@ -352,3 +353,101 @@ Not yet tested:
 Live processing (`--processing live`) is tested on the Mac the same way, end to end with real
 H.264 segments (`product_pipeline/tests/test_live_slices.py`), and not yet against real S3 and
 SQS. Without it the cloud runs a match as one job on one GPU (about 9-10 h for 60 min).
+
+## 8. Start and stop from a phone (record.skillytics.pro)
+
+The ground owner and the team captains start and stop recordings from a web page on their phone,
+from anywhere, with the same email sign-in as the player app. Nobody needs the Pi's Wi-Fi or a
+terminal.
+
+```
+phone ──► https://record.skillytics.pro ──► Cloudflare Access (email + one-time PIN; only the
+                                            emails on the policy: the owner and the captains)
+          ──► Cloudflare tunnel (cloudflared on the Pi) ──► 127.0.0.1:8090 skillytics-recorder
+          ──► record_match.py start_recording() / stop_recording() ──► spool ──► uplink ──► S3
+```
+
+- **The page:** one big Start or Stop button, a Floodlights switch (on by default from 17:00 to
+  07:00 on the phone's clock), the running time, both cameras' frame rate, upload progress, free
+  space, and who started and stopped what. Stop asks for a second tap.
+- **Same recorder:** the service calls `record_match.py`'s own functions, so a match started from
+  the page records and uploads exactly like one started from the keyboard. The page and the
+  command line can't record at the same time: the second one finds the cameras busy and says so.
+- **Two locks:** Cloudflare Access lets in only the emails on the application's policy. The Pi then
+  checks Access's signed token on every request itself: signature against the team's keys,
+  issuer, audience, expiry and an email, like `player-app/edge/access.ts`. A request that skipped
+  Access is refused even if the tunnel or the policy is set up wrong. The server listens on
+  127.0.0.1 only, and buttons work only from the page itself (a custom header that other sites
+  can't send).
+- **Cut off by a power cut:** the page lists the recording and offers **Finish it**
+  (`uplink finalize`), which closes it so it uploads.
+- **No internet at the ground:** the page can't be reached. Record as before through the Pi's own
+  hotspot (`record_match.py`, section 4); the uplink sends it when the Pi is next online.
+- **Restarting `skillytics-recorder` stops a recording in progress** (cleanly: the last segment
+  is closed and the match is marked complete). Don't restart it during a match.
+- **Who did what** is in `<spool>/.control_activity.jsonl` and the journal
+  (`journalctl -u skillytics-recorder`).
+
+### Set it up (once per ground)
+
+1. **The page's address and who may use it (Cloudflare dashboard, Zero Trust).**
+   - *Networks → Tunnels → Create a tunnel → Cloudflared*, name it after the ground (e.g.
+     `prokick-pi`). Copy the token from the install command it shows (the long string after
+     `service install`). It is a secret: it goes only onto the Pi (step 3).
+   - In that tunnel, add a public hostname: subdomain `record`, domain `skillytics.pro`, service
+     `HTTP`, URL `localhost:8090`.
+   - *Access → Applications → Add an application → Self-hosted*: name `Skillytics camera`,
+     domain `record.skillytics.pro`, login with **One-time PIN** (as the player app). Add a policy
+     *Allow*, *Include → Emails*: the ground owner and the team captains. Each new captain is added
+     here.
+   - Copy the application's **AUD tag** (its overview page). It is not secret.
+2. **The Pi's settings.** Copy `recorder.env.example` to `/etc/skillytics/recorder.env` and put the
+   AUD tag in `SKILLYTICS_CONTROL_AUD`. The team domain is the player app's
+   (`nameless-brook-47cf.cloudflareaccess.com`). Then install the service:
+
+   ```bash
+   sudo cp systemd/skillytics-recorder.service /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now skillytics-recorder
+   ```
+
+3. **The tunnel on the Pi.** Install `cloudflared` from Cloudflare's package repository (the
+   tunnel's install page shows the commands for Debian arm64), then register it with the token:
+   `sudo cloudflared service install <token>`. It starts at boot and keeps the tunnel open
+   whenever the Pi has internet. It needs no open ports or port forwarding.
+4. **Check:** `https://record.skillytics.pro` asks for an email, an email on the policy gets the
+   page, and any other email is refused.
+
+### Test it on the Pi without the tunnel
+
+Run a second copy on another port that records to a test folder (the uplink never looks there)
+and needs no sign-in, then forward the port to a laptop:
+
+```bash
+cd ~/skillytics-ground && set -a && . /etc/skillytics/uplink.env && set +a && venv/bin/python -m skillytics_ground.control serve --no-auth --port 8091 --spool ~/skillytics/test-spool
+```
+
+```bash
+ssh -N -L 8091:127.0.0.1:8091 pi@pi.local
+```
+
+and open `http://localhost:8091`. Never put `--no-auth` behind the tunnel.
+
+### What is tested
+
+- `product_pipeline/tests/test_ground_control.py` (50 tests). The sign-in check runs against a real
+  2048-bit RSA key made in the test: valid tokens, and tokens with the wrong audience, issuer,
+  key, claims, algorithm or expiry, plus key rotation and no internet. The tests also cover start
+  and stop with who did what, a failed start or stop, frame-rate and dark-picture warnings, upload
+  progress, uplink health, finishing a cut-off recording, a restart, the page's settings reaching
+  `record_match.py`, and the HTTP API's refusals.
+- **On the Pro Kick Pi (2026-11-27), with `--no-auth`, the test folder, and the page driven from a
+  browser:** Start recorded 26.4 s through the real cameras at 30.0 fps on both, 792/793 frames
+  written. The floodlights switch set the 10 ms shutter (gain 7.5 indoors, so no dark warning),
+  and Stop closed the match with `match_complete.json`. Nothing reached the real spool or S3.
+- **Through the tunnel and Access (2026-11-27 20:43, test folder):** a phone signed in with a
+  one-time PIN, then started and stopped a 41.6 s recording (floodlights, 30.0 fps on both
+  cameras, 1249/1250 and 1250/1250 frames written). The journal logged the signed-in email for
+  both. Behind the tunnel, the Pi refused a request with no sign-in (401), a forged token (403) and
+  a bare `Cf-Access-Authenticated-User-Email` header (401); from the internet the address
+  redirects to the Access login.
+- **Not yet tested:** a real match recorded from the page and uploaded (the 5-minute game).
