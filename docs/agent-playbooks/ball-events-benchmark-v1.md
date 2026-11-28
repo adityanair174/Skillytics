@@ -903,3 +903,28 @@ the ball 2-3 m only moves error between the teams (QF-1 03:00: A +30% -> +13%, B
 and the right player near 90% (today 68-87%, 60-79% and 63-82%). Directions after the pilot: quick touches lost to the
 0.4 s merge in fast play (29% of misses), ball positions (the 12-MP recording test), and identity (players' tags; a
 team constraint on merges, which have none).
+
+### Round 23 (2026-11-28): quick touches are not recoverable on this ball track (nothing adopted)
+
+The touch stage keeps the likeliest candidate within 0.4 s (`decide`). On the still-lock runs, merged quick touches are
+the largest cause of missed touches after the stuck camera: 69 of 207 missed, against 64 for the camera on the spare
+balls, and no other cause above 13.
+
+**What the merge drops** (`research/quick_touches`, five windows): 507 candidates, of which 48 (9%) are a missed
+labelled touch. By who took the candidate's place: same player 9% real, opponent 15% (12% on the three windows where
+the ball is seen), teammate 4%. A wider chain is rare (25 drops more than 0.4 s from the touch that kept them).
+
+**The real and the junk ones look the same:** probability 0.24 against 0.26, the other candidate's 0.43 against 0.41,
+ball travel between them 1.4 m against 1.5 m, players apart 1.3 m against 1.1 m, velocity change 3.5 against 4.0 m/s,
+distance to the player 1.0 m against 1.2 m (medians). The junk is not the fused track switching cameras: within 0.1 s of
+a switch sit 20% of junk candidates, 19% of real touches.
+
+**The contact signal is not the limit:** quick touches (another labelled touch within 0.4 s; 40 of 397 on the three
+windows) have a contact peak within 0.2 s as often as the rest (75% against 83%), at 3.4 peaks per labelled touch. A
+least-squares contact signal (a line fitted on each side instead of three points) gives the same recall at the same
+number of peaks; fitting over 8 frames thins the peaks to 2.9 per touch but loses quick touches (66%).
+
+So the merge is right for this ball track: every real contact comes with about two junk peaks that look like it.
+Round 6 measured the trade the other way (a 0.27 s merge on QF-2 15:00: found +4 points, real -12). Quick touches are
+10% of touches; recovering them needs a ball track with less wobble around a contact (the 12-MP recording test), then
+re-running `research/quick_touches`.

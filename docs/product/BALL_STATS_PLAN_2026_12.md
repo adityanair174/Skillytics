@@ -133,6 +133,12 @@ to 24% off, and with every extra touch removed they fall 14-40% under, because a
 and credited right (playbook round 22). Team passes and completion need touches found and real near 90% and the right
 player near 90% (today 68-87%, 60-79%, 63-82%): after the pilot.
 
+**Update, 28 Nov (night): quick touches.** Not recoverable on this ball track (playbook round 23): of the 507
+candidates the 0.4 s merge drops, 9% are a missed touch, and they look exactly like the junk peaks around every real
+contact; the contact peaks exist (75% of quick touches), so the limit is telling them apart, not finding them. Quick
+touches are 10% of touches. Stage 1 item 3 (deciding the touch sequence jointly) is dropped for the pilot;
+`research/quick_touches` re-checks it on a better ball track (the 12-MP recording test).
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.
