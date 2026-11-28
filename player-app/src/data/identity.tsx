@@ -1,10 +1,12 @@
+import { noteWrite } from "./sync";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { useLinks } from "./links";
 import { MAIN_MATCH } from "./matches";
 
-// Who the viewer said they are. Lives only in this browser: confirming yourself is the
-// "player_confirmed" roster step. (The moments you tap yourself in afterwards go to the tag
-// store, data/tags.ts; your name and this claim don't.)
+// Who the viewer said they are: confirming yourself is the "player_confirmed" roster step. Kept
+// in this browser and, like the rest of your progress, with your sign-in (data/sync.ts), so another
+// phone knows you without finding yourself again. (The moments you tap yourself in afterwards go to
+// the tag store, data/tags.ts, which keeps no name.)
 
 export interface Claim {
   matchId: string;
@@ -48,6 +50,7 @@ function writeClaim(claim: Claim | null): void {
   try {
     if (claim) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(claim));
     else window.localStorage.removeItem(STORAGE_KEY);
+    noteWrite(STORAGE_KEY);
   } catch {
     // Private mode or blocked storage: the claim simply lasts for this visit.
   }

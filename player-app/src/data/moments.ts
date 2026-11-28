@@ -5,10 +5,11 @@
 import type { Side } from "./game";
 import { positionAt } from "./load";
 import type { PlayerView } from "./match";
-import { formatClock, formatSpeed } from "./trust";
+import { formatClock, formatSpeed, movementShown } from "./trust";
 import type { MatchData } from "./types";
 
-export type MomentKind = "turn" | "busiest" | "fastest" | "ball";
+/** run = one of your quickest runs; near-ball = the ball came close to you (position only, never a touch) */
+export type MomentKind = "turn" | "busiest" | "fastest" | "ball" | "run" | "near-ball";
 
 export interface KeyMoment {
   /** stable across visits, for saving */
@@ -141,8 +142,151 @@ export function groupMoments(moments: KeyMoment[]): MomentGroup[] {
   return groups.sort((a, b) => Number(b.edge) - Number(a.edge));
 }
 
+// ---------------------------------------------------------------------------
+// More of you, for whole matches: the moments above are a 90-second clip's worth. A whole match
+// also has your quickest runs and the times the ball came to you, which is what a player
+// remembers and wants to see again. Both come from positions only: they choose which footage
+// to show and never count anything.
+
+/** The pipeline's boundary between a jog and a run (m/s). */
+const RUN_MPS = 4;
+/**
+ * The ball this close to you, for at least NEAR_BALL_S, counts as "the ball came to you" (m, s).
+ * Generous on purpose: player and ball positions each carry about a metre of error, and on Game 4
+ * the ball is measured within 1.6 m of a player for only a few samples a minute.
+ */
+const NEAR_BALL_M = 2.5;
+const NEAR_BALL_S = 0.3;
+/** Extra moments keep this far from each other, and from the moments above (s). */
+const APART_S = 20;
+const APART_FROM_KEY_S = 12;
+
+const apart = (t: number, taken: number[], gap: number) => taken.every((u) => Math.abs(u - t) >= gap);
+
+/** The moments a run or a ball moment shouldn't sit on top of: ball spells say something else (where the ball was). */
+const notBall = (moments: KeyMoment[]) => moments.filter((m) => m.kind !== "ball").map((m) => m.at);
+
+/** Speed held over a second, so one jumpy sample can't pass for a run; NaN unless the whole second was seen. */
+function sustained(speed: Float32Array, hz: number): Float32Array {
+  const w = Math.max(1, Math.round(hz));
+  const out = new Float32Array(speed.length).fill(Number.NaN);
+  for (let i = 0; i + w <= speed.length; i++) {
+    let sum = 0;
+    let whole = true;
+    for (let k = i; k < i + w && whole; k++) {
+      whole = Number.isFinite(speed[k]);
+      sum += speed[k];
+    }
+    if (whole) out[i + Math.floor(w / 2)] = sum / w;
+  }
+  return out;
+}
+
+/** Your quickest runs: peaks of your own speed held over a second, from stretches the cameras saw whole. Never a number. */
+export function runMoments(data: MatchData, view: PlayerView, taken: number[], max = 2): KeyMoment[] {
+  if (!movementShown(view.report)) return [];
+  const speed = sustained(view.analysis.speed, data.hz);
+  const hz = data.hz;
+  const duration = data.bundle.match.duration_s;
+  const whole = Math.round(2 * hz);
+  const peaks: { i: number; v: number }[] = [];
+  for (let i = whole; i < speed.length - whole; i++) {
+    const v = speed[i];
+    if (!(v >= RUN_MPS) || !(v >= speed[i - 1] && v >= speed[i + 1])) continue;
+    let seenWhole = true;
+    for (let k = i - whole; k <= i + whole && seenWhole; k++) seenWhole = Number.isFinite(view.analysis.speed[k]);
+    if (seenWhole) peaks.push({ i, v });
+  }
+  peaks.sort((a, b) => b.v - a.v);
+  const out: KeyMoment[] = [];
+  const mine: number[] = [];
+  for (const p of peaks) {
+    const t = p.i / hz;
+    if (!apart(t, taken, APART_FROM_KEY_S) || !apart(t, mine, APART_S)) continue;
+    mine.push(t);
+    const start = Math.max(0, t - 3);
+    const end = Math.min(duration, t + 3);
+    out.push({
+      id: `run-${Math.round(t)}`,
+      kind: "run",
+      start,
+      end,
+      at: t,
+      title: "One of your quickest runs",
+      detail: paceOf(p.v) === "sprint" ? "Flat out." : "At a run, quicker than most of your match.",
+      photo: photoNear(view, start, end, t),
+    });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** The times the ball came close to you, longest first. Ball position as context: never a touch. */
+export function nearBallMoments(data: MatchData, view: PlayerView, taken: number[], max = 3): KeyMoment[] {
+  if (!movementShown(view.report)) return [];
+  const { ball, hz, n } = data;
+  const { track } = view;
+  const duration = data.bundle.match.duration_s;
+  const half = Math.max(1, Math.round(0.5 * hz));
+  // a ball that sits still (a spare ball by the touchline) isn't the game's ball
+  const moving = (i: number) => {
+    const a = Math.max(0, i - half);
+    const b = Math.min(n - 1, i + half);
+    return Number.isFinite(ball.x[a]) && Number.isFinite(ball.x[b]) && Math.hypot(ball.x[b] - ball.x[a], ball.y[b] - ball.y[a]) > 0.5;
+  };
+  const episodes: { start: number; end: number; moving: boolean }[] = [];
+  let open: { start: number; end: number; moving: boolean } | null = null;
+  for (let i = 0; i < n; i++) {
+    const near =
+      ball.measured[i] === 1 &&
+      Number.isFinite(track.x[i]) &&
+      Number.isFinite(ball.x[i]) &&
+      Math.hypot(track.x[i] - ball.x[i], track.y[i] - ball.y[i]) <= NEAR_BALL_M;
+    if (near) {
+      open ??= { start: i, end: i, moving: false };
+      open.end = i;
+      open.moving ||= moving(i);
+    } else if (open && i - open.end > half) {
+      episodes.push(open);
+      open = null;
+    }
+  }
+  if (open) episodes.push(open);
+
+  const out: KeyMoment[] = [];
+  const mine: number[] = [];
+  const ranked = episodes.filter((e) => e.moving && (e.end - e.start + 1) / hz >= NEAR_BALL_S).sort((a, b) => b.end - b.start - (a.end - a.start));
+  for (const e of ranked) {
+    const at = (e.start + e.end) / 2 / hz;
+    if (!apart(at, taken, APART_FROM_KEY_S) || !apart(at, mine, APART_S)) continue;
+    mine.push(at);
+    const start = Math.max(0, e.start / hz - 2.5);
+    const end = Math.min(duration, Math.max(e.end / hz + 2.5, start + 4));
+    out.push({
+      id: `near-${Math.round(at * 10)}`,
+      kind: "near-ball",
+      start,
+      end,
+      at,
+      title: "You and the ball",
+      detail: "The ball came within a couple of metres of you.",
+      photo: photoNear(view, start, end, at),
+    });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** Every moment of yours: the key moments, then your quickest runs and the ball coming to you, in time order. */
+export function allMoments(data: MatchData, view: PlayerView): KeyMoment[] {
+  const key = keyMoments(data, view);
+  const runs = runMoments(data, view, notBall(key));
+  const near = nearBallMoments(data, view, [...notBall(key), ...runs.map((m) => m.at)]);
+  return [...key, ...runs, ...near].sort((a, b) => a.start - b.start);
+}
+
 /** What was happening at second `t`, in a few words, for the replay caption. */
-const PRIORITY: Record<MomentKind, number> = { fastest: 0, ball: 1, turn: 2, busiest: 3 };
+const PRIORITY: Record<MomentKind, number> = { fastest: 0, ball: 1, "near-ball": 2, run: 3, turn: 4, busiest: 5 };
 
 export function captionAt(data: MatchData, view: PlayerView, moments: KeyMoment[], t: number): string {
   const hit = moments.filter((m) => t >= m.start && t <= m.end).sort((a, b) => PRIORITY[a.kind] - PRIORITY[b.kind])[0];

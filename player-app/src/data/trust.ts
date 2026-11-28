@@ -139,6 +139,35 @@ const GATE_KEY: Partial<Record<MetricKey, string>> = {
   decel_efforts: "physical_efforts",
 };
 
+export interface CoverageWait {
+  key: MetricKey;
+  label: string;
+  /** the share of the match (0-100) the cameras must see the player for before it shows */
+  gate: number;
+}
+
+const MOVEMENT_FIGURES: { key: MetricKey; label: string }[] = [
+  { key: "sustained_top_speed", label: "Top speed" },
+  { key: "work_rate", label: "Work rate" },
+  { key: "distance", label: "Ground covered" },
+  { key: "accel_efforts", label: "Strong efforts" },
+];
+
+/**
+ * The movement figures held back only because the cameras didn't see enough of the player, each with the
+ * coverage it needs. One held back for any other reason (a speed cap, unchecked pitch measurements) is left
+ * out: it keeps its own reason. `shown` says which figures the screen could draw.
+ */
+export function coverageWaits(report: PlayerReport, bundle: MatchBundle, shown: Partial<Record<MetricKey, boolean>>): CoverageWait[] {
+  if (report.coverage.pct == null) return [];
+  const gates = bundle.trust.coverage_gates_pct ?? {};
+  return MOVEMENT_FIGURES.flatMap(({ key, label }) => {
+    const gate = gates[GATE_KEY[key] ?? ""];
+    const codes = report.metrics[key]?.reason_codes ?? [];
+    return !shown[key] && gate != null && codes.includes("coverage_below_minimum") ? [{ key, label, gate }] : [];
+  });
+}
+
 const TEAM_REASONS: Partial<Record<MetricKey, string>> = {
   touches:
     "We could follow the ball most of the time, but not tell clearly enough who touched it. Touches stay dark until we can.",

@@ -8,15 +8,14 @@ import { Router, useRouter } from "./router";
 import { Cut } from "./screens/Cut";
 import { FindYourself } from "./screens/FindYourself";
 import { How } from "./screens/How";
-import { Journey } from "./screens/Journey";
 import { MatchStory } from "./screens/MatchStory";
-import { MyGame } from "./screens/MyGame";
+import { Match } from "./screens/Match";
 import { Story } from "./screens/Story";
-import { Passport } from "./screens/Passport";
 import { Replay } from "./screens/Replay";
 import { Today } from "./screens/Today";
 import { TagMoments } from "./components/TagMoments";
 import { Train } from "./screens/Train";
+import { You } from "./screens/You";
 
 const DrillGallery = import.meta.env.DEV ? lazy(() => import("./dev/DrillGallery")) : null;
 const ProofPreview = import.meta.env.DEV ? lazy(() => import("./dev/ProofPreview")) : null;
@@ -24,14 +23,20 @@ const Proof = lazy(() => import("./screens/Proof").then((m) => ({ default: m.Pro
 // The film carries its own renderer and video encoder; load them only when someone opens it.
 const Film = lazy(() => import("./screens/Film").then((m) => ({ default: m.Film })));
 const Ghost = lazy(() => import("./screens/Ghost").then((m) => ({ default: m.Ghost })));
+// Read the game draws its own pitches and asks its own questions; load it when opened.
+const ReadGame = lazy(() => import("./screens/ReadGame").then((m) => ({ default: m.ReadGame })));
+// Your highlights carry the follow-cam and the footage players; load them when opened.
+const Reel = lazy(() => import("./screens/Reel").then((m) => ({ default: m.Reel })));
 
 const TITLES: Record<string, string> = {
   "/": "Today",
-  "/game": "My Game",
+  "/match": "Match",
+  "/game": "Match",
   "/train": "Train",
-  "/journey": "Journey",
+  "/you": "You",
+  "/journey": "You",
   "/cut": "The Cut",
-  "/passport": "Passport",
+  "/passport": "You",
   "/how": "How sure are we?",
   "/find": "Find yourself",
   "/follow": "Help us follow you",
@@ -41,6 +46,8 @@ function titleFor(path: string): string {
   if (path.startsWith("/game/")) return "Go deeper";
   if (path.startsWith("/story/")) return "Your match story";
   if (path.startsWith("/replay/")) return "Real footage";
+  if (path.startsWith("/reel/")) return "Your highlights";
+  if (path === "/read") return "Read the game";
   if (path.startsWith("/film/")) return "Match film";
   if (path.startsWith("/ghost")) return "You vs you";
   if (path === "/proof" || path === "/dev/proof") return "The answer";
@@ -76,12 +83,11 @@ function MatchGate({ children }: { children: ReactNode }) {
 
 function Screen({ path }: { path: string }) {
   if (path === "/") return <Today />;
-  if (path === "/game") return <MyGame />;
+  if (path === "/match" || path === "/game") return <Match />;
   if (path.startsWith("/game/")) return <MatchStory matchId={path.split("/")[2] ?? ""} />;
   if (path === "/train") return <Train />;
-  if (path === "/journey") return <Journey />;
+  if (path === "/you" || path === "/journey" || path === "/passport") return <You />;
   if (path === "/cut") return <Cut />;
-  if (path === "/passport") return <Passport />;
   if (path === "/how") return <How />;
   if (DrillGallery && path === "/dev/drills")
     return (
@@ -98,6 +104,8 @@ function useNightMode(night: boolean) {
     const root = document.documentElement;
     if (night) root.dataset.mode = "night";
     else delete root.dataset.mode;
+    // The browser's bar (and an installed app's status bar) follows along: dusk at night, paper by day.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", night ? "#0E1418" : "#F7F8FA");
   }, [night]);
 }
 
@@ -113,7 +121,7 @@ function Shell() {
 
   const claimed = !!data && !!claim && claim.matchId === data.bundle.match.id && data.bundle.players.some((p) => p.key === claim.playerKey);
   const finding = !!data && (path === "/find" || (!claimed && path !== "/how"));
-  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/film/") || path.startsWith("/ghost") || path.startsWith("/find/") || path === "/follow" || path === "/proof" || path === "/dev/proof");
+  useNightMode(finding || path.startsWith("/story/") || path.startsWith("/game/") || path.startsWith("/replay/") || path.startsWith("/reel/") || path === "/read" || path.startsWith("/film/") || path.startsWith("/ghost") || path.startsWith("/find/") || path === "/follow" || path === "/proof" || path === "/dev/proof");
 
   if (error) return <Boot>We couldn't load your match. Try refreshing.</Boot>;
   if (!data) return <Boot />;
@@ -183,6 +191,23 @@ function Shell() {
       );
     }
     return <Replay matchId={id} />;
+  }
+
+  if (path === "/read") {
+    return (
+      <Suspense fallback={<Boot>Finding today's moments…</Boot>}>
+        <ReadGame />
+        <Grain />
+      </Suspense>
+    );
+  }
+
+  if (path.startsWith("/reel/")) {
+    return (
+      <Suspense fallback={<Boot>Finding your moments…</Boot>}>
+        <Reel matchId={path.split("/")[2] ?? ""} />
+      </Suspense>
+    );
   }
 
   if (path.startsWith("/film/")) {

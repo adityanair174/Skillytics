@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  coverageWaits,
   formatCount,
   formatDistance,
   formatSpeed,
@@ -161,5 +162,33 @@ describe("who had the ball, 5 minutes at a time", () => {
     expect(possessionStrip({ ...bundle, possession: undefined }, "team_a")).toBeNull();
     // A 90-second sample is one stretch: no strip, the ball card's call is enough.
     expect(possessionStrip(withSegments("directional", [{ start_s: 0, end_s: 90, call: "team_a" }]), "team_a")).toBeNull();
+  });
+});
+
+describe("numbers waiting on how much of you the cameras saw", () => {
+  const player = (key: string) => bundle.players.find((p) => p.key === key)!;
+
+  it("folds the figures held back only for coverage, each with the mark it needs", () => {
+    // p3 was seen for 55% of Game 4: top speed shows, the other three wait
+    expect(coverageWaits(player("p3"), bundle, { sustained_top_speed: true })).toEqual([
+      { key: "work_rate", label: "Work rate", gate: 60 },
+      { key: "distance", label: "Ground covered", gate: 70 },
+      { key: "accel_efforts", label: "Strong efforts", gate: 60 },
+    ]);
+    expect(coverageWaits(player("p2"), bundle, { sustained_top_speed: true, work_rate: true, accel_efforts: true })).toEqual([
+      { key: "distance", label: "Ground covered", gate: 70 },
+    ]);
+    expect(coverageWaits(player("p8"), bundle, { sustained_top_speed: true, work_rate: true, distance: true, accel_efforts: true })).toEqual([]);
+  });
+
+  it("leaves out a figure held back for any other reason", () => {
+    const p = player("p3");
+    const capped = { ...p, metrics: { ...p.metrics, work_rate: { status: "withheld", value: null, reason_codes: ["player_speed_cap_hit"] } } } as PlayerReport;
+    expect(coverageWaits(capped, bundle, { sustained_top_speed: true }).map((w) => w.key)).toEqual(["distance", "accel_efforts"]);
+  });
+
+  it("has nothing to say when the report has no coverage figure", () => {
+    const p = player("p3");
+    expect(coverageWaits({ ...p, coverage: { ...p.coverage, pct: null } } as PlayerReport, bundle, {})).toEqual([]);
   });
 });

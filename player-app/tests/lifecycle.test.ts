@@ -9,6 +9,10 @@ describe("Today shows one thing, by where you are in the loop", () => {
     expect(stageFor({ ...fresh, storyWatched: true })).toBe("edge");
     expect(stageFor({ ...fresh, storyWatched: true, edgeUnderstood: true })).toBe("train");
     expect(stageFor({ ...fresh, storyWatched: true, edgeUnderstood: true, sessionsLeft: 0 })).toBe("match-day");
+    // your highlights come straight after the story, when there are any
+    expect(stageFor({ ...fresh, storyWatched: true, highlights: true })).toBe("highlights");
+    expect(stageFor({ ...fresh, storyWatched: true, highlights: true, highlightsWatched: true })).toBe("edge");
+    expect(stageFor({ ...fresh, highlights: true })).toBe("story");
   });
 
   it("puts the mission first on match day, even with sessions left", () => {
