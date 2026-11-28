@@ -1200,3 +1200,17 @@ the other nine clips are unchanged. The fix stays opt-in, so QF-2's stuck camera
 stats withheld) rather than fixed. Team touches are unaffected on matches whose cameras are not stuck; a stuck match is
 withheld. Details and the proposed next step: `product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md`; evidence
 `evidence/benchmarks/still-lock-benchmark-of-record-2026-11-29/summary.json`.
+
+### Round 33 (2026-11-29): what the benchmark failure means; a retry for stuck slices is proposed
+
+Research on files of earlier runs after round 32, no GPU (`evidence/benchmarks/stuck-camera-research-2026-11-29/`; the
+full account is the last section of `product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md`).
+- The Colab window results re-scored with the dead-ball filter in the pipeline (five windows, 804 labelled touches):
+  touches found 65.5% -> 70.2% with the still-lock fix, real touches 77.5% -> 74.9%. Team touch counts are within
+  20% on 6 of the 10 team-windows with today's settings (QF-2's windows fail, worst -34.7%) and on 10 of 10 with the
+  fix (worst -18.1%).
+- A camera stuck like QF-2's shows on every production slice: 46% to 91% of each 148-s slice on one spot, against at
+  most 27% on the 30 other slice-cameras of QF-1 and QF-2.
+- Dropping short chains of ball sightings (under 5, 10 or 15 frames) loses touches found (65.5% -> 63.2 / 62.4 /
+  63.7% with today's settings) for one to two points of real touches. Rejected for the touch stats: do not retry.
+- Proposed, not built: re-track only a camera's stuck slices with the fix; the default tracker stays as it is.

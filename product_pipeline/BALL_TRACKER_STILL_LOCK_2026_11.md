@@ -237,3 +237,78 @@ Proposed next step (29 Nov, not started; needs Aditya's go-ahead): make the broa
 object stricter about weak, short sightings, then run this benchmark again by the same rule (about 3 h on the Mac, on
 the charger) and, if it passes, QF-2's windows on Colab (about 4 T4-hours). The change would be tuned on the clip that
 failed, so a pass would show it no longer harms these 10 clips, not that it never will.
+
+## Research after the failure (29 Nov 2026): the tracker parks, and a retry for stuck slices is proposed
+
+Read from files of earlier runs, no new GPU run. Evidence and the scripts that made it:
+`evidence/benchmarks/stuck-camera-research-2026-11-29/` (`build_summary.py`, `short_chain_touch_test.py`,
+`summary.json`); pictures `output/ball_events_evidence_2026_11_29/`.
+
+**What the benchmark failure was.** In `prokick_game1_cam0`, two balls lie at a seated spectator's feet about 0.5 m
+beyond the far touchline, about 11 px apart, for the whole clip (`prokick_game1_cam0_spectators_balls.jpg`): the same pair
+pattern as QF-2. When the match ball leaves this camera's view at frame 1,252, today's tracker goes to them and stays:
+59 of the 71 frames from 1,260 to 1,330, and 201 frames of the clip (15%). The static-object rule removes those sightings
+afterwards, so the camera scores no false sighting while it sees nothing. The fix refuses the two balls (0 frames) and
+searches: 25 kept sightings in those 71 frames (the six labelled ones are on players' heads, hands and shoes),
+against 5 with today's settings, all on unlabelled frames.
+
+| Clip | False sightings, share of labelled no-ball frames (today) | Removed by the post-filter, share of the clip |
+|---|---|---|
+| anchor_jan19 cam0 / cam1 | 45% / 31% | 1.0% / 1.7% |
+| jan19_g2 cam0 / cam1 | 11% / 11% | 0.8% / 2.9% |
+| night cam0 / cam1 | 23% / 24% | 3.6% / 2.9% |
+| prokick_game1 cam0 / cam1 | **0%** (fix: 21%) / 21% | **16.1%** (fix: 1.5%) / 1.1% |
+| qf1 cam0 / cam1 | 8% / 8% | 1.3% / 2.2% |
+
+Every other clip already has false sightings on 8% to 45% of its labelled no-ball frames; with the fix this clip reads
+21%, like its other camera. The benchmark measured the loss of a hiding place, not a new kind of error. The rule's
+verdict stands all the same: the fix is not the default.
+
+**The ground.** QF-1, QF-2 and this clip are all Pro Kick, the pilot ground, in the camera pose of the July 2025
+tournament. Still balls beside the pitch show in three places: QF-2's two balls 0.7 m behind the end line, beside
+parked motorbikes, for the whole match (`qf2_right_spare_balls.jpg`); this clip's two at the far touchline; and the
+red object 1.6 m beyond the far touchline in QF-2 05:00. The pitch is fenced close to its lines with spectators and
+parking just outside, so spare balls inside the 3 m search margin are to be expected at the pilot.
+
+**What the fix does on the labelled touches** (the Colab T4 window results, re-scored with the dead-ball filter that
+is now in the pipeline):
+
+| Five windows, 804 labelled touches | Today's settings | With the fix |
+|---|---|---|
+| Touches found | 65.5% | 70.2% |
+| Touches that are real | 77.5% | 74.9% |
+| Team touch counts within 20% (10 team-windows) | 6, worst -34.7% | 10, worst -18.1% |
+| QF-2 right camera, share of each window on one spot | 81.4 / 71.8 / 75.4% | 1.9 / 1.2 / 2.9% |
+
+The other seven camera clips of the test have the same share on one spot with and without the fix, to the decimal.
+
+**A stuck camera shows in every slice.** Per production slice (148 s) of the AWS runs, the share of a camera's frames
+on its most crowded spot (`top_spot`): QF-2's right camera 46% to 91% on all 10 slices; the 30 other slice-cameras of
+QF-1 and QF-2 at most 27% (the two highest: 27% in QF-1's first slice, most likely the ball on the centre spot before
+kick-off, and 22% mid-match, most likely half-time; neither checked by eye).
+
+**A short-chain post-filter was tried and rejected.** Dropping chains of sightings shorter than 10 frames cuts the
+benchmark's false sightings from 107 to 42 for 5 of its 78 position-checked sightings. On the touch windows it loses
+touches (found 65.5% -> 62.4% with today's settings, 70.2% -> 68.8% with the fix) for one to two points of real
+touches: short chains hold real contacts.
+
+**Proposal (not built; needs Aditya's go-ahead): retry stuck slices.** Keep the product config. In the slice worker
+(`gpu/match_chunks._track_chunk`), after a camera's ball pass, measure the share of the slice's frames on its most
+crowded spot. At 40% or more, with the spot more than 0.5 m outside the pitch, run that camera's ball pass again with
+`...field_of_play.still_lock_split.json` and keep that result; the slice's metadata records both. Slices that are not
+stuck stay as they are byte for byte, so the default and the benchmark of record are untouched.
+- Cost on a T4, from the window test: the second pass takes about 3.4 minutes per minute of video (1,234 s for a
+  6-minute clip): about 10 minutes on a stuck slice with its warm-up, about 1.8 T4-hours if a whole 24-minute match
+  is stuck like QF-2.
+- Check before it ships, fixed now: (1) the trigger fires on every full slice of QF-2's right camera and on no other
+  slice of QF-1 or QF-2 (measured above); (2) QF-2's right camera re-tracked over the whole match on a T4 has its
+  top spot under 25% of the match, so the report's stuck check passes; (3) both teams' touch counts within 20% on
+  QF-2's three labelled windows, QF-1's two unchanged; (4) the pilot-rig windows as the clean test.
+- Limits: the 40% line comes from two matches. A camera on a still object for less than that stays as it is: blind
+  while it sits there, and the match's ball stats withheld above 25% of the match. False sightings on players while
+  the ball is out of view stay everywhere.
+
+Not proposed: tuning the search to make the always-on fix pass the benchmark (it would be tuned on the one clip that
+failed). For Aditya to decide later, as a change to ADR-0004: the benchmark has no stuck clip, so it can show this
+fix's harm but not its gain, and its visible hits count any sighting wherever it is; a labelled QF-2 stretch and
+position-checked hits would let it judge both.

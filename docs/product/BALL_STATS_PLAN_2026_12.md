@@ -193,6 +193,16 @@ Kick camera 0 clip it added 6 false sightings on players (bound 5) and found the
 nine clips were unchanged. It stays opt-in (`product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md`). A stricter
 version is proposed, not started.
 
+**Update, 29 Nov (research): retry stuck slices is proposed instead of a stricter fix.** The benchmark failed because
+today's tracker sits on a spectator's two balls while the match ball is out of view (the post-filter then deletes
+those frames), and the fix made it search instead; every other clip already has false sightings on 8-45% of its
+labelled no-ball frames. On the labelled windows the fix is what puts QF-2's team touches within 20% (10 of 10
+team-windows, against 6 of 10 with today's settings). A stuck camera shows on every 148-s slice (46-91% on one spot,
+against at most 27% anywhere else in QF-1 and QF-2), so the proposal is to re-track only a camera's stuck slices
+with the fix and leave the default alone. A short-chain filter against false sightings was tried and rejected: it
+loses touches. Not built: needs Aditya's go-ahead and one T4 confirmation run on Colab (about 1.5 T4-hours).
+QF-1, QF-2 and the failing clip are all Pro Kick, so spare balls beside the pitch are to be expected at the pilot.
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.

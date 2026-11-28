@@ -1,0 +1,669 @@
+{
+ "date": "2026-11-29",
+ "what": "Research after the still-lock fix failed the benchmark of record (29 Nov 2026): what the failure means and\nwhether a camera can be re-tracked only where it is stuck. Everything is read from files of earlier runs (no GPU):",
+ "benchmark_of_record": {
+  "per_clip": {
+   "anchor_jan19_cam0": {
+    "baseline": {
+     "raw_ball_frames": 1074,
+     "removed_by_post_filter_pct_of_clip": 1.0,
+     "false_sighting_rate_pct": 44.7,
+     "visible": 80,
+     "hits": 72,
+     "iou_0_25": 16,
+     "centre_2_widths": 18,
+     "not_visible": 47,
+     "false_sightings": 21
+    },
+    "candidate": {
+     "raw_ball_frames": 1074,
+     "removed_by_post_filter_pct_of_clip": 1.0,
+     "false_sighting_rate_pct": 44.7,
+     "visible": 80,
+     "hits": 72,
+     "iou_0_25": 16,
+     "centre_2_widths": 18,
+     "not_visible": 47,
+     "false_sightings": 21
+    }
+   },
+   "anchor_jan19_cam1": {
+    "baseline": {
+     "raw_ball_frames": 1022,
+     "removed_by_post_filter_pct_of_clip": 1.7,
+     "false_sighting_rate_pct": 31.5,
+     "visible": 58,
+     "hits": 56,
+     "iou_0_25": 12,
+     "centre_2_widths": 15,
+     "not_visible": 54,
+     "false_sightings": 17
+    },
+    "candidate": {
+     "raw_ball_frames": 1022,
+     "removed_by_post_filter_pct_of_clip": 1.7,
+     "false_sighting_rate_pct": 31.5,
+     "visible": 58,
+     "hits": 56,
+     "iou_0_25": 12,
+     "centre_2_widths": 15,
+     "not_visible": 54,
+     "false_sightings": 17
+    }
+   },
+   "jan19_g2_cam0": {
+    "baseline": {
+     "raw_ball_frames": 988,
+     "removed_by_post_filter_pct_of_clip": 0.8,
+     "false_sighting_rate_pct": 10.7,
+     "visible": 34,
+     "hits": 30,
+     "iou_0_25": 4,
+     "centre_2_widths": 4,
+     "not_visible": 56,
+     "false_sightings": 6
+    },
+    "candidate": {
+     "raw_ball_frames": 988,
+     "removed_by_post_filter_pct_of_clip": 0.8,
+     "false_sighting_rate_pct": 10.7,
+     "visible": 34,
+     "hits": 30,
+     "iou_0_25": 4,
+     "centre_2_widths": 4,
+     "not_visible": 56,
+     "false_sightings": 6
+    }
+   },
+   "jan19_g2_cam1": {
+    "baseline": {
+     "raw_ball_frames": 1189,
+     "removed_by_post_filter_pct_of_clip": 2.9,
+     "false_sighting_rate_pct": 11.1,
+     "visible": 63,
+     "hits": 54,
+     "iou_0_25": 12,
+     "centre_2_widths": 14,
+     "not_visible": 18,
+     "false_sightings": 2
+    },
+    "candidate": {
+     "raw_ball_frames": 1189,
+     "removed_by_post_filter_pct_of_clip": 2.9,
+     "false_sighting_rate_pct": 11.1,
+     "visible": 63,
+     "hits": 54,
+     "iou_0_25": 12,
+     "centre_2_widths": 14,
+     "not_visible": 18,
+     "false_sightings": 2
+    }
+   },
+   "night_cam0": {
+    "baseline": {
+     "raw_ball_frames": 942,
+     "removed_by_post_filter_pct_of_clip": 3.6,
+     "false_sighting_rate_pct": 23.3,
+     "visible": 48,
+     "hits": 36,
+     "iou_0_25": 13,
+     "centre_2_widths": 13,
+     "not_visible": 30,
+     "false_sightings": 7
+    },
+    "candidate": {
+     "raw_ball_frames": 942,
+     "removed_by_post_filter_pct_of_clip": 3.6,
+     "false_sighting_rate_pct": 23.3,
+     "visible": 48,
+     "hits": 36,
+     "iou_0_25": 13,
+     "centre_2_widths": 13,
+     "not_visible": 30,
+     "false_sightings": 7
+    }
+   },
+   "night_cam1": {
+    "baseline": {
+     "raw_ball_frames": 587,
+     "removed_by_post_filter_pct_of_clip": 2.9,
+     "false_sighting_rate_pct": 24.2,
+     "visible": 26,
+     "hits": 13,
+     "iou_0_25": 9,
+     "centre_2_widths": 9,
+     "not_visible": 132,
+     "false_sightings": 32
+    },
+    "candidate": {
+     "raw_ball_frames": 587,
+     "removed_by_post_filter_pct_of_clip": 2.9,
+     "false_sighting_rate_pct": 24.2,
+     "visible": 26,
+     "hits": 13,
+     "iou_0_25": 9,
+     "centre_2_widths": 9,
+     "not_visible": 132,
+     "false_sightings": 32
+    }
+   },
+   "prokick_game1_cam0": {
+    "baseline": {
+     "raw_ball_frames": 1228,
+     "removed_by_post_filter_pct_of_clip": 16.1,
+     "false_sighting_rate_pct": 0.0,
+     "visible": 41,
+     "hits": 35,
+     "iou_0_25": 2,
+     "centre_2_widths": 2,
+     "not_visible": 29,
+     "false_sightings": 0
+    },
+    "candidate": {
+     "raw_ball_frames": 1096,
+     "removed_by_post_filter_pct_of_clip": 1.5,
+     "false_sighting_rate_pct": 20.7,
+     "visible": 41,
+     "hits": 37,
+     "iou_0_25": 3,
+     "centre_2_widths": 3,
+     "not_visible": 29,
+     "false_sightings": 6
+    }
+   },
+   "prokick_game1_cam1": {
+    "baseline": {
+     "raw_ball_frames": 619,
+     "removed_by_post_filter_pct_of_clip": 1.1,
+     "false_sighting_rate_pct": 21.2,
+     "visible": 18,
+     "hits": 17,
+     "iou_0_25": 0,
+     "centre_2_widths": 0,
+     "not_visible": 80,
+     "false_sightings": 17
+    },
+    "candidate": {
+     "raw_ball_frames": 619,
+     "removed_by_post_filter_pct_of_clip": 1.1,
+     "false_sighting_rate_pct": 21.2,
+     "visible": 18,
+     "hits": 17,
+     "iou_0_25": 0,
+     "centre_2_widths": 0,
+     "not_visible": 80,
+     "false_sightings": 17
+    }
+   },
+   "qf1_cam0": {
+    "baseline": {
+     "raw_ball_frames": 1065,
+     "removed_by_post_filter_pct_of_clip": 1.3,
+     "false_sighting_rate_pct": 7.7,
+     "visible": 61,
+     "hits": 51,
+     "iou_0_25": 0,
+     "centre_2_widths": 0,
+     "not_visible": 13,
+     "false_sightings": 1
+    },
+    "candidate": {
+     "raw_ball_frames": 1065,
+     "removed_by_post_filter_pct_of_clip": 1.3,
+     "false_sighting_rate_pct": 7.7,
+     "visible": 61,
+     "hits": 51,
+     "iou_0_25": 0,
+     "centre_2_widths": 0,
+     "not_visible": 13,
+     "false_sightings": 1
+    }
+   },
+   "qf1_cam1": {
+    "baseline": {
+     "raw_ball_frames": 944,
+     "removed_by_post_filter_pct_of_clip": 2.2,
+     "false_sighting_rate_pct": 7.5,
+     "visible": 45,
+     "hits": 39,
+     "iou_0_25": 3,
+     "centre_2_widths": 3,
+     "not_visible": 53,
+     "false_sightings": 4
+    },
+    "candidate": {
+     "raw_ball_frames": 944,
+     "removed_by_post_filter_pct_of_clip": 2.2,
+     "false_sighting_rate_pct": 7.5,
+     "visible": 45,
+     "hits": 39,
+     "iou_0_25": 3,
+     "centre_2_widths": 3,
+     "not_visible": 53,
+     "false_sightings": 4
+    }
+   }
+  },
+  "baseline_tracks_by_length": {
+   "15_frames_or_more": {
+    "tracks": 86,
+    "frames": 8132,
+    "iou_0_25_hits": 59,
+    "false_sightings": 29
+   },
+   "under_15_frames": {
+    "tracks": 263,
+    "frames": 1072,
+    "iou_0_25_hits": 12,
+    "false_sightings": 78
+   }
+  },
+  "short_chain_filter_totals": {
+   "min_1_frames": {
+    "baseline": {
+     "hits": 403,
+     "iou_0_25": 71,
+     "centre_2_widths": 78,
+     "false_sightings": 107
+    },
+    "candidate": {
+     "hits": 405,
+     "iou_0_25": 72,
+     "centre_2_widths": 79,
+     "false_sightings": 113
+    }
+   },
+   "min_5_frames": {
+    "baseline": {
+     "hits": 393,
+     "iou_0_25": 68,
+     "centre_2_widths": 75,
+     "false_sightings": 85
+    },
+    "candidate": {
+     "hits": 395,
+     "iou_0_25": 69,
+     "centre_2_widths": 76,
+     "false_sightings": 89
+    }
+   },
+   "min_10_frames": {
+    "baseline": {
+     "hits": 376,
+     "iou_0_25": 67,
+     "centre_2_widths": 73,
+     "false_sightings": 42
+    },
+    "candidate": {
+     "hits": 378,
+     "iou_0_25": 68,
+     "centre_2_widths": 74,
+     "false_sightings": 43
+    }
+   },
+   "min_15_frames": {
+    "baseline": {
+     "hits": 367,
+     "iou_0_25": 65,
+     "centre_2_widths": 70,
+     "false_sightings": 35
+    },
+    "candidate": {
+     "hits": 369,
+     "iou_0_25": 66,
+     "centre_2_widths": 71,
+     "false_sightings": 35
+    }
+   }
+  },
+  "prokick_game1_cam0_frames_1260_1330": {
+   "baseline": {
+    "frames": 71,
+    "raw_on_the_still_object": 59,
+    "kept_sightings": 5
+   },
+   "candidate": {
+    "frames": 71,
+    "raw_on_the_still_object": 0,
+    "kept_sightings": 25
+   }
+  }
+ },
+ "aws_runs_per_148_s_slice": {
+  "qf1_heldout_validated:left": {
+   "top_spot_share_pct_per_slice": [
+    27,
+    10,
+    4,
+    8,
+    22,
+    13,
+    7,
+    12,
+    12,
+    11
+   ],
+   "max": 27,
+   "min": 4
+  },
+  "qf1_heldout_validated:right": {
+   "top_spot_share_pct_per_slice": [
+    9,
+    2,
+    6,
+    8,
+    22,
+    15,
+    7,
+    12,
+    7,
+    11
+   ],
+   "max": 22,
+   "min": 2
+  },
+  "qf2_auto_teams:left": {
+   "top_spot_share_pct_per_slice": [
+    6,
+    4,
+    4,
+    2,
+    11,
+    16,
+    2,
+    2,
+    3,
+    14
+   ],
+   "max": 16,
+   "min": 2
+  },
+  "qf2_auto_teams:right": {
+   "top_spot_share_pct_per_slice": [
+    60,
+    91,
+    89,
+    73,
+    86,
+    86,
+    76,
+    77,
+    46,
+    78
+   ],
+   "max": 91,
+   "min": 46
+  }
+ },
+ "colab_windows_5_min": {
+  "qf1_w1_left": {
+   "base": {
+    "top_spot_share_pct": 4.7,
+    "t4_wall_s": 1557.1,
+    "frames_run": 10801
+   },
+   "split": {
+    "top_spot_share_pct": 4.7,
+    "t4_wall_s": 1735.5,
+    "frames_run": 10801
+   }
+  },
+  "qf1_w1_right": {
+   "base": {
+    "top_spot_share_pct": 4.0,
+    "t4_wall_s": 1749.9,
+    "frames_run": 10800
+   },
+   "split": {
+    "top_spot_share_pct": 4.0,
+    "t4_wall_s": 1948.1,
+    "frames_run": 10800
+   }
+  },
+  "qf1_w2_left": {
+   "base": {
+    "top_spot_share_pct": 6.1,
+    "t4_wall_s": 1635.2,
+    "frames_run": 10801
+   },
+   "split": {
+    "top_spot_share_pct": 6.1,
+    "t4_wall_s": 1819.9,
+    "frames_run": 10801
+   }
+  },
+  "qf1_w2_right": {
+   "base": {
+    "top_spot_share_pct": 5.8,
+    "t4_wall_s": 1291.4,
+    "frames_run": 10800
+   },
+   "split": {
+    "top_spot_share_pct": 5.8,
+    "t4_wall_s": 1458.6,
+    "frames_run": 10800
+   }
+  },
+  "qf2_w1_left": {
+   "base": {
+    "top_spot_share_pct": 2.1,
+    "t4_wall_s": 1515.1,
+    "frames_run": 10801
+   },
+   "split": {
+    "top_spot_share_pct": 2.1,
+    "t4_wall_s": 1633.0,
+    "frames_run": 10801
+   }
+  },
+  "qf2_w1_right": {
+   "base": {
+    "top_spot_share_pct": 81.4,
+    "t4_wall_s": 419.5,
+    "frames_run": 10800
+   },
+   "split": {
+    "top_spot_share_pct": 1.9,
+    "t4_wall_s": 1233.9,
+    "frames_run": 10800
+   }
+  },
+  "qf2_w2_left": {
+   "base": {
+    "top_spot_share_pct": 1.2,
+    "t4_wall_s": 1740.5,
+    "frames_run": 10801
+   },
+   "split": {
+    "top_spot_share_pct": 1.2,
+    "t4_wall_s": 1873.0,
+    "frames_run": 10801
+   }
+  },
+  "qf2_w2_right": {
+   "base": {
+    "top_spot_share_pct": 71.8,
+    "t4_wall_s": 464.0,
+    "frames_run": 10800
+   },
+   "split": {
+    "top_spot_share_pct": 1.2,
+    "t4_wall_s": 1306.4,
+    "frames_run": 10800
+   }
+  },
+  "qf2_w3_left": {
+   "base": {
+    "top_spot_share_pct": 2.9,
+    "t4_wall_s": 1256.5,
+    "frames_run": 9001
+   },
+   "split": {
+    "top_spot_share_pct": 2.9,
+    "t4_wall_s": 1403.9,
+    "frames_run": 9001
+   }
+  },
+  "qf2_w3_right": {
+   "base": {
+    "top_spot_share_pct": 75.4,
+    "t4_wall_s": 378.3,
+    "frames_run": 9000
+   },
+   "split": {
+    "top_spot_share_pct": 2.9,
+    "t4_wall_s": 1231.4,
+    "frames_run": 9000
+   }
+  }
+ },
+ "touch_windows": {
+  "variants": "base/split = today's settings / the fix; nN = chains under N frames dropped (n0 = none)",
+  "results": {
+   "base_n0": {
+    "found_pct": 65.5,
+    "real_pct": 77.5,
+    "team_touch_count_error_pct": {
+     "QF-1 03:00 A": 19.7,
+     "QF-1 03:00 B": 9.5,
+     "QF-1 16:00 A": -2.9,
+     "QF-1 16:00 B": -4.9,
+     "QF-2 00:00 A": -22.7,
+     "QF-2 00:00 B": -20.0,
+     "QF-2 05:00 A": -22.7,
+     "QF-2 05:00 B": -34.7,
+     "QF-2 15:00 A": -17.5,
+     "QF-2 15:00 B": -27.8
+    },
+    "team_windows_within_20_pct": 6,
+    "fused_ball_frames_in_windows": 31137
+   },
+   "split_n0": {
+    "found_pct": 70.2,
+    "real_pct": 74.9,
+    "team_touch_count_error_pct": {
+     "QF-1 03:00 A": 14.8,
+     "QF-1 03:00 B": 7.9,
+     "QF-1 16:00 A": -2.9,
+     "QF-1 16:00 B": -3.3,
+     "QF-2 00:00 A": -9.4,
+     "QF-2 00:00 B": -2.0,
+     "QF-2 05:00 A": -15.1,
+     "QF-2 05:00 B": -18.1,
+     "QF-2 15:00 A": -7.1,
+     "QF-2 15:00 B": -10.0
+    },
+    "team_windows_within_20_pct": 10,
+    "fused_ball_frames_in_windows": 33714
+   },
+   "base_n5": {
+    "found_pct": 63.2,
+    "real_pct": 78.0,
+    "team_touch_count_error_pct": {
+     "QF-1 03:00 A": 18.0,
+     "QF-1 03:00 B": 0.0,
+     "QF-1 16:00 A": -2.9,
+     "QF-1 16:00 B": -3.3,
+     "QF-2 00:00 A": -27.3,
+     "QF-2 00:00 B": -28.0,
+     "QF-2 05:00 A": -27.7,
+     "QF-2 05:00 B": -33.3,
+     "QF-2 15:00 A": -19.0,
+     "QF-2 15:00 B": -34.4
+    },
+    "team_windows_within_20_pct": 5,
+    "fused_ball_frames_in_windows": 31012
+   },
+   "split_n5": {
+    "found_pct": 68.7,
+    "real_pct": 75.1,
+    "team_touch_count_error_pct": {
+     "QF-1 03:00 A": 16.4,
+     "QF-1 03:00 B": -3.2,
+     "QF-1 16:00 A": -2.9,
+     "QF-1 16:00 B": -3.3,
+     "QF-2 00:00 A": -10.2,
+     "QF-2 00:00 B": 2.0,
+     "QF-2 05:00 A": -12.6,
+     "QF-2 05:00 B": -19.4,
+     "QF-2 15:00 A": -17.5,
+     "QF-2 15:00 B": -12.2
+    },
+    "team_windows_within_20_pct": 10,
+    "fused_ball_frames_in_windows": 33665
+   },
+   "base_n10": {
+    "found_pct": 62.4,
+    "real_pct": 78.6,
+    "team_touch_count_error_pct": {
+     "QF-1 03:00 A": 16.4,
+     "QF-1 03:00 B": -7.9,
+     "QF-1 16:00 A": -2.9,
+     "QF-1 16:00 B": -4.9,
+     "QF-2 00:00 A": -29.7,
+     "QF-2 00:00 B": -22.0,
+     "QF-2 05:00 A": -27.7,
+     "QF-2 05:00 B": -36.1,
+     "QF-2 15:00 A": -19.0,
+     "QF-2 15:00 B": -37.8
+    },
+    "team_windows_within_20_pct": 5,
+    "fused_ball_frames_in_windows": 30662
+   },
+   "split_n10": {
+    "found_pct": 68.8,
+    "real_pct": 76.5,
+    "team_touch_count_error_pct": {
+     "QF-1 03:00 A": 16.4,
+     "QF-1 03:00 B": -9.5,
+     "QF-1 16:00 A": -2.9,
+     "QF-1 16:00 B": -4.9,
+     "QF-2 00:00 A": -14.8,
+     "QF-2 00:00 B": 4.0,
+     "QF-2 05:00 A": -11.8,
+     "QF-2 05:00 B": -19.4,
+     "QF-2 15:00 A": -15.1,
+     "QF-2 15:00 B": -18.9
+    },
+    "team_windows_within_20_pct": 10,
+    "fused_ball_frames_in_windows": 33300
+   },
+   "base_n15": {
+    "found_pct": 63.7,
+    "real_pct": 79.3,
+    "team_touch_count_error_pct": {
+     "QF-1 03:00 A": 13.1,
+     "QF-1 03:00 B": -4.8,
+     "QF-1 16:00 A": -11.8,
+     "QF-1 16:00 B": 3.3,
+     "QF-2 00:00 A": -29.7,
+     "QF-2 00:00 B": -20.0,
+     "QF-2 05:00 A": -25.2,
+     "QF-2 05:00 B": -37.5,
+     "QF-2 15:00 A": -22.2,
+     "QF-2 15:00 B": -31.1
+    },
+    "team_windows_within_20_pct": 5,
+    "fused_ball_frames_in_windows": 30367
+   },
+   "split_n15": {
+    "found_pct": 69.3,
+    "real_pct": 77.6,
+    "team_touch_count_error_pct": {
+     "QF-1 03:00 A": 13.1,
+     "QF-1 03:00 B": -6.3,
+     "QF-1 16:00 A": -11.8,
+     "QF-1 16:00 B": 3.3,
+     "QF-2 00:00 A": -19.5,
+     "QF-2 00:00 B": 4.0,
+     "QF-2 05:00 A": -11.8,
+     "QF-2 05:00 B": -22.2,
+     "QF-2 15:00 A": -19.0,
+     "QF-2 15:00 B": -12.2
+    },
+    "team_windows_within_20_pct": 9,
+    "fused_ball_frames_in_windows": 32971
+   }
+  }
+ }
+}
