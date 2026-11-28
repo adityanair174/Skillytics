@@ -208,3 +208,25 @@ def test_possession_is_counted_in_five_minute_stretches():
     out = possession_segments(events, {}, fps, 22000)
     assert [(s["start_s"], s["end_s"], s["frames"]) for s in out] == [(0.0, 300.0, 9000), (300.0, 733.3, 13000)]
     assert [(s["team_a_frames"], s["team_b_frames"]) for s in out] == [(6000, 1000), (0, 1000)]
+
+
+def test_touch_teams_fill_only_teamless_players_and_copy_the_frame():
+    from product_pipeline.touch_detection import touch_team_map_of, with_touch_teams
+
+    frame = {
+        "aligned_frame_index": 5,
+        "players": [
+            {"global_player_id": 8, "team_id": None, "x_m": 1.0, "y_m": 1.0},
+            {"global_player_id": 2, "team_id": "team_b", "x_m": 2.0, "y_m": 1.0},
+            {"global_player_id": 9, "team_id": None, "x_m": 3.0, "y_m": 1.0},
+            {"global_player_id": 15, "team_id": "unassigned", "x_m": 4.0, "y_m": 1.0},  # as run_game renders them
+            {"global_player_id": 16, "team_id": "non_player", "x_m": 5.0, "y_m": 1.0},  # a seeded referee stays so
+        ],
+    }
+    teams = touch_team_map_of({"touch_team_map": {"8": "team_a", "2": "team_a", "15": "team_b", "16": "team_a"}})
+    assert teams == {8: "team_a", 2: "team_a", 15: "team_b", 16: "team_a"}
+    (out,) = list(with_touch_teams([frame], teams))
+    # 2 keeps its own team, 9 has no touch team, 16 is a non-player
+    assert [p["team_id"] for p in out["players"]] == ["team_a", "team_b", None, "team_b", "non_player"]
+    assert frame["players"][0]["team_id"] is None  # the input is not edited
+    assert list(with_touch_teams([frame], {})) == [frame] and touch_team_map_of(None) == {}

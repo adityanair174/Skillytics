@@ -27,7 +27,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, 
 
 import numpy as np
 
-from .team_detection import GOALKEEPER, TEAM_A, TEAM_B
+from .team_detection import GOALKEEPER, TEAM_A, TEAM_B, UNASSIGNED
 
 DEFAULT_TOUCH_MODEL_PATH = Path(__file__).resolve().parents[2] / "configs" / "touch_classifier.v1.json"
 TOUCH_MODEL_SCHEMA = "touch_classifier/1"
@@ -179,6 +179,36 @@ def contact_frames(change: np.ndarray, min_change_mps: float, window: int) -> Li
         if value >= np.nanmax(change[max(0, i - window) : i + window + 1]) and not (peaks and i - peaks[-1] <= window):
             peaks.append(i)
     return peaks
+
+
+def touch_team_map_of(team_identification: Optional[Mapping[str, Any]]) -> Dict[int, str]:
+    """``team_detection``'s ``touch_team_map`` (JSON keys back to ints); empty when the option was off."""
+    raw = (team_identification or {}).get("touch_team_map") or {}
+    return {int(gid): str(team) for gid, team in raw.items() if team is not None}
+
+
+def with_touch_teams(
+    position_frames: Iterable[Mapping[str, Any]], touch_team_map: Optional[Mapping[int, str]]
+) -> Iterable[Mapping[str, Any]]:
+    """Field-positions frames with each teamless player (no team, or the neutral ``unassigned`` that ``run_game``
+    renders them as) given their touch team (``team_detection``'s ``touch_team_map``: split-off pieces of a player's
+    track), for the touch stage only. Frames are copied where a player changes, never edited."""
+    if not touch_team_map:
+        yield from position_frames
+        return
+
+    def touch_team(player: Mapping[str, Any]) -> Optional[str]:
+        gid = player.get("global_player_id")
+        if player.get("team_id") not in (None, UNASSIGNED) or gid is None:
+            return None
+        return touch_team_map.get(int(gid))
+
+    for frame in position_frames:
+        players = frame.get("players", [])
+        if any(touch_team(p) is not None for p in players):
+            players = [dict(p, team_id=touch_team(p)) if touch_team(p) is not None else p for p in players]
+            frame = dict(frame, players=players)
+        yield frame
 
 
 def players_at(frame: Mapping[str, Any]) -> Dict[int, Tuple[float, float, Optional[str]]]:

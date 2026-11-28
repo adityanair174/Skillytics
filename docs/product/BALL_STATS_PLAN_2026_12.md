@@ -152,6 +152,13 @@ The team of neighbouring touches, the ball's motion and image-space boxes did no
 split-off rows a team from their colour is the one lever left (upper bound: +2-3 points of team accuracy, QF-1 03:00
 passes to +20% / -18%); it changes the team step, so it is a follow-up, not part of Stage 1.
 
+**Update, 28 Nov (night): touch teams, built and off by default.** `team_detection`'s `touch_team_min_observations`
+gives teamless rows (split-off track pieces, and players whose two kits are too close for the minimap's colour floor)
+the nearer kit for the touch stage only (playbook round 26). With rule C it puts the right player up 1-4 points and
+the right team up 1-4 points on four windows, and finds more of the labelled touches where teamless players touch the
+ball; team touch counts stay within 20% but less tight, and QF-1 03:00's team passes still fail. It is carried as a
+variant for the split Colab results and the pilot-rig windows; turning it on is a separate decision.
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.

@@ -1,0 +1,241 @@
+{
+ "what": "team_detection touch_team_min_observations=8 (opt-in, off by default): teamless rows (split-off track pieces with >= 8 colour observations, and players left unassigned for a low margin) get a touch-only team = the nearer kit inside the auto-seed kit gate and above low_confidence_margin (the display floor without a kit gate). Re-run with research/touch_teams on the still-lock bundles (colours re-sampled from the match videos); scored with rule C (dead-ball neighbours 5 s, own weight 3, 10%).",
+ "rule_note": "First version used the display floor (0.15) for split-off pieces only: on QF-2 it teamed 1 of the 8 clicked teamless rows, because those were core players under the display floor. The kit-gate rule was chosen after looking at those 5 rows' labels (in sample).",
+ "core_teams_changed": {
+  "qf1": {},
+  "qf2": {}
+ },
+ "touch_teams": {
+  "qf1": {
+   "count": 10,
+   "candidates": 39
+  },
+  "qf2": {
+   "count": 12,
+   "candidates": 22
+  }
+ },
+ "label_checks": {
+  "qf1": {
+   "diag_qf1_still_qf1_touches_v1:w1": {
+    "rows": 5,
+    "teamed": 2,
+    "right": 2,
+    "wrong": 0,
+    "touches_right": 7,
+    "touches_wrong": 1
+   },
+   "diag_qf1_still_qf1_touches_v1:w2": {
+    "rows": 2,
+    "teamed": 2,
+    "right": 1,
+    "wrong": 1,
+    "touches_right": 2,
+    "touches_wrong": 1
+   }
+  },
+  "qf2": {
+   "diag_qf2_still_qf2_touches_v1:w1": {
+    "rows": 4,
+    "teamed": 2,
+    "right": 2,
+    "wrong": 0,
+    "touches_right": 3,
+    "touches_wrong": 0
+   },
+   "diag_qf2_still_qf2_touches_v2:w1": {
+    "rows": 2,
+    "teamed": 1,
+    "right": 1,
+    "wrong": 0,
+    "touches_right": 6,
+    "touches_wrong": 0
+   },
+   "diag_qf2_still_qf2_touches_v3:w1": {
+    "rows": 2,
+    "teamed": 2,
+    "right": 2,
+    "wrong": 0,
+    "touches_right": 4,
+    "touches_wrong": 0
+   }
+  }
+ },
+ "scores_rule_c": {
+  "today": {
+   "qf1_03-08": {
+    "right_player": 0.7,
+    "team": 0.8,
+    "touches": [
+     0.07,
+     -0.02
+    ],
+    "passes_known": [
+     0.23,
+     -0.3
+    ],
+    "completion_gap": [
+     18.1,
+     18.9
+    ],
+    "found": 0.74
+   },
+   "qf1_16-21": {
+    "right_player": 0.8,
+    "team": 0.86,
+    "touches": [
+     -0.06,
+     -0.02
+    ],
+    "passes_known": [
+     0.0,
+     -0.07
+    ],
+    "completion_gap": [
+     0.0,
+     8.4
+    ],
+    "found": 0.68
+   },
+   "qf2_00-05": {
+    "right_player": 0.73,
+    "team": 0.8,
+    "touches": [
+     -0.09,
+     -0.04
+    ],
+    "passes_known": [
+     0.08,
+     -0.08
+    ],
+    "completion_gap": [
+     3.9,
+     4.9
+    ],
+    "found": 0.65
+   },
+   "qf2_05-10_stuck": {
+    "right_player": 0.83,
+    "team": 0.91,
+    "touches": [
+     -0.24,
+     -0.33
+    ],
+    "passes_known": [
+     -0.26,
+     -0.25
+    ],
+    "completion_gap": [
+     2.3,
+     10.2
+    ],
+    "found": 0.6
+   },
+   "qf2_15-20_stuck": {
+    "right_player": 0.67,
+    "team": 0.85,
+    "touches": [
+     -0.14,
+     -0.24
+    ],
+    "passes_known": [
+     0.02,
+     -0.39
+    ],
+    "completion_gap": [
+     5.5,
+     11.0
+    ],
+    "found": 0.67
+   }
+  },
+  "touch_teams": {
+   "qf1_03-08": {
+    "right_player": 0.73,
+    "team": 0.84,
+    "touches": [
+     0.08,
+     0.16
+    ],
+    "passes_known": [
+     0.3,
+     -0.15
+    ],
+    "completion_gap": [
+     15.4,
+     9.6
+    ],
+    "found": 0.79
+   },
+   "qf1_16-21": {
+    "right_player": 0.83,
+    "team": 0.88,
+    "touches": [
+     -0.12,
+     0.0
+    ],
+    "passes_known": [
+     -0.06,
+     -0.07
+    ],
+    "completion_gap": [
+     2.6,
+     12.4
+    ],
+    "found": 0.68
+   },
+   "qf2_00-05": {
+    "right_player": 0.74,
+    "team": 0.81,
+    "touches": [
+     -0.1,
+     0.16
+    ],
+    "passes_known": [
+     0.06,
+     0.12
+    ],
+    "completion_gap": [
+     3.4,
+     9.6
+    ],
+    "found": 0.69
+   },
+   "qf2_05-10_stuck": {
+    "right_player": 0.82,
+    "team": 0.9,
+    "touches": [
+     -0.29,
+     -0.31
+    ],
+    "passes_known": [
+     -0.32,
+     -0.19
+    ],
+    "completion_gap": [
+     4.7,
+     6.6
+    ],
+    "found": 0.58
+   },
+   "qf2_15-20_stuck": {
+    "right_player": 0.71,
+    "team": 0.89,
+    "touches": [
+     -0.18,
+     -0.16
+    ],
+    "passes_known": [
+     -0.02,
+     -0.13
+    ],
+    "completion_gap": [
+     6.7,
+     0.8
+    ],
+    "found": 0.65
+   }
+  }
+ },
+ "verdict": "Real but modest: right player +1-4 points and right team +1-4 points on four of five windows, touches found +4-5 points where split-off players touch the ball; team touch counts stay within 20% where the ball is seen but less tight; QF-1 03:00 team passes still fail. Kept off by default; carried as a variant for the split Colab and pilot-rig checks."
+}

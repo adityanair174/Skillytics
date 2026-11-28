@@ -60,6 +60,14 @@ DEFAULT_TEAM_DETECTION_CONFIG: Dict[str, Any] = {
     # referee 0.053, the team's players 0.003-0.022).
     "auto_kit_gate_factor": 3.0,
     "auto_kit_gate_min": 0.04,
+    # Rows the report leaves teamless can never be credited with a touch: split-off pieces of a player's track (under
+    # core_player_min_presence_ratio) and players whose two kits are too close for unassigned_margin_floor. On QF-1
+    # and QF-2 a fifth of the touches given to the wrong team belonged to one (2026-11-28, benchmark playbook rounds
+    # 25-26). With this above 0, a split-off piece with at least this many colour observations, and a player left
+    # unassigned for a low margin, get a touch_team_id (the nearer kit, inside the kit gate; see detect_teams'
+    # _touch_team) for the touch stage only (touch_team_map): their team_id, the team maps, player metrics, renders
+    # and the report are unchanged. 0: off.
+    "touch_team_min_observations": 0,
 }
 
 AUTO_TEAM_SEEDS = "auto"
@@ -971,12 +979,42 @@ def detect_teams(
             )
         auto_seed_report["kit_gate"] = {team: round(value, 4) for team, value in kit_gate.items()}
 
-    def _kit_mismatch(gid: int) -> bool:
-        assignment = assignments.get(int(gid))
+    def _kit_mismatch(gid: int, assignment: Dict[str, Any] | None = None) -> bool:
+        assignment = assignment if assignment is not None else assignments.get(int(gid))
         if not kit_gate or assignment is None:
             return False
         own = assignment["distance_a"] if assignment["team_id"] == TEAM_A else assignment["distance_b"]
         return float(own) > kit_gate[assignment["team_id"]]
+
+    # Split-off pieces with enough colour observations: a team for the touch stage only.
+    touch_min = int(cfg["touch_team_min_observations"])
+    touch_ids = sorted(
+        int(gid)
+        for gid, meta in core_flags.items()
+        if touch_min > 0
+        and not meta["is_core_player"]
+        and int(gid) in profiles
+        and int(profiles[int(gid)]["observation_count"]) >= touch_min
+        and int(gid) not in explicit_ids
+        and int(gid) not in auto_goalkeeper_ids
+    )
+    touch_assignments = _assign_candidate_players(touch_ids, profiles, prototype_a, prototype_b) if touch_ids else {}
+
+    def _touch_team(gid: int, assignment: Dict[str, Any]) -> Tuple[str | None, str | None]:
+        """The touch stage's team for a row the report leaves teamless: the nearer kit when the row wears it (the kit
+        gate) and the call is not a coin flip (low_confidence_margin). The display's unassigned_margin_floor keeps
+        players whose two kits are close uncoloured on the minimap, and so out of the touches: on QF-2 three
+        outfield players present 48-92% of the match (2026-11-28). Without a kit gate (seeds from a file) a referee
+        could pass, so the display floor stays."""
+        if kit_gate:
+            if _kit_mismatch(gid, assignment):
+                return None, "unassigned_kit_mismatch"
+            floor = float(cfg["low_confidence_margin"])
+        else:
+            floor = float(cfg["unassigned_margin_floor"])
+        if float(assignment["margin"]) < floor:
+            return None, "unassigned_low_margin"
+        return str(assignment["team_id"]), None
 
     def _base_team(gid: int) -> Dict[str, Any]:
         assignment = assignments.get(int(gid))
@@ -1083,6 +1121,21 @@ def detect_teams(
                         "margin": assignment["margin"],
                     }
                 )
+        touch, inferred_as = touch_assignments.get(int(gid)), "split_piece_inferred"
+        if touch is None and base_report.get("assignment_source") == "unassigned_low_margin" and touch_min > 0:
+            touch, inferred_as = assignments.get(int(gid)), "low_margin_player_inferred"
+        if touch is not None and base_report["team_id"] is None:
+            touch_team, reason = _touch_team(gid, touch)
+            touch_source = inferred_as if touch_team is not None else reason
+            base_report.update(
+                {
+                    "touch_team_id": touch_team,
+                    "touch_team_source": touch_source,
+                    "touch_team_distance_a": touch["distance_a"],
+                    "touch_team_distance_b": touch["distance_b"],
+                    "touch_team_margin": touch["margin"],
+                }
+            )
         player_reports[int(gid)] = base_report
 
     low_confidence_margin = float(cfg["low_confidence_margin"])
@@ -1154,7 +1207,7 @@ def detect_teams(
     if holdout is not None:
         summary["holdout_accuracy"] = holdout.get("accuracy")
 
-    return {
+    result = {
         "status": "ok",
         "method": "seeded_team_prototypes_v1",
         "team_map": full_team_map,
@@ -1187,3 +1240,14 @@ def detect_teams(
             "core_player_min_median_bbox_area_px2": float(cfg["core_player_min_median_bbox_area_px2"]),
         },
     }
+    if touch_min > 0:  # only with the option on, so runs without it write exactly what they did
+        touch_team_map = {
+            int(gid): str(report["touch_team_id"])
+            for gid, report in player_reports.items()
+            if report.get("touch_team_id") is not None
+        }
+        result["touch_team_map"] = touch_team_map
+        result["summary"]["touch_team_count"] = len(touch_team_map)
+        result["summary"]["touch_team_candidates"] = sum(1 for r in player_reports.values() if "touch_team_source" in r)
+        result["config"]["touch_team_min_observations"] = touch_min
+    return result

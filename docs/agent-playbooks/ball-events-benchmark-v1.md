@@ -998,3 +998,41 @@ it gets right, the runner-up is a median 2.2 m away.
 Who touched it in a duel is at the limit of these positions (players about 80 px tall). The one concrete lever is
 giving split-off rows a team from their colour profile, with the kit gate that keeps referees out: a change to the
 team step (`team_detection`), validated against the labels' teams for those rows.
+
+### Round 26 (2026-11-28): touch teams for teamless rows (built, off by default)
+
+`team_detection`'s `touch_team_min_observations` (0 = off; run here at 8, set before any result): a row the report
+leaves teamless gets a team for the touch stage only (`touch_team_map`; `run_game` fills it in on the positions it
+hands `detect_touches`, `touch_detection.with_touch_teams`; `touch_internals` and `reanalyse_touches` read it from
+`team_identification.json`). Player rows, team maps, renders, metrics and the report are unchanged, and with the option
+off the team step writes exactly what it did. `research/touch_teams` re-runs the team step on a bundle (colours
+sampled again, about 3 minutes a match): the core players' teams came out identical on both matches.
+
+**Which rows, and the rule.** First version: split-off pieces (under 15% presence) with at least 8 colour samples, the
+display's 0.15 margin floor and the kit gate. On QF-2 it teamed 1 of the 8 teamless rows the labels clicked: those
+were core players (present 16-92% of the match) left uncoloured because QF-2's kits are close (margins 0.07-0.14),
+two of them just over the kit gate. Their nearer kit matched the labels on all five. So the touch team is now the
+nearer kit inside the auto-seed kit gate, unless the call is a coin flip (`low_confidence_margin`), for split-off
+pieces and for players left unassigned for a low margin; without a kit gate (seeds from a file) the display floor
+stays, so a referee cannot pass. This rule was chosen after looking at those five rows (in sample).
+
+**Against the labels' team** (teamless rows clicked as the toucher): QF-1 4 of 7 rows teamed, 3 right (9 touches
+right, 2 wrong); QF-2 5 of 8 teamed, 5 right (13 touches right, 0 wrong; in sample).
+
+**Rule C with and without touch teams** (each team A / B; passes and completion like for like):
+
+| | QF-1 03:00 | QF-1 16:00 | QF-2 00:00 | QF-2 15:00 (stuck) |
+|---|---|---|---|---|
+| Right player | 70% -> 73% | 80% -> 83% | 73% -> 74% | 67% -> 71% |
+| Right team | 80% -> 84% | 86% -> 88% | 80% -> 81% | 85% -> 89% |
+| Touches found | 0.74 -> 0.79 | 0.68 -> 0.68 | 0.65 -> 0.69 | 0.67 -> 0.65 |
+| Touches | +7/-2% -> +8/+16% | -6/-2% -> -12/0% | -9/-4% -> -10/+16% | -14/-24% -> -18/-16% |
+| Passes | +23/-30% -> +30/-15% | 0/-7% -> -6/-7% | +8/-8% -> +6/+12% | +2/-39% -> -2/-13% |
+
+QF-2 05:00 (stuck): right team 91% -> 90%, passes -26/-25% -> -32/-19%. Wrong-team touches on QF-1 03:00 fall from 27
+to 21 of 108 (production touches; the teamless cause 6 -> 2).
+
+Real but modest, as the upper bound of round 25 said: attribution up 1-4 points on four windows and more labelled
+touches found where teamless players touch the ball; team touch counts stay within 20% but less tight; QF-1 03:00's
+passes still fail. Off by default; carried as a variant (rule C with touch teams) for the split Colab results and
+the pilot-rig windows. Evidence: `evidence/benchmarks/touch-teams-2026-11-28/summary.json`.

@@ -24,6 +24,16 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-28] touch-teams | Teamless players can be credited with touches (opt-in, off by default)
+
+- change_type: `product`
+- summary: `team_detection` gains `touch_team_min_observations` (0 = off). On, a row the report leaves teamless (a split-off piece of a player's track with enough colour samples, or a player left unassigned because the two kits are close) gets a team for the touch stage only: the nearer kit inside the auto-seed kit gate, unless the call is a coin flip; with seeds from a file, the display's margin floor.
+  - `run_game` fills these teams in on the positions it hands `detect_touches` (`touch_detection.with_touch_teams`); `touch_internals` and `reanalyse_touches` read them from `team_identification.json`. Player rows, team maps, renders, metrics, readiness gates and the report do not change, and with the option off the team step writes exactly what it did.
+  - On the still-lock runs with rule C: right player and right team each up 1-4 points on four of five labelled windows, more labelled touches found where teamless players touch the ball; team touch counts stay within 20% but less tight; QF-1 03:00 team passes still fail. `research/touch_teams` re-runs the team step on a bundle and checks the touch teams against the labels.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [summary.json](../../evidence/benchmarks/touch-teams-2026-11-28/summary.json), [team_detection.py](../../product_pipeline/src/product_pipeline/team_detection.py), [touch_detection.py](../../product_pipeline/src/product_pipeline/touch_detection.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
 ## [2026-11-28] still-lock-split | The still-lock test failed (two spare balls in one place); an opt-in fix hands a still neighbour its own place
 
 - change_type: `benchmark`

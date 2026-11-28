@@ -54,7 +54,9 @@ from ..touch_detection import (
     players_at,
     resolve_keeper_teams,
     team_speed,
+    touch_team_map_of,
     velocity_change,
+    with_touch_teams,
 )
 from .build_player_identity_label_pack import person_boxes_at
 from .build_touch_label_pack import run_alignment
@@ -96,7 +98,9 @@ def touch_internals(run_dir: Path, model: TouchModel) -> Dict[str, Any]:
     n = int(manifest["alignment"]["aligned_frames"])
     timeline = _load(run_dir / "ball_timeline.json")
     positions: Dict[int, Dict[str, Any]] = {}
-    for frame in _load(run_dir / "field_positions_timeline.json")["frames"]:
+    teams_path = run_dir / "team_identification.json"
+    touch_teams = touch_team_map_of(_load(teams_path) if teams_path.exists() else None)
+    for frame in with_touch_teams(_load(run_dir / "field_positions_timeline.json")["frames"], touch_teams):
         index = int(frame.get("aligned_frame_index", -1))
         positions[index] = {
             "players": [
