@@ -11,6 +11,7 @@ import { type Band, type PlayerAnalysis, type Span, type Third, bandSpan, thirdS
 import type { BallPattern } from "./game";
 import { type Light, formatClock, formatZones, lightOf, numberWord, roundTo, timesWord } from "./trust";
 import type { Field, PlayerReport } from "./types";
+import { halfWords, matchNoun } from "./duration";
 
 export type Overlay =
   | { kind: "band"; axis: "y" | "x"; from: number; to: number }
@@ -186,7 +187,7 @@ function ballFinding(report: PlayerReport, pattern: BallPattern | null, field: F
   };
 }
 
-function intensityFinding(report: PlayerReport, a: PlayerAnalysis): Finding | null {
+function intensityFinding(report: PlayerReport, a: PlayerAnalysis, duration: number): Finding | null {
   const light = lightOf(report.metrics.work_rate.status);
   if (light === "dark" || !a.busiest) return null;
   const { busiest } = a;
@@ -198,14 +199,15 @@ function intensityFinding(report: PlayerReport, a: PlayerAnalysis): Finding | nu
     family: "intensity",
     tag: tagFor(light),
     title: `Your busiest spell: ${windowLabel(span)}.`,
-    body: `For those fifteen seconds you appear to have covered ground ${lift} your usual pace in this sample.`,
+    body: `For those fifteen seconds you appear to have covered ground ${lift} your usual pace in this ${matchNoun(duration)}.`,
     light,
     evidence: [{ ...span, label: `Busiest spell · ${windowLabel(span)}` }],
     overlay: { kind: "window", span },
   };
 }
 
-function tempoFinding(report: PlayerReport, a: PlayerAnalysis, duration: number): Finding | null {
+/** First vs last part of the match, when they differ by at least 15%. Exported for the focus, which reads it even when another pace finding was chosen. */
+export function tempoFinding(report: PlayerReport, a: PlayerAnalysis, duration: number): Finding | null {
   const light = lightOf(report.metrics.work_rate.status);
   if (light === "dark" || !a.halves) return null;
   const { firstRate, secondRate, firstSeen, secondSeen } = a.halves;
@@ -220,9 +222,9 @@ function tempoFinding(report: PlayerReport, a: PlayerAnalysis, duration: number)
     family: "tempo",
     tag: tagFor(light),
     title: later ? "You finished stronger." : "You started quicker.",
-    body: `For every second we saw you, you appear to have covered more ground in the ${later ? "last" : "first"} 45 seconds than in the ${later ? "first" : "last"}.`,
+    body: `For every second we saw you, you appear to have covered more ground in the ${halfWords(duration, later ? "last" : "first")} than in the ${later ? "first" : "last"}.`,
     light,
-    evidence: [{ ...span, label: `${later ? "Last" : "First"} 45 seconds` }],
+    evidence: [{ ...span, label: cap(halfWords(duration, later ? "last" : "first")) }],
     overlay: { kind: "window", span },
   };
 }
@@ -273,7 +275,7 @@ export function buildFindings(
   const candidates = [
     ballFinding(report, pattern, field),
     spaceFinding(report, analysis, field),
-    intensityFinding(report, analysis),
+    intensityFinding(report, analysis, duration),
     paceFinding(report, analysis, hz),
     tempoFinding(report, analysis, duration),
   ].filter((f): f is Finding => f !== null && f.evidence.length > 0);

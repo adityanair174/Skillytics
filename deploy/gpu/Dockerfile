@@ -3,7 +3,9 @@
 # Build from the repo root:  docker build -f deploy/gpu/Dockerfile -t skillytics-gpu product_pipeline
 # Run:  docker run --gpus all -v <data>:/data skillytics-gpu --left-video /data/left.mp4 ...
 # Pass --compute-profile standard to get the validated default path on the same image.
-FROM pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime
+# The cloud build (deploy/aws/autoscale) passes its own copy of this base image in ECR.
+ARG BASE_IMAGE=pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime
+FROM ${BASE_IMAGE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Dict, Iterable, Tuple
 
 import cv2
@@ -75,6 +76,73 @@ def expected_detection_transform_mode_for_anchor_space(coordinate_space: str | N
     if normalized.startswith("fisheye_undistorted"):
         return "fisheye"
     return None
+
+
+def parse_image_size_px(payload: Dict[str, Any] | None) -> tuple[int, int] | None:
+    """Extract positive ``(width_px, height_px)`` from a camera or calibration block, if declared."""
+    if not isinstance(payload, dict):
+        return None
+    raw = payload.get("image_size_px")
+    if not isinstance(raw, dict):
+        return None
+    try:
+        width = int(raw.get("width_px", 0) or 0)
+        height = int(raw.get("height_px", 0) or 0)
+    except (TypeError, ValueError):
+        return None
+    if width <= 0 or height <= 0:
+        return None
+    return (width, height)
+
+
+def expected_camera_image_size_px(
+    calibration_payload: Dict[str, Any] | None,
+    camera_key: str,
+    camera_intrinsics: Dict[str, Any] | None = None,
+) -> tuple[int, int] | None:
+    """Resolve the declared calibration/intrinsics image size for one camera.
+
+    Raises ``ValueError`` if both calibration and intrinsics declare an image size and they disagree.
+    """
+    cam_payload = calibration_payload.get(camera_key) if isinstance(calibration_payload, dict) else None
+    calib_size = parse_image_size_px(cam_payload)
+    intr_size = parse_image_size_px(camera_intrinsics)
+    if calib_size is not None and intr_size is not None and calib_size != intr_size:
+        raise ValueError(
+            f"Calibration/intrinsics resolution mismatch for {camera_key}: "
+            f"calibration expects {calib_size[0]}x{calib_size[1]}, "
+            f"camera intrinsics expect {intr_size[0]}x{intr_size[1]}."
+        )
+    return calib_size or intr_size
+
+
+def validate_video_resolution_matches_calibration(
+    video_path: Path,
+    camera_key: str,
+    calibration_payload: Dict[str, Any] | None,
+    camera_intrinsics: Dict[str, Any] | None = None,
+) -> tuple[int, int] | None:
+    """Fail fast when a real input video's resolution does not match its calibration's image_size_px."""
+    expected = expected_camera_image_size_px(calibration_payload, camera_key, camera_intrinsics)
+    if expected is None:
+        return None
+    cap = cv2.VideoCapture(str(video_path))
+    try:
+        if not cap.isOpened():
+            return None
+        actual_w = int(round(cap.get(cv2.CAP_PROP_FRAME_WIDTH)))
+        actual_h = int(round(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+    finally:
+        cap.release()
+    if actual_w <= 0 or actual_h <= 0:
+        return None
+    if (actual_w, actual_h) != expected:
+        raise ValueError(
+            f"Video resolution mismatch for {camera_key} ({video_path.name}): "
+            f"video is {actual_w}x{actual_h}, but calibration expects {expected[0]}x{expected[1]}. "
+            f"Re-record at {expected[0]}x{expected[1]} or use a calibration built for {actual_w}x{actual_h}."
+        )
+    return expected
 
 
 def _require_intrinsic_array(payload: Dict[str, Any] | None, key: str) -> np.ndarray:

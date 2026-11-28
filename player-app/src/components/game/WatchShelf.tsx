@@ -3,16 +3,17 @@ import type { Frame } from "../../data/story";
 import { movementShown } from "../../data/trust";
 import type { MatchData } from "../../data/types";
 import { Link } from "../../router";
+import { isWholeMatch } from "../../data/duration";
 
 // Watch: the three ways to see your game, side by side. The story is the big one (new
 // until you've watched it), the film is the one you send, and the full match story is
 // the one you read. Each tile shows what it is before you open it: the story its
 // chapters, the film your real path drawing itself across the pitch.
 
-/** Your path at two points a second, broken where the cameras lost you. */
-function trailPath(view: PlayerView, hz: number): string {
+/** Your path, broken where the cameras lost you: two points a second for a sample, one every two seconds for a whole match. */
+function trailPath(view: PlayerView, hz: number, whole: boolean): string {
   const { x, y } = view.track;
-  const step = Math.max(1, Math.round(hz / 2));
+  const step = Math.max(1, Math.round(whole ? hz * 2 : hz / 2));
   let d = "";
   let pen = false;
   for (let i = 0; i < x.length; i += step) {
@@ -29,9 +30,11 @@ function trailPath(view: PlayerView, hz: number): string {
 function FilmArt({ data, view }: { data: MatchData; view: PlayerView }) {
   const f = data.bundle.match.field;
   // the trail is a movement picture, so it stands or falls with the movement map's gate
-  const trail = movementShown(view.report) ? trailPath(view, data.hz) : "";
+  const whole = isWholeMatch(data.bundle.match.duration_s);
+  const trail = movementShown(view.report) ? trailPath(view, data.hz, whole) : "";
   return (
-    <svg className="mg-film-art" viewBox={`-1.5 -1.5 ${f.length_m + 3} ${f.width_m + 3}`} aria-hidden="true">
+    // a whole match is a long exposure: a finer, fainter line, so it reads as texture rather than a blot
+    <svg className={`mg-film-art${whole ? " is-long" : ""}`} viewBox={`-1.5 -1.5 ${f.length_m + 3} ${f.width_m + 3}`} aria-hidden="true">
       <rect x={0} y={0} width={f.length_m} height={f.width_m} rx={1.2} className="mg-film-grass" />
       <line x1={f.halfway_x_m} x2={f.halfway_x_m} y1={0} y2={f.width_m} className="mg-film-line" />
       <circle cx={f.halfway_x_m} cy={f.width_m / 2} r={3.2} className="mg-film-line" />
@@ -48,7 +51,7 @@ export function WatchShelf({ data, view, frames, watched, length }: { data: Matc
 
   return (
     <div className="mg-watch">
-      <Link to={`/story/${match.id}`} className={`mg-story night ${watched ? "is-watched" : ""}`} aria-label={`${watched ? "Watch again" : "Watch"}: your ${match.title} story, ${length}`}>
+      <Link to={`/story/${match.id}`} className={`mg-story night ${watched ? "is-watched" : ""}`} style={{ viewTransitionName: "story-cover" }} aria-label={`${watched ? "Watch again" : "Watch"}: your ${match.title} story, ${length}`}>
         <img className="mg-story-art" src={`${data.base}${data.bundle.claim.image}`} alt="" />
         <span className="mg-story-bars" aria-hidden="true">
           {chapters.map((f, i) => (

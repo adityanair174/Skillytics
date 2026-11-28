@@ -1,0 +1,311 @@
+{
+ "schema": "touch_classifier/1",
+ "name": "touch_classifier.v1",
+ "trained_on": {
+  "sets": [
+   "qf1_w1",
+   "qf1_w2"
+  ],
+  "labels": [
+   "data_output/ball_events_gt/qf1_touches_v1"
+  ],
+  "how": "research/touch_classifier.py: L2 logistic regression (l2 1, 50 Newton steps) on standardised features",
+  "threshold_from": "swapping the two training windows (F1 + passes found)"
+ },
+ "features": [
+  "log_change",
+  "log_speed_before",
+  "log_speed_after",
+  "angle",
+  "d_nearest",
+  "d_gap_2nd",
+  "n_within_2m",
+  "ball_seen_frac",
+  "ball_seen_now",
+  "prev_gap_s",
+  "next_gap_s",
+  "local_max",
+  "player_speed",
+  "edge_m"
+ ],
+ "standardise": {
+  "mean": [
+   1.8509210903,
+   1.6788901181,
+   1.7242261876,
+   0.3306671835,
+   1.2383455451,
+   1.9515686139,
+   1.0736196319,
+   0.8739362755,
+   0.9555214724,
+   0.5384969325,
+   0.5323619632,
+   0.3911042945,
+   2.0956302472,
+   3.7591261702
+  ],
+  "std": [
+   0.7926886571,
+   0.7832634947,
+   0.8008218983,
+   0.3183933779,
+   0.7298342906,
+   1.4878087332,
+   0.7140851312,
+   0.1980900563,
+   0.2061557387,
+   0.506786518,
+   0.5031266367,
+   0.4879976704,
+   1.71372034,
+   1.7946088761
+  ]
+ },
+ "weights": [
+  -0.923800559,
+  0.1187465525,
+  0.1033016613,
+  0.4149537135,
+  -0.0470984717,
+  -0.298014411,
+  -0.1008367288,
+  0.1416972615,
+  0.2661247555,
+  0.0342991461,
+  0.1448303319,
+  0.2190870038,
+  0.1955545266,
+  0.2639324057,
+  0.1530479956
+ ],
+ "candidates": {
+  "gap_fill_s": 0.5,
+  "smooth_s": 0.1,
+  "lag_s": 0.166667,
+  "min_velocity_change_mps": 1.0,
+  "peak_window_s": 0.1,
+  "reach_m": 3.0,
+  "seen_window_s": 0.5
+ },
+ "decisions": {
+  "threshold": 0.15,
+  "merge_s": 0.4,
+  "spell_s": 0.25,
+  "max_hold_s": 10.0,
+  "stoppage": {
+   "span_s": 8.0,
+   "max_team_speed_mps": 0.7,
+   "why": "No touch while play is stopped: team median speed over +-8 s under 0.7 m/s. QF-1 16:00-21:00 25 dead-ball extras removed for 2 real touches; no change on the other windows; passed its pre-set check on QF-2 00:00-05:00 (benchmark playbook, rounds 12-13)."
+  }
+ },
+ "validated_fps": [
+  30.0
+ ],
+ "validation": {
+  "date": "2026-11-02",
+  "how": "research/reanalyse_touches.py on runs output/aws_pilot/qf1_heldout_validated and output/aws_pilot/qf2_auto_teams (1080p30, QF era), then research/evaluate_touch_labels.py --window per labelled window (docs/agent-playbooks/ball-events-benchmark-v1.md).",
+  "possession_share": {
+   "bar_points": 10.0,
+   "max_gap_points": 16.3,
+   "passes": false,
+   "windows": [
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w1",
+     "match_clock": "03:00-08:00",
+     "role": "train",
+     "labelled_team_a_pct": 46.3,
+     "run_team_a_pct": 50.5,
+     "gap_points": 4.2
+    },
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w2",
+     "match_clock": "16:00-21:00",
+     "role": "train",
+     "labelled_team_a_pct": 35.5,
+     "run_team_a_pct": 38.0,
+     "gap_points": 2.5
+    },
+    {
+     "pack": "qf2_touches_v1",
+     "window": "w1",
+     "match_clock": "05:00-10:00",
+     "role": "test",
+     "labelled_team_a_pct": 62.6,
+     "run_team_a_pct": 67.2,
+     "gap_points": 4.6
+    },
+    {
+     "pack": "qf2_touches_v2",
+     "window": "w1",
+     "match_clock": "15:00-20:00",
+     "role": "test (never tuned on)",
+     "labelled_team_a_pct": 55.7,
+     "run_team_a_pct": 56.9,
+     "gap_points": 1.2
+    },
+    {
+     "pack": "qf2_touches_v3",
+     "window": "w1",
+     "match_clock": "00:00-05:00",
+     "role": "test (fresh, labelled 2026-11-02)",
+     "labelled_team_a_pct": 72.9,
+     "run_team_a_pct": 56.6,
+     "gap_points": 16.3
+    }
+   ],
+   "proximity_rule_gap_points": [
+    0.5,
+    16.0,
+    8.0,
+    9.8,
+    0.4
+   ],
+   "why_not": "QF-2 00:00-05:00 (yellow 72.9% by the labels) reads 56.6%: wrong-team touches (15%) pull a lopsided split toward 50/50, and dead time is held as possession. Holding rules (3-5 s caps, stopping at an unseen ball or a stoppage) leave it 10-16 points off; a share of touches is within 9.1 on all five windows but was chosen after seeing this one."
+  },
+  "touches": {
+   "passes": false,
+   "why": "Touch counts are 39-61% high on QF-1 (dead balls and duplicates) and 9-12% low on QF-2; per-player touches are not measured until the who-touched-it answers.",
+   "windows": [
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w1",
+     "labelled": 124,
+     "run": 172,
+     "count_error": 0.387,
+     "found": 0.879,
+     "real": 0.6337
+    },
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w2",
+     "labelled": 95,
+     "run": 126,
+     "count_error": 0.326,
+     "found": 0.8,
+     "real": 0.6032
+    },
+    {
+     "pack": "qf2_touches_v1",
+     "window": "w1",
+     "labelled": 191,
+     "run": 174,
+     "count_error": -0.089,
+     "found": 0.6806,
+     "real": 0.7471
+    },
+    {
+     "pack": "qf2_touches_v2",
+     "window": "w1",
+     "labelled": 216,
+     "run": 191,
+     "count_error": -0.116,
+     "found": 0.6898,
+     "real": 0.7801
+    },
+    {
+     "pack": "qf2_touches_v3",
+     "window": "w1",
+     "labelled": 178,
+     "run": 172,
+     "count_error": -0.034,
+     "found": 0.6798,
+     "real": 0.7035
+    }
+   ],
+   "players_within_25pct": [
+    0.1818,
+    0.0,
+    0.4615,
+    0.4375
+   ],
+   "right_player": [
+    0.6286,
+    0.7867,
+    0.8175,
+    0.6853
+   ]
+  },
+  "passing": {
+   "passes": false,
+   "definition": "game_analytics.classify_ball_moves: teammate = completed; other team >= 3 m = intercepted; other team < 3 m = tackle (not a pass); labels' pass before the other team's restart = out of play",
+   "why": "QF-2 passes the bar on all three windows (counts 0% / -2% / +7%, completion 3.6 / 7.0 / 5.9 points); QF-1 does not (counts +44% / +39%, completion 12.9 / 13.9 points): extra touches, mostly duplicates.",
+   "completion_gap_points": [
+    12.9,
+    13.9,
+    null,
+    7.0,
+    5.9
+   ],
+   "pass_count_error": [
+    0.444,
+    0.386,
+    0.0,
+    -0.021,
+    0.066
+   ]
+  },
+  "labels": "who-touched-it answers of 2026-11-01 (626 touches, all clicked; 3 team corrections on QF-1)",
+  "possession_edge": {
+   "rule": "game_analytics.possession_call: even when team A's share is within even_band_pct of 50%, else the team with more",
+   "even_band_pct": 5.0,
+   "passes": true,
+   "windows": [
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w1",
+     "match_clock": "03:00-08:00",
+     "labelled_team_a_pct": 46.3,
+     "labelled_call": "even",
+     "run_team_a_pct": 50.5,
+     "run_call": "even",
+     "right": true
+    },
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w2",
+     "match_clock": "16:00-21:00",
+     "labelled_team_a_pct": 35.5,
+     "labelled_call": "B",
+     "run_team_a_pct": 38.0,
+     "run_call": "B",
+     "right": true
+    },
+    {
+     "pack": "qf2_touches_v1",
+     "window": "w1",
+     "match_clock": "05:00-10:00",
+     "labelled_team_a_pct": 62.6,
+     "labelled_call": "A",
+     "run_team_a_pct": 67.2,
+     "run_call": "A",
+     "right": true
+    },
+    {
+     "pack": "qf2_touches_v2",
+     "window": "w1",
+     "match_clock": "15:00-20:00",
+     "labelled_team_a_pct": 55.7,
+     "labelled_call": "A",
+     "run_team_a_pct": 56.9,
+     "run_call": "A",
+     "right": true
+    },
+    {
+     "pack": "qf2_touches_v3",
+     "window": "w1",
+     "match_clock": "00:00-05:00",
+     "labelled_team_a_pct": 72.9,
+     "labelled_call": "A",
+     "run_team_a_pct": 56.6,
+     "run_call": "A",
+     "right": true
+    }
+   ],
+   "caveat": "Chosen 2026-11-02 after seeing all five windows (round 13), at adityanair's request; the next labelled window is its first clean test. QF-2 15:00-20:00 sits near the band's edge (labels 55.7%, run 56.9%)."
+  },
+  "with_stoppage_rule": true
+ }
+}

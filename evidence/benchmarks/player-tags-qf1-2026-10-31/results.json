@@ -1,0 +1,354 @@
+{
+ "match": "QF-1 2025-07-05 (24.4 min, 18 players)",
+ "first_run": "run_game from the AWS bundle, --period-breaks 725 (break given), no tags",
+ "scenarios": {
+  "all_players_longest_track": {
+   "what": "all 18 players tap; moments from every frame, longest clear track first (the shipped default)",
+   "taps": {
+    "players_tapping": 18,
+    "players_with_tags": 18,
+    "tags": 66,
+    "tags_per_player": {
+     "1": 3,
+     "2": 2,
+     "3": 2,
+     "4": 2,
+     "5": 9
+    },
+    "answers": {
+     "guess_right": 61,
+     "not_here": 36,
+     "tapped_other": 5
+    },
+    "moments_shown": 102,
+    "labelled_crops_used_up": 121
+   },
+   "seeds_report": {
+    "match_id": "qf1",
+    "players": 18,
+    "tag_count": 66,
+    "repeated_tag_count": 0,
+    "conflicts": [],
+    "players_below_min_tags": [
+     "p05",
+     "p06",
+     "p16",
+     "p17",
+     "p18"
+    ],
+    "players_tags_within_half_the_match": [
+     "p05",
+     "p06",
+     "p09",
+     "p16",
+     "p17",
+     "p18"
+    ]
+   },
+   "first_run": {
+    "player_crops_scored": 1337,
+    "identity_accuracy": 0.6574,
+    "mean_main_id_share": 0.676,
+    "mean_ids_per_player": 4.78,
+    "red_bibs_A": 0.824,
+    "black_white_B": 0.487,
+    "first_half": 0.616,
+    "second_half": 0.799,
+    "stat_rows_one_player": "15/34",
+    "players_with_a_stats_row_holding_75pct": 8,
+    "tagging_players_share": 0.657,
+    "other_players_share": null
+   },
+   "seeded": {
+    "player_crops_scored": 1337,
+    "identity_accuracy": 0.8153,
+    "mean_main_id_share": 0.8131,
+    "mean_ids_per_player": 5.39,
+    "red_bibs_A": 0.873,
+    "black_white_B": 0.754,
+    "first_half": 0.759,
+    "second_half": 0.906,
+    "stat_rows_one_player": "22/44",
+    "players_with_a_stats_row_holding_75pct": 12,
+    "tagging_players_share": 0.815,
+    "other_players_share": null
+   }
+  },
+  "all_players_tallest_box": {
+   "what": "all 18 players tap; moments from every frame, tallest clear box first",
+   "taps": {
+    "players_tapping": 18,
+    "players_with_tags": 18,
+    "tags": 66,
+    "tags_per_player": {
+     "1": 2,
+     "2": 4,
+     "3": 1,
+     "4": 2,
+     "5": 9
+    },
+    "answers": {
+     "guess_right": 61,
+     "not_here": 35,
+     "tapped_other": 5
+    },
+    "moments_shown": 101,
+    "labelled_crops_used_up": 83
+   },
+   "seeds_report": {
+    "match_id": "qf1",
+    "players": 18,
+    "tag_count": 66,
+    "repeated_tag_count": 0,
+    "conflicts": [],
+    "players_below_min_tags": [
+     "p05",
+     "p06",
+     "p09",
+     "p16",
+     "p17",
+     "p18"
+    ],
+    "players_tags_within_half_the_match": [
+     "p05",
+     "p06",
+     "p09",
+     "p16",
+     "p17",
+     "p18"
+    ]
+   },
+   "first_run": {
+    "player_crops_scored": 1369,
+    "identity_accuracy": 0.6647,
+    "mean_main_id_share": 0.6807,
+    "mean_ids_per_player": 4.78,
+    "red_bibs_A": 0.83,
+    "black_white_B": 0.495,
+    "first_half": 0.623,
+    "second_half": 0.799,
+    "stat_rows_one_player": "15/34",
+    "players_with_a_stats_row_holding_75pct": 8,
+    "tagging_players_share": 0.665,
+    "other_players_share": null
+   },
+   "seeded": {
+    "player_crops_scored": 1369,
+    "identity_accuracy": 0.7977,
+    "mean_main_id_share": 0.758,
+    "mean_ids_per_player": 5.44,
+    "red_bibs_A": 0.893,
+    "black_white_B": 0.699,
+    "first_half": 0.773,
+    "second_half": 0.883,
+    "stat_rows_one_player": "24/44",
+    "players_with_a_stats_row_holding_75pct": 10,
+    "tagging_players_share": 0.798,
+    "other_players_share": null
+   }
+  },
+  "all_players_pack_frames": {
+   "what": "all 18 players tap; moments only at the label pack frames (1 per 20 s), tallest box first; a box is its own crop label and only the tapped crops are left out of scoring (as the offline 5-tag study)",
+   "taps": {
+    "players_tapping": 18,
+    "players_with_tags": 18,
+    "tags": 64,
+    "tags_per_player": {
+     "1": 2,
+     "2": 4,
+     "3": 2,
+     "4": 2,
+     "5": 8
+    },
+    "answers": {
+     "guess_right": 59,
+     "not_here": 34,
+     "tapped_other": 5
+    },
+    "moments_shown": 98,
+    "labelled_crops_used_up": 64
+   },
+   "seeds_report": {
+    "match_id": "qf1",
+    "players": 18,
+    "tag_count": 64,
+    "repeated_tag_count": 0,
+    "conflicts": [],
+    "players_below_min_tags": [
+     "p05",
+     "p06",
+     "p09",
+     "p16",
+     "p17",
+     "p18"
+    ],
+    "players_tags_within_half_the_match": [
+     "p05",
+     "p06",
+     "p09",
+     "p14",
+     "p16",
+     "p17",
+     "p18"
+    ]
+   },
+   "first_run": {
+    "player_crops_scored": 1388,
+    "identity_accuracy": 0.6693,
+    "mean_main_id_share": 0.6839,
+    "mean_ids_per_player": 4.78,
+    "red_bibs_A": 0.83,
+    "black_white_B": 0.507,
+    "first_half": 0.642,
+    "second_half": 0.802,
+    "stat_rows_one_player": "15/34",
+    "players_with_a_stats_row_holding_75pct": 8,
+    "tagging_players_share": 0.669,
+    "other_players_share": null
+   },
+   "seeded": {
+    "player_crops_scored": 1388,
+    "identity_accuracy": 0.8213,
+    "mean_main_id_share": 0.7757,
+    "mean_ids_per_player": 5.56,
+    "red_bibs_A": 0.9,
+    "black_white_B": 0.741,
+    "first_half": 0.768,
+    "second_half": 0.89,
+    "stat_rows_one_player": "22/47",
+    "players_with_a_stats_row_holding_75pct": 12,
+    "tagging_players_share": 0.821,
+    "other_players_share": null
+   }
+  },
+  "half_players_draw0": {
+   "what": "9 of 18 players tap (draw 0); tallest box first",
+   "taps": {
+    "players_tapping": 9,
+    "players_with_tags": 9,
+    "tags": 33,
+    "tags_per_player": {
+     "2": 3,
+     "3": 1,
+     "4": 1,
+     "5": 4
+    },
+    "answers": {
+     "guess_right": 28,
+     "not_here": 32,
+     "tapped_other": 5
+    },
+    "moments_shown": 65,
+    "labelled_crops_used_up": 39
+   },
+   "seeds_report": {
+    "match_id": "qf1",
+    "players": 9,
+    "tag_count": 33,
+    "repeated_tag_count": 0,
+    "conflicts": [],
+    "players_below_min_tags": [
+     "p05",
+     "p09",
+     "p18"
+    ],
+    "players_tags_within_half_the_match": [
+     "p05",
+     "p09",
+     "p18"
+    ]
+   },
+   "first_run": {
+    "player_crops_scored": 1413,
+    "identity_accuracy": 0.6752,
+    "mean_main_id_share": 0.6893,
+    "mean_ids_per_player": 4.78,
+    "red_bibs_A": 0.836,
+    "black_white_B": 0.507,
+    "first_half": 0.63,
+    "second_half": 0.805,
+    "stat_rows_one_player": "15/34",
+    "players_with_a_stats_row_holding_75pct": 8,
+    "tagging_players_share": 0.59,
+    "other_players_share": 0.751
+   },
+   "seeded": {
+    "player_crops_scored": 1413,
+    "identity_accuracy": 0.7077,
+    "mean_main_id_share": 0.6998,
+    "mean_ids_per_player": 5.89,
+    "red_bibs_A": 0.792,
+    "black_white_B": 0.619,
+    "first_half": 0.688,
+    "second_half": 0.834,
+    "stat_rows_one_player": "16/41",
+    "players_with_a_stats_row_holding_75pct": 7,
+    "tagging_players_share": 0.698,
+    "other_players_share": 0.716
+   }
+  },
+  "half_players_draw1": {
+   "what": "9 of 18 players tap (draw 1); tallest box first",
+   "taps": {
+    "players_tapping": 9,
+    "players_with_tags": 9,
+    "tags": 38,
+    "tags_per_player": {
+     "2": 2,
+     "4": 1,
+     "5": 6
+    },
+    "answers": {
+     "guess_right": 35,
+     "not_here": 18,
+     "tapped_other": 3
+    },
+    "moments_shown": 56,
+    "labelled_crops_used_up": 45
+   },
+   "seeds_report": {
+    "match_id": "qf1",
+    "players": 9,
+    "tag_count": 38,
+    "repeated_tag_count": 0,
+    "conflicts": [],
+    "players_below_min_tags": [
+     "p05",
+     "p09"
+    ],
+    "players_tags_within_half_the_match": [
+     "p05",
+     "p09"
+    ]
+   },
+   "first_run": {
+    "player_crops_scored": 1407,
+    "identity_accuracy": 0.6724,
+    "mean_main_id_share": 0.6886,
+    "mean_ids_per_player": 4.78,
+    "red_bibs_A": 0.834,
+    "black_white_B": 0.507,
+    "first_half": 0.627,
+    "second_half": 0.801,
+    "stat_rows_one_player": "15/34",
+    "players_with_a_stats_row_holding_75pct": 8,
+    "tagging_players_share": 0.705,
+    "other_players_share": 0.637
+   },
+   "seeded": {
+    "player_crops_scored": 1407,
+    "identity_accuracy": 0.6759,
+    "mean_main_id_share": 0.6589,
+    "mean_ids_per_player": 5.89,
+    "red_bibs_A": 0.765,
+    "black_white_B": 0.584,
+    "first_half": 0.67,
+    "second_half": 0.776,
+    "stat_rows_one_player": "17/40",
+    "players_with_a_stats_row_holding_75pct": 6,
+    "tagging_players_share": 0.768,
+    "other_players_share": 0.577
+   }
+  }
+ }
+}

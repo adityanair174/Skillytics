@@ -1,3 +1,4 @@
+import { noteWrite } from "./sync";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 // The week between games, as the player plans it: when the next match is, which day each
@@ -99,6 +100,7 @@ function write(all: Record<string, Plan>) {
   cache = all;
   try {
     window.localStorage.setItem(KEY, JSON.stringify(all));
+    noteWrite(KEY);
   } catch {
     // storage unavailable: the plan lasts for this visit only
   }

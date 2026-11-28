@@ -12,6 +12,7 @@ from .distance_metrics import (
     REPORT_SPEED_CAP_MPS,
     SUSTAINED_SPEED_WINDOW_S,
 )
+from .game_analytics import POSSESSION_EVEN_BAND_PCT, possession_call
 
 REPORT_VERSION = "post_game_report_v2"
 # 0.4.0: metre-denominated metrics (movement, distance, work rate, speed,
@@ -21,8 +22,20 @@ REPORT_VERSION = "post_game_report_v2"
 # 0.5.0: practice sessions (match.session_type == "practice") confirm players by
 # presence and movement instead of Team A / Team B, publish touches without team
 # labels, and mark possession and passing not applicable. Match semantics unchanged.
-SCHEMA_VERSION = "post_game_report/0.5.0"
-GATE_POLICY_VERSION = "post_game_report_gates/0.5.0"
+# 0.6.0: in a match, ball-derived stats need a touch model checked against hand-labelled match minutes. Possession
+# is at most directional (an estimate, with a team_possession block); touches and passing are withheld until their
+# own checks pass (ball_events_unvalidated). Practice sessions unchanged.
+# 0.7.0: when only "who had more of the ball" is validated (not the share), possession is directional with
+# possession_edge_only, and team_possession carries the call (even / team_a / team_b) with no percentages.
+# 0.8.0: team_possession.edge.segments gives the call 5 minutes at a time; a per-player tackles metric (won and
+# lost) has its own gate, withheld until the touch model passes a tackles check (ball_events_unvalidated).
+# 0.9.0: a player's sustained top speed is withheld (identity_not_tag_anchored) unless the player's own tags name
+# the row (run manifest identity.identity_seeds.player_global_ids, from run_game --identity-seeds). A top speed is
+# the row's single fastest moment, and an untagged row can join several players' sightings: on QF-1, 7 of the 13
+# rows passing every other gate mixed players and held the fastest values. Other metrics, their gates and the
+# run-level statuses are unchanged.
+SCHEMA_VERSION = "post_game_report/0.9.0"
+GATE_POLICY_VERSION = "post_game_report_gates/0.9.0"
 SESSION_MATCH = "match"
 SESSION_PRACTICE = "practice"
 INSIGHT_POLICY_VERSION = "post_game_report_insights/0.1.0"
@@ -39,6 +52,10 @@ TEAM_OR_PASS_ANALYTICS_WARNINGS = frozenset(
 MIN_PUBLISH_EXACT_PROJECTION_PCT = 80.0
 MIN_TOUCH_TEAM_LABEL_COVERAGE_PCT = 80.0
 MIN_POSSESSION_BALL_COVERAGE_PCT = 50.0
+# A possession stretch gets a call only when a team held the ball for at least this share of it.
+MIN_SEGMENT_HELD_SHARE = 0.2
+# Pass candidates rejected as implausible say nothing about which team held the ball.
+PASS_ONLY_ANALYTICS_WARNINGS = frozenset({"implausible_pass_candidates_rejected"})
 
 # Per-player coverage gates: a metric is withheld for a player who was
 # observed for too small a share of the analyzed period, regardless of how
@@ -61,6 +78,10 @@ REASON_MESSAGES = {
     "analytics_confidence_unverified": ("The analytics confidence state was not explicitly verified."),
     "analytics_low_confidence": "Ball-derived analytics were marked low confidence for this run.",
     "analytics_unavailable": "Ball-derived analytics were not available for this run.",
+    "ball_events_unvalidated": (
+        "The touches behind this statistic have not been checked against hand-labelled match minutes, "
+        "so it cannot be shown yet."
+    ),
     "calibration_accuracy_unvalidated": (
         "Field calibration accuracy has not been validated against held-out ground truth, "
         "so distances and speeds derived from it cannot be published as measurements."
@@ -77,11 +98,23 @@ REASON_MESSAGES = {
     "distance_unavailable": "Confirmed players do not have distance estimates.",
     "efforts_unavailable": "Confirmed players do not have acceleration-effort counts.",
     "heatmap_unavailable": "A trusted-position heatmap was not available.",
+    "identity_not_tag_anchored": (
+        "A top speed is the single fastest moment of a player's row, and only the player's own tags confirm a row "
+        "is one person, so it is shown only for rows their tags name."
+    ),
     "no_pass_events": "No verified pass attempts were available.",
     "no_touch_events": "No verified touch events were available.",
     "player_speed_cap_hit": (
         "This player's sustained top speed reached the report cap; the capped value "
         "is withheld and the cap event is recorded instead."
+    ),
+    "possession_edge_only": (
+        "Only which team had more of the ball is shown (even within 5 points of 50%): it matched hand-labelled match "
+        "minutes, while the percentages did not."
+    ),
+    "possession_share_estimate": (
+        "Team possession comes from detected touches. Checked against hand-labelled match minutes, each split "
+        "was within 10 points of the truth: an estimate, not an exact figure."
     ),
     "possession_coverage_insufficient": (
         "Too little ball time was assigned to confirmed teams for a representative possession split."
@@ -168,6 +201,13 @@ def _player_rows(player_metrics: Any) -> list[Dict[str, Any]]:
 def _session_type(run_manifest: Mapping[str, Any]) -> str:
     settings = run_manifest.get("settings") or {}
     return SESSION_PRACTICE if settings.get("session_type") == SESSION_PRACTICE else SESSION_MATCH
+
+
+def _tag_anchored_ids(run_manifest: Mapping[str, Any]) -> frozenset[int]:
+    """Global ids that players' own tags name (`run_game --identity-seeds` records them in the manifest)."""
+    seeds = (run_manifest.get("identity") or {}).get("identity_seeds") or {}
+    ids = (_integer(gid) for gid in (seeds.get("player_global_ids") or {}).values())
+    return frozenset(gid for gid in ids if gid is not None)
 
 
 def _confirmed_player(row: Mapping[str, Any], session_type: str = SESSION_MATCH) -> bool:
@@ -445,6 +485,7 @@ def _metric_eligibility(
         possession = _eligibility("withheld", "analytics_unavailable")
         touches = _eligibility("withheld", "analytics_unavailable")
         passing = _eligibility("withheld", "analytics_unavailable")
+        tackles = _eligibility("withheld", "analytics_unavailable")
     else:
         quality = game_analytics.get("quality") or {}
         summary = game_analytics.get("summary") or {}
@@ -462,14 +503,22 @@ def _metric_eligibility(
         label_coverage = _touch_label_coverage_pct(game_analytics)
         possession_coverage = _possession_ball_coverage_pct(game_analytics)
 
+        touch_model = quality.get("touch_model") or {}
         # Touches, and therefore possession and passing, are decided by
-        # ball-to-player proximity in metres. That distance comes from the same
+        # ball-to-player distance in metres. That distance comes from the same
         # homography, so unvalidated calibration withholds them too.
         common_reasons: list[str] = _calibration_reasons()
         if low_confidence is True:
             common_reasons.append("analytics_low_confidence")
         elif low_confidence is not False:
             common_reasons.append("analytics_confidence_unverified")
+        possession_only_pass_warnings = (
+            low_confidence is True
+            and isinstance(warnings, Sequence)
+            and not isinstance(warnings, (str, bytes))
+            and bool(warnings)
+            and all(str(warning) in PASS_ONLY_ANALYTICS_WARNINGS for warning in warnings)
+        )
         # A practice has no teams, so team suppression and missing team labels say nothing
         # about whether a player's own touches were measured.
         if team_stats_suppressed and not practice:
@@ -479,26 +528,48 @@ def _metric_eligibility(
         if not practice and (label_coverage is None or label_coverage < MIN_TOUCH_TEAM_LABEL_COVERAGE_PCT):
             common_reasons.append("touch_team_labels_incomplete")
 
-        touch_reasons = list(common_reasons)
+        # In a match, a ball stat is shown only once its touch model was checked against hand-labelled match
+        # minutes for that stat (touch_detection.touch_model_summary). A practice keeps its own gates.
+        def _unvalidated(stat: str) -> list[str]:
+            return [] if practice or touch_model.get(f"{stat}_validated") is True else ["ball_events_unvalidated"]
+
+        touch_reasons = list(common_reasons) + _unvalidated("touches")
         touches = _eligibility("withheld", *touch_reasons) if touch_reasons else _eligibility("available")
 
-        possession_reasons = list(common_reasons)
+        possession_reasons = [
+            reason
+            for reason in common_reasons
+            if not (reason == "analytics_low_confidence" and possession_only_pass_warnings)
+        ]
         if len(team_stats) < 2:
             possession_reasons.append("team_stats_unavailable")
         if possession_coverage is None or possession_coverage < MIN_POSSESSION_BALL_COVERAGE_PCT:
             possession_reasons.append("possession_coverage_insufficient")
-        possession = _eligibility("withheld", *possession_reasons) if possession_reasons else _eligibility("available")
+        if possession_reasons:
+            possession = _eligibility("withheld", *possession_reasons)
+        elif practice or touch_model.get("possession_share_validated") is True:
+            # The split is checked to within 10 points per labelled window: never an exact figure.
+            possession = _eligibility("directional", "possession_share_estimate")
+        elif touch_model.get("possession_edge_validated") is True:
+            possession = _eligibility("directional", "possession_edge_only")
+        else:
+            possession = _eligibility("withheld", "ball_events_unvalidated")
 
         passing_reasons = list(common_reasons)
         if total_passes is None or total_passes <= 0:
             passing_reasons.append("no_pass_events")
         if unknown_passes > 0:
             passing_reasons.append("unknown_team_passes")
+        passing_reasons += _unvalidated("passing")
         passing = _eligibility("withheld", *passing_reasons) if passing_reasons else _eligibility("available")
+
+        tackles_reasons = list(common_reasons) + _unvalidated("tackles")
+        tackles = _eligibility("withheld", *tackles_reasons) if tackles_reasons else _eligibility("available")
 
     if practice:
         possession = _eligibility("withheld", "not_applicable_practice_session")
         passing = _eligibility("withheld", "not_applicable_practice_session")
+        tackles = _eligibility("withheld", "not_applicable_practice_session")
 
     return {
         "movement_heatmap": movement,
@@ -510,6 +581,7 @@ def _metric_eligibility(
         "touches": touches,
         "possession": possession,
         "passing": passing,
+        "tackles": tackles,
     }
 
 
@@ -534,6 +606,11 @@ def _withhold_user_message(
         return "Withheld because the estimate hit the reliability cap; a capped value is not shown as real performance."
     if "sustained_windows_insufficient" in codes:
         return "Withheld because there was not enough uninterrupted tracking to estimate a reliable top speed."
+    if "identity_not_tag_anchored" in codes:
+        return (
+            "Withheld because a top speed is a single moment and nobody has confirmed yet that this row is only "
+            "this player; it shows once the player's own tags name the row."
+        )
     # Checked last: player-specific causes are more actionable to a reader than
     # a run-wide one, but a run-wide cause must still never withhold silently.
     if "calibration_accuracy_unvalidated" in codes:
@@ -586,6 +663,7 @@ def _player_summaries(
     eligibility: Mapping[str, Mapping[str, Any]],
     analytics_visuals_manifest: Mapping[str, Any] | None,
     match: Mapping[str, Any],
+    tag_anchored_ids: frozenset[int] = frozenset(),
 ) -> list[Dict[str, Any]]:
     visual_files = (analytics_visuals_manifest or {}).get("files") or {}
     analyzed_duration_s = _number(match.get("analyzed_duration_s"))
@@ -608,6 +686,7 @@ def _player_summaries(
                 accuracy_pct = _number(row.get("pass_accuracy_pct"))
                 if accuracy_pct is None and completed is not None:
                     accuracy_pct = 100.0 * completed / attempts
+        tackles_shown = eligibility["tackles"]["status"] != "withheld"
 
         coverage_pct, coverage_basis = _player_coverage_pct(row, analyzed_duration_s, aligned_frames)
         movement_codes = _coverage_gate_codes(coverage_pct, "movement_heatmap")
@@ -624,6 +703,10 @@ def _player_summaries(
         valid_window_s = _number(row.get("sustained_speed_valid_window_s"))
         if valid_window_s is not None and valid_window_s < MIN_SUSTAINED_SPEED_VALID_WINDOW_S:
             speed_codes.append("sustained_windows_insufficient")
+        # A top speed is the row's single fastest moment, so a row that may join several players' sightings
+        # would show someone else's sprint: only a row the player's own tags name shows one.
+        if gid not in tag_anchored_ids:
+            speed_codes.append("identity_not_tag_anchored")
 
         sustained_speed = _first_number(
             row.get("sustained_top_speed_mps"),
@@ -729,8 +812,10 @@ def _player_summaries(
                         _number(row.get("observed_time_s")),
                     ),
                     "touches": _metric_payload(_number(row.get("touches")), "count", eligibility["touches"]),
+                    # A player's time on the ball rests on who touched it, as their touches do; team
+                    # possession only needs the right team, so it can be shown before this.
                     "possession_time": _metric_payload(
-                        _number(row.get("possession_time_s")), "s", eligibility["possession"]
+                        _number(row.get("possession_time_s")), "s", eligibility["touches"]
                     ),
                     "passing": {
                         "status": eligibility["passing"]["status"],
@@ -739,6 +824,13 @@ def _player_summaries(
                         "completed": completed_out,
                         "accuracy_pct": accuracy_pct,
                     },
+                    # A tackle: the other team took the ball where it barely moved (game_analytics.classify_ball_moves).
+                    "tackles": {
+                        "status": eligibility["tackles"]["status"],
+                        "reason_codes": list(eligibility["tackles"]["reason_codes"]),
+                        "won": _integer(row.get("tackles_won")) if tackles_shown else None,
+                        "lost": _integer(row.get("tackles_lost")) if tackles_shown else None,
+                    },
                 },
                 "artifacts": {
                     "heatmap": heatmap_ref,
@@ -746,6 +838,48 @@ def _player_summaries(
             }
         )
     return summaries
+
+
+def _possession_edge(game_analytics: Mapping[str, Any]) -> Dict[str, Any]:
+    """Who had more of the ball, from team A's share (``game_analytics.possession_call``)."""
+    team_stats = game_analytics.get("team_stats") or {}
+    touch_model = (game_analytics.get("quality") or {}).get("touch_model") or {}
+    band = _number(touch_model.get("possession_edge_even_band_pct"))
+    band = POSSESSION_EVEN_BAND_PCT if band is None else band
+    share = _number((team_stats.get("team_a") or {}).get("possession_pct"))
+    segments = []
+    for seg in game_analytics.get("possession_segments") or []:
+        a, b = _number(seg.get("team_a_frames")) or 0.0, _number(seg.get("team_b_frames")) or 0.0
+        frames = _number(seg.get("frames")) or 0.0
+        held = a + b
+        # A stretch where the ball was held for under a fifth of it (a break, the end) gets no call.
+        call = (
+            possession_call(100.0 * a / held, band) if frames > 0 and held >= MIN_SEGMENT_HELD_SHARE * frames else None
+        )
+        segments.append({"start_s": _number(seg.get("start_s")), "end_s": _number(seg.get("end_s")), "call": call})
+    return {"call": possession_call(share, band), "even_band_pct": band, "segments": segments}
+
+
+def _team_possession(possession: Mapping[str, Any], game_analytics: Mapping[str, Any] | None) -> Dict[str, Any]:
+    """Each team's share of the ball, or only who had more of it, when possession is not withheld."""
+    payload: Dict[str, Any] = {
+        "status": possession["status"],
+        "reason_codes": list(possession["reason_codes"]),
+        "teams": None,
+        "edge": None,
+        "touch_model": None,
+    }
+    if possession["status"] != "withheld" and game_analytics:
+        payload["edge"] = _possession_edge(game_analytics)
+        if "possession_edge_only" not in possession["reason_codes"]:
+            teams = {}
+            for team, stats in sorted((game_analytics.get("team_stats") or {}).items(), key=lambda item: str(item[0])):
+                pct = _number((stats or {}).get("possession_pct"))
+                if pct is not None:
+                    teams[str(team)] = {"possession_pct": round(pct, 1)}
+            payload["teams"] = teams
+        payload["touch_model"] = ((game_analytics.get("quality") or {}).get("touch_model") or {}).get("model")
+    return payload
 
 
 def _insight_cards(
@@ -825,7 +959,9 @@ def _insight_cards(
             }
         )
 
-    if eligibility["possession"]["status"] == "available" and game_analytics:
+    possession_status = eligibility["possession"]["status"]
+    if possession_status in ("available", "directional") and game_analytics:
+        estimate = possession_status == "directional"
         team_stats = game_analytics.get("team_stats") or {}
         if len(team_stats) >= 2:
             ordered = sorted(
@@ -835,15 +971,24 @@ def _insight_cards(
             )
             leader_team, leader_stats = ordered[0]
             pct = _number((leader_stats or {}).get("possession_pct"))
-            if pct is not None:
+            edge_only = "possession_edge_only" in eligibility["possession"]["reason_codes"]
+            call = _possession_edge(game_analytics)["call"] if edge_only else None
+            if pct is not None and (not edge_only or call is not None):
+                if edge_only:
+                    # Only the call is validated: no percentage leaves the report.
+                    held = "Possession was about even." if call == "even" else f"{call} had more of the ball."
+                elif estimate:
+                    held = f"{leader_team} had about {pct:.0f}% of the ball (an estimate from detected touches)."
+                else:
+                    held = f"{leader_team} held {pct:.1f}% of verified team possession."
                 cards.append(
                     {
                         "id": "possession_balance",
                         "type": "possession",
-                        "status": "available",
+                        "status": possession_status,
                         "title": "Possession balance",
-                        "summary": f"{leader_team} held {pct:.1f}% of verified team possession.",
-                        "observation": (f"{leader_team} held {pct:.1f}% of verified team possession."),
+                        "summary": held,
+                        "observation": held,
                         "why_it_matters": (
                             "Possession balance identifies sequences worth reviewing, but does not "
                             "explain why the balance occurred."
@@ -856,8 +1001,12 @@ def _insight_cards(
                             "Review two build-up sequences from each team and record one recurring "
                             "support or pressure pattern."
                         ),
-                        "confidence": {"status": "available", "score": 1.0},
-                        "evidence": {"team_id": leader_team, "possession_pct": pct},
+                        "confidence": (
+                            {"status": "directional", "score": 0.65}
+                            if estimate
+                            else {"status": "available", "score": 1.0}
+                        ),
+                        "evidence": ({"call": call} if edge_only else {"team_id": leader_team, "possession_pct": pct}),
                     }
                 )
 
@@ -993,6 +1142,7 @@ def build_post_game_report(
             "low_confidence": analytics_quality.get("low_confidence"),
             "touch_team_label_coverage_pct": _touch_label_coverage_pct(game_analytics),
             "team_possession_coverage_of_ball_pct": _possession_ball_coverage_pct(game_analytics),
+            "touch_model": dict((game_analytics or {}).get("quality", {}).get("touch_model") or {}) or None,
         },
         "caps": {
             "top_speed_capped_players": sum(1 for row in confirmed_rows if row.get("top_speed_capped") is True),
@@ -1000,7 +1150,8 @@ def build_post_game_report(
         },
     }
     match = {**_match_metadata(run_manifest), "session_type": session_type}
-    players = _player_summaries(confirmed_rows, eligibility, analytics_visuals_manifest, match)
+    tag_anchored_ids = _tag_anchored_ids(run_manifest)
+    players = _player_summaries(confirmed_rows, eligibility, analytics_visuals_manifest, match, tag_anchored_ids)
 
     return {
         "version": REPORT_VERSION,
@@ -1036,6 +1187,11 @@ def build_post_game_report(
             "cap_policy": (
                 "values that hit a report cap are withheld from display and recorded in the player's quality block"
             ),
+            "top_speed_identity_policy": (
+                "a player's sustained top speed is shown only for a row their own tags name "
+                "(identity.identity_seeds.player_global_ids); other rows withhold it as identity_not_tag_anchored"
+            ),
+            "tag_anchored_global_player_ids": sorted(tag_anchored_ids),
         },
         "metric_definitions": {
             "sustained_top_speed": {
@@ -1054,6 +1210,7 @@ def build_post_game_report(
             ),
         },
         "metric_eligibility": eligibility,
+        "team_possession": _team_possession(eligibility["possession"], game_analytics),
         "player_filter": {
             "policy": (
                 "practice session: core tracks by presence on the pitch and movement, no sides; "

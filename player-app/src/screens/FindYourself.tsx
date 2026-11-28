@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Sheet } from "../components/Sheet";
-import { useIdentity } from "../data/identity";
+import { TagMoments } from "../components/TagMoments";
+import { type Claim, useIdentity } from "../data/identity";
 import { positionAt, smoothForDisplay } from "../data/load";
 import { useMatch } from "../data/match";
 import { formatClock, numberWord } from "../data/trust";
@@ -12,8 +13,9 @@ import { type Pt, fitRobust } from "../lib/homography";
 import { clamp, easeInOutCubic, follow, lerp, smoothstep, useCoarsePointer, useFrame, useReducedMotion } from "../lib/motion";
 import { lightPool, vignette } from "../lib/pitch";
 import { useRouter } from "../router";
+import { seenOfWords, spanWords } from "../data/duration";
 
-type Phase = "intro" | "explore" | "confirm" | "name" | "transform" | "arrived";
+type Phase = "intro" | "explore" | "confirm" | "tags" | "name" | "transform" | "arrived";
 
 const CLAIMABLE = "player";
 /** the opening: "We found your game", the frame emerging, the light sweeping across everyone */
@@ -77,7 +79,7 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
   const introStart = useRef(performance.now());
   const arrival = useRef<{ start: number; scene: Arrival } | null>(null);
   const settled = useRef("");
-  const pending = useRef<{ matchId: string; playerKey: string; name: string; claimedAt: string } | null>(null);
+  const pending = useRef<Claim | null>(null);
 
   const reports = useMemo(() => new Map(data.bundle.players.map((p) => [p.key, p])), [data]);
   const claimable = useMemo(() => claim.people.filter((p) => p.role === CLAIMABLE && reports.has(p.key)), [claim, reports]);
@@ -196,7 +198,7 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
         radius = g.R * 0.85;
       } else if (phase === "intro") {
         radius = g.R * (0.55 + 0.08 * Math.sin(now / 900));
-      } else if (selected && (phase === "confirm" || phase === "name" || phase === "transform")) {
+      } else if (selected && (phase === "confirm" || phase === "tags" || phase === "name" || phase === "transform")) {
         const sc = toScreen(selected, g);
         target = { x: sc.cx, y: sc.cy };
         radius = Math.max(70, sc.h * 1.25);
@@ -412,7 +414,13 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
     const g = geometry();
     // The claim commits when the player finishes the arrival, not before: committing early
     // would swap the screen out from under the transform.
-    pending.current = { matchId: data.bundle.match.id, playerKey: selected.key, name: name.trim(), claimedAt: new Date().toISOString() };
+    pending.current = {
+      matchId: data.bundle.match.id,
+      playerKey: selected.key,
+      name: name.trim(),
+      claimedAt: new Date().toISOString(),
+      ...(data.bundle.identity ? { run: data.bundle.identity.run } : {}),
+    };
     if (g && frame && track && drawn) {
       arrival.current = {
         // reduced motion lands on the finished picture
@@ -446,6 +454,10 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
   const people = numberWord(claim.people.length);
   const peopleTitle = people.charAt(0).toUpperCase() + people.slice(1);
   const selectedReport: PlayerReport | null = selected ? (reports.get(selected.key) ?? null) : null;
+  // In your main match, "Yes, that's me" leads to a few more moments to tap yourself in, so the
+  // next run of the match follows you (components/TagMoments.tsx). Not in your other matches yet.
+  const offerTags = knownName === undefined && !!data.bundle.identity?.tag_moments;
+  const afterConfirm = () => (knownName !== undefined ? confirmName() : setPhase("name"));
   const kit = selectedReport ? data.bundle.teams[selectedReport.team] : null;
 
   return (
@@ -537,11 +549,11 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
               ))}
             </div>
             <p className="t-small">
-              {kit?.kit && <span className={`kit-dot kit-dot--${kit.kit}`} />} {kit?.name} · in view for about {Math.round(selectedReport.coverage.observed_s ?? 0)} of the{" "}
-              {data.bundle.match.duration_s} seconds. Three moments the cameras caught of this player.
+              {kit?.kit && <span className={`kit-dot kit-dot--${kit.kit}`} />} {kit?.name} · in view for about{" "}
+              {seenOfWords(selectedReport.coverage.observed_s ?? 0, data.bundle.match.duration_s)}. Three moments the cameras caught of this player.
             </p>
             <div className="row">
-              <button type="button" className="btn btn-light" onClick={() => (knownName !== undefined ? confirmName() : setPhase("name"))}>
+              <button type="button" className="btn btn-light" onClick={() => (offerTags ? setPhase("tags") : afterConfirm())}>
                 Yes, that's me
               </button>
               <button type="button" className="btn btn-ghost" onClick={keepLooking}>
@@ -562,6 +574,10 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
         ) : null}
       </Sheet>
 
+      <Sheet open={phase === "tags" && !!selected} onClose={afterConfirm} label="Help us follow you">
+        {selected && <TagMoments data={data} playerKey={selected.key} onDone={afterConfirm} />}
+      </Sheet>
+
       <Sheet open={phase === "name"} onClose={() => setPhase("confirm")} label="What should we call you?">
         <form
           className="stack"
@@ -575,7 +591,7 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
             <span className="visually-hidden">First name</span>
             <input value={name} onChange={(e) => setName(e.currentTarget.value)} placeholder="First name" maxLength={24} autoComplete="given-name" />
           </label>
-          <p className="t-small">This stays on this device. Nothing is sent anywhere.</p>
+          <p className="t-small">Your name stays on this device.</p>
           <div className="row">
             <button type="submit" className="btn btn-light">
               That's me <span className="arrow">→</span>
@@ -601,7 +617,7 @@ export function FindYourself({ done = "/", knownName, opening = "We found your g
                       <strong>
                         {team?.kit && <span className={`kit-dot kit-dot--${team.kit}`} />} {team?.name}
                       </strong>
-                      <span className="t-small">In view for about {Math.round(r?.coverage.observed_s ?? 0)} seconds</span>
+                      <span className="t-small">In view for about {spanWords(r?.coverage.observed_s ?? 0)}</span>
                     </span>
                     <span className="arrow" aria-hidden="true">→</span>
                   </button>

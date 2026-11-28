@@ -3,6 +3,7 @@ import { LightBadge } from "../components/LightBadge";
 import { type PitchHandle, PitchCanvas } from "../components/PitchCanvas";
 import { ReplayControls } from "../components/ReplayControls";
 import { Reveal } from "../components/Reveal";
+import { BallStrip } from "../components/BallStrip";
 import { Territory } from "../components/Territory";
 import type { Span } from "../data/analysis";
 import { edgeTarget } from "../data/edge";
@@ -20,11 +21,14 @@ import {
   overallLine,
   personalStatuses,
   movementShown,
+  possessionLine,
+  possessionStrip,
   withheldReason,
 } from "../data/trust";
 import type { MetricKey } from "../data/types";
 import { useMediaQuery, useReducedMotion } from "../lib/motion";
 import { Link } from "../router";
+import { halfLabel, isWholeMatch, matchNoun, seenFigure, seenOfWords, spanWords } from "../data/duration";
 
 interface Stage {
   mode: "replay" | "heat";
@@ -47,6 +51,8 @@ function Value({ d }: { d: Display }) {
   );
 }
 
+const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 export function MatchStory({ matchId }: { matchId: string }) {
   const data = useMatch();
   const view = usePlayer();
@@ -62,6 +68,7 @@ export function MatchStory({ matchId }: { matchId: string }) {
   const chapterRefs = useRef<(HTMLElement | null)[]>([]);
 
   const duration = data.bundle.match.duration_s;
+  const whole = isWholeMatch(duration);
   const field = data.bundle.match.field;
 
   const chapters = useMemo(() => {
@@ -163,7 +170,9 @@ export function MatchStory({ matchId }: { matchId: string }) {
         return d && (
           <>
             <Value d={d} />
-            <span className="t-small">in the ~{observed} seconds we could see you. Never stretched to a full match.</span>
+            <span className="t-small">
+              in the ~{spanWords(observed)} we could see you.{whole ? "" : " Never stretched to a full match."}
+            </span>
           </>
         );
       },
@@ -239,7 +248,7 @@ export function MatchStory({ matchId }: { matchId: string }) {
                 </>
               )}
             </span>
-            <span className="t-small">sharp changes of pace held for at least 0.4 s, in {Math.round(report.metrics.accel_efforts.observed_time_s ?? observed)} s of you in view.</span>
+            <span className="t-small">sharp changes of pace held for at least 0.4 s, in {spanWords(report.metrics.accel_efforts.observed_time_s ?? observed)} of you in view.</span>
           </>
         );
       },
@@ -247,11 +256,19 @@ export function MatchStory({ matchId }: { matchId: string }) {
   ];
 
   const personalDark = tiles.filter((t) => t.light === "dark");
-  const teamDark: { key: MetricKey; label: string }[] = [
-    { key: "touches", label: "Touches" },
-    { key: "possession_time", label: "Possession" },
-    { key: "passing", label: "Passing" },
-  ].filter((m) => report.metrics[m.key as MetricKey].status === "withheld") as { key: MetricKey; label: string }[];
+  // Who had more of the ball: the report's call (My Game's ball card), and the same call 5 minutes at a time when
+  // the match is long enough for two stretches.
+  const ballCall = possessionLine(data.bundle, report.team);
+  const strip = possessionStrip(data.bundle, report.team);
+  const otherTeam = report.team === "team_a" ? "team_b" : "team_a";
+  const ballDark: { key: string; label: string; reason: string }[] = [
+    ...(["touches", "passing", "tackles"] as MetricKey[])
+      .filter((key) => (report.metrics[key]?.status ?? "withheld") === "withheld")
+      .map((key) => ({ key, label: key === "passing" ? "Passing" : key === "tackles" ? "Tackles" : "Touches", reason: withheldReason(key, report, data.bundle) })),
+    ballCall
+      ? { key: "possession", label: "How much possession", reason: "We show which team had more of the ball, never by how much, until our percentages match what people count by hand." }
+      : { key: "possession", label: "Possession", reason: "We can't yet say which team had more of the ball in this match." },
+  ];
 
   return (
     <main className="page story-page">
@@ -262,7 +279,7 @@ export function MatchStory({ matchId }: { matchId: string }) {
           </p>
           <h1 className="t-display">{data.bundle.match.title}</h1>
           <p className="t-lede">
-            A {Math.round(duration)}-second sample of your game in the {team.name.toLowerCase()}. Here is what it says about you, and what to do with it.
+            {whole ? `${cap(spanWords(duration))} of your game` : `A ${Math.round(duration)}-second sample of your game`} in the {team.name.toLowerCase()}. Here is what it says about you, and what to do with it.
           </p>
         </Reveal>
         <Reveal delay={1} className="trust-banner">
@@ -327,7 +344,7 @@ export function MatchStory({ matchId }: { matchId: string }) {
               Everyone else stays in the dark. When the cameras lose you, the light waits where they last saw you, so you always know what's real.
             </p>
             <button type="button" className="btn btn-ghost" onClick={() => (clock.playing ? pitch.current?.pause() : pitch.current?.play())}>
-              {clock.playing ? "Pause" : "Play your 90 seconds"}
+              {clock.playing ? "Pause" : `Play your ${spanWords(duration)}`}
             </button>
           </article>
 
@@ -366,7 +383,7 @@ export function MatchStory({ matchId }: { matchId: string }) {
               <div className="seg" role="group" aria-label="Which part of the match">
                 {(["all", "first", "second"] as const).map((p) => (
                   <button key={p} type="button" aria-pressed={heatPart === p} onClick={() => setHeatPart(p)}>
-                    {p === "all" ? "Whole sample" : p === "first" ? "First 45 s" : "Last 45 s"}
+                    {p === "all" ? `Whole ${matchNoun(duration)}` : halfLabel(duration, p === "first" ? "first" : "last")}
                   </button>
                 ))}
               </div>
@@ -402,6 +419,19 @@ export function MatchStory({ matchId }: { matchId: string }) {
         </Reveal>
       </section>
 
+      {strip && (
+        <section className="section">
+          <Reveal className="section-head read-left">
+            <p className="t-label">The ball</p>
+            <h2 className="t-headline">Who had more of it, five minutes at a time.</h2>
+            <p className="t-body">From the touches we saw: which team had more of the ball in each stretch, never by how much. Even means within a few points.</p>
+          </Reveal>
+          <Reveal>
+            <BallStrip segments={strip} mine={data.bundle.teams[report.team]} theirs={data.bundle.teams[otherTeam]} />
+          </Reveal>
+        </section>
+      )}
+
       <section className="section">
         <details className="numbers">
           <summary>
@@ -417,11 +447,13 @@ export function MatchStory({ matchId }: { matchId: string }) {
                 <span className="t-label">In view</span>
               </div>
               <span className="value">
-                <span className="num value-n">{observed}</span>
-                <span className="value-u">of {Math.round(duration)} s</span>
+                <span className="num value-n">{seenFigure(observed, duration).value}</span>
+                <span className="value-u">
+                  of {seenFigure(observed, duration).total} {seenFigure(observed, duration).unit}
+                </span>
               </span>
               <span className="t-small">
-                About {Math.round(report.coverage.pct ?? 0)}% of the sample, seen by {report.coverage.camera_support === "both" ? "both cameras" : "one camera"}.
+                About {Math.round(report.coverage.pct ?? 0)}% of the {matchNoun(duration)}, seen by {report.coverage.camera_support === "both" ? "both cameras" : "one camera"}.
               </span>
             </div>
             {tiles.map((tile) => {
@@ -447,12 +479,12 @@ export function MatchStory({ matchId }: { matchId: string }) {
           <p className="t-body">We'd rather show you nothing than a confident-looking guess. Each of these unlocks as the evidence gets good enough.</p>
         </Reveal>
         <ul className="dark-list">
-          {[...teamDark, ...personalDark].map((m, i) => (
+          {[...ballDark, ...personalDark.map((m) => ({ key: m.key, label: m.label, reason: withheldReason(m.key, report, data.bundle) }))].map((m, i) => (
             <Reveal as="li" key={m.key} delay={(Math.min(3, i) as 0 | 1 | 2 | 3)}>
               <span className="dark-mark" aria-hidden="true" />
               <span>
                 <strong>{m.label}</strong>
-                <span className="t-small">{withheldReason(m.key, report, data.bundle)}</span>
+                <span className="t-small">{m.reason}</span>
               </span>
             </Reveal>
           ))}
@@ -465,17 +497,26 @@ export function MatchStory({ matchId }: { matchId: string }) {
           <h2 className="t-title">The honest edges of this report.</h2>
         </Reveal>
         <ul className="facts">
-          <li>We saw you for about {observed} of the {Math.round(duration)} seconds. Gaps stay gaps; we never invent where you were.</li>
-          <li>This is a {Math.round(duration)}-second sample, not a full match, so nothing here is stretched to 60 minutes.</li>
-          <li>Team colours come from the kit our cameras saw. One player's label didn't match their kit, so their report is on hold.</li>
-          <li>Ball-based numbers stay dark: we tracked the ball for about {Math.round(data.bundle.trust.ball_coverage_pct)}% of the sample but couldn't always tell who touched it.</li>
+          <li>We saw you for about {seenOfWords(observed, duration)}. Gaps stay gaps; we never invent where you were.</li>
+          <li>
+            {whole
+              ? `This covers the whole match the cameras recorded: ${spanWords(duration)}.`
+              : `This is a ${Math.round(duration)}-second sample, not a full match, so nothing here is stretched to 60 minutes.`}
+          </li>
+          <li>
+            Team colours come from the kit our cameras saw.
+            {data.bundle.trust.players_held_for_review ? " One player's label didn't match their kit, so their report is on hold." : ""}
+          </li>
+          <li>
+            {ballCall ? "We show which team had more of the ball. Your own ball numbers stay dark" : "Ball-based numbers stay dark"}: we tracked the ball for about {Math.round(data.bundle.trust.ball_coverage_pct)}% of the {matchNoun(duration)} but couldn't always tell who touched it.
+          </li>
         </ul>
         <Link to="/how" className="btn-text">
           Read how we decide what to show <span className="arrow">→</span>
         </Link>
       </section>
       <p className="t-small story-foot">
-        Times shown as {formatClock(0)}–{formatClock(duration)} of the sample.
+        Times shown as {formatClock(0)}–{formatClock(duration)} of the {matchNoun(duration)}.
       </p>
     </main>
   );

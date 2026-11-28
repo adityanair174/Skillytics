@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { TERRITORY_STEP as STEP, computeTerritory } from "../data/game";
+import { computeTerritory } from "../data/game";
 import { positionAt } from "../data/load";
 import { formatClock, roundTo } from "../data/trust";
 import type { MatchData, TeamId } from "../data/types";
@@ -31,18 +31,21 @@ export function Territory({ data, focusKey, focusTeam }: { data: MatchData; focu
   const colA = hex(focusTeam === "team_a" ? mine : theirs);
   const colB = hex(focusTeam === "team_b" ? mine : theirs);
 
+  // A sample plays in real time; a whole match plays as a time-lapse of about a minute and a half.
+  const pace = Math.max(1, duration / 90);
+
   useFrame(
     (dt) => {
       const c = clock.current;
       if (c.playing) {
-        c.t += dt;
+        c.t += dt * pace;
         if (c.t >= duration) {
           c.t = duration;
           c.playing = false;
           setPlaying(false);
         }
       }
-      if (Math.abs(c.t - t) > 0.12 || !c.playing) setT(c.t);
+      if (Math.abs(c.t - t) > 0.12 * pace || !c.playing) setT(c.t);
       const canvas = canvasRef.current;
       if (!canvas || size.w === 0) return;
       const ctx = prepare(canvas, size);
@@ -53,7 +56,7 @@ export function Territory({ data, focusKey, focusTeam }: { data: MatchData; focu
       drawPitch(ctx, v, field, { grass: 0.5, lines: 0.12 });
 
       const f = territory.frames;
-      const pos = (c.t * data.hz) / STEP;
+      const pos = c.t * territory.hz;
       const i0 = Math.min(f.length - 1, Math.floor(pos));
       const i1 = Math.min(f.length - 1, i0 + 1);
       const mix = pos - i0;
@@ -100,7 +103,7 @@ export function Territory({ data, focusKey, focusTeam }: { data: MatchData; focu
     visible && size.w > 0,
   );
 
-  const i = Math.min(territory.share.length - 1, Math.floor((t * data.hz) / STEP));
+  const i = Math.min(territory.share.length - 1, Math.floor(t * territory.hz));
   const aShare = territory.share[i];
   const myShare = focusTeam === "team_a" ? aShare : 1 - aShare;
   const toggle = () => {

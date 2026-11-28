@@ -253,6 +253,14 @@ def test_publishable_ball_metrics_keep_zero_attempt_accuracy_unavailable() -> No
             "team_stats_suppressed": False,
             "touch_events_count": 14,
             "labeled_touch_events_count": 14,
+            # A touch model whose every stat passed its labelled-minutes check.
+            "touch_model": {
+                "detector": "classifier",
+                "model": "touch_classifier.v1",
+                "possession_share_validated": True,
+                "touches_validated": True,
+                "passing_validated": True,
+            },
         },
         "team_stats": {
             "team_a": {"possession_frames": 550, "possession_pct": 55.0},
@@ -263,7 +271,13 @@ def test_publishable_ball_metrics_keep_zero_attempt_accuracy_unavailable() -> No
     report = build_post_game_report(manifest, players, analytics, _visuals())
 
     assert report["metric_eligibility"]["distance"]["status"] == "available"
-    assert report["metric_eligibility"]["possession"]["status"] == "available"
+    # Possession is checked to within 10 points per labelled window: an estimate at best.
+    assert report["metric_eligibility"]["possession"]["status"] == "directional"
+    assert report["metric_eligibility"]["possession"]["reason_codes"] == ["possession_share_estimate"]
+    assert report["team_possession"]["teams"] == {
+        "team_a": {"possession_pct": 55.0},
+        "team_b": {"possession_pct": 45.0},
+    }
     assert report["metric_eligibility"]["passing"]["status"] == "available"
     assert report["metric_eligibility"]["sustained_speed"]["status"] == "withheld"
     assert report["players"][0]["metrics"]["passing"]["accuracy_pct"] == 75.0
@@ -274,6 +288,130 @@ def test_publishable_ball_metrics_keep_zero_attempt_accuracy_unavailable() -> No
         "possession",
         "passing",
     }
+
+
+def _ball_manifest() -> dict:
+    return {
+        "alignment": {"aligned_frames": 1800},
+        "settings": {"identity": {"fps": 30.0}},
+        "distance_quality": {"calibration_gate_passed": True, "calibration_accuracy_validation": {"validated": True}},
+        "projection_support": {"exact_pct": 94.0},
+        "production_readiness": {"passes": True},
+    }
+
+
+def _ball_analytics(touch_model: dict | None, warnings: list[str]) -> dict:
+    quality = {
+        "low_confidence": bool(warnings),
+        "warnings": warnings,
+        "team_stats_suppressed": False,
+        "touch_events_count": 14,
+        "labeled_touch_events_count": 14,
+    }
+    if touch_model is not None:
+        quality["touch_model"] = touch_model
+    return {
+        "summary": {"total_passes": 4, "unknown_team_passes": 0, "total_touches": 14, "ball_detected_frames": 1200},
+        "quality": quality,
+        "team_stats": {
+            "team_a": {"possession_frames": 550, "possession_pct": 55.0},
+            "team_b": {"possession_frames": 450, "possession_pct": 45.0},
+        },
+    }
+
+
+def test_ball_stats_in_a_match_need_a_touch_model_checked_against_labels() -> None:
+    players = _metric_players()
+    # The proximity rule, or a run from before touch models: nothing ball-derived is shown.
+    for touch_model in (None, {"detector": "proximity"}):
+        report = build_post_game_report(_ball_manifest(), players, _ball_analytics(touch_model, []), _visuals())
+        for name in ("touches", "possession", "passing"):
+            assert report["metric_eligibility"][name]["status"] == "withheld", (touch_model, name)
+            assert report["metric_eligibility"][name]["reason_codes"] == ["ball_events_unvalidated"]
+        assert report["team_possession"]["teams"] is None
+
+    # The classifier, checked for possession only: possession is a directional estimate, the rest stays withheld.
+    # Rejected pass candidates alone do not hold possession back; they still hold passing back.
+    classifier = {"detector": "classifier", "model": "touch_classifier.v1", "possession_share_validated": True}
+    analytics = _ball_analytics(classifier, ["implausible_pass_candidates_rejected"])
+    report = build_post_game_report(_ball_manifest(), players, analytics, _visuals())
+    eligibility = report["metric_eligibility"]
+    assert eligibility["possession"]["status"] == "directional"
+    assert eligibility["touches"]["reason_codes"] == ["analytics_low_confidence", "ball_events_unvalidated"]
+    assert eligibility["passing"]["reason_codes"] == ["analytics_low_confidence", "ball_events_unvalidated"]
+    assert report["team_possession"] == {
+        "status": "directional",
+        "reason_codes": ["possession_share_estimate"],
+        "teams": {"team_a": {"possession_pct": 55.0}, "team_b": {"possession_pct": 45.0}},
+        "edge": {"call": "even", "even_band_pct": 5.0, "segments": []},  # 55/45 is within 5 points of 50/50
+        "touch_model": "touch_classifier.v1",
+    }
+    card = next(card for card in report["insight_cards"] if card["type"] == "possession")
+    assert card["status"] == "directional" and "about 55%" in card["summary"]
+    # A player's own time on the ball needs the right player, as touches do.
+    assert {player["metrics"]["possession_time"]["status"] for player in report["players"]} == {"withheld"}
+
+    # Any other warning (here team labels) still withholds possession.
+    analytics = _ball_analytics(classifier, ["implausible_pass_candidates_rejected", "team_possession_collapsed"])
+    report = build_post_game_report(_ball_manifest(), players, analytics, _visuals())
+    assert report["metric_eligibility"]["possession"]["reason_codes"] == ["analytics_low_confidence"]
+
+
+def test_only_who_had_more_of_the_ball_when_only_that_is_validated() -> None:
+    edge_only = {
+        "detector": "classifier",
+        "model": "touch_classifier.v1",
+        "possession_share_validated": False,
+        "possession_edge_validated": True,
+        "possession_edge_even_band_pct": 5.0,
+    }
+    analytics = _ball_analytics(edge_only, [])
+    analytics["team_stats"]["team_a"]["possession_pct"] = 62.0
+    analytics["team_stats"]["team_b"]["possession_pct"] = 38.0
+    report = build_post_game_report(_ball_manifest(), _metric_players(), analytics, _visuals())
+    assert report["metric_eligibility"]["possession"] == {
+        "status": "directional",
+        "reason_codes": ["possession_edge_only"],
+        "explanation": report["metric_eligibility"]["possession"]["explanation"],
+    }
+    # The call, and no percentage anywhere.
+    assert report["team_possession"]["edge"] == {"call": "team_a", "even_band_pct": 5.0, "segments": []}
+    assert report["team_possession"]["teams"] is None
+    card = next(card for card in report["insight_cards"] if card["type"] == "possession")
+    assert card["summary"] == "team_a had more of the ball." and card["evidence"] == {"call": "team_a"}
+    assert "%" not in json.dumps(card)
+
+    analytics["team_stats"]["team_a"]["possession_pct"] = 53.0
+    analytics["team_stats"]["team_b"]["possession_pct"] = 47.0
+    report = build_post_game_report(_ball_manifest(), _metric_players(), analytics, _visuals())
+    assert report["team_possession"]["edge"]["call"] == "even"
+    assert (
+        next(c for c in report["insight_cards"] if c["type"] == "possession")["summary"] == "Possession was about even."
+    )
+
+
+def test_who_had_the_ball_five_minutes_at_a_time_and_tackles_held_back() -> None:
+    edge_only = {"detector": "classifier", "possession_edge_validated": True, "possession_edge_even_band_pct": 5.0}
+    analytics = _ball_analytics(edge_only, [])
+    analytics["possession_segments"] = [
+        {"start_s": 0.0, "end_s": 300.0, "frames": 9000, "team_a_frames": 4000, "team_b_frames": 2000},
+        {"start_s": 300.0, "end_s": 600.0, "frames": 9000, "team_a_frames": 2600, "team_b_frames": 2400},
+        {"start_s": 600.0, "end_s": 900.0, "frames": 9000, "team_a_frames": 600, "team_b_frames": 3400},
+        # half-time: the ball held for under a fifth of the stretch, so no call
+        {"start_s": 900.0, "end_s": 1200.0, "frames": 9000, "team_a_frames": 900, "team_b_frames": 700},
+    ]
+    players = [dict(row, tackles_won=3, tackles_lost=1) for row in _metric_players()]
+    report = build_post_game_report(_ball_manifest(), players, analytics, _visuals())
+    segments = report["team_possession"]["edge"]["segments"]
+    assert [s["call"] for s in segments] == ["team_a", "even", "team_b", None]
+    assert [(s["start_s"], s["end_s"]) for s in segments][0] == (0.0, 300.0)
+    # Tackles have their own gate: withheld until the touch model passes a tackles check, values null.
+    assert report["metric_eligibility"]["tackles"]["reason_codes"] == ["ball_events_unvalidated"]
+    tackles = report["players"][0]["metrics"]["tackles"]
+    assert tackles == {"status": "withheld", "reason_codes": ["ball_events_unvalidated"], "won": None, "lost": None}
+    validated = dict(edge_only, tackles_validated=True)
+    report = build_post_game_report(_ball_manifest(), players, _ball_analytics(validated, []), _visuals())
+    assert report["players"][0]["metrics"]["tackles"]["won"] == 3
 
 
 def test_optional_analytics_and_visuals_are_safely_suppressed() -> None:
@@ -338,10 +476,21 @@ def _players_with_sustained_metrics(capped: bool = False) -> dict:
     return payload
 
 
+def _tag_rows(manifest: dict, players: dict | list, only: set[int] | None = None) -> dict:
+    """Name rows after their players' own tags, as `run_game --identity-seeds` records them in the manifest
+    (identity.identity_seeds.player_global_ids). Every row with an id unless `only` picks some."""
+    rows = players["players"] if isinstance(players, dict) else players
+    ids = sorted(int(row["global_player_id"]) for row in rows if row.get("global_player_id") is not None)
+    tagged = {f"tagger_{gid}": gid for gid in ids if only is None or gid in only}
+    manifest.setdefault("identity", {})["identity_seeds"] = {"player_global_ids": tagged}
+    return manifest
+
+
 def test_sustained_speed_goes_directional_with_robust_metric() -> None:
+    players = _players_with_sustained_metrics()
     report = build_post_game_report(
-        _game4_like_manifest(),
-        _players_with_sustained_metrics(),
+        _tag_rows(_game4_like_manifest(), players),
+        players,
         _game4_like_analytics(),
         _visuals(),
     )
@@ -386,7 +535,9 @@ def test_partial_speed_cap_withholds_only_the_capped_player() -> None:
     payload["players"][0]["sustained_top_speed_raw_mps"] = 12.1
     payload["players"][0]["top_speed_capped"] = True
 
-    report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
+    report = build_post_game_report(
+        _tag_rows(_game4_like_manifest(), payload), payload, _game4_like_analytics(), _visuals()
+    )
 
     # One clean player keeps the run-level metric alive.
     assert report["metric_eligibility"]["sustained_speed"]["status"] == "directional"
@@ -459,7 +610,7 @@ def test_coverage_gates_withhold_low_coverage_player_metrics() -> None:
         },
     ]
 
-    report = build_post_game_report(manifest, players, None, _visuals())
+    report = build_post_game_report(_tag_rows(manifest, players), players, None, _visuals())
 
     assert report["coverage_policy"]["gates_pct"]["distance"] == 70.0
 
@@ -530,7 +681,9 @@ def test_insufficient_sustained_windows_withhold_player_speed() -> None:
             row["observed_time_s"] = 72.9
     payload["players"][0]["sustained_speed_valid_window_s"] = 2.0
 
-    report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
+    report = build_post_game_report(
+        _tag_rows(_game4_like_manifest(), payload), payload, _game4_like_analytics(), _visuals()
+    )
 
     thin = report["players"][0]["metrics"]["sustained_top_speed"]
     assert thin["status"] == "withheld"
@@ -538,6 +691,51 @@ def test_insufficient_sustained_windows_withhold_player_speed() -> None:
     solid = report["players"][1]["metrics"]["sustained_top_speed"]
     assert solid["status"] == "directional"
     assert solid["value"] == 5.2
+
+
+def test_top_speed_waits_for_the_players_own_tags() -> None:
+    """An untagged row can join several players' sightings, and a top speed is the row's single fastest moment
+    (QF-1 hand labels: 7 of 13 rows passing every other gate mixed players, holding the fastest values). Only a
+    row named by the player's own tags shows one; the rest are withheld with a reason a player can read."""
+    payload = _players_with_sustained_metrics()
+    confirmed = [int(row["global_player_id"]) for row in payload["players"] if row["team_id"] in {"team_a", "team_b"}]
+    tagged_id = confirmed[1]
+
+    untagged_report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
+    for player in untagged_report["players"]:
+        speed = player["metrics"]["sustained_top_speed"]
+        assert speed["status"] == "withheld"
+        assert speed["value"] is None
+        assert "identity_not_tag_anchored" in speed["reason_codes"]
+        assert "tags" in speed["user_message"]
+        # Only the top speed waits: the other numbers keep their own gates.
+        assert player["metrics"]["distance"]["status"] == "directional"
+    # The run-level eligibility is unchanged; the hold is per player.
+    assert untagged_report["metric_eligibility"]["sustained_speed"]["status"] == "directional"
+
+    report = build_post_game_report(
+        _tag_rows(_game4_like_manifest(), payload, only={tagged_id}),
+        payload,
+        _game4_like_analytics(),
+        _visuals(),
+    )
+    shown = {
+        p["global_player_id"]: p["metrics"]["sustained_top_speed"]["value"]
+        for p in report["players"]
+        if p["metrics"]["sustained_top_speed"]["status"] != "withheld"
+    }
+    assert shown == {tagged_id: 4.4}
+
+
+def test_a_coverage_gap_still_explains_a_withheld_top_speed_first() -> None:
+    """A row seen too little stays dark even after tags, so its message names the coverage, not the tags."""
+    payload = _players_with_sustained_metrics()
+    for row in payload["players"]:
+        row["observed_time_s"] = 10.0  # of a 90-second match: under the 40% top-speed gate
+    report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
+    speed = report["players"][0]["metrics"]["sustained_top_speed"]
+    assert {"coverage_below_minimum", "identity_not_tag_anchored"} <= set(speed["reason_codes"])
+    assert speed["user_message"].startswith("Withheld because this player was visible for only")
 
 
 def test_visibility_is_independent_of_metric_statuses() -> None:
@@ -824,8 +1022,8 @@ def test_schema_and_gate_policy_versions_record_the_new_semantics() -> None:
     """Consumers must be able to detect that gating semantics changed."""
     from product_pipeline.post_game_report import GATE_POLICY_VERSION, SCHEMA_VERSION
 
-    assert SCHEMA_VERSION == "post_game_report/0.5.0"
-    assert GATE_POLICY_VERSION == "post_game_report_gates/0.5.0"
+    assert SCHEMA_VERSION == "post_game_report/0.9.0"
+    assert GATE_POLICY_VERSION == "post_game_report_gates/0.9.0"
 
     report = build_post_game_report(
         _metric_manifest({"calibration_gate_passed": True}), _metric_players(), None, _visuals()

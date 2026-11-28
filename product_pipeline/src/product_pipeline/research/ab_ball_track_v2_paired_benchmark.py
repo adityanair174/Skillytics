@@ -4,8 +4,10 @@ Both variants run with the same code, weights and clips; only the tracker config
 detections go through the production post stack before scoring (static-object filter, the
 human-confirmed static locations for that clip, short-excursion filter), as in
 ``BALL_TRACKER_PHASE2I_PROMOTION_2026_07_04.md``, then are scored against the corrected GT labels.
-Reports visible (loose) recall, position-aware hits (IoU >= 0.25 on GT-boxed frames) and
-non-visible false-positive frames, per clip and in total, with candidate-minus-baseline deltas.
+Reports visible (loose) recall, position-aware hits (IoU >= 0.25 on GT-boxed frames), the reported
+ball's centre distance from the labelled one on those frames (in ball widths: the labelled box's
+mean side) and non-visible false-positive frames, per clip and in total, with candidate-minus-baseline
+deltas.
 
 Usage (from the repo root; keep the Mac awake):
   DYLD_LIBRARY_PATH=/opt/homebrew/opt/expat/lib PYTORCH_ENABLE_MPS_FALLBACK=1 PYTHONPATH=product_pipeline/src \\
@@ -30,7 +32,7 @@ from product_pipeline.ball_static_object_filter import (
     filter_confirmed_static_locations,
     filter_track_excursions,
 )
-from product_pipeline.research.evaluate_ball_track_v2_gt import evaluate_run
+from product_pipeline.research.evaluate_ball_track_v2_gt import _stats, evaluate_run
 
 DATA = Path("/Users/adityanair/Dev/skillytics")
 VARIANTS = ("baseline", "candidate")
@@ -81,7 +83,11 @@ def score(report: Dict[str, Any]) -> Dict[str, int]:
         "visible_labeled": int(visible["visible_labeled_frames"]),
         "visible_hits": int(visible["visible_hits"]),
         "boxed_frames": int(bbox["visible_frames_with_gt_bbox"]),
+        "boxed_hits": int(bbox["visible_hits_with_gt_bbox"]),
         "iou_0_25_hits": int(bbox["iou_at_0_25_count"]),
+        "centre_within_1_bw": int(bbox["centre_within_1_ball_width_count"]),
+        "centre_within_2_bw": int(bbox["centre_within_2_ball_widths_count"]),
+        "centre_beyond_5_bw": int(bbox["centre_beyond_5_ball_widths_count"]),
         "non_visible_labeled": int(non_visible["non_visible_labeled_frames"]),
         "non_visible_fp_frames": int(non_visible["non_visible_false_positive_frames"]),
     }
@@ -129,6 +135,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     clips = args.clip or sorted(p.stem for p in args.video_root.glob("*.mp4"))
     configs = {"baseline": args.baseline_config, "candidate": args.candidate_config}
     rows: List[Dict[str, Any]] = []
+    centre_errors: Dict[str, List[float]] = {variant: [] for variant in VARIANTS}
     for clip in clips:
         gt = args.gt_root / f"{clip}.gt.json"
         row: Dict[str, Any] = {"clip": clip}
@@ -153,6 +160,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = evaluate_run(out_dir / f"detections_meta_{variant}.json", post, gt)
             (out_dir / f"gt_report_{variant}.json").write_text(json.dumps(report, indent=1, default=str))
             row[variant] = score(report)
+            centre_errors[variant].extend(report["bbox_metrics"]["centre_errors_ball_widths"])
         rows.append(row)
         print(json.dumps(row), flush=True)
 
@@ -168,6 +176,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "post_stack": ["static_object_filter", "confirmed_static_locations", "track_excursions"],
         "per_clip": rows,
         "totals": totals,
+        "centre_error_ball_widths_pooled": {variant: _stats(centre_errors[variant]) for variant in VARIANTS},
         "delta_candidate_minus_baseline": {
             k: round(totals["candidate"][k] - totals["baseline"][k], 4) for k in totals["baseline"]
         },

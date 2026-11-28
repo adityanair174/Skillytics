@@ -1,3 +1,4 @@
+import { matchBase } from "./matches";
 import type { Ball, MatchBundle, MatchData, Track, TracksDoc } from "./types";
 
 export function decodeTracks(doc: TracksDoc): { tracks: Track[]; ball: Ball; n: number } {
@@ -30,7 +31,7 @@ export function decodeTracks(doc: TracksDoc): { tracks: Track[]; ball: Ball; n: 
 }
 
 export async function loadMatch(matchId: string): Promise<MatchData> {
-  const base = `${import.meta.env.BASE_URL}data/${matchId}/`;
+  const base = matchBase(matchId);
   const [bundle, doc] = await Promise.all([
     fetch(`${base}match.json`).then((r) => {
       if (!r.ok) throw new Error(`match.json ${r.status}`);
@@ -43,6 +44,21 @@ export async function loadMatch(matchId: string): Promise<MatchData> {
   ]);
   const { tracks, ball, n } = decodeTracks(doc);
   return { bundle, tracks, byKey: new Map(tracks.map((t) => [t.key, t])), ball, hz: doc.sample_hz, n, base };
+}
+
+const bundles = new Map<string, Promise<MatchBundle>>();
+
+/** Just a match's summary (match.json): what your season reads, without the much bigger tracks. Once per match. */
+export function loadBundle(matchId: string): Promise<MatchBundle> {
+  const cached = bundles.get(matchId);
+  if (cached) return cached;
+  const pending = fetch(`${matchBase(matchId)}match.json`).then((r) => {
+    if (!r.ok) throw new Error(`match.json ${r.status}`);
+    return r.json() as Promise<MatchBundle>;
+  });
+  pending.catch(() => bundles.delete(matchId));
+  bundles.set(matchId, pending);
+  return pending;
 }
 
 /** Position at time t (seconds), linearly interpolated; null across real gaps. */

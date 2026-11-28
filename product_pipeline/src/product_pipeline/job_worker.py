@@ -8,7 +8,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from .io_models import now_utc_iso
 from .run_game import build_parser as build_run_game_parser
@@ -142,7 +142,9 @@ def _settings_to_cli_args(settings: Dict[str, Any]) -> List[str]:
         "identity_mode": "--identity-mode",
         "ball_weights": "--ball-weights",
         "ball_config": "--ball-config",
+        "ball_proposer": "--ball-proposer",
         "videos": "--videos",
+        "team_seeds": "--team-seeds",
     }
 
     args: List[str] = []
@@ -459,7 +461,11 @@ def run_worker_loop(
     once: bool,
     sqs: Any = None,
     s3: Any = None,
+    exit_when_idle_seconds: float = 0,
+    clock: Callable[[], float] = time.monotonic,
 ) -> int:
+    """Serve the queue. With `exit_when_idle_seconds`, return once no message has come for that long
+    (an autoscaled machine then switches itself off: deploy/aws/pilot/autostop.sh slice)."""
     if sqs is None or s3 is None:
         import boto3
 
@@ -468,6 +474,7 @@ def run_worker_loop(
 
     work_root.mkdir(parents=True, exist_ok=True)
     max_attempts = max_receive_count(sqs, queue_url)
+    idle_since = clock()
 
     while True:
         response = sqs.receive_message(
@@ -480,6 +487,9 @@ def run_worker_loop(
         messages = response.get("Messages", [])
         if not messages:
             if once:
+                return 0
+            if exit_when_idle_seconds > 0 and clock() - idle_since >= exit_when_idle_seconds:
+                print(json.dumps({"status": "IDLE", "idle_s": round(clock() - idle_since), "time_utc": now_utc_iso()}))
                 return 0
             continue
 
@@ -526,6 +536,7 @@ def run_worker_loop(
 
         if once:
             return 0
+        idle_since = clock()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -537,6 +548,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--visibility-timeout-seconds", type=int, default=900)
     parser.add_argument("--max-messages", type=int, default=1)
     parser.add_argument("--once", action="store_true", help="Process at most one receive loop then exit")
+    parser.add_argument(
+        "--exit-when-idle-seconds",
+        type=float,
+        default=0,
+        help="exit (status 0) once no message has come for this long; 0 = never",
+    )
     return parser
 
 
@@ -552,6 +569,7 @@ def main(argv: List[str] | None = None) -> int:
         visibility_timeout_seconds=args.visibility_timeout_seconds,
         max_messages=args.max_messages,
         once=bool(args.once),
+        exit_when_idle_seconds=args.exit_when_idle_seconds,
     )
     print(json.dumps({"status": "worker_exit", "runtime_s": time.time() - start}, indent=2))
     return rc

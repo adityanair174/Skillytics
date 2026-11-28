@@ -525,6 +525,28 @@ held_out_validation:
 A block that never claims availability is recorded as *no attempt*, not as a
 rejection — absence of evidence is not evidence offered and refused.
 
+**Per match, the cameras must still hold the pose.** Held-out evidence describes
+the calibration at one camera pose, the ground's reference. Before a run
+(`run_game`, so also every cloud job and live finish) counts it, it checks its
+own two videos against that reference with the drift gate
+(`calibration_pose_check`, see [GROUND_REGISTRY_AND_DRIFT_GATE.md](GROUND_REGISTRY_AND_DRIFT_GATE.md)):
+
+- the run's ground is the entry in `grounds/` whose `reference_calibration` is
+  this calibration (same content; a gate's `pose_check` block aside, and for a
+  corrected game calibration its re-aimed points);
+- the evidence counts when both cameras are `unchanged`;
+- it also counts when a moved camera's corrected pose qualifies under
+  `corrected_pose_inheritance/1.0.0` and the run's lens model is the ground's:
+  the run then projects with the gate's corrected game calibration;
+- otherwise (a camera moved and does not qualify, could not be verified, a lens
+  mismatch, no or two ground entries, a gate error) the run projects with the
+  calibration it was given and replaces `held_out_validation` with
+  `status: unavailable` and the reason, so it reads `in_sample_only`.
+
+The record is in the run manifest (`distance_quality.calibration_pose_check`,
+with `projection: given|corrected`) and the gate's report, game calibration and
+overlays in `pose_check/`.
+
 ### Two ceilings, deliberately separate
 
 | Ceiling | Question it answers | Statistic | Value |

@@ -7,7 +7,7 @@ import { edgeTarget, sessionMinutes } from "./edge";
 import { lengthsPhrase } from "./game";
 import type { Overlay } from "./insights";
 import type { PlayerView } from "./match";
-import { type Light, formatClock, formatDistance, formatSpeed, formatWorkRate, formatZones, lightOf, numberWord, timesWord } from "./trust";
+import { type Light, displayText, formatClock, formatDistance, formatSpeed, formatWorkRate, formatZones, lightOf, numberWord, timesWord } from "./trust";
 import type { MatchData, TeamId } from "./types";
 
 export type FrameKind = "open" | "game" | "where" | "moment" | "rhythm" | "pattern" | "edge" | "week" | "promise" | "end";
@@ -27,6 +27,8 @@ export interface Frame {
   clips: Span[];
   clipSpeed: number;
   overlay: Overlay;
+  /** a moment frame: your busiest fifteen seconds, or your fastest second */
+  variant?: "busiest" | "fastest";
 }
 
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -37,6 +39,15 @@ function durationWords(seconds: number): string {
   if (s === 60) return "One minute";
   const word = numberWord(s);
   return `${word === String(s) ? s : cap(word)} seconds`;
+}
+
+/** A whole match reads in minutes; the short samples keep their seconds. */
+export const LONG_MATCH_S = 150;
+
+function minutesWords(seconds: number): string {
+  const m = Math.round(seconds / 60);
+  const word = numberWord(m);
+  return `${word === String(m) ? m : cap(word)} minutes`;
 }
 
 function openingPhrase(seconds: number): string {
@@ -70,9 +81,17 @@ export function buildStory(data: MatchData, view: PlayerView): Frame[] {
   frames.push({
     ...base,
     kind: "open",
-    lead: `${durationWords(match.duration_s)} of ${match.title}.`,
-    lit: `You were in ${seen} of them.`,
-    short: `Seen for ${seen} of ${Math.round(match.duration_s)} s`,
+    ...(match.duration_s >= LONG_MATCH_S
+      ? {
+          lead: `${minutesWords(match.duration_s)} of ${match.title}.`,
+          lit: `You were in ${Math.round(seen / 60)} of them.`,
+          short: `Seen for ${Math.round(seen / 60)} of ${Math.round(match.duration_s / 60)} min`,
+        }
+      : {
+          lead: `${durationWords(match.duration_s)} of ${match.title}.`,
+          lit: `You were in ${seen} of them.`,
+          short: `Seen for ${seen} of ${Math.round(match.duration_s)} s`,
+        }),
     sub: "Two cameras on the touchline saw it all.",
     light: null,
     lightLabel: "From the match cameras",
@@ -146,6 +165,7 @@ export function buildStory(data: MatchData, view: PlayerView): Frame[] {
       kind: "moment",
       lead: nearTurn ? "As the game turned," : `At ${formatClock(span.start)},`,
       lit: "your busiest fifteen seconds.",
+      variant: "busiest",
       short: `Busiest 15 s · ${formatClock(span.start)}`,
       sub:
         speedShown && context.fastest !== null
@@ -164,6 +184,7 @@ export function buildStory(data: MatchData, view: PlayerView): Frame[] {
       kind: "moment",
       lead: `At ${formatClock(context.fastest)},`,
       lit: "your fastest moment.",
+      variant: "fastest",
       short: `Fastest · ${formatClock(context.fastest)}`,
       sub: `About ${speedShown.kmh.replace("~", "")}, your best full second.`,
       light: speedShown.light,
@@ -182,7 +203,9 @@ export function buildStory(data: MatchData, view: PlayerView): Frame[] {
     let short = "Your pace";
     if (zones) {
       const z = Object.fromEntries(zones.shares.map((s) => [s.zone, s.share])) as Record<string, number>;
-      if (z.walk + z.jog >= 70 && z.run + z.sprint >= 10) [lead, lit, short] = ["Mostly a walk and a jog.", "Then you burst.", "Walk, jog, then burst"];
+      // "burst" only when there was some sprinting to show for it: Game 4 read "Then you burst" over "Sprint 0%"
+      if (z.walk + z.jog >= 70 && z.run + z.sprint >= 10)
+        [lead, lit, short] = z.sprint > 0 ? ["Mostly a walk and a jog.", "Then you burst.", "Walk, jog, then burst"] : ["Mostly a walk and a jog.", "Then you picked it up.", "Walk, jog, then a run"];
       else if (z.jog >= 50) [lead, lit, short] = ["You kept a steady jog going.", "Hardly ever stopping.", "A steady jog"];
       else if (z.run + z.sprint >= 35) [lead, lit, short] = ["You ran a lot of this game.", "Not much walking.", "You ran a lot"];
       else if (z.walk >= 60) [lead, lit, short] = ["A lot of this game was a walk.", "With a few quicker moments.", "Mostly walking"];
@@ -196,7 +219,7 @@ export function buildStory(data: MatchData, view: PlayerView): Frame[] {
       lit,
       short,
       sub: distance
-        ? `About ${distance.value} m: ${lengthsPhrase(Number(distance.value), field)}.`
+        ? `${cap(displayText(distance))}: ${lengthsPhrase(typeof m.distance.value === "number" ? m.distance.value : Number(distance.value), field)}.`
         : workRate
           ? `About ${workRate.value} metres a minute while you were in view.`
           : "Gaps are moments the cameras lost you.",

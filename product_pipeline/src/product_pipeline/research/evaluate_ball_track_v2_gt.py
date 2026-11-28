@@ -77,6 +77,15 @@ def _iou_xyxy(a: np.ndarray, b: np.ndarray) -> float:
     return inter / union if union > 0 else 0.0
 
 
+def _centre_xy(box_xyxy: np.ndarray) -> np.ndarray:
+    return np.asarray([(box_xyxy[0] + box_xyxy[2]) * 0.5, (box_xyxy[1] + box_xyxy[3]) * 0.5], dtype=np.float64)
+
+
+def _ball_width_px(gt_box_xyxy: np.ndarray) -> float:
+    """A labelled ball's size in pixels: the mean of its box's width and height."""
+    return max(1e-6, 0.5 * (float(gt_box_xyxy[2] - gt_box_xyxy[0]) + float(gt_box_xyxy[3] - gt_box_xyxy[1])))
+
+
 def _consecutive_run_lengths(indices: List[int]) -> List[int]:
     if not indices:
         return []
@@ -233,6 +242,10 @@ def evaluate_run(meta_json: Path, coco_json: Path, gt_json: Path) -> Dict[str, A
     occluded_fp_indices: List[int] = []
     out_of_frame_fp_indices: List[int] = []
     ious: List[float] = []
+    # Where the reported ball is against the labelled one, on the boxed frames: IoU punishes a box
+    # one or two pixels off a 4-px ball, and "found" alone does not check the position at all.
+    centre_errors_px: List[float] = []
+    centre_errors_bw: List[float] = []
     visible_hit_source_counts: Counter[str] = Counter()
     visible_hit_search_scope_counts: Counter[str] = Counter()
 
@@ -249,7 +262,11 @@ def evaluate_run(meta_json: Path, coco_json: Path, gt_json: Path) -> Dict[str, A
             visible_hit_source_counts[str(tracker.get("source", "unknown"))] += 1
             visible_hit_search_scope_counts[str(tracker.get("search_scope", "unknown"))] += 1
             if row["bbox_xyxy"] is not None:
-                ious.append(_iou_xyxy(np.asarray(row["bbox_xyxy"], dtype=np.float32), tracker["bbox_xyxy"]))
+                gt_box = np.asarray(row["bbox_xyxy"], dtype=np.float32)
+                ious.append(_iou_xyxy(gt_box, tracker["bbox_xyxy"]))
+                error_px = float(np.linalg.norm(_centre_xy(tracker["bbox_xyxy"]) - _centre_xy(gt_box)))
+                centre_errors_px.append(error_px)
+                centre_errors_bw.append(error_px / _ball_width_px(gt_box))
             continue
 
         if tracker is None:
@@ -340,6 +357,12 @@ def evaluate_run(meta_json: Path, coco_json: Path, gt_json: Path) -> Dict[str, A
             "iou_stats": _stats(ious),
             "iou_at_0_25_count": int(sum(1 for score in ious if score >= 0.25)),
             "iou_at_0_50_count": int(sum(1 for score in ious if score >= 0.50)),
+            "centre_error_px_stats": _stats(centre_errors_px),
+            "centre_error_ball_widths_stats": _stats(centre_errors_bw),
+            "centre_errors_ball_widths": [round(error, 4) for error in centre_errors_bw],
+            "centre_within_1_ball_width_count": int(sum(1 for error in centre_errors_bw if error <= 1.0)),
+            "centre_within_2_ball_widths_count": int(sum(1 for error in centre_errors_bw if error <= 2.0)),
+            "centre_beyond_5_ball_widths_count": int(sum(1 for error in centre_errors_bw if error > 5.0)),
         },
         "manager_stats": dict(meta.get("manager_stats", {})),
         "config": dict(meta.get("config", {})),
@@ -382,6 +405,13 @@ def _print_report(report: Dict[str, Any]) -> None:
             f"bbox_iou_mean={bbox['iou_stats']['mean']:.3f} "
             f"iou@0.25={bbox['iou_at_0_25_count']} "
             f"iou@0.50={bbox['iou_at_0_50_count']}"
+        )
+        print(
+            f"centre_error_median={bbox['centre_error_px_stats']['median']:.1f}px "
+            f"({bbox['centre_error_ball_widths_stats']['median']:.2f} ball widths) "
+            f"within_1bw={bbox['centre_within_1_ball_width_count']} "
+            f"within_2bw={bbox['centre_within_2_ball_widths_count']} "
+            f"beyond_5bw={bbox['centre_beyond_5_ball_widths_count']}"
         )
 
 

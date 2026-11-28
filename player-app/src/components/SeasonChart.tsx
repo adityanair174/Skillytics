@@ -1,58 +1,79 @@
-import { useRef } from "react";
-import type { SeasonPoint } from "../data/season";
-import { useInView } from "../lib/motion";
+import type { MetricSpec, SeasonPoint } from "../data/season";
 
-// The shape of getting better. Only match 1 is real; the rest are illustrative and drawn
-// hollow and dashed so they can never be mistaken for the player's data.
+// Your season as one line: a point per match you've played, in order, across the season's slots,
+// then the next match waiting. A match where the number is held back is a hollow ring with no line
+// through it: gaps stay gaps.
 
-export function SeasonChart({ points, unit }: { points: SeasonPoint[]; unit: string }) {
-  const ref = useRef<SVGSVGElement>(null);
-  const seen = useInView(ref, "0px", true);
-  const W = 640;
-  const H = 240;
-  const pad = { l: 36, r: 16, t: 20, b: 34 };
-  const values = points.map((p) => p.value);
-  const lo = Math.floor((Math.min(...values) - 6) / 10) * 10;
-  const hi = Math.ceil((Math.max(...values) + 6) / 10) * 10;
-  const x = (m: number) => pad.l + ((m - 1) / (points.length - 1)) * (W - pad.l - pad.r);
-  const y = (v: number) => pad.t + (1 - (v - lo) / (hi - lo)) * (H - pad.t - pad.b);
-  const path = points.map((p, i) => `${i ? "L" : "M"}${x(p.match).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ");
-  const ticks = [lo, (lo + hi) / 2, hi];
-  const real = points.filter((p) => !p.illustrative);
+const W = 320;
+const H = 132;
+const PAD_X = 16;
+const TOP = 30;
+const BOTTOM = 26;
+
+export function SeasonChart({ points, spec, slots = 12 }: { points: SeasonPoint[]; spec: MetricSpec; slots?: number }) {
+  const count = Math.max(slots, points.length + 1);
+  const x = (i: number) => PAD_X + (i * (W - 2 * PAD_X)) / (count - 1);
+  const values = points.map((p) => p.value).filter((v): v is number => v !== null);
+  const lo = values.length ? Math.min(...values) : 0;
+  const hi = values.length ? Math.max(...values) : 1;
+  const span = hi - lo || Math.max(1, hi * 0.2);
+  const mid = (lo + hi) / 2;
+  const y = (v: number) => {
+    const t = values.length > 1 && hi > lo ? (v - lo) / span : 0.5 + (v - mid) / (span * 2);
+    // a little room above the axis, so the lowest match never sits on it
+    return TOP + (1 - t) * (H - TOP - BOTTOM - 12);
+  };
+  const latest = [...points].reverse().find((p) => p.value !== null) ?? null;
+  const latestIndex = latest ? points.indexOf(latest) : -1;
+  // the latest value reads beside its dot: to the right, unless that would run off the edge
+  const labelRight = latestIndex >= 0 && x(latestIndex) + 10 + 78 <= W;
+
+  // the line breaks wherever a match's number is held back
+  const runs: string[] = [];
+  let d = "";
+  points.forEach((p, i) => {
+    if (p.value === null) {
+      if (d) runs.push(d);
+      d = "";
+      return;
+    }
+    d += `${d ? "L" : "M"}${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`;
+  });
+  if (d) runs.push(d);
 
   return (
-    <svg ref={ref} className={`season ${seen ? "is-in" : ""}`} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Illustrative season of ${points.length} matches. Only match 1 is your real data; the rest show what the chart will look like.`}>
-      {ticks.map((t) => (
-        <g key={t}>
-          <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} className="season-grid" />
-          <text x={pad.l - 8} y={y(t) + 4} textAnchor="end" className="season-tick">
-            {Math.round(t)}
-          </text>
-        </g>
+    <svg
+      className="season-chart"
+      viewBox={`0 0 ${W} ${H}`}
+      role="img"
+      aria-label={`${spec.label} across your season: ${points.map((p) => `${p.title} ${p.value === null ? "held back" : `${spec.shown(p.value)} ${spec.unit(p.value)}`}`).join(", ")}.`}
+    >
+      <line x1={PAD_X} x2={W - PAD_X} y1={H - BOTTOM + 8} y2={H - BOTTOM + 8} className="season-axis" />
+      {Array.from({ length: count }, (_, i) => (
+        <circle key={i} cx={x(i)} cy={H - BOTTOM + 8} r={i < points.length ? 2.2 : 1.6} className={i < points.length ? "season-tick is-played" : "season-tick"} />
       ))}
-      <text x={W - pad.r} y={pad.t + 4} textAnchor="end" className="season-watermark">
-        ILLUSTRATIVE · NOT YOUR DATA
-      </text>
-      <path d={path} className="season-line" pathLength={1} />
-      {points.map((p) =>
-        p.illustrative ? (
-          <circle key={p.match} cx={x(p.match)} cy={y(p.value)} r={3.2} className="season-dot season-dot--ill" />
-        ) : null,
+      {runs.map((path) => (
+        <path key={path} d={path} className="season-line" />
+      ))}
+      {points.map((p, i) =>
+        p.value === null ? (
+          <circle key={p.id} cx={x(i)} cy={(TOP + H - BOTTOM) / 2} r={5} className="season-held" />
+        ) : (
+          <circle key={p.id} cx={x(i)} cy={y(p.value)} r={i === latestIndex ? 6 : 4.5} className={i === latestIndex ? "season-dot is-latest" : "season-dot"} />
+        ),
       )}
-      {real.map((p) => (
-        <g key={`real-${p.match}`}>
-          <circle cx={x(p.match)} cy={y(p.value)} r={11} className="season-halo" />
-          <circle cx={x(p.match)} cy={y(p.value)} r={5} className="season-dot season-dot--real" />
-        </g>
-      ))}
-      {[1, 5, 10, 15, 20].filter((m) => m <= points.length).map((m) => (
-        <text key={m} x={x(m)} y={H - 10} textAnchor="middle" className="season-tick">
-          {m === 1 ? "Match 1" : m}
-        </text>
-      ))}
-      <text x={pad.l} y={12} className="season-tick">
-        {unit}
-      </text>
+      {/* the next match: the next slot on the axis, waiting */}
+      <circle cx={x(points.length)} cy={H - BOTTOM + 8} r={5} className="season-next" />
+      {latest && latest.value !== null && (
+        <>
+          <text x={labelRight ? x(latestIndex) + 10 : x(latestIndex) - 10} y={y(latest.value) + 4} className="season-value" textAnchor={labelRight ? "start" : "end"}>
+            {spec.shown(latest.value)} {spec.unit(latest.value)}
+          </text>
+          <text x={latestIndex === 0 ? x(0) : x(latestIndex)} y={H - 4} className="season-label" textAnchor={latestIndex === 0 ? "start" : "end"}>
+            {latest.title}
+          </text>
+        </>
+      )}
     </svg>
   );
 }

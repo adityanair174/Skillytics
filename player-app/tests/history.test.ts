@@ -29,7 +29,7 @@ describe("your match history", () => {
   });
 
   it("would test the mission with a match played after the one that set it", () => {
-    const later = { ...MATCHES[0], id: "game9", title: "Game 9", order: 9 };
+    const later = { ...MATCHES[0], id: "game9", title: "Game 9", order: 20260126190000 };
     MATCHES.push(later);
     try {
       const h = buildHistory(claim, { ...linked, game9: { playerKey: "p3", linkedAt: "2026-10-11T00:00:00Z" } });
@@ -46,7 +46,7 @@ describe("your match history", () => {
 });
 
 describe("a match after your block began", () => {
-  const later = { ...MATCHES[0], id: "game9", title: "Game 9", order: 9 };
+  const later = { ...MATCHES[0], id: "game9", title: "Game 9", order: 20260126190000 };
 
   it("waits for you to find yourself in it, then becomes a test of your mission", () => {
     MATCHES.push(later);
@@ -79,15 +79,56 @@ describe("a match after your block began", () => {
   });
 });
 
+describe("real matches and the demo games", () => {
+  // A match the cloud published: it carries the folder its files are in.
+  const real = { id: "prokick-2026-12-30-qf", title: "Wed 30 Dec", order: 20261230190000, when: "Your first match here", base: "store/matches/prokick-2026-12-30-qf/runs/1/" };
+  const realLater = { ...real, id: "prokick-2027-01-06-qf", title: "Wed 6 Jan", order: 20270106190000, base: "store/matches/prokick-2027-01-06-qf/runs/1/" };
+  const pilot: Claim = { matchId: real.id, playerKey: "p4", name: "Dev", claimedAt: "2026-12-30T21:00:00Z" };
+
+  it("never offers a real player the demo games", () => {
+    MATCHES.push(real);
+    try {
+      const h = buildHistory(pilot, {});
+      expect(h.set?.id).toBe(real.id);
+      expect(h.unfound).toEqual([]);
+      expect(h.next).toBeNull();
+    } finally {
+      MATCHES.pop();
+    }
+  });
+
+  it("still offers a real player their next real match", () => {
+    MATCHES.push(real, realLater);
+    try {
+      const h = buildHistory(pilot, {});
+      expect(h.next?.id).toBe(realLater.id);
+      expect(h.unfound.map((m) => m.id)).toEqual([realLater.id]);
+    } finally {
+      MATCHES.splice(MATCHES.length - 2, 2);
+    }
+  });
+
+  it("keeps the demo a demo: a demo player is never asked about real matches", () => {
+    MATCHES.push(realLater);
+    try {
+      const h = buildHistory(claim, {});
+      expect(h.unfound.map((m) => m.id)).toEqual(["game2"]);
+      expect(h.next).toBeNull();
+    } finally {
+      MATCHES.pop();
+    }
+  });
+});
+
 describe("the match list", () => {
   it("is sound as shipped", () => {
     expect(catalogProblems({ main: "game4", matches: MATCHES })).toEqual([]);
   });
 
   it("catches the mistakes adding a match by hand could make", () => {
-    const base = { id: "game5", title: "Game 5", order: 5, when: "A week later" };
+    const base = { id: "game5", title: "Game 5", order: 20260126190000, when: "A week later" };
     expect(catalogProblems({ main: "game4", matches: [...MATCHES, { ...base, id: "game4" }] })).toContain("two matches share an id");
-    expect(catalogProblems({ main: "game4", matches: [...MATCHES, { ...base, order: 4 }] })).toContain("two matches share an order");
+    expect(catalogProblems({ main: "game4", matches: [...MATCHES, { ...base, order: 20260119000004 }] })).toContain("two matches share an order");
     expect(catalogProblems({ main: "game7", matches: MATCHES })[0]).toMatch(/main match/);
     expect(catalogProblems({ main: "game4", matches: [...MATCHES, { ...base, id: "Game 5" }] })[0]).toMatch(/usable id/);
   });

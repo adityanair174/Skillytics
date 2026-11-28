@@ -38,12 +38,25 @@ export interface History {
 
 const EMPTY: History = { matches: [], set: null, before: [], tests: [], unfound: [], next: null, absent: [], count: 0 };
 
+/** A match the cloud published (a real one), as against one shipped with the app (the demo). */
+const published = (m: MatchMeta) => m.base !== undefined;
+
+/**
+ * The matches that could be yours: the same kind as the one you were found in. The shipped demo
+ * games and real published matches never mix, so a player found in a real match is never asked
+ * about the January demo games (other players, another team), and the demo stays a demo.
+ */
+export function yourPool(main: MatchMeta): MatchMeta[] {
+  return MATCHES.filter((m) => published(m) === published(main));
+}
+
 export function buildHistory(claim: Claim | null, links: Record<string, Link>): History {
   const main = claim ? matchMeta(claim.matchId) : undefined;
   if (!claim || !main) return EMPTY;
+  const pool = yourPool(main);
   const answered = (id: string) => !!links[id];
   const played = (id: string) => id === main.id || (answered(id) && !links[id].absent);
-  const matches: PlayedMatch[] = MATCHES.filter((m) => played(m.id))
+  const matches: PlayedMatch[] = pool.filter((m) => played(m.id))
     .map((m) => ({
       ...m,
       playerKey: m.id === main.id ? claim.playerKey : links[m.id].playerKey,
@@ -55,9 +68,9 @@ export function buildHistory(claim: Claim | null, links: Record<string, Link>): 
     set: matches.find((m) => m.role === "set") ?? null,
     before: matches.filter((m) => m.role === "before"),
     tests: matches.filter((m) => m.role === "test"),
-    unfound: MATCHES.filter((m) => !answered(m.id) && m.id !== main.id),
-    next: MATCHES.find((m) => m.order > main.order && !answered(m.id)) ?? null,
-    absent: MATCHES.filter((m) => links[m.id]?.absent),
+    unfound: pool.filter((m) => !answered(m.id) && m.id !== main.id),
+    next: pool.find((m) => m.order > main.order && !answered(m.id)) ?? null,
+    absent: pool.filter((m) => links[m.id]?.absent),
     count: matches.length,
   };
 }

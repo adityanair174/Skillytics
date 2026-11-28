@@ -1,0 +1,479 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Skillytics compute: the machines that process uploaded matches start themselves. Two Auto Scaling
+  groups (slice workers on T4s, one match machine for the ingest and the finish) and a Lambda, run
+  every minute, that raises their counts to the work in the queues of the skillytics-ground stack.
+  Machines leave by themselves when idle (deploy/aws/pilot/autostop.sh). The worker image is built
+  once per code version (CodeBuild to ECR) and pulled at boot. Deploy with deploy/aws/pilot/1_setup.sh
+  (`cloudformation package` uploads the scaler's code); deleting this stack switches the automation
+  off and touches no data (the images are rebuilt from the code).
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: The skillytics-ground stack's data bucket (code, models and boot scripts under deploy/)
+  IngestQueueUrl:
+    Type: String
+    Description: skillytics-ground output GroundIngestQueueUrl
+  JobsQueueUrl:
+    Type: String
+    Description: skillytics-ground output PipelineJobsQueueUrl
+  FinishQueueUrl:
+    Type: String
+    Description: skillytics-ground output FinishJobsQueueUrl
+  WorkerRoleName:
+    Type: String
+    Default: skillytics-gpu-worker
+    Description: The machines' role and its instance profile, which share this name (1_setup.sh makes them)
+  WorkerAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/deeplearning/ami/x86_64/base-oss-nvidia-driver-gpu-ubuntu-22.04/latest/ami-id
+    Description: The deep-learning AMI (Docker, and the NVIDIA driver on the T4s), resolved at each deploy
+  SliceInstanceType:
+    Type: String
+    Default: g4dn.xlarge
+    Description: One T4, 4 vCPUs, on demand
+  SliceWorkerVcpus:
+    Type: Number
+    Default: 4
+    Description: vCPUs of one slice worker, counted against the account's GPU quota
+  MaxSliceWorkers:
+    Type: Number
+    Default: 10
+    MinValue: 0
+    Description: >-
+      Most slice workers at once. The scaler also keeps under the GPU quota it reads (8 vCPUs = 2 T4s),
+      so a raised quota needs no redeploy up to this number.
+  MatchInstanceType:
+    Type: String
+    Default: r7i.xlarge
+    Description: 4 vCPUs, 32 GiB, no GPU, on demand; the finish holds the whole match in memory
+  SliceIdleMinutes:
+    Type: Number
+    Default: 10
+    MinValue: 1
+    Description: A slice worker leaves after this long without a slice
+  MatchIdleMinutes:
+    Type: Number
+    Default: 15
+    MinValue: 1
+    Description: The match machine leaves after the three queues have been empty this long
+  MaxHours:
+    Type: Number
+    Default: 9
+    MinValue: 1
+    Description: A machine leaves after this long, whatever happens
+  GpuQuotaCode:
+    Type: String
+    Default: L-DB2E81BA
+    Description: Service Quotas code of EC2 "Running On-Demand G and VT instances" (vCPUs)
+
+Resources:
+  # Each launch template fetches the pilot's boot script (deploy/aws/pilot/user_data.sh, uploaded by
+  # 1_setup.sh), fills in what 2_launch.sh would, and runs it. The shutdown timer comes first, so a
+  # machine whose boot never gets going still ends.
+  SliceLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: skillytics-slice-worker
+      LaunchTemplateData:
+        ImageId: !Ref WorkerAmi
+        InstanceType: !Ref SliceInstanceType
+        IamInstanceProfile:
+          Name: !Ref WorkerRoleName
+        InstanceInitiatedShutdownBehavior: terminate
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required
+          HttpPutResponseHopLimit: 2
+        BlockDeviceMappings:
+          - DeviceName: /dev/sda1
+            Ebs:
+              VolumeSize: 150
+              VolumeType: gp3
+              DeleteOnTermination: true
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - Key: Name
+                Value: skillytics-slice
+              - Key: project
+                Value: skillytics
+          - ResourceType: volume
+            Tags:
+              - Key: project
+                Value: skillytics
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -euxo pipefail
+            shutdown -h +$((${MaxHours} * 60)) "skillytics cost cap" || true
+            command -v aws >/dev/null || snap install aws-cli --classic || (apt-get update && apt-get install -y awscli)
+            aws s3 cp --region ${AWS::Region} s3://${BucketName}/deploy/user_data.sh /root/skillytics_user_data.sh
+            sed -i -e 's#__BUCKET__#${BucketName}#' -e 's#__REGION__#${AWS::Region}#' \
+              -e 's#__INGEST_Q__#${IngestQueueUrl}#' -e 's#__JOBS_Q__#${JobsQueueUrl}#' -e 's#__FINISH_Q__#${FinishQueueUrl}#' \
+              -e 's#__MAX_HOURS__#${MaxHours}#' -e 's#__MODE__#slice#' -e 's#__MATCH_BASE__#-#' -e 's#__FINISH_JOB__#-#' \
+              -e 's#__ASG__#skillytics-slice-workers#' -e 's#__IDLE_MINUTES__#${SliceIdleMinutes}#' /root/skillytics_user_data.sh
+            exec bash /root/skillytics_user_data.sh
+
+  MatchLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: skillytics-match-machine
+      LaunchTemplateData:
+        ImageId: !Ref WorkerAmi
+        InstanceType: !Ref MatchInstanceType
+        IamInstanceProfile:
+          Name: !Ref WorkerRoleName
+        InstanceInitiatedShutdownBehavior: terminate
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required
+          HttpPutResponseHopLimit: 2
+        BlockDeviceMappings:
+          - DeviceName: /dev/sda1
+            Ebs:
+              VolumeSize: 150
+              VolumeType: gp3
+              DeleteOnTermination: true
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - Key: Name
+                Value: skillytics-match
+              - Key: project
+                Value: skillytics
+          - ResourceType: volume
+            Tags:
+              - Key: project
+                Value: skillytics
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            set -euxo pipefail
+            shutdown -h +$((${MaxHours} * 60)) "skillytics cost cap" || true
+            command -v aws >/dev/null || snap install aws-cli --classic || (apt-get update && apt-get install -y awscli)
+            aws s3 cp --region ${AWS::Region} s3://${BucketName}/deploy/user_data.sh /root/skillytics_user_data.sh
+            sed -i -e 's#__BUCKET__#${BucketName}#' -e 's#__REGION__#${AWS::Region}#' \
+              -e 's#__INGEST_Q__#${IngestQueueUrl}#' -e 's#__JOBS_Q__#${JobsQueueUrl}#' -e 's#__FINISH_Q__#${FinishQueueUrl}#' \
+              -e 's#__MAX_HOURS__#${MaxHours}#' -e 's#__MODE__#match#' -e 's#__MATCH_BASE__#-#' -e 's#__FINISH_JOB__#-#' \
+              -e 's#__ASG__#skillytics-match#' -e 's#__IDLE_MINUTES__#${MatchIdleMinutes}#' /root/skillytics_user_data.sh
+            exec bash /root/skillytics_user_data.sh
+
+  # No DesiredCapacity: a stack update must never reset the count while a match is processed. Every
+  # machine is protected from scale-in (the group never ends a busy one) and leaves by itself.
+  # 1_setup.sh suspends AZRebalance, so the group never moves a running machine to another zone.
+  # No UpdatePolicy: a new launch template version applies to the next machines, not running ones.
+  SliceWorkers:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      AutoScalingGroupName: skillytics-slice-workers
+      MinSize: "0"
+      MaxSize: !Ref MaxSliceWorkers
+      LaunchTemplate:
+        LaunchTemplateId: !Ref SliceLaunchTemplate
+        Version: !GetAtt SliceLaunchTemplate.LatestVersionNumber
+      AvailabilityZones: !GetAZs ""
+      NewInstancesProtectedFromScaleIn: true
+      HealthCheckType: EC2
+      HealthCheckGracePeriod: 300
+
+  # One machine at most: the ingest must be the single writer of each match's live state.
+  MatchMachine:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      AutoScalingGroupName: skillytics-match
+      MinSize: "0"
+      MaxSize: "1"
+      LaunchTemplate:
+        LaunchTemplateId: !Ref MatchLaunchTemplate
+        Version: !GetAtt MatchLaunchTemplate.LatestVersionNumber
+      AvailabilityZones: !GetAZs ""
+      NewInstancesProtectedFromScaleIn: true
+      HealthCheckType: EC2
+      HealthCheckGracePeriod: 300
+
+  # A machine leaves its group by itself (autostop.sh: terminate-instance-in-auto-scaling-group with
+  # --should-decrement-desired-capacity), so the group does not replace it.
+  WorkerLeaveGroupPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: skillytics-leave-group
+      Roles:
+        - !Ref WorkerRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: LeaveOwnGroup
+            Effect: Allow
+            Action: autoscaling:TerminateInstanceInAutoScalingGroup
+            Resource:
+              - !Sub "arn:${AWS::Partition}:autoscaling:${AWS::Region}:${AWS::AccountId}:autoScalingGroup:*:autoScalingGroupName/skillytics-slice-workers"
+              - !Sub "arn:${AWS::Partition}:autoscaling:${AWS::Region}:${AWS::AccountId}:autoScalingGroup:*:autoScalingGroupName/skillytics-match"
+
+  # The worker image, built once per code version instead of at every boot (~15 min). 1_setup.sh
+  # uploads deploy/code.tar.gz and starts ImageBuild, which tags the image code-<first 16 hex of the
+  # tarball's sha256>. A machine computes the same tag from the tarball it downloads and pulls that
+  # image, or builds it itself when there is none (user_data.sh), so it never runs other code.
+  ImageRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: skillytics-gpu
+      ImageTagMutability: MUTABLE  # `latest` moves with each build: the next build's layer cache
+      EmptyOnDelete: true  # the images are rebuilt from the code
+      LifecyclePolicy:
+        LifecyclePolicyText: >-
+          {"rules": [{"rulePriority": 1, "description": "Keep the 5 newest code versions",
+          "selection": {"tagStatus": "tagged", "tagPrefixList": ["code-"],
+          "countType": "imageCountMoreThan", "countNumber": 5}, "action": {"type": "expire"}}]}
+      Tags:
+        - Key: project
+          Value: skillytics
+
+  ImageBuildLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/codebuild/skillytics-gpu-image
+      RetentionInDays: 14
+
+  ImageBuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: skillytics-image-build
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: skillytics-image-build
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadTheCode
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${BucketName}/deploy/code.tar.gz"
+              # Cannot be limited to a resource.
+              - Sid: SignInToTheRegistry
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: PushTheImage
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                Resource: !GetAtt ImageRepository.Arn
+              - Sid: WriteTheBuildLog
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt ImageBuildLogs.Arn
+
+  # Docker Hub limits anonymous pulls per address, and CodeBuild shares its addresses with other
+  # accounts: the first build copies the Dockerfile's base image into the repository (tag base-...)
+  # and every build starts from that copy. --cache-from latest keeps the apt and pip layers, so a
+  # change of code only rebuilds the code's layers (~5 min).
+  ImageBuild:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: skillytics-gpu-image
+      Description: Builds the worker image from s3://<bucket>/deploy/code.tar.gz and pushes it to skillytics-gpu
+      ServiceRole: !GetAtt ImageBuildRole.Arn
+      ConcurrentBuildLimit: 1
+      TimeoutInMinutes: 60
+      Artifacts:
+        Type: NO_ARTIFACTS
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_MEDIUM  # 4 vCPUs, 7 GB; on demand, $0.01 a minute in ap-south-1
+        Image: aws/codebuild/standard:7.0
+        PrivilegedMode: true  # runs Docker
+        EnvironmentVariables:
+          - Name: BUCKET
+            Value: !Ref BucketName
+          - Name: REPOSITORY_URI
+            Value: !GetAtt ImageRepository.RepositoryUri
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref ImageBuildLogs
+      Source:
+        Type: NO_SOURCE
+        # IMAGE_TAG (1_setup.sh passes it) is the tag of the tarball it uploaded: the build stops if
+        # the tarball in S3 is another one.
+        BuildSpec: |
+          version: 0.2
+          env:
+            shell: bash
+          phases:
+            build:
+              commands:
+                - aws s3 cp --quiet "s3://$BUCKET/deploy/code.tar.gz" code.tar.gz
+                - TAG=code-$(sha256sum code.tar.gz | cut -c1-16)
+                - if [ -n "${IMAGE_TAG:-}" ] && [ "$IMAGE_TAG" != "$TAG" ]; then echo "the code in S3 is $TAG, not $IMAGE_TAG"; exit 1; fi
+                - mkdir code && tar -xzf code.tar.gz -C code
+                - aws ecr get-login-password | docker login --username AWS --password-stdin "${REPOSITORY_URI%%/*}"
+                - BASE=$(sed -n 's/^ARG BASE_IMAGE=//p' code/deploy/gpu/Dockerfile) && MIRROR="$REPOSITORY_URI:base-${BASE##*:}"
+                - docker pull "$MIRROR" || { docker pull "$BASE" && docker tag "$BASE" "$MIRROR" && docker push "$MIRROR"; }
+                - DOCKER_BUILDKIT=1 docker build --build-arg BASE_IMAGE="$MIRROR" --build-arg BUILDKIT_INLINE_CACHE=1 --cache-from "$REPOSITORY_URI:latest" -f code/deploy/gpu/Dockerfile -t "$REPOSITORY_URI:$TAG" -t "$REPOSITORY_URI:latest" code/product_pipeline
+                - docker push "$REPOSITORY_URI:$TAG"
+                - docker push "$REPOSITORY_URI:latest"
+      Tags:
+        - Key: project
+          Value: skillytics
+
+  # The machines pull the image (and fall back to building it when they cannot).
+  WorkerPullImagePolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: skillytics-pull-image
+      Roles:
+        - !Ref WorkerRoleName
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # Cannot be limited to a resource.
+          - Sid: SignInToTheRegistry
+            Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: "*"
+          - Sid: PullTheImage
+            Effect: Allow
+            Action:
+              - ecr:BatchCheckLayerAvailability
+              - ecr:BatchGetImage
+              - ecr:GetDownloadUrlForLayer
+            Resource: !GetAtt ImageRepository.Arn
+
+  ScalerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: skillytics-scaler
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+      Policies:
+        - PolicyName: skillytics-scaler
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadQueueDepths
+                Effect: Allow
+                Action: sqs:GetQueueAttributes
+                Resource: !Sub "arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:skillytics-*"
+              # Neither call can be limited to a resource.
+              - Sid: ReadGroupsAndQuota
+                Effect: Allow
+                Action:
+                  - autoscaling:DescribeAutoScalingGroups
+                  - servicequotas:GetServiceQuota
+                Resource: "*"
+              - Sid: StartMachines
+                Effect: Allow
+                Action: autoscaling:SetDesiredCapacity
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:autoscaling:${AWS::Region}:${AWS::AccountId}:autoScalingGroup:*:autoScalingGroupName/skillytics-slice-workers"
+                  - !Sub "arn:${AWS::Partition}:autoscaling:${AWS::Region}:${AWS::AccountId}:autoScalingGroup:*:autoScalingGroupName/skillytics-match"
+
+  ScalerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/skillytics-scaler
+      RetentionInDays: 14
+
+  # One JSON line a minute: the queues, the quota, each group's count and target, what it raised.
+  Scaler:
+    Type: AWS::Lambda::Function
+    DependsOn: ScalerLogs
+    Properties:
+      FunctionName: skillytics-scaler
+      Description: Raises the slice and match groups' counts to the work in the queues
+      Runtime: python3.12
+      Handler: scaler.handler
+      Code: scaler/
+      Role: !GetAtt ScalerRole.Arn
+      Timeout: 30
+      MemorySize: 128
+      Environment:
+        Variables:
+          INGEST_QUEUE_URL: !Ref IngestQueueUrl
+          JOBS_QUEUE_URL: !Ref JobsQueueUrl
+          FINISH_QUEUE_URL: !Ref FinishQueueUrl
+          SLICE_GROUP: !Ref SliceWorkers
+          MATCH_GROUP: !Ref MatchMachine
+          SLICE_WORKER_VCPUS: !Ref SliceWorkerVcpus
+          GPU_QUOTA_CODE: !Ref GpuQuotaCode
+
+  # 4_teardown.sh disables this rule (the pause); 1_setup.sh enables it again.
+  ScalerSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: skillytics-scaler
+      Description: Run the scaler every minute
+      ScheduleExpression: rate(1 minute)
+      State: ENABLED
+      Targets:
+        - Id: scaler
+          Arn: !GetAtt Scaler.Arn
+
+  ScalerInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref Scaler
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ScalerSchedule.Arn
+
+  # Without the scaler no machine starts: say so when it has failed in each of three 5-min periods in
+  # a row (about $0.10 a month), on the ground stack's dead-letter topic.
+  ScalerErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: skillytics-scaler-errors
+      AlarmDescription: >-
+        The scaler has failed in each of the last three 5-min periods, so machines may not start for
+        uploaded matches. Its log group /aws/lambda/skillytics-scaler has the error.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Scaler
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 3
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Sub "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:skillytics-dead-letters"
+
+Outputs:
+  SliceWorkersGroup:
+    Value: !Ref SliceWorkers
+  MatchGroup:
+    Value: !Ref MatchMachine
+  ScalerFunction:
+    Value: !Ref Scaler
+  ScalerRule:
+    Value: !Ref ScalerSchedule
+  ImageRepositoryUri:
+    Value: !GetAtt ImageRepository.RepositoryUri
+  ImageBuildProject:
+    Value: !Ref ImageBuild

@@ -1,3 +1,4 @@
+import { clockTicks, isWholeMatch, matchNoun } from "../../data/duration";
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { PlayerView } from "../../data/match";
 import { type KeyMoment, captionAt, paceOf } from "../../data/moments";
@@ -12,6 +13,8 @@ import { PitchCanvas, type PitchHandle } from "../PitchCanvas";
 
 const VW = 1000;
 const LANE_H = 116;
+/** Pace bars across the lane: half a second each in a sample, about this many across a whole match. */
+const PACE_BINS = 400;
 const PACE_FILL = { walk: "rgba(232,237,240,0.3)", jog: "rgba(215,255,83,0.45)", run: "rgba(215,255,83,0.85)", sprint: "#f4ffd0" } as const;
 
 export interface PlayRequest {
@@ -36,7 +39,7 @@ function Lanes({ data, view, uid, showBall }: { data: MatchData; view: PlayerVie
 
   const pace = useMemo(() => {
     const bins: { x: number; w: number; h: number; fill: string }[] = [];
-    const step = Math.round(data.hz / 2);
+    const step = Math.max(1, Math.round(Math.max(0.5, duration / PACE_BINS) * data.hz));
     for (let i = 0; i < view.analysis.speed.length; i += step) {
       let sum = 0;
       let n = 0;
@@ -146,7 +149,8 @@ export function LaneScrubber({
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    onSeek(Math.max(0, Math.min(duration, t + (e.key === "ArrowRight" ? 2 : -2))));
+    const jump = isWholeMatch(duration) ? 10 : 2;
+    onSeek(Math.max(0, Math.min(duration, t + (e.key === "ArrowRight" ? jump : -jump))));
   };
 
   return (
@@ -189,7 +193,7 @@ export function LaneScrubber({
         </div>
       </div>
       <div className="tl-axis" aria-hidden="true">
-        {[0, 30, 60, 90].filter((s) => s <= duration).map((s) => (
+        {clockTicks(duration).map((s) => (
           <span key={s} style={{ left: `${(s / duration) * 100}%` }}>
             {formatClock(s)}
           </span>
@@ -289,7 +293,7 @@ export function Timeline({
           speed={speed}
           initialTime={firstSeen}
           onTime={onTime}
-          ariaLabel="Replay of the whole sample from above. You are the lime dot; the ball is white."
+          ariaLabel={`Replay of the whole ${matchNoun(duration)} from above. You are the lime dot; the ball is white.`}
           className="tl-pitch"
         />
         <p className="tl-caption" aria-live="polite">

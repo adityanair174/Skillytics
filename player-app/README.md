@@ -49,19 +49,73 @@ npm run check:lock -- https://skillytics-app.pages.dev  # nothing opens without 
 `public/data/` isn't in git, so the app always deploys from the machine that
 exported it.
 
+## Matches the cloud publishes (no deploy)
+
+Game 4 and Game 2 ship with the app (`public/data/`, `src/data/matches.json`). Every other match
+arrives by itself: when a match's finish succeeds in the cloud (and its ground has recorded consent),
+`product_pipeline/app_publish.py` builds its bundle with the same builder as
+`scripts/export_match_bundle.py` (`product_pipeline/app_bundle.py`) and writes it to an R2 bucket
+bound to the app as `MATCHES`.
+
+- **The list** comes from `GET /api/matches` (`functions/api/matches.ts`, `edge/store.ts`): the
+  shipped matches, then the published ones (`catalog/<match>.json`), oldest first. The app reads it
+  once before it first draws (`loadCatalog` in `src/data/matches.ts`); without it (no binding yet,
+  plain `npm run dev`) the shipped matches are the list. Order is when a match was played: shipped
+  matches 19 Jan 2026 plus their game number, published ones their start time to the second.
+- **The files** come from `GET /store/matches/<match>/runs/<run>/...` (`functions/store/[[path]].ts`),
+  byte ranges straight from R2 for the footage. Each match has its folder (`matchBase`); a new run of
+  a match (a re-run with players' tags) gets a new folder, and the list points at it.
+- **Your match** is the one you found yourself in (`yourMatchId`). Before that, the match a link
+  named (`/?match=<match>`, kept on the device) or else the newest published match: that's where
+  Find yourself starts, and tagging (Player tags, below) follows. A claim only counts in the match
+  it was made in, and a claim on a match taken out of the app counts as none.
+- **Statuses** are the report's, as for the shipped matches: the cloud never applies the preview
+  assumption, so a withheld number arrives withheld.
+
+To see it locally, publish a run into `player-app/.store` (gitignored) and `npm run dev`: the dev
+server answers `/api/matches` and `/store/` from that folder with the same `edge/store.ts`
+(`scripts/local-store.ts`). Setup and the command: `docs/launch/skillytics-pro.md`, "Matches without
+a deploy".
+
 ## What's in it
 
 Five pillars, each answering one question in one glance:
 
 | Surface | Answers | Vision doc | What it does |
 |---|---|---|---|
-| **Find yourself** (`/find`) | Which one is you? | MOMENT, roster `player_confirmed` | The opening ritual. "We found your game." The real Game 4 camera frame rises out of black and a floodlight sweeps across it, finding each player as it passes. Then the light is yours: players inside it resolve to full colour. Tap yourself and confirm against three real moments of that player, and everything else falls dark, the camera pushes in, and a lime trail leaves your feet in the real frame. The turf then folds flat into the top-down pitch, the trail still drawing, until your whole game is laid out: "There you are." |
+| **Find yourself** (`/find`) | Which one is you? | MOMENT, roster `player_confirmed` | The opening ritual. "We found your game." The real Game 4 camera frame rises out of black and a floodlight sweeps across it, finding each player as it passes. Then the light is yours: players inside it resolve to full colour. Tap yourself and confirm against three real moments of that player, then tap yourself in a few more moments spread over the match (**Player tags**, below), and everything else falls dark, the camera pushes in, and a lime trail leaves your feet in the real frame. The turf then folds flat into the top-down pitch, the trail still drawing, until your whole game is laid out: "There you are." |
 | **Today** (`/`) | What do I do now? | §8 Today / Your Next Edge | One edge as a headline and a pitch diagram, last match vs next match ("0 of 3 → once"), and the week as four steps: watch your story, two sessions, match day. The next step is lit; each has one button. |
 | **My Game** (`/game`, `/game/game4`) | What happened? | §9 Match Story | Three blocks, each fact once. **Watch**: your story (the big tile, the real match frame, new until watched), **your match film** (your real path drawing itself) and **the full match story** (the night scrollytelling, chapter by chapter). **Moments**: a swipeable row of cards (the turn, your busiest fifteen seconds, your fastest second, the ball spells behind your edge); a pattern that came back is one card ("Three times") that plays every instance in the real footage, and each card can be saved. **Your numbers**: one sentence in the story's own words, then where you played (heat with the share written on each band of the pitch) and your pace second by second (busiest stretch and fastest second open the footage), then top speed on the walk / jog / run / sprint scale, work rate, ground covered and strong efforts. Once you've found yourself in an earlier match, every number shows that match too (**you vs you**, never other players); until then the section asks you to find yourself in it. Held-back numbers stay held back, in one line. |
 | **Train** (`/train`) | What do I practise? | §10 Development Block | **Your week**: set the next match day and the sessions spread themselves before it (rest day when there's room), shown as a day strip; move any session to another day. **Sessions** show the kit you need and the drills, each opening an animated demo. The **runner** shows the demo, a big clock, chimes and vibrates when a drill ends and keeps the screen awake; afterwards one tap for how it felt (and an optional line) goes into the **practice log**, alongside team training or kickabouts. **Match day** under the lights: the cue, your own words for it (also on the mission card), a five-minute primer. No streaks. |
 | **Journey** (`/journey`, `/cut`) | Am I getting better? | §11–13 | **Proof of transfer as a loop**: the question your match asked (0 of 3), the work you've logged, the match that tests it (your planned day), the answer; the current step is lit with one button (Train for it, Set match day, Mission card). **Who you're becoming**: a few evidence-gated lines (where you play, what you do when the ball goes wide, your rhythm, when the game turns), each with its evidence; they firm up over three matches, and no role is suggested before then. Your fingerprint, **moments you kept** (saved in My Game), and **your season** (Game 4, your next match, the slots ahead) next to The Cut. |
 | **Passport** (`/passport`) | Who am I as a player? | §15 | The card from skillytics.pro, filled with your match: its level (Beginner, Amateur at 10 matches, Rising at 50, Advanced at 100) and colours come only from matches on camera; its picture is where you played, built up as a contour model that gains a plate with every match; a big mark you choose (shirt number, or your initial), your signature line, and counts from your record (matches, moments kept, sessions); tilt, flip, save or send it. **Your record** (matches on camera, seconds in view, team, self-chosen position, sessions done, practice logged). **On the card you save**: switches for team, where you play, signature and numbers (numbers start off); the card counts your moments and sessions, but what's in them, and your edge, never go on it. **Your football history**: Game 4, Block 1 and its sessions, your next match. Private by default. |
 | **How sure are we?** (`/how`) | Can I trust this? | trust contract | Light levels explained, this match's limits, the preview assumption. |
+
+## Player tags
+
+Who is who over a whole match is the pipeline's weakest part: one of its identities can be two
+look-alike players, half a match each. So after "Yes, that's me" a player taps themselves in a
+few moments, one per stretch of the match (`src/components/TagMoments.tsx`). Each moment is the
+camera picture around the player we think is them, everyone outlined and our guess lit: they tap
+themselves (the lit one, or whoever is really them) or say they're not in it, and a back-up
+moment from the same stretch comes up. "Later" leaves it for a card on My Game (`/follow`).
+
+- **The moments** come with the bundle: `tag_moments.json` and a crop per moment under `tags/`,
+  written by the bundle builder (`product_pipeline/app_bundle.py`) with `product_pipeline.player_tags.select_tag_moments`
+  (5 stretches, up to 2 back-ups each, clear boxes on the identity's longest tracks first).
+- **A tap is a tag**: the camera, the frame index and the tapped person's box, all the
+  pipeline's own (`src/data/tags.ts`). The answers stay on the device and go to the tag store,
+  `PUT /api/tags/<match>` (`functions/api/tags/[match].ts`, `edge/tags.ts`): one `player_tags/1`
+  file per player per match in R2, under a salted hash of the sign-in email. No photo, name or
+  email. If the store can't take them, they're sent again on the next visit.
+- **The next run** (`python -m product_pipeline.player_tags seeds`, then the finish with
+  `--identity-seeds`) names identities after the tags. A run renumbers everyone, so the bundle
+  says which run its keys belong to (`identity.run`) and who it named after their tags
+  (`identity.tagged`, tag store id -> key). Your claim follows your tags to your new key; a
+  claim from another run without tags is dropped, and you find yourself again
+  (`resolveClaim`). Other matches (You vs you) don't ask for tags yet.
+
+Setting up the store and using the tags: `docs/launch/skillytics-pro.md`, "Player tags".
 
 ## The arrival, in detail
 
@@ -77,11 +131,9 @@ straight on the finished picture.
 ## Your match story (`/story/game4`)
 
 Watching it is the first step of the week on Today, and its cover leads My Game,
-where the frames also appear as glance tiles. Every frame is drawn as a clean diagram from
-real data (`src/components/story/StoryDiagram.tsx`) and opens at `/story/game4?frame=N`.
-The player adds "Watch the clip" for the real replay on the moment and pattern frames.
-Each frame has one line, a five-word `short` for tiles, and a short caption. The story is
-up to nine frames built per player by `src/data/story.ts`:
+where the frames also appear as glance tiles. Each frame has one line, a five-word `short`
+for tiles, and a short caption. The story is up to nine frames built per player by
+`src/data/story.ts`:
 
 1. Cold open
 2. The game's arc (team territory)
@@ -97,10 +149,39 @@ Each frame is skipped when its evidence is withheld. The pattern uses **ball pos
 context only** (user-approved), e.g. "ball far, you followed; ball near, you stayed
 central". It never counts touches. Your next edge, drills, mission and Proof of
 Transfer baseline all come from that pattern (`src/data/edge.ts`). Game context lives
-in `src/data/game.ts`.
+in `src/data/game.ts`. A whole match (150 s or more) reads in minutes ("24 minutes of
+Sat 5 Jul."); the short samples keep their seconds.
 
-Dev only: `?as=p8&name=Arjun` opens the app as a player, and `/story/game4?frame=4&pause=1`
-opens a frame.
+**How it plays: cut like a film, not paged like a slideshow.** `src/data/storyScenes.ts`
+stages the frames as scenes made of beats on one pitch at night
+(`src/components/story/StoryStage.tsx`, a single canvas for the whole story). A tap reveals
+the next beat and the picture builds on what is already there; a tap during a transition
+hurries it; the left edge goes back; holding pauses. `src/lib/storyEngine.ts` runs it (tested
+in `tests/story-engine.test.ts`). Each scene comes in through its own transition:
+
+| Scene | Way in | What builds |
+|---|---|---|
+| Cold open | daybreak | a plain mono slate in the dark, then the floodlights flicker on and the match plays as a time-lapse with comet tails, then everyone dims and your line draws ("We found you.") |
+| The game | wash | each team's colour over the ground it held, first stretch then the turn |
+| Where you were | rise | your heat rising off the turf |
+| Your moment | slam | one number slammed down (× your usual pace, or km/h), then the moment replayed close up |
+| Your rhythm | line | your line draws while the metres climb; then the pitch lengths pile up, slowly and then all at once; then walk / jog / run / sprint |
+| The ball | flaps | who had more of the ball on a split-flap board (only when the report shows the call), then each ball spell, `1 / 3`… |
+| Your next edge | line | the part of the pitch it's about, marked |
+| Your week | rise | the plan and its button |
+| Next | portal-out | the pitch pulls back into today's dot on your line of matches ("You are here."), then the slate comes back empty for the next match, with the mission |
+
+The counter in the top corner tells the story rather than counting pages: the match clock
+in the time-lapse, your team's share in the wash, `×61` while the lengths pile up, `MATCH 02`
+at the end. Words rise out of a mask one at a time (`src/components/story/StoryCopy.tsx`,
+`src/styles/story.css`). Reduced motion keeps every beat and line but cuts straight to them.
+The story's cover on Today and My Game shares the view-transition name `story-cover` with
+the stage, so the cover grows into the story and back; switching tabs pans the way you moved
+(`data-nav-dir`, set by the nav).
+
+Dev only: `?as=p8&name=Arjun` opens the app as a player (`&match=<id>` in another match,
+such as a published one in `.store`), and `/story/game4?frame=4` opens the scene telling
+that frame.
 
 ## My Game in detail
 
@@ -113,9 +194,32 @@ opens a frame.
   then time order); saving a card saves every moment in it.
 - **Your numbers** (`src/components/game/Numbers.tsx`, `src/data/numbers.ts`): the
   read on top reuses the story's where and rhythm lines, so page and story agree. The
-  pace strip is one bar per second in the pipeline's zones (walk < 2, jog 2–4, run
-  4–6, sprint > 6 m/s), a gap where the cameras lost you. Top speed sits on those same
-  boundaries, the one documented yardstick that needs no other player.
+  pace strip is one bar per second for a short sample, and about 180 bars for a whole
+  match (10 s each for 24 minutes, 20 s for an hour), in the pipeline's zones (walk < 2,
+  jog 2–4, run 4–6, sprint > 6 m/s), a gap where the cameras lost you. Bars that average
+  several seconds scale to the strip's own peak (they never get near a sprint), while
+  their colours keep the zones. Top speed sits on those same boundaries, the one
+  documented yardstick that needs no other player.
+- **Held back for now** (`coverageWaits()` in `src/data/trust.ts`): the figures held back
+  only because the cameras didn't see enough of you share one card: how much of the match
+  they saw you for, and the mark each figure needs ("Ground covered from 70%"). A figure
+  held back for any other reason keeps its own tile and reason. Once you've answered your
+  first tap moment, the card offers the ones left (the top of My Game asks first, so the
+  page never asks twice). Touches, passes and tackles, while all three are dark, are one
+  quiet line instead of three rows of "Held back".
+
+**Whole matches** (`src/data/duration.ts`): from 150 s a recording reads as a match.
+Times are in minutes ("20 of the 24 minutes"), "the match" instead of "the sample",
+halves are the recording split at its middle and named as such ("Last 12 min", never
+"second half", which would claim the referee's half-time), and time axes tick at round
+steps that fit a phone (0:30 for a sample, 5 or 15 minutes for a match). The 90-second
+samples read exactly as before. The team territory animation plays a whole match as a
+time-lapse of about 90 seconds, the replay's lanes draw about 400 pace bars across it, and
+the match film opens on "Your 24 minutes". Team territory (`computeTerritory`) keeps one keyframe a
+second on a whole match (five on a sample) and builds each player's Gaussian as a row
+times a column, so a 24-minute match takes about 70 ms and 6 MB instead of 740 ms and
+31 MB (a Mac with an M5 chip). A distance of a kilometre or more keeps its own unit in
+words (`displayText`), so "2.27 km" is never read as 2.27 m.
 - **You vs you, number by number** (`src/lib/compare.ts`): each figure next to the same
   figure from your latest match before this one, with Ghost's rules: both matches
   pass their own gates, a difference counts only at 15% or more and beyond the display
@@ -318,12 +422,15 @@ wasn't in this match" answers it for good, so the app stops asking and never cou
 
 ## Adding a match
 
+A match processed in the cloud adds itself ([Matches the cloud publishes](#matches-the-cloud-publishes-no-deploy)).
+To ship one with the app instead:
+
 1. Run the pipeline on its clips and export the bundle and footage into
    `public/data/<id>/` (see `export:game2` and `export:replay:game2` in `package.json`).
 2. Add one entry to `src/data/matches.json`: `id` (lowercase, as the folder), `title`,
-   `order` (when it was played, relative to the others) and `when` (how it relates to the
-   first match, in words, never a time of day). The app checks the list when it loads and
-   stops with a clear message if two matches share an id or an order.
+   `order` (when it was played: YYYYMMDDHHMMSS, as published matches use) and `when` (how it
+   relates to the first match, in words, never a time of day). The app checks the list when it
+   loads and stops with a clear message if two matches share an id or an order.
 3. Deploy. Players whose block began before the new match see "Your next match is in" on
    Today.
 
@@ -366,13 +473,15 @@ when it is held back, they are too (`movementShown()` in `src/data/trust.ts`).
 
 ## Where the data comes from
 
-`scripts/export_match_bundle.py` turns a run into `public/data/<match>/`:
+`scripts/export_match_bundle.py` turns a run into `public/data/<match>/` with
+`product_pipeline/app_bundle.py` (which the cloud uses for the matches it publishes):
 
 - **positions**: `output/game4_prokick_90s_production_v3/field_map_timeline_polished.json`
   (trusted fused positions; gaps stay gaps; 10 Hz, decimetres)
 - **metrics**: `output/game4_prokick_90s_production_v3_metricsfix/player_metrics.json`
 - **statuses**: `product_pipeline.post_game_report.build_post_game_report`
-  (0.4.0 gates, run unchanged)
+  (0.4.0 gates, run unchanged); a run with its own `post_game_report.json` and no preview
+  assumption (every published match) keeps that report as it is
 - **imagery**: a frame and per-player crops cut from the run's own input clips
 - **kits**: team names come from pixel colour in the footage, not assumptions
 
@@ -401,6 +510,15 @@ asserting a team.
 Only one match exists, so the season chart and The Cut preview are illustrative,
 drawn differently (hollow, dashed) and labelled "not your data". Every real
 number comes from Game 4.
+
+## On the home screen
+
+`public/manifest.webmanifest` and the icons make Add to Home Screen open full screen. The
+icons are rendered from the favicon's design by `scripts/make_icons.py`
+(`.vision/bin/python player-app/scripts/make_icons.py`); re-run it after changing the
+favicon. The whole app sits behind Cloudflare Access, and browsers fetch a manifest without
+cookies unless told to, so its `<link>` carries `crossorigin="use-credentials"`.
+`theme-color` follows day and night (`useNightMode` in `src/App.tsx`).
 
 ## Not done yet
 

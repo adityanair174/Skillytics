@@ -12,7 +12,8 @@ settings, the AE/AWB lock and the shutter cap are unchanged. Every change is mar
   segments exactly as this script used to (same bytes, tagged with the measured frame rate), and
   the segments stay on the card. For a local MP4 see deploy/ground/README.md.
 
-    python3 record_match.py --ground prokick              # [r] start, [s] stop, [q] quit
+    python3 record_match.py --ground prokick                      # 1080p @ 30 fps (daylight)
+    python3 record_match.py --ground prokick --floodlights        # 1080p @ 30 fps (night, 50 Hz flicker-safe)
     python3 record_match.py --ground prokick --session practice
 """
 
@@ -24,40 +25,44 @@ import threading
 import time
 import tty
 
-from picamera2 import Picamera2, Preview
-from picamera2.encoders import H264Encoder
+try:
+    from picamera2 import Picamera2, Preview
+    from picamera2.encoders import H264Encoder
+except ImportError:  # Allows --help and unit tests off the Pi; start_recording() checks before opening cameras.
+    Picamera2 = None
+    Preview = None
+    H264Encoder = None
+
 from skillytics_ground import spool  # [UPLINK]
 from skillytics_ground.segments import SegmentedOutput  # [UPLINK]
 
 # -----------------------------
 # Settings
 # -----------------------------
-# Full IMX708 sensor (12MP, 16:9) so the far ball is ~14px instead of ~6px.
-# Flip back to (1920, 1080) any time to compare.
-RESOLUTION = (4608, 2592)
+# Validated pilot format: 1080p @ 30 fps matches Pro Kick's Marking-3 calibration
+# (1920x1080) and every pipeline model/benchmark, with zero Pi frame drops and ~14-20 Mbit/s
+# combined uplink. Override with --resolution / --fps / --bitrate if comparing formats.
+RESOLUTION = (1920, 1080)
+TARGET_FPS = 30
+FRAME_US = int(round(1_000_000 / TARGET_FPS))  # ~33333 us at 30 fps
 
-# Full-res IMX708 tops out ~14-15 fps, so 30 fps is no longer possible.
-# 15 is plenty for ball detection. FRAME_US is derived from this now.
-TARGET_FPS = 15
-FRAME_US = int(round(1_000_000 / TARGET_FPS))  # ~66666 us at 15 fps
-
-WARMUP_SEC = 3.0  # full-res AE/AWB takes a touch longer to settle
+WARMUP_SEC = 3.0  # AE/AWB settle window before locking both cameras together
 TS_LOG_N = 300
 
 # Motion-blur control. A fast ball smears with a long exposure, so cap the shutter and
 # let gain carry the brightness. CHOOSE BY ENVIRONMENT:
-#   - OUTDOOR DAYLIGHT (the real use case): 2000-4000 us. Bright, no flicker -> ideal.
-#   - INDOOR / NIGHT FLOODLIGHTS: use a MULTIPLE OF 10000 us (10ms) on 50Hz mains
-#     (8333 us on 60Hz) to avoid flicker banding -> 10000 is the safe minimum, and it
-#     also lets in 2.5x more light than 4000 so it won't go dark/noisy indoors.
-# Set to None to disable the cap entirely (lets AE/AWB pick the exposure).
-MAX_SHUTTER_US = 4000  # daylight default; raise to 10000 for indoor/floodlit testing
+#   - OUTDOOR DAYLIGHT (default): 2000-4000 us. Bright, no flicker -> ideal.
+#   - INDOOR / NIGHT FLOODLIGHTS (--floodlights): 10000 us (10 ms, 50 Hz mains multiple;
+#     use --max-shutter-us 8333 on 60 Hz) to avoid flicker banding and keep night footage bright.
+# Pass --max-shutter-us none to disable the cap entirely.
+DAYLIGHT_SHUTTER_US = 4000
+FLOODLIGHTS_SHUTTER_US = 10000
+MAX_SHUTTER_US = DAYLIGHT_SHUTTER_US
 MAX_GAIN = 16.0  # clamp gain compensation so night doesn't go ultra-noisy
 
-# Record at high bitrate so H.264 compression doesn't erase the tiny ball.
-# Higher = crisper ball but more CPU/storage AND MORE TO UPLOAD (see README: the uplink keeps
-# up during the match only if the connection is faster than both cameras together).
-BITRATE = 30_000_000  # 30 Mbps per camera (requested; see README for what the encoder delivers)
+# Record at 10 Mbit/s per camera at 1080p30: crisp far-side ball while keeping both cameras'
+# combined uplink within typical 5G / venue broadband upload speeds (~14-20 Mbit/s real output).
+BITRATE = 10_000_000
 
 # [UPLINK] Where matches are written (the uplink reads the same folder) and segment length.
 SPOOL_DIR = os.environ.get("SKILLYTICS_SPOOL", "/home/pi/skillytics/spool")
@@ -137,6 +142,8 @@ def start_recording():
     if recording:
         print("[WARN] Already recording.")
         return
+    if Picamera2 is None or H264Encoder is None:
+        raise RuntimeError("picamera2 is required on the Raspberry Pi to record.")
 
     ts0, ts1 = [], []
     count0[0] = 0
@@ -394,24 +401,127 @@ def stop_recording():
         pass
 
 
-def main():
-    global GROUND_ID, SESSION_TYPE, SPOOL_DIR, SEGMENT_SECONDS  # [UPLINK]
+def parse_resolution(text: str) -> tuple[int, int]:
+    """Parse 'WIDTHxHEIGHT' (e.g. '1920x1080') into positive integer (width, height)."""
+    raw = str(text or "").strip().lower()
+    if "x" not in raw:
+        raise argparse.ArgumentTypeError(f"resolution must be WIDTHxHEIGHT (e.g. 1920x1080), got {text!r}")
+    parts = raw.split("x", 1)
+    try:
+        width, height = int(parts[0]), int(parts[1])
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"resolution must be WIDTHxHEIGHT (e.g. 1920x1080), got {text!r}") from exc
+    if width <= 0 or height <= 0:
+        raise argparse.ArgumentTypeError(f"resolution must be positive, got {text!r}")
+    return (width, height)
 
-    # [UPLINK] Which ground and what kind of session, so the cloud picks the right calibration.
+
+_SHUTTER_UNSET = object()
+
+
+def parse_shutter_us(text: str) -> int | None:
+    """Parse shutter cap in microseconds, or 'none'/'0' to disable the cap."""
+    raw = str(text or "").strip().lower()
+    if raw in {"none", "off", "0"}:
+        return None
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"max shutter must be a positive integer or 'none', got {text!r}") from exc
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"max shutter must be non-negative, got {text!r}")
+    return value
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Dual-camera match recorder (segments for the uplink)")
     parser.add_argument("--ground", default=GROUND_ID, help="ground id, e.g. prokick (or SKILLYTICS_GROUND_ID)")
     parser.add_argument("--session", choices=spool.SESSION_TYPES, default="match")
     parser.add_argument("--spool", default=SPOOL_DIR)
     parser.add_argument("--segment-seconds", type=float, default=SEGMENT_SECONDS)
+    parser.add_argument(
+        "--resolution",
+        type=parse_resolution,
+        default=RESOLUTION,
+        help="recording size WIDTHxHEIGHT (default: 1920x1080 to match Pro Kick calibration)",
+    )
+    parser.add_argument("--fps", type=int, default=TARGET_FPS, help="target frame rate (default: 30)")
+    parser.add_argument(
+        "--bitrate",
+        type=int,
+        default=BITRATE,
+        help="requested H.264 bitrate in bits/sec per camera (default: 10000000)",
+    )
+    parser.add_argument(
+        "--floodlights",
+        action="store_true",
+        help=f"night/indoor floodlights preset: cap shutter at {FLOODLIGHTS_SHUTTER_US} us (50 Hz flicker-safe)",
+    )
+    parser.add_argument(
+        "--max-shutter-us",
+        type=parse_shutter_us,
+        default=_SHUTTER_UNSET,
+        help="override shutter cap in microseconds (or 'none' to disable)",
+    )
+    return parser
+
+
+def apply_args(args: argparse.Namespace) -> dict:
+    """Apply parsed CLI arguments to the recorder's module settings and return the resolved config."""
+    global GROUND_ID, SESSION_TYPE, SPOOL_DIR, SEGMENT_SECONDS  # [UPLINK]
+    global RESOLUTION, TARGET_FPS, FRAME_US, BITRATE, MAX_SHUTTER_US
+
+    if args.fps <= 0:
+        raise ValueError(f"--fps must be positive, got {args.fps}")
+    if args.bitrate <= 0:
+        raise ValueError(f"--bitrate must be positive, got {args.bitrate}")
+    if args.segment_seconds <= 0:
+        raise ValueError(f"--segment-seconds must be positive, got {args.segment_seconds}")
+
+    GROUND_ID = spool.validate_id(args.ground, "ground")
+    SESSION_TYPE = args.session
+    SPOOL_DIR = args.spool
+    SEGMENT_SECONDS = float(args.segment_seconds)
+    RESOLUTION = tuple(args.resolution)
+    TARGET_FPS = int(args.fps)
+    FRAME_US = int(round(1_000_000 / TARGET_FPS))
+    BITRATE = int(args.bitrate)
+    if args.max_shutter_us is not _SHUTTER_UNSET:
+        MAX_SHUTTER_US = args.max_shutter_us
+    elif args.floodlights:
+        MAX_SHUTTER_US = FLOODLIGHTS_SHUTTER_US
+    else:
+        MAX_SHUTTER_US = DAYLIGHT_SHUTTER_US
+
+    return {
+        "ground_id": GROUND_ID,
+        "session_type": SESSION_TYPE,
+        "spool_dir": SPOOL_DIR,
+        "segment_seconds": SEGMENT_SECONDS,
+        "resolution": RESOLUTION,
+        "target_fps": TARGET_FPS,
+        "frame_us": FRAME_US,
+        "bitrate": BITRATE,
+        "max_shutter_us": MAX_SHUTTER_US,
+    }
+
+
+def main():
+    # [UPLINK] Which ground and what kind of session, so the cloud picks the right calibration.
+    parser = build_parser()
     args = parser.parse_args()
     if not args.ground:
         parser.error("--ground is required (or set SKILLYTICS_GROUND_ID)")
-    GROUND_ID = spool.validate_id(args.ground, "ground")
-    SESSION_TYPE, SPOOL_DIR, SEGMENT_SECONDS = args.session, args.spool, args.segment_seconds
+    try:
+        apply_args(args)
+    except ValueError as exc:
+        parser.error(str(exc))
 
+    shutter_desc = f"shutter<={MAX_SHUTTER_US}us" if MAX_SHUTTER_US is not None else "shutter uncapped"
     print(
         f"=== Dual Camera Recorder (Picamera2 {RESOLUTION[0]}x{RESOLUTION[1]} @ ~{TARGET_FPS} FPS, "
-        f"AE/AWB LOCKED, shutter-capped) -> {SPOOL_DIR} [{GROUND_ID}, {SESSION_TYPE}] ==="
+        f"{BITRATE / 1_000_000:.1f} Mbit/s, AE/AWB LOCKED, {shutter_desc}) -> {SPOOL_DIR} "
+        f"[{GROUND_ID}, {SESSION_TYPE}] ==="
     )
     print("Press [r] to start, [s] to stop, [q] to quit")
 

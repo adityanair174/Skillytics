@@ -60,7 +60,13 @@ export function proofResult(mission: PlayerView, next: PlayerView): ProofResult 
   const edge = mission.edge;
   const light = lightOf(next.report.metrics.movement_heatmap.status);
   const none: ProofResult = { kind: "unmeasured", label: edge.proof.label, before: edge.proof.baseline, now: null, chances: 0, moment: null, windows: [], light };
-  // every proof is about where you went, so it lives or dies with the movement map's gate
+  // "Help the cameras find you" is answered by how much of the match we saw you: no gate to pass first
+  if (edge.id === "help-cameras") {
+    const seen = (v: PlayerView) => (v.report.coverage.pct ?? 0) / 100;
+    const more = seen(next) - seen(mission) >= MORE;
+    return { ...none, kind: more ? "saw" : "not-yet", before: pct(seen(mission)), now: pct(seen(next)) };
+  }
+  // every other proof is about where you went, so it lives or dies with the movement map's gate
   if (!movementShown(next.report)) return none;
   const spells = next.context.spells;
   switch (edge.id) {
@@ -82,6 +88,17 @@ export function proofResult(mission: PlayerView, next: PlayerView): ProofResult 
     case "other-end": {
       const more = next.analysis.reach - mission.analysis.reach >= MORE;
       return { ...none, kind: more ? "saw" : "not-yet", before: pct(mission.analysis.reach), now: pct(next.analysis.reach) };
+    }
+    case "finish-strong": {
+      // your late pace as a share of your early pace: closer to 100% is a stronger finish
+      const kept = (v: PlayerView) => {
+        const h = v.analysis.halves;
+        return h && h.firstRate > 0 && h.firstSeen >= 0.3 && h.secondSeen >= 0.3 ? h.secondRate / h.firstRate : null;
+      };
+      const before = kept(mission);
+      const now = kept(next);
+      if (before === null || now === null) return none;
+      return { ...none, kind: now - before >= 0.1 ? "saw" : "not-yet", before: pct(before), now: pct(now) };
     }
     default:
       return none;

@@ -34,7 +34,20 @@ export interface PlayerMetrics {
   decel_efforts: EffortPayload;
   touches: MetricPayload;
   possession_time: MetricPayload;
-  passing: MetricPayload;
+  passing: PassingPayload;
+  /** From post_game_report 0.8.0: the other team taking the ball off you where it barely moved, and you off them. */
+  tackles?: TacklesPayload;
+}
+
+export interface PassingPayload extends MetricPayload {
+  attempts?: number | null;
+  completed?: number | null;
+  accuracy_pct?: number | null;
+}
+
+export interface TacklesPayload extends MetricPayload {
+  won?: number | null;
+  lost?: number | null;
 }
 
 export type MetricKey = keyof PlayerMetrics;
@@ -73,6 +86,33 @@ export interface TeamInfo {
   kit_confidence: number | null;
 }
 
+/** Which identities a bundle's keys are (export_match_bundle.identity_of). */
+export interface MatchIdentity {
+  /** changes with every run of the match: a key claimed in another run means someone else now */
+  run: string;
+  /** players the run named after their own tags (tag store id -> key) */
+  tagged: Record<string, string>;
+  /** the moments players tag themselves in, when the bundle has them */
+  tag_moments: string | null;
+}
+
+export type PossessionCall = TeamId | "even";
+
+export interface TeamPossession {
+  status: Status;
+  call: PossessionCall | null;
+  share: Record<TeamId, number> | null;
+  /** The same call 5 minutes at a time; null where the ball was barely held (a break). */
+  segments?: { start_s: number; end_s: number; call: PossessionCall | null }[];
+}
+
+/** One team ball stat as the report shows it: exact counts, for the app to round and word by its status. */
+export interface TeamBallStat {
+  status: Status;
+  reason_codes: string[];
+  teams: Record<TeamId, number>;
+}
+
 export interface MatchBundle {
   schema: string;
   generated_at_utc: string;
@@ -105,7 +145,15 @@ export interface MatchBundle {
     players_held_for_review: number;
   };
   teams: Record<TeamId, TeamInfo>;
+  /** Team possession as the report shows it: who had more of the ball, and the shares only when they passed their
+   * own check. Absent in bundles from before post_game_report 0.6.0, null when withheld. */
+  possession?: TeamPossession | null;
+  /** Each team's touches (passes and tackles later) where the report shows them (its `team_ball_stats`). Absent in
+   * older bundles; null, or without a stat, when the report withholds it. */
+  team_ball?: { touches?: TeamBallStat; passing?: TeamBallStat; tackles?: TeamBallStat } | null;
   players: PlayerReport[];
+  /** absent in bundles exported before tags */
+  identity?: MatchIdentity;
   claim: {
     image: string;
     camera: string;

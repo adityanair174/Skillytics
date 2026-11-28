@@ -31,9 +31,10 @@ from .calibrate_field import (
     build_calibration_trust_block,
     load_calibration_points_payload,
     load_field_spec,
-    solve_field_calibration,
+    solve_field_calibration_payload,
 )
 from .calibration_guidance import validate_candidate_calibration_points
+from .calibration_pose_check import RUN_SUBDIR, check_run_pose
 from .compute_profile import COMPUTE_PROFILES, STANDARD, ComputeProfile, resolve_compute_profile
 from .detect_track import VideoDetectorTracker
 from .distance_metrics import compute_player_metrics_with_quality
@@ -63,6 +64,7 @@ from .metric_projection import (
     project_detections_to_field,
     summarize_on_field_player_candidates,
     summarize_projection_support,
+    validate_video_resolution_matches_calibration,
 )
 from .overlay_export import export_global_overlay, export_review_combo_overlay
 from .parallel_cameras import run_cameras
@@ -75,10 +77,11 @@ from .pipeline_constants import (
 )
 from .post_game_report import build_post_game_report
 from .practice_session import MATCH, PRACTICE, SESSION_TYPES, practice_core_players
-from .report_export import export_output_bundle
+from .report_export import export_output_bundle, field_positions_frames
 from .team_detection import GOALKEEPER, UNASSIGNED, detect_teams
 from .team_detection import TEAM_A as TEAM_A_ROLE
 from .team_detection import TEAM_B as TEAM_B_ROLE
+from .touch_detection import detect_touches, load_touch_model
 
 
 def _load_yaml(path: Path) -> Dict[str, Any]:
@@ -344,7 +347,23 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--ball-proposer",
+        type=Path,
+        default=None,
+        help="Path to motion ball proposer weights (.pt/.pth); required when --ball-config enables proposer_enabled.",
+    )
+    parser.add_argument(
         "--ball-proximity-m", type=float, default=2.0, help="Proximity threshold for possession assignment."
+    )
+    parser.add_argument(
+        "--touch-detector",
+        choices=["classifier", "proximity"],
+        default="classifier",
+        help=(
+            "classifier (default): touches where the ball changes velocity next to a team player, kept by the model "
+            "in configs/touch_classifier.v1.json; needs Team A / Team B, so a practice session or a run without team "
+            "detection falls back to proximity. proximity: the nearest player within --ball-proximity-m."
+        ),
     )
     parser.add_argument(
         "--reuse-detections-from",
@@ -431,7 +450,12 @@ def build_parser() -> argparse.ArgumentParser:
             "linked across them, then paired one-to-one."
         ),
     )
-    parser.add_argument("--team-seeds", type=Path, default=None, help="Seed JSON for Team A / Team B identification.")
+    parser.add_argument(
+        "--team-seeds",
+        type=Path,
+        default=None,
+        help="Seed JSON for Team A / Team B identification, or 'auto' to split the kits without a person.",
+    )
     parser.add_argument("--skip-team-detection", action="store_true", help="Skip jersey color team detection.")
     parser.add_argument(
         "--videos",
@@ -580,6 +604,23 @@ def _resolve_settings(args: argparse.Namespace, cfg: Dict[str, Any]) -> Dict[str
     }
 
 
+def _validate_video_capture_format(args: argparse.Namespace) -> None:
+    """Stop before any model runs when a video's size is not the one its calibration declares
+    (``image_size_px`` in the calibration or the camera intrinsics). The frame rate is checked where a
+    match arrives, before any GPU starts (ground_ingest.check_pipeline_fps)."""
+    calibration_payload = _load_yaml(args.calibration_points)
+    intrinsics_path = args.camera_intrinsics
+    if intrinsics_path is None:
+        candidate_intrinsics = args.calibration_points.parent / "camera_intrinsics.json"
+        if candidate_intrinsics.exists():
+            intrinsics_path = candidate_intrinsics
+    camera_intrinsics = _camera_intrinsics_map(_load_json(intrinsics_path))
+    for video, camera_key in ((args.left_video, "left_camera"), (args.right_video, "right_camera")):
+        validate_video_resolution_matches_calibration(
+            video, camera_key, calibration_payload, camera_intrinsics.get(camera_key)
+        )
+
+
 def _validate_inputs(
     args: argparse.Namespace,
     *,
@@ -588,10 +629,11 @@ def _validate_inputs(
     for path_arg in (args.left_video, args.right_video, args.calibration_points, args.field_spec):
         if not path_arg.exists():
             raise FileNotFoundError(f"Missing required input: {path_arg}")
-    if args.team_seeds is not None and not args.team_seeds.exists():
+    if args.team_seeds is not None and str(args.team_seeds) != "auto" and not args.team_seeds.exists():
         raise FileNotFoundError(f"Missing team seeds input: {args.team_seeds}")
     if args.camera_intrinsics is not None and not args.camera_intrinsics.exists():
         raise FileNotFoundError(f"Missing camera intrinsics input: {args.camera_intrinsics}")
+    _validate_video_capture_format(args)
     frame_times = getattr(args, "frame_times", None)
     if frame_times is not None and not frame_times.is_file():
         raise FileNotFoundError(f"Missing frame times input: {frame_times}")
@@ -617,6 +659,13 @@ def _validate_inputs(
             f"{ball_config}. Use {default_product_ball_track_config_path()} for "
             "the promoted 4x8 exit-gate recipe."
         )
+    ball_proposer = getattr(args, "ball_proposer", None)
+    if ball_proposer is not None and not ball_proposer.is_file():
+        raise FileNotFoundError(f"Missing --ball-proposer weights file: {ball_proposer}")
+    if ball_weights is not None:
+        resolved_ball_cfg = load_ball_track_config(ball_config or default_product_ball_track_config_path())
+        if resolved_ball_cfg.proposer_enabled and ball_proposer is None:
+            raise ValueError("Ball config enables proposer_enabled; pass --ball-proposer weights.")
     if str(getattr(args, "identity_mode", "geometry")) == "reid":
         resolved_identity = identity_config or merge_identity_config(None)
         osnet_required = (
@@ -971,8 +1020,23 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
 
     t0 = time.time()
     field_spec = load_field_spec(args.field_spec)
-    calibration = solve_field_calibration(args.calibration_points, args.field_spec)
-    calibration_points_payload = load_calibration_points_payload(args.calibration_points)
+    # The projection config (mode, intrinsics, balance) is resolved from the calibration the run was given,
+    # before the pose check can swap in a corrected one, and holds for whichever calibration it projects with.
+    projection_config, image_point_transforms = image_point_transforms_for(args)
+    projection_mode = str(projection_config["mode"])
+    # Held-out evidence belongs to the ground's reference camera pose (calibration_pose_check): it counts if
+    # both cameras still hold that pose, or if a camera moved and its corrected pose qualifies, in which case
+    # the run projects with the gate's corrected game calibration (pose_check/game_calibration.yaml).
+    calibration_points_payload, calibration_pose_check = check_run_pose(
+        load_calibration_points_payload(args.calibration_points),
+        args.calibration_points,
+        {"cam0": args.left_video, "cam1": args.right_video},
+        out_dir=args.output_dir / RUN_SUBDIR,
+        image_point_transforms=image_point_transforms,
+    )
+    timings["calibration_pose_check"] = time.time() - t0
+    t0 = time.time()
+    calibration = solve_field_calibration_payload(calibration_points_payload, field_spec)
     timings["calibration_solve"] = time.time() - t0
     left_rmse = float(calibration["left_camera"]["reprojection_rmse_m"])
     right_rmse = float(calibration["right_camera"]["reprojection_rmse_m"])
@@ -1014,8 +1078,6 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     left_h = np.asarray(calibration["left_camera"]["homography_img_to_field"], dtype=np.float64)
     right_h = np.asarray(calibration["right_camera"]["homography_img_to_field"], dtype=np.float64)
 
-    projection_config, image_point_transforms = image_point_transforms_for(args)
-    projection_mode = str(projection_config["mode"])
     projection_support_reference = build_projection_support_reference(
         calibration_points_payload,
         image_point_transforms_by_camera=image_point_transforms,
@@ -1139,12 +1201,16 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         ball_config_path = getattr(args, "ball_config", None) or default_product_ball_track_config_path()
         ball_model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
         ball_config = load_ball_track_config(ball_config_path)
+        ball_proposer_path = getattr(args, "ball_proposer", None)
         # Both cameras at once share one detector; one after the other, each loads its own.
+        # With the proposer off, the detector and the trackers are called exactly as before it existed.
+        detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if ball_config.proposer_enabled else {}
         shared_ball_detector = (
-            make_ball_detector(ball_model_name, args.ball_weights, compute_profile)
+            make_ball_detector(ball_model_name, args.ball_weights, compute_profile, **detector_kwargs)
             if compute_profile.parallel_cameras
             else None
         )
+        tracker_kwargs: Dict[str, Any] = {"proposer_weights": ball_proposer_path} if ball_proposer_path else {}
         left_ball, right_ball = run_cameras(
             [
                 partial(
@@ -1159,6 +1225,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
                     image_point_transform=image_point_transforms.get(f"{camera_id}_camera"),
                     compute_profile=compute_profile,
                     detector=shared_ball_detector,
+                    **tracker_kwargs,
                 )
                 for video, camera_id, homography in (
                     (args.left_video, "left", left_h),
@@ -1400,6 +1467,25 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     game_analytics_result = None
     if ball_timeline is not None:
         t0 = time.time()
+        touches = None
+        fallback_reason = None
+        if getattr(args, "touch_detector", "classifier") == "classifier":
+            if practice_session:
+                fallback_reason = "practice_session"
+            elif not analytics_team_map:
+                fallback_reason = "no_team_labels"
+            else:
+                # The same positions as field_positions_timeline.json (team labels applied above), read once.
+                touches = detect_touches(
+                    ball_timeline=ball_timeline,
+                    position_frames=field_positions_frames(
+                        association["timeline"], allowed_projection_qualities={"exact", "degraded"}
+                    ),
+                    n_frames=int(alignment.aligned_frames),
+                    fps=fps,
+                    field_size_m=(float(field_spec.length_m), float(field_spec.width_m)),
+                    model=load_touch_model(),
+                )
         game_analytics_result = compute_game_analytics(
             ball_timeline=ball_timeline,
             field_map_timeline=polished_field_map_timeline,
@@ -1407,7 +1493,10 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             fps=fps,
             proximity_m=getattr(args, "ball_proximity_m", 2.0),
             allowed_trust_states=polished_trust_states,
+            touches=touches,
         )
+        if fallback_reason is not None:
+            game_analytics_result["quality"]["touch_model"]["fallback_reason"] = fallback_reason
         # Merge per-player analytics into player_metrics
         pa = game_analytics_result.get("player_analytics", {})
         for row in player_metrics:
@@ -1419,6 +1508,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             row["passes_attempted"] = analytics.get("passes_attempted", 0)
             row["passes_completed"] = analytics.get("passes_completed", 0)
             row["pass_accuracy_pct"] = analytics.get("pass_accuracy_pct", 0.0)
+            row["tackles_won"] = analytics.get("tackles_won", 0)
+            row["tackles_lost"] = analytics.get("tackles_lost", 0)
         timings["game_analytics"] = time.time() - t0
 
     t0 = time.time()
@@ -1647,6 +1738,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             # calibration_accuracy_validation for that.
             "calibration_gate_passed": True,
             **build_calibration_trust_block(calibration_quality),
+            "calibration_pose_check": calibration_pose_check,
             "left_rmse_m": left_rmse,
             "right_rmse_m": right_rmse,
             "rmse_threshold_m": rmse_threshold,
