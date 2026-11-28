@@ -3,7 +3,15 @@
 from __future__ import annotations
 
 import numpy as np
-from product_pipeline.research.dead_ball_touches import ball_outs, fit, label_touches, leave_one_window_out, predict
+from product_pipeline.research.dead_ball_touches import (
+    ball_outs,
+    fit,
+    label_touches,
+    leave_one_window_out,
+    leave_one_window_out_smoothed,
+    neighbour_average,
+    predict,
+)
 from product_pipeline.research.still_lock_decision import decide, decide_tracker
 
 
@@ -49,6 +57,37 @@ def test_leave_one_window_out_drops_what_the_other_windows_call_dead():
     # About 2% of real touches are lost by design; with 30 a window, sampling noise allows a few.
     assert tally["a"]["dead"] + tally["b"]["dead"] >= 18 and tally["a"]["real"] + tally["b"]["real"] <= 4
     assert drop.sum() == sum(t["dead"] + t["real"] + t["other"] for t in tally.values())
+
+
+def test_neighbour_average_stays_inside_the_window_and_weighs_the_touch_itself():
+    score = np.array([1.0, 3.0, 5.0, 9.0])
+    windows = np.array(["a", "a", "a", "b"])
+    frames = np.array([0, 10, 100, 5])
+    out = neighbour_average(score, windows, frames, span_frames=30, own_weight=3.0)
+    # 0 and 10 are neighbours; 100 is too far; the touch in window b has none (frame 5 is another window's).
+    assert out.tolist() == [(3 * 1 + 3) / 4, (3 * 3 + 1) / 4, 5.0, 9.0]
+
+
+def _dead_ball_windows():
+    """Two windows: real touches every second with a spread of evidence, then a dead ball of four touches, one of
+    which shows little dead-ball evidence of its own (a restart set up quickly, say)."""
+    X, labels, windows, frames = [], [], [], []
+    for w in ("a", "b"):
+        for k, value in enumerate(np.linspace(-1.5, 1.5, 31)):
+            X.append([value]), labels.append("real"), windows.append(w), frames.append(30 * k)
+        for frame, value in ((1000, 4.0), (1020, 4.5), (1030, 0.8), (1040, 3.5)):
+            X.append([value]), labels.append("dead"), windows.append(w), frames.append(frame)
+    return np.array(X), np.array(labels), np.array(windows), np.array(frames)
+
+
+def test_averaging_with_neighbours_catches_a_weak_touch_inside_a_dead_ball():
+    X, labels, windows, frames = _dead_ball_windows()
+    weak = frames == 1030
+    per_touch, _ = leave_one_window_out(X, labels, windows, real_loss=0.05)
+    smoothed, tally = leave_one_window_out_smoothed(X, labels, windows, frames, 0.05, span_frames=30, own_weight=1.0)
+    assert not per_touch[weak].any()
+    assert smoothed[weak].all() and smoothed[labels == "dead"].all()
+    assert tally["a"]["real"] <= 2 and tally["b"]["real"] <= 2
 
 
 def _headline(found, real, labelled=100, run=100, touch=0.0, passes=0.0, gap=5.0):

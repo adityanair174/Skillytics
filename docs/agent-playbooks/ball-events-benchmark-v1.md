@@ -928,3 +928,48 @@ So the merge is right for this ball track: every real contact comes with about t
 Round 6 measured the trade the other way (a 0.27 s merge on QF-2 15:00: found +4 points, real -12). Quick touches are
 10% of touches; recovering them needs a ball track with less wobble around a contact (the 12-MP recording test), then
 re-running `research/quick_touches`.
+
+### Round 24 (2026-11-28): dead balls judged with their neighbours
+
+**Where the per-touch filter misses** (still-lock runs, five windows, 66 labelled stoppages, 128 dead-ball extras):
+
+| Stoppage length | Stoppages | Dead-ball extras | Caught at 2% / 10% real loss |
+|---|---|---|---|
+| under 5 s | 20 | 9 | 0 / 3 |
+| 5-15 s | 36 | 70 | 23 / 44 |
+| 15-30 s | 8 | 34 | 22 / 27 |
+| 30 s or more | 2 | 15 | 0 / 7 |
+
+Misses come in whole stoppages: on QF-2 00:00 a 10 s stoppage holds 7 extras and none is caught at 2%; QF-1
+16:00's 39 s and 32 s stoppages hold 15, none at 2%. Where a stoppage is partly caught, its neighbours are often not.
+
+**A touch's dead-ball log-odds averaged with its window's touches within 5 s**
+(`dead_ball_touches.leave_one_window_out_smoothed`; the model that never saw the held-out window scores every touch,
+and the threshold loses a share of the other windows' real touches), pooled over the five windows:
+
+| | 2% setting: dead caught / real lost | 5% | 10% |
+|---|---|---|---|
+| Each touch alone (round 19) | 45 of 128 / 3.4% | 60 / 6.5% | 81 / 11.9% |
+| With neighbours within 5 s | 56 / 2.8% | 69 / 5.9% | 88 / 10.7% |
+| With neighbours, own score weighted 3 | 53 / 3.0% | 70 / 6.2% | 94 / 11.1% |
+
+Within 3 s helps less, within 8 s is worse (it reaches into live play).
+
+**Each team's counts, A / B** (`count_rules --neighbours-s 5 --own-weight 3 --real-loss 0.10 --same-player-s 0`;
+passes and completion like for like with the labels' known players):
+
+| | QF-1 03:00 | QF-1 16:00 | QF-2 00:00 | QF-2 05:00 (stuck) | QF-2 15:00 (stuck) |
+|---|---|---|---|---|---|
+| Touches | +7% / -2% | -6% / -2% | -9% / -4% | -24% / -33% | -14% / -24% |
+| Passes | +23% / -30% | 0% / -7% | +8% / -8% | -26% / -25% | +2% / -39% |
+| Completion gap (points) | 18.1 / 18.9 | 0.0 / 8.4 | 3.9 / 4.9 | 2.3 / 10.2 | 5.5 / 11.0 |
+
+On the three windows where the ball is seen, every team's touch count is within 10%, and passes within 10% on QF-1
+16:00 and QF-2 00:00: dead-ball knock-abouts were most of their extra passes. QF-1 03:00's passes go wrong in opposite
+directions per team, the mark of team errors (rows the run gives the other team, round 22), not dead balls. Touches
+found fall to 0.65-0.74. The span, the weight and the 10% were chosen on these five windows.
+
+**Added to the check fixed before the split Colab results are scored:** rule C (this filter, no same-player merge)
+alongside rules A and B of round 21; each passes if every team's touch count is within ±20% on all five windows once
+QF-2's camera is unstuck. Team passes are reported for each rule against the same ±20% per team (known players); QF-1
+03:00 already fails it. The pilot-rig windows decide.

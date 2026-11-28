@@ -139,6 +139,13 @@ contact; the contact peaks exist (75% of quick touches), so the limit is telling
 touches are 10% of touches. Stage 1 item 3 (deciding the touch sequence jointly) is dropped for the pilot;
 `research/quick_touches` re-checks it on a better ball track (the 12-MP recording test).
 
+**Update, 28 Nov (night): dead balls judged with their neighbours.** Dead-ball touches come in runs, so averaging each
+touch's dead-ball evidence with its neighbours within 5 s catches more of them for no more real touches lost (73%
+against 63% at the 10% setting; playbook round 24). With it, every team's touch count is within 10% on the three
+windows where the ball is seen, and team passes within 10% on two of them (QF-1 16:00 and QF-2 00:00); QF-1 03:00's
+passes fail from team errors (identity). This is rule C in the check fixed for the split Colab results, next to rules
+A and B. Passes still wait on identity, but less than round 22 suggested.
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.

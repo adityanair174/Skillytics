@@ -8,7 +8,8 @@ right when single touches are not, so this scores whole-window counts per team u
 
 - ``same_player_merge``: a player's touches within ``same_player_s`` of each other count once (the likelier is kept).
   The tap-along counts a burst of contacts by one player as one touch; this never changes passes or who has the ball.
-- the per-touch dead-ball filter of ``dead_ball_touches``, trained leave-one-window-out at a set loss of real touches.
+- the per-touch dead-ball filter of ``dead_ball_touches``, trained leave-one-window-out at a set loss of real touches;
+  with ``--neighbours-s`` each touch's score is averaged with its neighbours' first (dead balls come in runs).
 
     PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.count_rules \\
       --cache-dir <dir with run_<name>.pkl and labels_<name>_<pack>.pkl> --run qf1_still:qf1_touches_v1 \\
@@ -27,7 +28,13 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 import numpy as np
 
 from ..touch_detection import load_touch_model
-from .dead_ball_touches import camera_positions, label_touches, leave_one_window_out, touch_features
+from .dead_ball_touches import (
+    camera_positions,
+    label_touches,
+    leave_one_window_out,
+    leave_one_window_out_smoothed,
+    touch_features,
+)
 from .touch_harness import finish_touches, headline, production_touches, score_windows
 
 
@@ -96,6 +103,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--real-loss", type=float, default=0.02, help="Dead-ball filter: share of real touches lost.")
     parser.add_argument("--same-player-s", type=float, default=0.8, help="0 turns the same-player merge off.")
     parser.add_argument("--no-dead-ball", action="store_true")
+    parser.add_argument(
+        "--neighbours-s", type=float, default=0.0, help="Dead-ball filter: average with touches this close (0: off)."
+    )
+    parser.add_argument("--own-weight", type=float, default=1.0, help="With --neighbours-s: the touch's own weight.")
     parser.add_argument("--out-json", type=Path, default=None)
     args = parser.parse_args(argv)
     model = load_touch_model()
@@ -122,12 +133,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         runs[name] = {"cache": cache, "labels": label_caches, "touches": touches}
     dropped: Dict[str, set] = {name: set() for name in runs}
     if not args.no_dead_ball:
-        drop, _ = leave_one_window_out(np.asarray(X_all), np.asarray(labels), np.asarray(windows), args.real_loss)
+        Xa, la, wa = np.asarray(X_all), np.asarray(labels), np.asarray(windows)
+        if args.neighbours_s > 0:
+            fps = float(next(iter(runs.values()))["cache"]["fps"])
+            drop, _ = leave_one_window_out_smoothed(
+                Xa, la, wa, np.asarray(frames), args.real_loss, int(round(args.neighbours_s * fps)), args.own_weight
+            )
+        else:
+            drop, _ = leave_one_window_out(Xa, la, wa, args.real_loss)
         for i, frame in enumerate(frames):
             if drop[i]:
                 dropped[owners[i]].add(frame)
     result: Dict[str, Any] = {
         "real_loss": None if args.no_dead_ball else args.real_loss,
+        "neighbours_s": args.neighbours_s,
+        "own_weight": args.own_weight,
         "same_player_s": args.same_player_s,
         "windows": {},
     }

@@ -207,6 +207,51 @@ def leave_one_window_out(
     return drop, tally
 
 
+def neighbour_average(
+    score: np.ndarray, windows: np.ndarray, frames: np.ndarray, span_frames: int, own_weight: float
+) -> np.ndarray:
+    """Each touch's score averaged with the scores of its window's other touches within ``span_frames``; its own
+    counts ``own_weight`` times. A dead ball lasts from the stoppage to the restart, so its touches come in runs."""
+    out = np.asarray(score, dtype=float).copy()
+    for window in set(windows.tolist()):
+        idx = np.flatnonzero(windows == window)
+        f = frames[idx]
+        for k, i in enumerate(idx):
+            near = idx[(np.abs(f - f[k]) <= span_frames) & (idx != i)]
+            if len(near):
+                out[i] = (own_weight * score[i] + score[near].sum()) / (own_weight + len(near))
+    return out
+
+
+def leave_one_window_out_smoothed(
+    X: np.ndarray,
+    labels: np.ndarray,
+    windows: np.ndarray,
+    frames: np.ndarray,
+    real_loss: float,
+    span_frames: int,
+    own_weight: float,
+) -> Tuple[np.ndarray, Dict[str, Dict[str, int]]]:
+    """``leave_one_window_out`` on each touch's log-odds averaged with its neighbours' (``neighbour_average``): the
+    model that never saw the held-out window scores every touch, and the threshold loses ``real_loss`` of the other
+    windows' real touches. On the still-lock runs (28 Nov 2026) a 5 s span caught 44-73% of dead-ball extras where the
+    per-touch filter caught 35-63%, for no more real touches lost (playbook round 24)."""
+    drop = np.zeros(len(X), dtype=bool)
+    tally: Dict[str, Dict[str, int]] = {}
+    for window in sorted(set(windows)):
+        train = (windows != window) & ((labels == "real") | (labels == "dead"))
+        model = fit(X[train], (labels[train] == "dead").astype(float))
+        p = np.clip(predict(model, X), 1e-4, 1 - 1e-4)
+        score = neighbour_average(np.log(p / (1 - p)), windows, frames, span_frames, own_weight)
+        threshold = float(np.quantile(score[(windows != window) & (labels == "real")], 1 - real_loss))
+        test = windows == window
+        drop[test] = score[test] > threshold
+        tally[window] = {kind: int((drop & test & (labels == kind)).sum()) for kind in ("real", "dead", "other")} | {
+            f"{kind}_total": int((test & (labels == kind)).sum()) for kind in ("real", "dead")
+        }
+    return drop, tally
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Leave-one-window-out test of the dead-ball touch classifier.")
     parser.add_argument("--cache-dir", type=Path, required=True, help="touch_harness caches.")
