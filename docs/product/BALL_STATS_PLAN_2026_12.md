@@ -159,6 +159,12 @@ the right team up 1-4 points on four windows, and finds more of the labelled tou
 ball; team touch counts stay within 20% but less tight, and QF-1 03:00's team passes still fail. It is carried as a
 variant for the split Colab results and the pilot-rig windows; turning it on is a separate decision.
 
+**Update, 28 Nov (night): tackles.** 8 of the run's 58 tackles match one of the labels' 37 (playbook round 27). Every
+touch on the wrong team makes up to two fake changes of team, and 14-20% of touches are on the wrong team, so tackles
+(and balls won, about twice the labels' count) need touch-level team accuracy near 97% against 80-86% today.
+Possession changes between spells of at least 1 s are within 30% on every window, but count how often the ball changes
+hands, not who won it. Tackles stay withheld for the pilot (Stage 3).
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.

@@ -1036,3 +1036,29 @@ Real but modest, as the upper bound of round 25 said: attribution up 1-4 points 
 touches found where teamless players touch the ball; team touch counts stay within 20% but less tight; QF-1 03:00's
 passes still fail. Off by default; carried as a variant (rule C with touch teams) for the split Colab results and
 the pilot-rig windows. Evidence: `evidence/benchmarks/touch-teams-2026-11-28/summary.json`.
+
+### Round 27 (2026-11-28): tackles are swamped by team errors (nothing adopted)
+
+`research/tackles` (rule C touches on the still-lock runs; the scorer's own sequences, labels and run alike). A tackle
+is a change of team between two consecutive touches under 3 m apart.
+
+| | QF-1 03:00 | QF-1 16:00 | QF-2 00:00 | QF-2 05:00 (stuck) | QF-2 15:00 (stuck) |
+|---|---|---|---|---|---|
+| Tackles, labels / run | 3 / 15 | 3 / 8 | 8 / 19 | 13 / 8 | 10 / 8 |
+
+8 of the run's 58 tackles match one of the labels' 37. The other 50: a touch the labels give to the same team as the
+one before (a duel credited to the opponent) 11; an opponent's duplicate as the winning or losing touch 17; a dead
+ball 5; a labelled touch missed in between 4; a change of team of 3 m or more in the labels (an interception) 4; other
+duplicates and unknowns 9.
+
+**Two steadier counts tried, the same rule on labels and run:**
+- balls won that stick (the winner also has the next touch): tackles alone are too few to judge (QF-1 03:00 A 1 / 5,
+  B 2 / 2); tackles and interceptions together are still about twice the labels' (QF-1 03:00 13 / 27, 16:00 6 / 13,
+  QF-2 00:00 16 / 25);
+- possession changes between spells of at least 1 s: within 30% on every window (QF-1 03:00 26 / 31, 16:00 21 / 15,
+  QF-2 00:00 28 / 28), but its two teams' counts differ by at most one by construction, so it says how often the ball
+  changes hands, not who won it.
+
+Every touch on the wrong team makes up to two changes of team, and 14-20% of touches are on the wrong team (round 25),
+so fake changes outnumber the real ones. Tackles need touch-level team accuracy near 97%, against 80-86% today: duel
+attribution, not a counting rule. Withheld for the pilot; re-run `research/tackles` on better footage.

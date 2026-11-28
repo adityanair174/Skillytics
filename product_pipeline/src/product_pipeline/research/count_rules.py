@@ -95,6 +95,63 @@ def team_rows(scores: Mapping[str, Mapping[str, Any]]) -> Dict[str, Dict[str, An
     return rows
 
 
+def rule_touches(
+    cache_dir: Path,
+    run_specs: Sequence[str],
+    timeline_root: Path,
+    *,
+    real_loss: float = 0.02,
+    neighbours_s: float = 0.0,
+    own_weight: float = 1.0,
+    same_player_s: float = 0.8,
+    dead_ball: bool = True,
+) -> Dict[str, Dict[str, Any]]:
+    """Each run's touches under the rules: {run name: {"cache", "labels", "touches"}}, ``touches`` as
+    ``finish_touches`` returns them. ``run_specs`` are RUN_NAME:PACK[,PACK...]."""
+    model = load_touch_model()
+    runs: Dict[str, Dict[str, Any]] = {}
+    X_all, labels, windows, frames, owners = [], [], [], [], []
+    for spec in run_specs:
+        name, packs = spec.split(":", 1)
+        with (cache_dir / f"run_{name}.pkl").open("rb") as f:
+            cache = pickle.load(f)
+        label_caches = []
+        for pack in packs.split(","):
+            with (cache_dir / f"labels_{name}_{pack}.pkl").open("rb") as f:
+                label_caches.append(pickle.load(f))
+        touches = production_touches(cache, model)["touch_events"]
+        X = touch_features(cache, touches, camera_positions(timeline_root / name / "ball_timeline.json"))
+        index = {int(t["aligned_frame_index"]): k for k, t in enumerate(touches)}
+        for lc in label_caches:
+            for window, kind, frame in label_touches(touches, lc):
+                X_all.append(X[index[frame]])
+                labels.append(kind)
+                windows.append(window)
+                frames.append(frame)
+                owners.append(name)
+        runs[name] = {"cache": cache, "labels": label_caches, "touches": touches}
+    dropped: Dict[str, set] = {name: set() for name in runs}
+    if dead_ball:
+        Xa, la, wa = np.asarray(X_all), np.asarray(labels), np.asarray(windows)
+        if neighbours_s > 0:
+            fps = float(next(iter(runs.values()))["cache"]["fps"])
+            drop, _ = leave_one_window_out_smoothed(
+                Xa, la, wa, np.asarray(frames), real_loss, int(round(neighbours_s * fps)), own_weight
+            )
+        else:
+            drop, _ = leave_one_window_out(Xa, la, wa, real_loss)
+        for i, frame in enumerate(frames):
+            if drop[i]:
+                dropped[owners[i]].add(frame)
+    out: Dict[str, Dict[str, Any]] = {}
+    for name, run in runs.items():
+        cache = run["cache"]
+        kept = [t for t in _fresh(run["touches"]) if int(t["aligned_frame_index"]) not in dropped[name]]
+        kept = same_player_merge(kept, float(cache["fps"]), same_player_s)
+        out[name] = {"cache": cache, "labels": run["labels"], "touches": finish_touches(cache, kept, model)}
+    return out
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Team touch counts under the dead-ball filter and same-player merge.")
     parser.add_argument("--cache-dir", type=Path, required=True, help="touch_harness caches.")
@@ -109,41 +166,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--own-weight", type=float, default=1.0, help="With --neighbours-s: the touch's own weight.")
     parser.add_argument("--out-json", type=Path, default=None)
     args = parser.parse_args(argv)
-    model = load_touch_model()
-    runs: Dict[str, Dict[str, Any]] = {}
-    X_all, labels, windows, frames, owners = [], [], [], [], []
-    for spec in args.run:
-        name, packs = spec.split(":", 1)
-        with (args.cache_dir / f"run_{name}.pkl").open("rb") as f:
-            cache = pickle.load(f)
-        label_caches = []
-        for pack in packs.split(","):
-            with (args.cache_dir / f"labels_{name}_{pack}.pkl").open("rb") as f:
-                label_caches.append(pickle.load(f))
-        touches = production_touches(cache, model)["touch_events"]
-        X = touch_features(cache, touches, camera_positions(args.timeline_root / name / "ball_timeline.json"))
-        index = {int(t["aligned_frame_index"]): k for k, t in enumerate(touches)}
-        for lc in label_caches:
-            for window, kind, frame in label_touches(touches, lc):
-                X_all.append(X[index[frame]])
-                labels.append(kind)
-                windows.append(window)
-                frames.append(frame)
-                owners.append(name)
-        runs[name] = {"cache": cache, "labels": label_caches, "touches": touches}
-    dropped: Dict[str, set] = {name: set() for name in runs}
-    if not args.no_dead_ball:
-        Xa, la, wa = np.asarray(X_all), np.asarray(labels), np.asarray(windows)
-        if args.neighbours_s > 0:
-            fps = float(next(iter(runs.values()))["cache"]["fps"])
-            drop, _ = leave_one_window_out_smoothed(
-                Xa, la, wa, np.asarray(frames), args.real_loss, int(round(args.neighbours_s * fps)), args.own_weight
-            )
-        else:
-            drop, _ = leave_one_window_out(Xa, la, wa, args.real_loss)
-        for i, frame in enumerate(frames):
-            if drop[i]:
-                dropped[owners[i]].add(frame)
+    runs = rule_touches(
+        args.cache_dir,
+        args.run,
+        args.timeline_root,
+        real_loss=args.real_loss,
+        neighbours_s=args.neighbours_s,
+        own_weight=args.own_weight,
+        same_player_s=args.same_player_s,
+        dead_ball=not args.no_dead_ball,
+    )
     result: Dict[str, Any] = {
         "real_loss": None if args.no_dead_ball else args.real_loss,
         "neighbours_s": args.neighbours_s,
@@ -152,12 +184,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "windows": {},
     }
     for name, run in runs.items():
-        cache = run["cache"]
-        kept = [t for t in _fresh(run["touches"]) if int(t["aligned_frame_index"]) not in dropped[name]]
-        kept = same_player_merge(kept, float(cache["fps"]), args.same_player_s)
-        scores = score_windows(
-            cache, run["labels"], finish_touches(cache, kept, model), args.cache_dir / f"scratch_rules_{name}"
-        )
+        scores = score_windows(run["cache"], run["labels"], run["touches"], args.cache_dir / f"scratch_rules_{name}")
         for key, row in team_rows(scores).items():
             result["windows"][key] = row
             t = row["teams"]
