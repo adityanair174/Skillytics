@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0f1a">
+<meta name="robots" content="noindex">
+<title>Skillytics camera</title>
+<style>
+  :root {
+    --bg: #0a0f1a; --card: #111a2b; --line: #1f2b42; --text: #e9eef6; --muted: #8fa0b8;
+    --go: #22c55e; --go-ink: #052e14; --rec: #ef4444; --warn: #f59e0b; --link: #7cc4ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+    max-width: 540px; margin: 0 auto; -webkit-text-size-adjust: 100%;
+  }
+  a { color: var(--link); }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .brand { font-weight: 700; letter-spacing: .2px; }
+  .who { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  h1 { font-size: 24px; margin: 6px 0 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 12px 0; }
+  .k { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .6px; }
+  .v { font-size: 17px; margin-top: 2px; overflow-wrap: anywhere; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 6px; overflow-wrap: anywhere; }
+  .state-row { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 650; }
+  .led { width: 14px; height: 14px; border-radius: 50%; background: var(--muted); flex: none; }
+  [data-state="idle"] .led { background: var(--go); }
+  [data-state="recording"] .led { background: var(--rec); animation: pulse 1.4s ease-in-out infinite; }
+  [data-state="starting"] .led, [data-state="stopping"] .led { background: var(--warn); }
+  [data-state="error"] .led, [data-state="offline"] .led { background: var(--warn); }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { [data-state="recording"] .led { animation: none; } }
+  .timer { font-size: 56px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 1px; margin: 6px 0 0; }
+  .btn {
+    display: block; width: 100%; min-height: 60px; border: 0; border-radius: 14px; font: inherit;
+    font-size: 19px; font-weight: 700; cursor: pointer; touch-action: manipulation;
+  }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.start { background: var(--go); color: var(--go-ink); }
+  .btn.stop { background: var(--rec); color: #fff; }
+  .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  .btn.small { min-height: 44px; font-size: 16px; width: auto; padding: 0 18px; display: inline-block; }
+  .row { display: flex; gap: 10px; margin-top: 10px; }
+  .row .btn { flex: 1; }
+  .switch { display: flex; align-items: center; gap: 12px; margin: 2px 0 6px; cursor: pointer; font-size: 17px; }
+  .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .slider { width: 52px; height: 30px; border-radius: 15px; background: #2a3852; position: relative; flex: none; transition: background .15s; }
+  .slider::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch input:checked + .slider { background: var(--warn); }
+  .switch input:checked + .slider::after { transform: translateX(22px); }
+  .switch input:focus-visible + .slider { outline: 2px solid var(--link); outline-offset: 2px; }
+  .hint { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
+  .busy { display: flex; align-items: center; gap: 12px; min-height: 60px; font-size: 17px; }
+  .spinner { width: 22px; height: 22px; border: 3px solid #2a3852; border-top-color: var(--warn); border-radius: 50%; animation: spin .9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .msg { color: var(--muted); font-size: 14px; margin: 10px 0 0; min-height: 1em; }
+  .warn { border-color: #5a4210; background: #1d1708; }
+  .warn ul { margin: 0; padding-left: 20px; }
+  .warn li + li { margin-top: 6px; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  @media (min-width: 440px) { .grid { grid-template-columns: 1fr 1fr 1fr; } }
+  .ok { color: var(--go); } .bad { color: var(--warn); }
+  .bar { height: 8px; border-radius: 4px; background: #23304a; margin-top: 10px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--go); transition: width .4s; }
+  .activity { list-style: none; margin: 6px 0 0; padding: 0; }
+  .activity li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; overflow-wrap: anywhere; }
+  .activity li:first-child { border-top: 0; }
+  .activity .t { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 6px; }
+  .cut { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 18px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Skillytics camera</div>
+  <div class="who"><span id="you"></span> · <a href="/cdn-cgi/access/logout">Sign out</a></div>
+</header>
+<h1 id="ground">Ground camera</h1>
+
+<section class="card" id="statusCard" data-state="offline" aria-live="polite">
+  <div class="state-row"><span class="led" aria-hidden="true"></span><span id="stateText">Connecting to the camera…</span></div>
+  <div class="timer" id="timer" hidden>00:00</div>
+  <div class="sub" id="stateSub"></div>
+</section>
+
+<section class="card" id="controls">
+  <div id="startBox" hidden>
+    <label class="switch"><input type="checkbox" id="floodlights"><span class="slider" aria-hidden="true"></span><span>Floodlights on</span></label>
+    <p class="hint">Switch on for games under lights. The picture is set when the recording starts.</p>
+    <button class="btn start" id="startBtn" type="button">Start recording</button>
+  </div>
+  <div id="stopBox" hidden>
+    <button class="btn stop" id="stopBtn" type="button">Stop recording</button>
+    <div id="confirmStop" hidden>
+      <p>Stop now? This ends the recording of this match.</p>
+      <div class="row">
+        <button class="btn ghost" id="keepBtn" type="button">Keep recording</button>
+        <button class="btn stop" id="confirmStopBtn" type="button">Yes, stop</button>
+      </div>
+    </div>
+  </div>
+  <div id="busyBox" class="busy" hidden><div class="spinner" aria-hidden="true"></div><span id="busyText"></span></div>
+  <div id="reloadBox" hidden><button class="btn ghost" id="reloadBtn" type="button">Sign in again</button></div>
+  <p class="msg" id="actionMsg" role="status"></p>
+</section>
+
+<section class="card warn" id="warnCard" hidden><ul id="warnList"></ul></section>
+
+<section class="card grid" id="healthCard">
+  <div><div class="k">Cameras</div><div class="v" id="camText">–</div></div>
+  <div><div class="k">Upload</div><div class="v" id="upText">–</div></div>
+  <div><div class="k">Storage</div><div class="v" id="diskText">–</div></div>
+</section>
+
+<section class="card" id="lastCard" hidden>
+  <div class="k">Last recording</div>
+  <div class="v" id="lastText"></div>
+  <div class="bar" aria-hidden="true"><div id="lastBar"></div></div>
+  <div class="sub" id="lastSub"></div>
+</section>
+
+<section class="card warn" id="cutCard" hidden>
+  <div class="k">A recording was cut off</div>
+  <p class="sub">The Pi lost power or stopped before this recording finished. Finish it so it uploads.</p>
+  <div id="cutList"></div>
+</section>
+
+<section class="card">
+  <div class="k">Activity</div>
+  <ol class="activity" id="activity"><li class="sub">Nothing yet.</li></ol>
+</section>
+
+<footer>Only the ground owner and the team captains can use this page. Recordings upload while they are made and appear in the Skillytics app after processing.</footer>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const GROUND_NAMES = { prokick: "Pro Kick" };
+  let status = null;
+  let receivedAt = 0;
+  let pending = false;
+  let floodTouched = false;
+  let offline = false;
+
+  const pad = (n) => String(n).padStart(2, "0");
+  const fmtDur = (sec) => {
+    sec = Math.max(0, Math.floor(sec || 0));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return h ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  };
+  const fmtTime = (iso) => {
+    const d = new Date(iso);
+    return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  };
+  const who = (email) => (email ? String(email).split("@")[0] : "someone");
+  const text = (el, value) => { el.textContent = value == null ? "" : String(value); };
+
+  // Night by default from 17:00 to 07:00 on this phone's clock, until someone touches the switch.
+  const flood = $("floodlights");
+  flood.addEventListener("change", () => { floodTouched = true; });
+  const setFloodDefault = () => {
+    if (floodTouched) return;
+    const hour = new Date().getHours();
+    flood.checked = hour >= 17 || hour < 7;
+  };
+
+  function show(id, on) { $(id).hidden = !on; }
+
+  function setState(state, label, sub) {
+    $("statusCard").dataset.state = state;
+    text($("stateText"), label);
+    text($("stateSub"), sub || "");
+  }
+
+  function signedOut() {
+    offline = true;
+    setState("offline", "Your sign-in has expired", "Sign in again to use the camera.");
+    ["startBox", "stopBox", "busyBox"].forEach((id) => show(id, false));
+    show("reloadBox", true);
+  }
+
+  function unreachable() {
+    offline = true;
+    setState("offline", "Can't reach the camera", "The Pi may be off, or its internet is down. Retrying…");
+    ["startBox", "stopBox", "busyBox", "timer"].forEach((id) => show(id, false));
+  }
+
+  async function refresh() {
+    try {
+      const r = await fetch("/api/status", { cache: "no-store", credentials: "same-origin", redirect: "manual" });
+      if (r.type === "opaqueredirect" || r.status === 401) return signedOut();
+      if (r.status === 403) {
+        const data = await r.json().catch(() => ({}));
+        offline = true;
+        setState("offline", "No access", data.error || "Ask the ground owner to add your email.");
+        ["startBox", "stopBox", "busyBox"].forEach((id) => show(id, false));
+        return;
+      }
+      if (!r.ok) return unreachable();
+      status = await r.json();
+      receivedAt = Date.now();
+      offline = false;
+      show("reloadBox", false);
+      render();
+    } catch (e) {
+      unreachable();
+    }
+  }
+
+  function render() {
+    const s = status;
+    if (!s) return;
+    text($("you"), s.you);
+    text($("ground"), (GROUND_NAMES[s.ground_id] || s.ground_id || "Ground") + " camera");
+    const rec = s.recording || {};
+    const busy = pending || s.state === "starting" || s.state === "stopping";
+
+    if (s.state === "recording") {
+      setState("recording", "Recording",
+        `Started by ${who(rec.started_by)} at ${fmtTime(rec.started_at)}${rec.floodlights ? " · Floodlights" : ""}`);
+    } else if (s.state === "starting") {
+      setState("starting", "Starting the cameras…", `Asked by ${who(rec.started_by)}. This takes about 5 seconds.`);
+    } else if (s.state === "stopping") {
+      setState("stopping", "Stopping…", "Closing the last minute of video.");
+    } else if (s.state === "error") {
+      setState("error", "Not recording", s.message || "Something went wrong. Try again.");
+    } else {
+      setState("idle", "Ready to record", "");
+    }
+    show("timer", s.state === "recording" || s.state === "stopping");
+    tick();
+
+    show("startBox", !busy && (s.state === "idle" || s.state === "error"));
+    show("stopBox", !busy && s.state === "recording");
+    show("busyBox", busy);
+    text($("busyText"), s.state === "stopping" ? "Stopping…" : pending ? "Sending…" : "Starting the cameras…");
+    if (s.state !== "recording") { show("confirmStop", false); show("stopBtn", true); }
+    $("startBtn").disabled = pending;
+    $("stopBtn").disabled = pending;
+    $("confirmStopBtn").disabled = pending;
+    if (s.state === "idle" || s.state === "error") setFloodDefault();
+
+    const warns = s.warnings || [];
+    $("warnList").replaceChildren(...warns.map((w) => { const li = document.createElement("li"); li.textContent = w; return li; }));
+    show("warnCard", warns.length > 0);
+
+    // Cameras
+    const fps = rec.fps;
+    const last = s.last;
+    if (s.state === "recording" && fps) {
+      const good = fps.cam0 >= 28 && fps.cam1 >= 28;
+      $("camText").className = "v " + (good ? "ok" : "bad");
+      text($("camText"), `${fps.cam0} · ${fps.cam1} fps`);
+    } else if (s.state === "recording") {
+      $("camText").className = "v";
+      text($("camText"), "Checking…");
+    } else if (last && last.cameras && last.cameras.cam0) {
+      $("camText").className = "v";
+      const c = last.cameras;
+      text($("camText"), `Last: ${Number(c.cam0.measured_fps).toFixed(0)} · ${Number((c.cam1 || {}).measured_fps).toFixed(0)} fps`);
+    } else {
+      $("camText").className = "v";
+      text($("camText"), "Ready");
+    }
+
+    // Upload
+    const up = s.upload || {};
+    const link = up.uplink || {};
+    const speed = link.last_mbit_per_s ? ` · ${Number(link.last_mbit_per_s).toFixed(0)} Mbit/s` : "";
+    const matches = up.matches || [];
+    const now = matches.find((m) => m.match_id === rec.match_id) || matches[matches.length - 1];
+    if (link.last_error) {
+      $("upText").className = "v bad";
+      text($("upText"), "Waiting for internet");
+    } else if (now && now.segments) {
+      $("upText").className = "v";
+      text($("upText"), now.announced ? "All sent" : `${Math.floor((100 * now.uploaded) / now.segments)}% sent${speed}`);
+    } else {
+      $("upText").className = "v";
+      text($("upText"), link.age_s == null ? "Not running" : "Up to date");
+    }
+
+    // Storage
+    text($("diskText"), s.disk_free_gb == null ? "–" : `${Math.round(s.disk_free_gb)} GB · ~${Math.floor(s.record_hours_left)} h`);
+
+    // Last recording
+    show("lastCard", Boolean(last));
+    if (last) {
+      const lm = matches.find((m) => m.match_id === last.match_id);
+      const stopped = last.stopped_at ? ` · ended ${fmtTime(last.stopped_at)}` : "";
+      const by = last.stopped_by ? ` by ${who(last.stopped_by)}` : "";
+      text($("lastText"), `${fmtDur(last.duration_s)}${stopped}${by}`);
+      const pct = lm && lm.segments ? Math.floor((100 * lm.uploaded) / lm.segments) : 0;
+      $("lastBar").style.width = (lm && lm.announced ? 100 : pct) + "%";
+      text($("lastSub"), !lm ? "" : lm.announced
+        ? "Uploaded. It appears in the Skillytics app once processing finishes."
+        : `Uploading: ${pct}% sent. Keep the Pi on and online until this reaches 100%.`);
+    }
+
+    // Recordings a power cut left open
+    const cut = s.interrupted || [];
+    show("cutCard", cut.length > 0);
+    $("cutList").replaceChildren(...cut.map((id) => {
+      const row = document.createElement("div");
+      row.className = "cut";
+      const label = document.createElement("span");
+      label.textContent = id;
+      const btn = document.createElement("button");
+      btn.className = "btn ghost small";
+      btn.type = "button";
+      btn.textContent = "Finish it";
+      btn.disabled = pending || s.state !== "idle" && s.state !== "error";
+      btn.addEventListener("click", () => {
+        if (window.confirm("Finish this recording and upload what was saved?")) post("/api/finish", { match_id: id });
+      });
+      row.append(label, btn);
+      return row;
+    }));
+
+    // Activity
+    const items = s.activity || [];
+    const verbs = { start: "started recording", stop: "stopped recording", finish: "finished a cut-off recording" };
+    $("activity").replaceChildren(...(items.length ? items : [null]).slice(0, 8).map((a) => {
+      const li = document.createElement("li");
+      if (!a) { li.className = "sub"; li.textContent = "Nothing yet."; return li; }
+      const t = document.createElement("span");
+      t.className = "t";
+      t.textContent = fmtTime(a.at);
+      const what = a.ok ? verbs[a.action] || a.action : `could not ${a.action === "finish" ? "finish" : a.action}${a.error ? ": " + a.error : ""}`;
+      li.append(t, document.createTextNode(`${who(a.email)} ${what}${a.ok && a.floodlights ? " (floodlights)" : ""}`));
+      return li;
+    }));
+  }
+
+  function tick() {
+    if (!status || offline) return;
+    const rec = status.recording || {};
+    if (status.state === "recording" || status.state === "stopping") {
+      const elapsed = (rec.elapsed_s || 0) + (status.state === "recording" ? (Date.now() - receivedAt) / 1000 : 0);
+      text($("timer"), fmtDur(elapsed));
+    }
+  }
+
+  async function post(path, body) {
+    if (pending) return;
+    pending = true;
+    text($("actionMsg"), "");
+    render();
+    try {
+      const r = await fetch(path, {
+        method: "POST",
+        credentials: "same-origin",
+        redirect: "manual",
+        headers: { "Content-Type": "application/json", "X-Skillytics-Control": "1" },
+        body: JSON.stringify(body || {}),
+      });
+      if (r.type === "opaqueredirect" || r.status === 401) { pending = false; return signedOut(); }
+      const data = await r.json().catch(() => ({}));
+      text($("actionMsg"), r.ok ? "" : data.message || data.error || `Something went wrong (${r.status}).`);
+    } catch (e) {
+      text($("actionMsg"), "Couldn't reach the camera. Check the Pi's internet and try again.");
+    } finally {
+      pending = false;
+      refresh();
+    }
+  }
+
+  $("startBtn").addEventListener("click", () => post("/api/start", { floodlights: flood.checked }));
+  $("stopBtn").addEventListener("click", () => { show("confirmStop", true); show("stopBtn", false); });
+  $("keepBtn").addEventListener("click", () => { show("confirmStop", false); show("stopBtn", true); });
+  $("confirmStopBtn").addEventListener("click", () => { show("confirmStop", false); show("stopBtn", true); post("/api/stop"); });
+  $("reloadBtn").addEventListener("click", () => window.location.reload());
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+
+  refresh();
+  setInterval(refresh, 2000);
+  setInterval(tick, 500);
+})();
+</script>
+</body>
+</html>

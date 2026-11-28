@@ -1,0 +1,25 @@
+# Start and stop recordings from a phone: serves the camera page on 127.0.0.1:8090, which the
+# Cloudflare tunnel publishes behind Cloudflare Access (README section 8). Install:
+#   sudo cp systemd/skillytics-recorder.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now skillytics-recorder
+# Logs: journalctl -u skillytics-recorder -f
+# Restarting it stops a recording in progress (cleanly), so don't restart it during a match.
+[Unit]
+Description=Skillytics recorder control: start/stop recordings from a phone
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+EnvironmentFile=/etc/skillytics/uplink.env
+EnvironmentFile=/etc/skillytics/recorder.env
+WorkingDirectory=/home/pi/skillytics-ground
+ExecStart=/home/pi/skillytics-ground/venv/bin/python -m skillytics_ground.control serve
+Restart=always
+RestartSec=5
+# Time to close the last segment if it is stopped mid-recording.
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target
