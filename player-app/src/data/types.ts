@@ -106,6 +106,13 @@ export interface TeamPossession {
   segments?: { start_s: number; end_s: number; call: PossessionCall | null }[];
 }
 
+/** One team ball stat as the report shows it: exact counts, for the app to round and word by its status. */
+export interface TeamBallStat {
+  status: Status;
+  reason_codes: string[];
+  teams: Record<TeamId, number>;
+}
+
 export interface MatchBundle {
   schema: string;
   generated_at_utc: string;
@@ -141,6 +148,9 @@ export interface MatchBundle {
   /** Team possession as the report shows it: who had more of the ball, and the shares only when they passed their
    * own check. Absent in bundles from before post_game_report 0.6.0, null when withheld. */
   possession?: TeamPossession | null;
+  /** Each team's touches (passes and tackles later) where the report shows them (post_game_report 0.9.0). Absent in
+   * older bundles; null, or without a stat, when the report withholds it. */
+  team_ball?: { touches?: TeamBallStat; passing?: TeamBallStat; tackles?: TeamBallStat } | null;
   players: PlayerReport[];
   /** absent in bundles exported before tags */
   identity?: MatchIdentity;

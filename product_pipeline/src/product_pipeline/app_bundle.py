@@ -226,6 +226,25 @@ def possession_payload(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
+def team_ball_payload(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Each team's touches, passes and tackles as the run's report shows them (``team_ball_stats``, post_game_report
+    0.9.0): only the stats the report shows, with its own status, reason codes and exact counts (the app rounds and
+    words them, never upgrading the status). None for a report without the block or with every stat withheld."""
+    block = report.get("team_ball_stats") or {}
+    shown: Dict[str, Any] = {}
+    for stat in ("touches", "passing", "tackles"):
+        entry = block.get(stat) or {}
+        teams = entry.get("teams")
+        if entry.get("status") in (None, "withheld") or not teams:
+            continue
+        shown[stat] = {
+            "status": entry["status"],
+            "reason_codes": list(entry.get("reason_codes") or []),
+            "teams": {team: int(count) for team, count in teams.items()},
+        }
+    return shown or None
+
+
 def entity_roles(rows: List[Dict[str, Any]], confirmed: Set[int]) -> Dict[int, Dict[str, Any]]:
     """Map every global id to the role the app may show. Ids never reach the UI."""
     roles: Dict[int, Dict[str, Any]] = {}
@@ -729,6 +748,7 @@ def build_bundle(
         },
         "teams": teams,
         "possession": possession_payload(report),
+        "team_ball": team_ball_payload(report),
         "players": players,
         "identity": {**identity, "tag_moments": "tag_moments.json" if tag_slots else None},
         "claim": {

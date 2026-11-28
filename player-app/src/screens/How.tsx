@@ -53,6 +53,9 @@ export function How() {
           {bundle?.possession?.call && bundle.possession.status !== "withheld" && (
             <li>Which team had more of the ball is shown from the touches we saw. How much more, and your own touches and passes, wait until they match what people count by hand.</li>
           )}
+          {bundle?.team_ball?.touches && bundle.team_ball.touches.status !== "withheld" && (
+            <li>Each team's touches are counted from the touches we detected and checked against hand-labelled match minutes, so they show as estimates, rounded.</li>
+          )}
         </ul>
       </section>
 
