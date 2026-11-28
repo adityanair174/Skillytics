@@ -1169,3 +1169,25 @@ its team touch counts would come out low without a warning.
 Re-check: two labelled windows of a pilot-rig match; if either team is outside 20% on either window, set `passes`
 back to false (re-run the trainer without `--open-team-touches`).
 
+### Round 31 (2026-11-28): the stuck-camera check measures the spot directly
+
+Round 30 found the report's stuck-camera check blind to a camera stuck for less than half a match. The post-filter's
+report now also gives, per camera and before any filter, the spot holding most of the tracker's ball sightings
+(`ball_static_object_filter.top_spot`: of the 5 most crowded 12-px cells, the most sightings within 16 px of a cell's
+median, so QF-2's two spare balls 10 px apart count as one) and the camera's frame count. `camera_stuck_on_still_object`
+also fires when that spot holds over 25% of the camera's frames and at least 2 minutes. Evidence
+`evidence/benchmarks/stuck-camera-check-2026-11-28/summary.json`; bundles
+`output/ball_events_evidence_2026_11_28/stuck_check/` (`refuse_ball` with the new code).
+
+| Run | Old measure (removed as a still object) | Top spot, share of frames | Team touches |
+|---|---|---|---|
+| QF-1 (AWS run) | 0.6 / 1.3% | 5.9 / 3.5% | shown (282 / 223) |
+| QF-2 (AWS run) | 0.6 / 75.6% | 3.8 / 76.0% | withheld: stuck (and calibration) |
+| QF-2, fix spliced into its three windows | 0.6 / 0.7% | 3.8 / 27.7% | withheld: stuck (was missed) |
+
+On every other run under `output/` with raw tracks: full QF matches as above; Pro Kick game 2 (90 s) 5.1 / 6.4%. Test
+clips of 1-10 s read 18-99% and a 90-s QF-2 clip's left camera 30.7% (one spot near the frame's bottom edge for 28 s):
+a resting ball is a large share of a short clip, hence the 2-minute floor, which only matters for recordings under 8
+minutes. The left camera's most crowded spot on QF-1 and QF-2 is the same point, 4-6% of the match: most likely the
+centre spot at kick-offs.
+

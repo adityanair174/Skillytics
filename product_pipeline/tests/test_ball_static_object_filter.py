@@ -6,6 +6,7 @@ from product_pipeline.ball_static_object_filter import (
     filter_product_ball_tracks,
     find_static_point_indices,
     main,
+    top_spot,
 )
 
 
@@ -244,3 +245,24 @@ def test_product_ball_tracks_filter_removes_only_short_interior_excursion():
     assert [frame["frame_index"] for frame in rejected] == [30, 31]
     assert all(frame["source"] == "rejected_short_excursion" for frame in rejected)
     assert all(frame["ball_xy_m"] for frame in rejected)
+
+
+def test_top_spot_counts_two_balls_side_by_side_as_one_spot():
+    # Two spare balls 10 px apart, the tracker on one or the other for 600 frames in all; a moving ball elsewhere.
+    still = [(270.0 + (10.0 if i % 3 == 0 else 0.0), 618.0, i) for i in range(600)]
+    spot = top_spot(still + _moving_points(400, start_frame=600))
+    assert spot["frames"] == 600 and spot["radius_px"] == 16.0
+    assert 270.0 <= spot["center_px"][0] <= 280.0 and spot["center_px"][1] == 618.0
+    assert top_spot(_moving_points(400))["frames"] <= 3  # a moving ball piles nowhere
+    assert top_spot([]) == {"center_px": None, "frames": 0, "radius_px": 16.0}
+
+
+def test_product_report_counts_frames_at_the_top_spot_before_any_filter():
+    # Stuck on a spare ball for 300 frames, then the real ball: too short a span for the static rule to remove it.
+    frames = [{"frame_index": i, "ball_detected": True, "center_px": [270.0, 618.0]} for i in range(300)]
+    frames += [{"frame_index": 300 + i, "ball_detected": True, "center_px": [400.0 + 6 * i, 300.0]} for i in range(900)]
+    frames += [{"frame_index": 1200 + i, "ball_detected": False} for i in range(300)]
+    _, report = filter_product_ball_tracks({"frames": frames})
+    assert report["removed_static_object_frames"] == 0
+    assert report["track_frames"] == 1500 and report["top_spot"]["frames"] == 300
+    assert report["top_spot"]["center_px"] == [270.0, 618.0]

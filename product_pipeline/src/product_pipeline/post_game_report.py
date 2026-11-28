@@ -56,6 +56,12 @@ MIN_TEAM_BALL_COVERAGE_PCT = 60.0
 # A camera whose ball detections sit on a still object (a spare ball) is not looking for the real ball: QF-2's right
 # camera, 76% of its detections, missed most touches in its end. Normal cameras: about 1%.
 MAX_STILL_OBJECT_SHARE_PCT = 25.0
+# The same camera measured directly: its tracker reported the ball at one spot (two balls side by side count as one)
+# for this share of its frames. QF-2's right camera: 74%. It also catches a camera stuck for less than half a match,
+# which the still-object filter (and so the share above) misses.
+MAX_STUCK_SPOT_SHARE_PCT = 25.0
+# ... and for at least this long: in a clip of a few minutes a ball resting before kick-off is a large share.
+MIN_STUCK_SPOT_S = 120.0
 # A possession stretch gets a call only when a team held the ball for at least this share of it.
 MIN_SEGMENT_HELD_SHARE = 0.2
 # Pass candidates rejected as implausible say nothing about which team held the ball.
@@ -337,6 +343,32 @@ def _still_object_share_pct(run_manifest: Mapping[str, Any]) -> Dict[str, float]
     return out
 
 
+def _stuck_spot_share_pct(run_manifest: Mapping[str, Any]) -> Dict[str, float]:
+    """Per camera, the share of its frames whose ball sighting sat at its most crowded spot (before any filter)."""
+    cameras = (((run_manifest.get("ball_tracking") or {}).get("post_filter") or {}).get("cameras")) or {}
+    out: Dict[str, float] = {}
+    for camera, stats in sorted(cameras.items()):
+        frames = _integer((stats or {}).get("track_frames"))
+        at_spot = _integer(((stats or {}).get("top_spot") or {}).get("frames"))
+        if frames and at_spot is not None:
+            out[str(camera)] = round(100.0 * at_spot / frames, 1)
+    return out
+
+
+def _stuck_spot_cameras(run_manifest: Mapping[str, Any]) -> list[str]:
+    """Cameras whose tracker sat at one spot for over MAX_STUCK_SPOT_SHARE_PCT of their frames and MIN_STUCK_SPOT_S."""
+    fps = _number(run_manifest.get("fps")) or 30.0
+    cameras = (((run_manifest.get("ball_tracking") or {}).get("post_filter") or {}).get("cameras")) or {}
+    stuck = []
+    for camera, stats in sorted(cameras.items()):
+        frames = _integer((stats or {}).get("track_frames"))
+        at_spot = _integer(((stats or {}).get("top_spot") or {}).get("frames"))
+        if frames and at_spot is not None and 100.0 * at_spot / frames > MAX_STUCK_SPOT_SHARE_PCT:
+            if at_spot / fps >= MIN_STUCK_SPOT_S:
+                stuck.append(str(camera))
+    return stuck
+
+
 def _metric_eligibility(
     run_manifest: Mapping[str, Any],
     confirmed_rows: Sequence[Mapping[str, Any]],
@@ -600,7 +632,9 @@ def _metric_eligibility(
         if ball_coverage is None or ball_coverage < MIN_TEAM_BALL_COVERAGE_PCT:
             match_checks.append("ball_coverage_insufficient")
         still_shares = _still_object_share_pct(run_manifest)
-        if still_shares and max(still_shares.values()) > MAX_STILL_OBJECT_SHARE_PCT:
+        if (still_shares and max(still_shares.values()) > MAX_STILL_OBJECT_SHARE_PCT) or _stuck_spot_cameras(
+            run_manifest
+        ):
             match_checks.append("camera_stuck_on_still_object")
 
         def _team_eligibility(stat: str, *extra: str) -> Dict[str, Any]:
@@ -956,6 +990,9 @@ def _team_ball_stats(
             "ball_coverage_min_pct": MIN_TEAM_BALL_COVERAGE_PCT,
             "still_object_share_pct": _still_object_share_pct(run_manifest),
             "still_object_share_max_pct": MAX_STILL_OBJECT_SHARE_PCT,
+            "stuck_spot_share_pct": _stuck_spot_share_pct(run_manifest),
+            "stuck_spot_share_max_pct": MAX_STUCK_SPOT_SHARE_PCT,
+            "stuck_spot_min_s": MIN_STUCK_SPOT_S,
         },
     }
 

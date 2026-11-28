@@ -24,6 +24,16 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-28] stuck-camera-check | The report measures directly how long each camera's tracker sat at one spot
+
+- change_type: `product`
+- summary: `ball_static_object_filter` reports, per camera and before any filter, the spot holding most of the tracker's ball sightings (`top_spot`: of the 5 most crowded 12-px cells, the most sightings within 16 px, so two balls side by side count as one) and the camera's frame count (`track_frames`); `run_game` carries both into the manifest. The report's `camera_stuck_on_still_object` check now also fires when that spot holds over 25% of a camera's frames and at least 2 minutes (`stuck_spot_share_pct` in `team_ball_stats.checks`).
+  - Why: the old measure (detections the static-object filter removed) fires only when one 12-px cell stays within 8 px for half the recording. On QF-2 one of four cells around two spare balls did; a camera stuck for less than half a match was missed, and team touches (now shown) would read low without a warning.
+  - Checked: QF-2's AWS run 76.0% (withheld, as before); QF-2 with the still-lock fix spliced into three windows 27.7% (old measure 0.7%: now withheld); QF-1 3.5-5.9% and Pro Kick 90-s clips 5-6% (shown). Clips under 8 minutes need the 2-minute floor: a resting ball is a large share of them.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [summary.json](../../evidence/benchmarks/stuck-camera-check-2026-11-28/summary.json), [ball_static_object_filter.py](../../product_pipeline/src/product_pipeline/ball_static_object_filter.py), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py)
+
 ## [2026-11-28] team-touches-open | Each team's touch count is shown as an estimate, opened on the QF-1 and QF-2 windows
 
 - change_type: `product`

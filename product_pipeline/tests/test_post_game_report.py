@@ -447,6 +447,9 @@ def test_each_teams_ball_totals_wait_for_their_own_check() -> None:
         "ball_coverage_min_pct": 60.0,
         "still_object_share_pct": {"left": 1.0, "right": 1.2},
         "still_object_share_max_pct": 25.0,
+        "stuck_spot_share_pct": {},
+        "stuck_spot_share_max_pct": 25.0,
+        "stuck_spot_min_s": 120.0,
     }
 
     # Checked against labels: each team's totals are an estimate; a player's own numbers stay held back.
@@ -476,6 +479,21 @@ def test_a_stuck_camera_or_a_lost_ball_holds_each_teams_totals_back() -> None:
         assert report["metric_eligibility"][f"team_{stat}"]["reason_codes"] == ["camera_stuck_on_still_object"]
         assert report["team_ball_stats"][stat]["teams"] is None
     assert report["team_ball_stats"]["checks"]["still_object_share_pct"]["right"] == 75.6
+
+    # Stuck for under half the match: the still-object filter removes nothing, but the tracker sat at one spot for a
+    # third of the right camera's frames (QF-2's spliced research run: 28%).
+    partly = dict(_ball_manifest(), ball_tracking=_cameras(6, 7))
+    for camera, at_spot in (("left", 500), ("right", 6000)):
+        stats = partly["ball_tracking"]["post_filter"]["cameras"][camera]
+        stats.update(track_frames=18000, top_spot={"center_px": [271.1, 617.7], "frames": at_spot, "radius_px": 16.0})
+    report = build_post_game_report(partly, _metric_players(), _team_ball_analytics(validated), _visuals())
+    assert report["metric_eligibility"]["team_touches"]["reason_codes"] == ["camera_stuck_on_still_object"]
+    assert report["team_ball_stats"]["checks"]["stuck_spot_share_pct"] == {"left": 2.8, "right": 33.3}
+    # In a short clip a resting ball is a large share: a spot must also hold for two minutes.
+    for stats in partly["ball_tracking"]["post_filter"]["cameras"].values():
+        stats.update(track_frames=2700, top_spot={"center_px": [1494.7, 1055.3], "frames": 900, "radius_px": 16.0})
+    report = build_post_game_report(partly, _metric_players(), _team_ball_analytics(validated), _visuals())
+    assert "camera_stuck_on_still_object" not in report["metric_eligibility"]["team_touches"]["reason_codes"]
 
     # The ball found for half the match: too little to count each team's touches fairly.
     lost = dict(_ball_manifest(), ball_tracking=_cameras(6, 7))

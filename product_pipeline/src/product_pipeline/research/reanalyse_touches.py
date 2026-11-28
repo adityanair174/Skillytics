@@ -72,7 +72,9 @@ def reanalyse(run_dir: Path, out_dir: Path, model_path: Path = DEFAULT_TOUCH_MOD
         "out_dir": str(out_dir),
         "contact_peaks": touches["contact_peaks"],
         "candidates": touches["candidates"],
-        "touches": len(analytics["touch_events"]),
+        "touch_events": len(analytics["touch_events"]),
+        "dead_ball_touches": int(touches.get("dead_ball_touches", 0)),
+        "touches": analytics["summary"]["total_touches"],  # counted: touches while the ball was dead are not
         "passes": len(analytics["pass_events"]),
         "team_stats": analytics["team_stats"],
         "touch_model": analytics["quality"]["touch_model"],

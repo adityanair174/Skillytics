@@ -1,0 +1,156 @@
+{
+ "date": "2026-11-28",
+ "what": "The report's stuck-camera check measures directly how long each camera's tracker sat at one spot",
+ "rule": {
+  "measure": "ball_static_object_filter.top_spot on the raw track: of the 5 most crowded 12-px cells, the most sightings within 16 px of a cell's median; share of the camera's frames",
+  "withhold_when": "share > 25% (MAX_STUCK_SPOT_SHARE_PCT) and the spot held >= 120 s (MIN_STUCK_SPOT_S); or the old still-object share > 25%"
+ },
+ "why": "the old measure (share removed by the static-object filter) fires only when one 12-px cell stays within 8 px for half the recording; on QF-2 one of four cells around two spare balls did, by chance, and a camera stuck for less than half a match was missed",
+ "runs": {
+  "qf1": {
+   "what": "QF-1 AWS run, re-fused (refuse_ball, no splice)",
+   "cameras": {
+    "left": {
+     "track_frames": 43969,
+     "top_spot": {
+      "center_px": [
+       530.9,
+       359.9
+      ],
+      "frames": 2609,
+      "radius_px": 16.0
+     },
+     "removed_static_object_frames": 181
+    },
+    "right": {
+     "track_frames": 43968,
+     "top_spot": {
+      "center_px": [
+       1239.2,
+       473.1
+      ],
+      "frames": 1520,
+      "radius_px": 16.0
+     },
+     "removed_static_object_frames": 383
+    }
+   },
+   "still_object_share_pct": {
+    "left": 0.6,
+    "right": 1.3
+   },
+   "stuck_spot_share_pct": {
+    "left": 5.9,
+    "right": 3.5
+   },
+   "team_touches": {
+    "status": "directional",
+    "reason_codes": [
+     "team_ball_estimate"
+    ],
+    "teams": {
+     "team_a": 282,
+     "team_b": 223
+    }
+   }
+  },
+  "qf2": {
+   "what": "QF-2 AWS run, re-fused (refuse_ball, no splice)",
+   "cameras": {
+    "left": {
+     "track_frames": 42481,
+     "top_spot": {
+      "center_px": [
+       529.6,
+       359.5
+      ],
+      "frames": 1609,
+      "radius_px": 16.0
+     },
+     "removed_static_object_frames": 195
+    },
+    "right": {
+     "track_frames": 42481,
+     "top_spot": {
+      "center_px": [
+       271.1,
+       617.7
+      ],
+      "frames": 32288,
+      "radius_px": 16.0
+     },
+     "removed_static_object_frames": 31484
+    }
+   },
+   "still_object_share_pct": {
+    "left": 0.6,
+    "right": 75.6
+   },
+   "stuck_spot_share_pct": {
+    "left": 3.8,
+    "right": 76.0
+   },
+   "team_touches": {
+    "status": "withheld",
+    "reason_codes": [
+     "calibration_accuracy_unvalidated",
+     "camera_stuck_on_still_object"
+    ],
+    "teams": null
+   }
+  },
+  "qf2split": {
+   "what": "QF-2 with the still-lock fix spliced into its three labelled windows only",
+   "cameras": {
+    "left": {
+     "track_frames": 42481,
+     "top_spot": {
+      "center_px": [
+       529.6,
+       359.5
+      ],
+      "frames": 1609,
+      "radius_px": 16.0
+     },
+     "removed_static_object_frames": 179
+    },
+    "right": {
+     "track_frames": 42481,
+     "top_spot": {
+      "center_px": [
+       271.1,
+       617.7
+      ],
+      "frames": 11767,
+      "radius_px": 16.0
+     },
+     "removed_static_object_frames": 237
+    }
+   },
+   "still_object_share_pct": {
+    "left": 0.6,
+    "right": 0.7
+   },
+   "stuck_spot_share_pct": {
+    "left": 3.8,
+    "right": 27.7
+   },
+   "team_touches": {
+    "status": "withheld",
+    "reason_codes": [
+     "calibration_accuracy_unvalidated",
+     "camera_stuck_on_still_object"
+    ],
+    "teams": null
+   }
+  }
+ },
+ "scan_of_other_runs": {
+  "how": "top_spot on the raw tracks of every run under output/ with them (53)",
+  "full_matches": "QF-1 3.5-5.9% (every QF-1 bundle); QF-2 left 3.8%, right 76.0% (stuck); QF-2 first still-lock attempt right 61.6%",
+  "pro_kick_game2_90s": "5.1% / 6.4%",
+  "short_clips": "1-10 s test clips 18-99%, and the QF-2 90-s holdout clip's left camera 30.7% (one spot near the bottom edge of the frame for 28 s; not checked by eye): under the 120-s floor, so not flagged",
+  "normal_top_spot": "the left camera's most crowded spot on QF-1 and QF-2 is the same point, (530, 360), 4-6% of the match: most likely the centre spot at kick-offs"
+ },
+ "outputs": "output/ball_events_evidence_2026_11_28/stuck_check/{qf1,qf2,qf2split}"
+}
