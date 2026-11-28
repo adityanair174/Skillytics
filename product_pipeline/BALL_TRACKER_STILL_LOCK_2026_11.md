@@ -312,3 +312,28 @@ Not proposed: tuning the search to make the always-on fix pass the benchmark (it
 failed). For Aditya to decide later, as a change to ADR-0004: the benchmark has no stuck clip, so it can show this
 fix's harm but not its gain, and its visible hits count any sighting wherever it is; a labelled QF-2 stretch and
 position-checked hits would let it judge both.
+
+**What others do about spare balls (web scan, 29 Nov 2026).** The Veo and Pixellot pages were re-read for this note;
+the rest is the scan's reading, mostly of abstracts and patents, and is not checked further.
+- No published method or vendor claims to tell a still spare ball from the match ball by how it looks; the fixes
+  use motion and trajectory. Veo's setup checklist asks for minimal activity around the pitch because extra balls
+  interfere with its tracking
+  ([Veo](https://support.veo.com/hc/en-us/articles/5922516538897-How-to-set-up-your-Veo-Cam-for-recording)).
+  Pixellot lists an extra ball on the sideline as a standard scenario and corrects itself inside a five-second
+  look-ahead buffer
+  ([Pixellot](https://www.pixellot.tv/blog/can-robotic-cameras-replace-human-camera-operators-in-sports/)). Trace
+  sends sessions with several balls to a fixed-view training mode
+  ([Trace](https://support.traceup.com/content/tracing-a-training-session-or-scrimmage)).
+- The approach that answers both parking and false sightings on players: keep several ball candidates in each frame
+  and choose the trajectory afterwards (the classic trajectory-based soccer trackers; shortest path over tracklets).
+  A still object becomes its own low-scoring track and never stops the search. It needs look-ahead, which
+  post-match processing has. It is a tracker rewrite: after the pilot.
+- A cheaper step the same way: a motion or static-background score for each candidate. A fixed-camera 1080p study
+  reports false positives falling from 1,319 to 343 with a motion channel, and recall from 91.4% to 77.8% until the
+  training was adapted (270 false positives at 89.8% recall)
+  ([Sensors 2021](https://www.mdpi.com/1424-8220/21/9/3214)). A pixel-level background would take two still balls
+  side by side as one, where the per-place rule failed. A match ball at rest looks static too.
+- Against false sightings on players, the published answer is to use the players: an "in possession" state while
+  the ball is hidden at a player, and no candidates inside a player's box
+  ([EPFL](https://infoscience.epfl.ch/record/185107)). Confirming tracks by length alone would cost touches here
+  (the short-chain test above).
