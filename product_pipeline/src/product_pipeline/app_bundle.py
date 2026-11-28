@@ -227,8 +227,8 @@ def possession_payload(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def team_ball_payload(report: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Each team's touches, passes and tackles as the run's report shows them (``team_ball_stats``, post_game_report
-    0.9.0): only the stats the report shows, with its own status, reason codes and exact counts (the app rounds and
+    """Each team's touches, passes and tackles as the run's report shows them (its ``team_ball_stats``
+    block): only the stats the report shows, with its own status, reason codes and exact counts (the app rounds and
     words them, never upgrading the status). None for a report without the block or with every stat withheld."""
     block = report.get("team_ball_stats") or {}
     shown: Dict[str, Any] = {}

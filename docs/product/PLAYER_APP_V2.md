@@ -176,7 +176,7 @@ a change on the second phone winning on the first, delete clearing both. 486 tes
 
 ## Each team's touches (2026-11-28)
 
-The first ball stat to pass its report gate is each team's touches (post_game_report 0.9.0 `team_ball_stats`, built on
+The first ball stat to pass its report gate is each team's touches (post_game_report `team_ball_stats`, built on
 `feature/ball-stats`): directional on a 30 fps match whose ball, still-object, calibration and practice checks pass,
 withheld otherwise. The bundle carries what the report shows (`app_bundle.team_ball_payload` -> `team_ball`: status,
 reason codes, exact counts; nothing when withheld). The Match screen shows them under "The ball", your team first,

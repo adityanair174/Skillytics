@@ -370,7 +370,7 @@ def test_the_app_gets_team_touches_exactly_as_the_report_allows_them() -> None:
             "teams": {"team_a": 284, "team_b": 221},
         }
     }
-    # QF-2's report: everything withheld (calibration), so nothing reaches the app; nor from a report before 0.9.0.
+    # QF-2's report: everything withheld (calibration), so nothing reaches the app; nor from a report without the block.
     calibration = {"status": "withheld", "reason_codes": ["calibration_accuracy_unvalidated"], "teams": None}
     assert (
         team_ball_payload({"team_ball_stats": {"touches": calibration, "passing": calibration, "tackles": calibration}})

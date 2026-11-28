@@ -148,7 +148,7 @@ export interface MatchBundle {
   /** Team possession as the report shows it: who had more of the ball, and the shares only when they passed their
    * own check. Absent in bundles from before post_game_report 0.6.0, null when withheld. */
   possession?: TeamPossession | null;
-  /** Each team's touches (passes and tackles later) where the report shows them (post_game_report 0.9.0). Absent in
+  /** Each team's touches (passes and tackles later) where the report shows them (its `team_ball_stats`). Absent in
    * older bundles; null, or without a stat, when the report withholds it. */
   team_ball?: { touches?: TeamBallStat; passing?: TeamBallStat; tackles?: TeamBallStat } | null;
   players: PlayerReport[];

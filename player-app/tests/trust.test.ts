@@ -110,7 +110,7 @@ describe("who had more of the ball", () => {
 });
 
 describe("each team's touches", () => {
-  // QF-1's report (post_game_report 0.9.0): team touches open as an estimate
+  // QF-1's report with `team_ball_stats`: team touches open as an estimate
   const qf1: TeamBallStat = { status: "directional", reason_codes: ["team_ball_estimate"], teams: { team_a: 284, team_b: 221 } };
   const explanation = "Each team's total comes from detected touches. Checked against hand-labelled match minutes: an estimate, not an exact count.";
   const withTouches = (touches: TeamBallStat): MatchBundle => ({
@@ -120,7 +120,7 @@ describe("each team's touches", () => {
   });
 
   it("says nothing unless the report shows them", () => {
-    expect(teamTouchesLine({ ...bundle, team_ball: undefined }, "team_a")).toBeNull(); // a bundle from before 0.9.0
+    expect(teamTouchesLine({ ...bundle, team_ball: undefined }, "team_a")).toBeNull(); // a bundle from a report without the block
     expect(teamTouchesLine({ ...bundle, team_ball: null }, "team_a")).toBeNull(); // QF-2: withheld for calibration
     expect(teamTouchesLine(withTouches({ ...qf1, status: "withheld" }), "team_a")).toBeNull();
   });
