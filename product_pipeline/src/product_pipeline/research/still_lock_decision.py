@@ -11,6 +11,12 @@ before the run:
 3. no window worse by more than 3 points on the team touch count error, the pass count error or the completion gap;
 4. QF-1 (both windows): touches found and real touches each within 2 points.
 
+The first run (28 Nov 2026) failed it: the lock stayed on two windows because the spare ball is two balls side by
+side. ``decide_tracker`` is the same rule judged only on what the tracker controls, proposed after that run because
+rules 2 and 3 also measure the touch stage's extra touches, which a camera that sees more of the ball exposes. Both
+are reported; which one decides a run is fixed before that run. ``--candidate split`` judges the results folder
+``split`` (``...still_lock_split.json``) against ``base``.
+
     PYTHONPATH=product_pipeline/src .vision/bin/python -m product_pipeline.research.still_lock_decision \\
       --results <still_lock_results> --cache-dir <touch_harness caches> --work-dir <scratch> --out-json d.json
 """
@@ -120,6 +126,25 @@ def decide(scores: Mapping[str, Mapping[str, Mapping[str, Any]]], cameras: Mappi
     }
 
 
+def decide_tracker(scores: Mapping[str, Mapping[str, Mapping[str, Any]]], cameras: Mapping[str, Any]) -> Dict[str, Any]:
+    """The rule judged on what the tracker controls (proposed 2026-11-28, after the first run): the first run showed
+    that a camera which lets go of a still object sees more of the real ball and so exposes more of the touch
+    stage's extra touches (QF-2 00:00: touch count -3% -> +15%), so the count checks (rules 2's real touches and 3)
+    cannot pass while the touch stage over-counts, whatever the tracker does. Counts are judged with the touch-stage
+    fixes instead. Rules 1 and 4 as before; 2: QF-2's touches found up by at least 3 points; 3: no window loses more
+    than 3 points of touches found."""
+    base, still = scores["base"], scores["still"]
+    original = decide(scores, cameras)
+    lost = [k for k in base if 100 * (still[k]["found"] - base[k]["found"]) < -3]
+    checks = {
+        "1_lock_gone": original["checks"]["1_lock_gone"],
+        "2_qf2_found_up_3": original["qf2_found_gain_points"] >= 3,
+        "3_no_window_loses_3_points_found": not lost,
+        "4_qf1_within_2_points": original["checks"]["4_qf1_within_2_points"],
+    }
+    return {"checks": checks, "passes": all(checks.values()), "found_lost": lost}
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Score the still-lock Colab test by its fixed rule.")
     parser.add_argument("--results", type=Path, required=True, help="still_lock_results (holding base/ and still/)")
@@ -127,37 +152,53 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--work-dir", type=Path, required=True)
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
     parser.add_argument("--out-json", type=Path, required=True)
+    parser.add_argument(
+        "--candidate", default="still", help="Results folder of the setting judged against base (still, split)."
+    )
     args = parser.parse_args(argv)
     model = load_touch_model()
     scores: Dict[str, Dict[str, Any]] = {}
     cameras: Dict[str, Any] = {}
-    for label in ("base", "still"):
-        cameras[label] = camera_window_stats(args.results / label)
+    # The candidate's results are judged under the key "still" whatever its folder is called.
+    for label, folder in (("base", "base"), ("still", args.candidate)):
+        cameras[label] = camera_window_stats(args.results / folder)
         scores[label] = {}
         kept: Dict[str, int] = {}
         for match, (run, packs) in MATCHES.items():
             run_dir = args.repo_root / run
-            bundle = args.work_dir / f"{match}_{label}"
+            bundle = args.work_dir / f"{match}_{folder}"
             if not (bundle / "ball_timeline.json").exists():
-                write_bundle(run_dir, bundle, args.results / label, match)
+                write_bundle(run_dir, bundle, args.results / folder, match)
             cache = build_run_cache(bundle, model)
             label_caches = []
             for pack in packs:
                 with (args.cache_dir / f"labels_{run_dir.name}_{pack}.pkl").open("rb") as f:
                     label_caches.append(pickle.load(f))
             for key, score in score_windows(
-                cache, label_caches, production_touches(cache, model), args.work_dir / f"scratch_{match}_{label}"
+                cache, label_caches, production_touches(cache, model), args.work_dir / f"scratch_{match}_{folder}"
             ).items():
                 scores[label][key] = headline(score)
             windows = {name: (s, s + 9000) for s, name in WINDOW_STARTS.items() if name.startswith(match)}
             for camera in ("left", "right"):
                 for name, count in kept_in_windows(bundle, camera, windows).items():
                     kept[f"{name}:{camera}"] = count
-            with (args.work_dir / f"run_{match}_{label}.pkl").open("wb") as f:
+            with (args.work_dir / f"run_{match}_{folder}.pkl").open("wb") as f:
                 pickle.dump(cache, f, protocol=pickle.HIGHEST_PROTOCOL)
         cameras[f"kept_{label}"] = {k: v for k, v in kept.items() if k.endswith("right")}
     decision = decide(scores, cameras)
-    args.out_json.write_text(json.dumps({"scores": scores, "cameras": cameras, "decision": decision}, indent=1))
+    tracker = decide_tracker(scores, cameras)
+    args.out_json.write_text(
+        json.dumps(
+            {
+                "candidate": args.candidate,
+                "scores": scores,
+                "cameras": cameras,
+                "decision": decision,
+                "decision_tracker_only": tracker,
+            },
+            indent=1,
+        )
+    )
     for key in scores["base"]:
         b, s = scores["base"][key], scores["still"][key]
         print(
@@ -165,7 +206,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             f"touches {b['touch_count_error']:+.2f}->{s['touch_count_error']:+.2f} "
             f"passes {b['pass_count_error']:+.2f}->{s['pass_count_error']:+.2f}"
         )
-    print(json.dumps(decision, indent=1))
+    print(json.dumps({"rule_fixed_before_the_first_run": decision, "tracker_only_rule": tracker}, indent=1))
     return 0
 
 

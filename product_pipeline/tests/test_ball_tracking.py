@@ -56,6 +56,23 @@ def test_still_lock_config_is_the_promoted_one_with_the_mostly_still_rule_off_th
     assert differs == {"static_spot_still_fraction": 0.9, "static_spot_still_off_pitch_m": 0.5}
 
 
+def test_still_lock_split_config_is_the_still_lock_one_with_neighbours_split() -> None:
+    from dataclasses import asdict
+
+    configs = default_product_ball_track_config_path().parent
+    still_lock = load_ball_track_config(
+        configs / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.still_lock.json"
+    )
+    split = load_ball_track_config(
+        configs
+        / "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.still_lock_split.json"
+    )
+
+    differs = {k: v for k, v in asdict(split).items() if asdict(still_lock)[k] != v}
+    assert differs == {"static_spot_split_neighbours": True}
+    assert load_ball_track_config().static_spot_split_neighbours is False
+
+
 def test_proposer_still_lock_config_combines_both_candidates() -> None:
     from dataclasses import asdict
 

@@ -107,6 +107,16 @@ cancelled the other's extras. A dead-ball state learned on one match does not tr
 way (too many touches), and a precision fix can then be judged on both. The report's team gates are built (0.9.0) and
 stay closed until a team check passes.
 
+**Update, 28 Nov (evening): the still-lock test failed its rule.** The lock stayed on two of QF-2's three windows: the
+"spare ball" is two balls side by side, which the rule pools into one place (playbook round 20). On the window where
+it let go, QF-2 over-counts like QF-1 (touches +15%, passes +30%). With the dead-ball filter on top, the windows where
+the ball is seen run +6% to +31% on touches and +18% to +35% on passes; pooled over both teams, the ±20% bar is met on
+one window of three. So Stage 1 needs, in order: the two-ball fix (built, opt-in: `static_spot_split_neighbours`; on
+90 s of the stuck window the right camera's frames on the spare balls fell from 76% to 0.7%) and one Colab run of that
+setting only (about 4 T4-hours, about 8 units; base results are reused), judged by a rule on what the tracker
+controls; the duplicate fix; then the pilot-rig windows as the clean test. Ball defaults stay as they are until a rule
+passes and the ADR-0004 per-camera benchmark is run.
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.

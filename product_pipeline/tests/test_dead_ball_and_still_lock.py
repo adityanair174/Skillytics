@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 from product_pipeline.research.dead_ball_touches import ball_outs, fit, label_touches, leave_one_window_out, predict
-from product_pipeline.research.still_lock_decision import decide
+from product_pipeline.research.still_lock_decision import decide, decide_tracker
 
 
 def test_the_ball_is_out_after_three_frames_over_the_margin():
@@ -88,3 +88,26 @@ def test_still_lock_passes_only_on_its_fixed_rule():
     # A window's touch count 4 points further off: fails rule 3.
     off = dict(still, **{"qf2_touches_v1:w1": dict(still["qf2_touches_v1:w1"], touch_count_error=-0.13)})
     assert decide({"base": base, "still": off}, cameras)["worse"] == ["qf2_touches_v1:w1 touch_count_error"]
+
+
+def test_tracker_only_rule_ignores_the_touch_stage_counts_but_not_lost_touches():
+    base = {
+        "qf1_touches_v1:w1": _headline(0.88, 0.63, touch=0.40),
+        "qf2_touches_v1:w1": _headline(0.68, 0.75, touch=-0.09),
+        "qf2_touches_v3:w1": _headline(0.68, 0.70, touch=-0.03, passes=0.07),
+    }
+    # The camera lets go: more touches found, and the touch stage's extras show (QF-2 00:00 in the first run).
+    still = dict(base)
+    still["qf2_touches_v1:w1"] = _headline(0.73, 0.70, touch=0.10)
+    still["qf2_touches_v3:w1"] = _headline(0.74, 0.65, touch=0.15, passes=0.30)
+    cameras = {
+        "base": {"qf2_w1_right": {"top_spot_share": 0.45}, "qf2_w3_right": {"top_spot_share": 0.7}},
+        "still": {"qf2_w1_right": {"top_spot_share": 0.1}, "qf2_w3_right": {"top_spot_share": 0.1}},
+        "kept_base": {"qf2_touches_v1:w1:right": 1745, "qf2_touches_v3:w1:right": 2231},
+        "kept_still": {"qf2_touches_v1:w1:right": 5000, "qf2_touches_v3:w1:right": 5467},
+    }
+    scores = {"base": base, "still": still}
+    assert decide(scores, cameras)["passes"] is False  # the counts worsen: the first rule says no
+    assert decide_tracker(scores, cameras)["passes"] is True
+    lost = dict(still, **{"qf1_touches_v1:w1": _headline(0.84, 0.63, touch=0.40)})
+    assert decide_tracker({"base": base, "still": lost}, cameras)["found_lost"] == ["qf1_touches_v1:w1"]

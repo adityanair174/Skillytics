@@ -62,7 +62,7 @@ clip test does. It shows how soon a place would be learned, not what the tracker
 An earlier version judged only the last 900 frames of sightings, without starting over. It learned the QF-1 w2
 resting ball, and a rolling test ball's turnaround point. Counting from first sight fixed both.
 
-## GPU clip test (pending)
+## GPU clip test (superseded by the window test below)
 
 - Package: `data_output/ball_track_v2_gt/still_lock_colab`
   - `still_lock_code.tar.gz`, this branch's `product_pipeline/src` and `configs`;
@@ -85,3 +85,64 @@ resting ball, and a rolling test ball's turnaround point. Counting from first si
 QF-2's touch labels were not used to design the rule. QF-2's right-camera track was, so QF-2 tests whether fixing
 the lock finds touches, not whether the rule generalises; QF-1 is the regression check. The per-camera benchmark of
 record (ADR-0004) also runs before any promotion.
+
+## Window test on Colab, 28 Nov 2026: fails its rule
+
+`product_pipeline/colab/ball_still_lock_window_test.ipynb`: the five labelled touch windows (QF-1 03:00-08:00 and
+16:00-21:00, QF-2 05:00-10:00, 15:00-20:00 and 00:00-05:00), both cameras, 60 s of warm-up, phase2i, tracked with the
+AWS runs' config (`base`) and this config (`still`) in one T4 session. Scored on the Mac with
+`research/still_lock_decision` (splice, post-filter, fusion and touches redone). Evidence:
+`evidence/benchmarks/still-lock-window-test-2026-11-28/summary.json`; playbook round 20 of
+`docs/agent-playbooks/ball-events-benchmark-v1.md`.
+
+**Verdict by the rule fixed in the notebook: fail.** The lock went on one QF-2 window of three.
+
+| QF-2 window, right camera | Base: ball frames on the spare balls | Still | Kept after the post-filter (base -> still) |
+|---|---|---|---|
+| 05:00-10:00 | 83% | 83% (output identical) | 1,745 -> 1,743 |
+| 15:00-20:00 | 74% | 74% (output identical) | 2,312 -> 2,297 |
+| 00:00-05:00 | 77% | 11% | 2,231 -> 5,467 |
+
+Why: the "spare ball" is two balls side by side by the parked bikes, about 10 px apart in the right camera and about
+0.65 m behind the goal line (pictures in `output/ball_events_evidence_2026_11_28/still_lock/`). The rule judges every
+sighting within `static_spot_cell_px` (12 px) of a place as that place's, so the second ball's sightings count as the
+first ball moving. Measured on the Mac with the phase2i detector:
+- local search around the balls, every 10th frame: both balls in 22 of 120 frames on 05:00-10:00 (never learned), 6
+  of 90 on 00:00-05:00 (learned at frame 888);
+- the real tracker on the 15:00-20:00 clip's first 90 s (the warm-up and 30 s of the window): the place started over
+  50 times, each time with 14% to 48% of its sightings on the second ball, at about (279, 611); only one start-over
+  came from the 0.5 m guard.
+
+Where the lock went, QF-2's touches found rose from 0.68 to 0.74, and its touch count went from -3% to +15% of the
+labels: the touch stage over-counts as soon as the camera sees the ball (QF-1 runs +35% to +41%). That is a touch-stage
+problem, so the rule's count checks (2's real touches and 3) cannot pass for any tracker fix until the touch stage is
+fixed.
+
+## Fix: a still neighbour gets a place of its own (opt-in, off by default)
+
+`static_spot_split_neighbours` (config `...field_of_play.still_lock_split.json`, the still-lock config plus this
+flag). Off the pitch, when a place is not still enough and the sightings that are not still sit still around a second
+point (at least `static_spot_min_hits` of them and most of the others), they move to a place of their own, dated from
+their first sighting, and the place is judged without them. Scattered sightings (the object moved) start the place
+over as before. On the pitch nothing changes. Sightings still go to the first place within 12 px: assigning them to
+the nearest place instead was tried and rejected, because it carves a rolling ball's sightings into small places that
+each look still (the tests' rolling ball was learned at its turnaround point, on the pitch).
+
+Checked: scripted two-ball scene (second ball 10.3 px away, seen in one frame of four) learns both balls and follows
+the rolling ball, where the still-lock config learns neither and stays locked; single-disc scenes and the on-pitch
+guard behave exactly as before (`tests/test_ball_track_manager_v2.py`). Replaying the rule's own code on a QF-2-like
+stream (ball one every frame while locked, ball two at its measured spot in 15% to 45% of frames, a survey every 30
+frames, QF-2's guard mask; 12 runs at each rate): with the split both balls are learned in 48 of 48 runs, after 900 to
+945 frames (900 is the earliest the rule allows); without it in 3 of 48.
+The real tracker on the Mac (phase2i on MPS) on the stuck 15:00-20:00 clip's first 90 s, the same stretch as above:
+the first spare ball was learned at frame 26,100, 900 frames after its first sighting (8 hand-overs on the way); the
+right camera's ball frames on the spare balls fell from 2,029 of 2,667 (76%) to 11 of 1,604 (0.7%), and its ball
+frames elsewhere rose from 638 to 1,593 as it searched the pitch (665 broad searches instead of 101). The second ball
+was not learned within the 90 s, but the tracker never locked onto it: the broad searches rarely find it.
+
+Next test: `product_pipeline/colab/ball_still_lock_split_window_test.ipynb` runs only this config on the same clips
+(base reused), about 4 T4-hours. Its rule, fixed before it runs, judges what the tracker controls: the lock gone on all
+three QF-2 windows, QF-2 touches found up at least 3 points, no window losing more than 3 points of touches found, QF-1
+within 2 points; counts are judged with the touch-stage fixes. The first rule is reported too
+(`still_lock_decision --candidate split`). Not a default until Aditya agrees and the ADR-0004 benchmark is run.
+

@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-11-27
+updated: 2026-11-28
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,28 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-11-28] still-lock-split | The still-lock test failed (two spare balls in one place); an opt-in fix hands a still neighbour its own place
+
+- change_type: `benchmark`
+- summary: The still-lock setting, scored on the five labelled touch windows on Colab, fails the rule fixed before the run: the right camera's lock went on one QF-2 window of three. The "spare ball" is two balls about 10 px apart, which the rule pools into one place.
+  - Evidence: `evidence/benchmarks/still-lock-window-test-2026-11-28/summary.json`; record `product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md`; playbook round 20.
+  - Where the lock went (QF-2 00:00-05:00), touches found rose 0.68 -> 0.74 and the touch count went -3% -> +15%: the touch stage over-counts whenever the ball is seen (QF-1 +35% to +41%).
+  - New opt-in `static_spot_split_neighbours` (config `...field_of_play.still_lock_split.json`): off the pitch, a place's still neighbour gets a place of its own instead of starting it over. Default tracking and the still-lock config are unchanged. On the stuck QF-2 15:00 clip's first 90 s (real tracker, Mac) the right camera's ball frames on the spare balls fell from 76% to 0.7%.
+  - `research/still_lock_decision --candidate` judges any results folder against base and also reports a rule on what the tracker controls; `product_pipeline/colab/ball_still_lock_split_window_test.ipynb` re-runs only the new config (about 4 T4-hours).
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [BALL_TRACKER_STILL_LOCK_2026_11.md](../../product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md), [ball_track_manager_v2.py](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [still_lock_decision.py](../../product_pipeline/src/product_pipeline/research/still_lock_decision.py), [notebook](../../product_pipeline/colab/ball_still_lock_split_window_test.ipynb)
+
+## [2026-11-28] team-ball-stats-gates | Each team's touches, passes and tackles in the report, each withheld behind its own gate
+
+- change_type: `product`
+- summary: Report and gates 0.9.0: `team_ball_stats` (touches, passing, tackles per team) with its own eligibility, directional at best and withheld today on every match.
+  - Withheld when the touch classifier's team checks have not passed (`configs/touch_classifier.v1.json` `validation.team_touches/team_passing/team_tackles`, all false: team touches pass 1 of 5 labelled windows, team passes 0 of 5), when the ball is found in under 60% of the analysed frames, or when the post-filter removes over 25% of a camera's ball detections as a still object.
+  - `game_analytics.team_ball_counts`; research tools for the ball-stats plan (`diagnose_ball_events`, `person_touch_counts`, `touch_harness`, `ball_events_evidence`, `refuse_ball`, `dead_ball_touches`). Nothing changes in the app.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [BALL_STATS_PLAN_2026_12.md](../../docs/product/BALL_STATS_PLAN_2026_12.md), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md), [summary.json](../../evidence/benchmarks/ball-stats-diagnosis-2026-11-28/summary.json)
 
 ## [2026-11-27] prokick-app-publish | Pro Kick's matches publish to the player app: consent recorded, storage switched on
 

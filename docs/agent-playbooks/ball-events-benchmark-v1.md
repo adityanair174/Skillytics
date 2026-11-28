@@ -784,3 +784,51 @@ Precision rises on every window; the counts move toward the labels on QF-1 and a
 were right only because its misses (the stuck camera) cancelled its extras. Not adopted: it is to be tested together
 with the still-lock setting, which should give QF-2 its missed touches back. `research/still_lock_decision` scores
 the Colab results by the rule fixed in the notebook (smoke-tested end to end, 80 s).
+
+### Round 20 (2026-11-28): the still-lock Colab test fails its rule (two spare balls), and dead balls on top
+
+Colab T4, phase2i, the 10 window clips (60 s warm-up, none for QF-2 00:00) tracked twice in one session: `base` (the
+AWS runs' config) and `still` (`...field_of_play.still_lock.json`: still share 0.9, off the pitch by over 0.5 m). Each
+label's results were spliced into the AWS runs' raw tracks, re-fused (`refuse_ball`) and the touches redone and scored
+(`still_lock_decision`, 83 s). Evidence: `evidence/benchmarks/still-lock-window-test-2026-11-28/summary.json`.
+
+**Verdict by the rule fixed before the run: fail** (1 lock gone: no; 2 QF-2 found +3 / real -3: +1.9 / -2.1, no; 3 no
+window 3 points worse: no; 4 QF-1 within 2 points: yes). The ball default is unchanged.
+
+- The lock stayed on two of QF-2's three windows: on 05:00-10:00 and 15:00-20:00 the still-lock output is identical to
+  base, with the right camera on the spare balls for 83% and 74% of its ball frames. On 00:00-05:00 it let go (77% to
+  11%), and the right camera kept 2.45 times the ball frames after the post-filter (2,231 to 5,467).
+- Why it stayed: the "spare ball" is two balls side by side by the parked bikes, about 10 px apart in the right camera
+  and about 0.65 m behind the goal line (`output/ball_events_evidence_2026_11_28/still_lock/two_spare_balls_*.png`).
+  The rule pools every sighting within `static_spot_cell_px` (12 px) into one place and needs 90% of them within 6 px
+  of their median. The local search returned the second ball as well in 22 of 120 sampled frames on 05:00-10:00
+  (never learned) and 6 of 90 on 00:00-05:00 (learned), measured with the phase2i detector on the Mac. The balls are
+  also only about 0.15 m beyond the 0.5 m guard, which is read from 8 px mask cells.
+- Where the lock went (00:00-05:00), QF-2 errs like QF-1: touches found 0.68 to 0.74 but real 0.70 to 0.65; the touch
+  count -3% to +15%, passes +7% to +30%; team A touches -13% to +8%, team B +22% to +32%. Its near-right counts were
+  the stuck camera hiding extras.
+
+With the dead-ball filter of round 19 on top (trained on the other four windows of the same label, 2% real loss):
+
+| Window | Base | Still-lock | Still-lock + dead-ball filter |
+|---|---|---|---|
+| QF-1 03:00-08:00 | touches +41%, passes +46% | +40%, +48% | +31%, +35% (dead 10/27 dropped, real 2/108 lost) |
+| QF-1 16:00-21:00 | +35%, +39% | +36%, +39% | +28%, +32% (5/33, 2/77) |
+| QF-2 05:00-10:00 (lock stayed) | -9%, 0% | -9%, 0% | -17%, -8% (11/18, 5/130) |
+| QF-2 15:00-20:00 (lock stayed) | -12%, -1% | -12%, -3% | -18%, -8% (5/15, 9/150) |
+| QF-2 00:00-05:00 (lock went) | -3%, +7% | +15%, +30% | +6%, +18% (14/35, 2/132) |
+
+(The Colab base differs from the AWS runs by a point or two: each clip starts its tracker fresh 60 s before the
+window.) Where both cameras see the ball, both matches over-count; the dead-ball filter takes 8 or 9 points off each
+such window, and what is left is mostly duplicates and the dead balls it misses (round 17's causes).
+
+The real tracker on the Mac (phase2i on MPS, the 15:00-20:00 clip's first 90 s) confirms the cause there too: the
+place started over 50 times, each time with 14-48% of its sightings on the second ball. Fix, opt-in:
+`static_spot_split_neighbours` (`...field_of_play.still_lock_split.json`) hands a still neighbour's sightings to a place
+of its own, off the pitch only (`product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md`). On the same 90 s with the
+fix, the real tracker learned the spare ball after 900 frames and the right camera's share of ball frames on the
+spare balls fell from 76% to 0.7%. Re-test:
+`product_pipeline/colab/ball_still_lock_split_window_test.ipynb` (this config only, base reused, about 4 T4-hours),
+scored with `still_lock_decision --candidate split`. Its rule judges what the tracker controls (lock gone, QF-2 found
++3, no window losing 3 points of found, QF-1 within 2); the first rule's count checks cannot pass while the touch stage
+over-counts, because a camera that sees more of the ball shows more of its extras.

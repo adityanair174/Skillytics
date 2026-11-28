@@ -197,6 +197,13 @@ class BallTrackConfig:
     # stay put, so a ball resting there (before a kick-off, in a stoppage) is not learned by a looser rule. On QF-1 a
     # ball resting 3.5 m in front of a goal for 58 s would otherwise have become a spot. None: everywhere.
     static_spot_still_off_pitch_m: Optional[float] = None
+    # The mostly-still rule judges every sighting within static_spot_cell_px of a place as that place's, so two still
+    # objects closer than that share one place and neither is the needed share of its sightings: on QF-2 two spare
+    # balls 10 px apart kept the right camera's lock on two windows of three (Colab test 2026-11-28). With
+    # static_spot_split_neighbours, off the pitch, a place whose sightings that are not still sit still around a
+    # second point hands them to a place of their own instead of starting over. On the pitch nothing changes.
+    # Needs static_spot_still_fraction above 0.
+    static_spot_split_neighbours: bool = False
     # A spot is only known once it has been static for static_spot_min_frames, but the tracker
     # may have reported it as the ball all along. With static_spot_retroactive_drop the runners
     # drop, after the run, every reported position within static_spot_radius_px of a learned
@@ -1171,9 +1178,12 @@ class BallTrackManagerV2:
     def _observe_static_candidates_mostly_still(self, candidates: List[BallCandidate]) -> None:
         """static_spot_still_fraction > 0: a place keeps its sightings since it was first seen, starts over when
         fewer than that share of them lie within static_spot_max_wander_px of their median, and becomes a spot
-        when it has lasted static_spot_min_frames. A stray sighting alone does not start it over."""
+        when it has lasted static_spot_min_frames. A stray sighting alone does not start it over. With
+        static_spot_split_neighbours, off the pitch, a second still object inside a place leaves as a place of its
+        own instead of starting it over (``_split_still_neighbour``)."""
         cfg = self.config
         frame_index = int(self.current_frame_index)
+        split = bool(cfg.static_spot_split_neighbours)
         for candidate in candidates:
             x, y = float(candidate.center_xy[0]), float(candidate.center_xy[1])
             spot = self._static_spot_at(x, y)
@@ -1190,10 +1200,17 @@ class BallTrackManagerV2:
             )
             if cell is None:
                 self.static_cells.append(
-                    {"cx": x, "cy": y, "first": frame_index, "last": frame_index, "hits": 1, "seen": [(x, y)]}
+                    {
+                        "cx": x,
+                        "cy": y,
+                        "first": frame_index,
+                        "last": frame_index,
+                        "hits": 1,
+                        "seen": [(x, y, frame_index)],
+                    }
                 )
                 continue
-            cell["seen"].append((x, y))
+            cell["seen"].append((x, y, frame_index))
             cell.update({"last": frame_index, "hits": len(cell["seen"])})
             # Judged now and then (every static_spot_survey_interval frames): a locked object is sighted every frame.
             if frame_index - int(cell.get("checked", cell["first"])) < max(1, int(cfg.static_spot_survey_interval)):
@@ -1206,11 +1223,21 @@ class BallTrackManagerV2:
             if self.still_guard is not None and self.still_guard.contains(cx, cy):
                 needed = 1.0  # on the pitch: every sighting, as the strict rule
             if float(still.mean()) < needed:
-                # It moved: start this place over from the new position.
-                cell.update(
-                    {"cx": x, "cy": y, "first": frame_index, "checked": frame_index, "hits": 1, "seen": [(x, y)]}
-                )
-                continue
+                if not (split and needed < 1.0 and self._split_still_neighbour(cell, xy, still, needed)):
+                    # It moved: start this place over from the new position.
+                    cell.update(
+                        {
+                            "cx": x,
+                            "cy": y,
+                            "first": frame_index,
+                            "checked": frame_index,
+                            "hits": 1,
+                            "seen": [(x, y, frame_index)],
+                        }
+                    )
+                    continue
+                xy = np.asarray(cell["seen"], dtype=np.float64)
+                cx, cy = float(np.median(xy[:, 0])), float(np.median(xy[:, 1]))
             cell.update({"cx": cx, "cy": cy})
             if frame_index - int(cell["first"]) >= int(cfg.static_spot_min_frames) and len(cell["seen"]) >= int(
                 cfg.static_spot_min_hits
@@ -1220,6 +1247,59 @@ class BallTrackManagerV2:
                 self.static_spot_history.append(spot)
                 self.static_cells.remove(cell)
                 self.stats["static_spots_created"] += 1
+
+    def _split_still_neighbour(self, cell: Dict[str, Any], seen: np.ndarray, still: np.ndarray, needed: float) -> bool:
+        """A place off the pitch that is not still enough because a second still object lies within
+        static_spot_cell_px of it hands that object's sightings to a place of its own (an existing place within
+        static_spot_max_wander_px of them, or a new one), dated from their first sighting, and is then judged
+        without them. The sightings not still around the place's median must mostly (and at least
+        static_spot_min_hits of them) lie within static_spot_max_wander_px of their own median; scattered ones mean
+        the object moved, and the place starts over as before. Sightings keep going to the first place within
+        static_spot_cell_px, so the neighbour's place grows by these hand-overs until the first place is learned;
+        a moving ball's sightings are never carved into small places that each look still."""
+        cfg = self.config
+        others = np.flatnonzero(~still)
+        if len(others) < int(cfg.static_spot_min_hits):
+            return False
+        ox, oy = float(np.median(seen[others, 0])), float(np.median(seen[others, 1]))
+        wander = float(cfg.static_spot_max_wander_px)
+        theirs = others[np.hypot(seen[others, 0] - ox, seen[others, 1] - oy) <= wander]
+        if len(theirs) < max(int(cfg.static_spot_min_hits), 0.5 * len(others)):
+            return False
+        mine = np.setdiff1d(np.arange(len(seen)), theirs)
+        if float(still[mine].mean()) < needed:
+            return False
+        moved = [tuple(row) for row in seen[theirs].tolist()]
+        home = next(
+            (c for c in self.static_cells if c is not cell and float(np.hypot(c["cx"] - ox, c["cy"] - oy)) <= wander),
+            None,
+        )
+        if home is None:
+            self.static_cells.append(
+                {
+                    "cx": ox,
+                    "cy": oy,
+                    "first": int(seen[theirs, 2].min()),
+                    "last": int(seen[theirs, 2].max()),
+                    "checked": int(self.current_frame_index),
+                    "hits": len(moved),
+                    "seen": moved,
+                }
+            )
+        else:
+            home["seen"].extend(moved)
+            home.update(
+                {
+                    "first": min(int(home["first"]), int(seen[theirs, 2].min())),
+                    "last": max(int(home["last"]), int(seen[theirs, 2].max())),
+                    "hits": len(home["seen"]),
+                }
+            )
+        cell.update(
+            {"first": int(seen[mine, 2].min()), "seen": [tuple(row) for row in seen[mine].tolist()], "hits": len(mine)}
+        )
+        self.stats["static_spot_neighbour_splits"] = int(self.stats.get("static_spot_neighbour_splits", 0)) + 1
+        return True
 
     def _expire_static_state(self, frame_index: int) -> None:
         ttl = int(self.config.static_spot_ttl_frames)

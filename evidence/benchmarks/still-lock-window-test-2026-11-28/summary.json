@@ -1,0 +1,737 @@
+{
+ "what": "Colab T4 test of the still-lock ball setting (static_spot_still_fraction 0.9, off-pitch 0.5 m) on the five labelled windows, decided by the rule fixed in product_pipeline/colab/ball_still_lock_window_test.ipynb before the run. Clips cut with 60 s pre-roll (none for QF-2 00:00), tracked with phase2i weights (sha256 1db0a7beb469...) under the AWS run's config (base) and the still-lock config (still); results spliced into the AWS runs' raw tracks and re-fused (research/refuse_ball), touches redone and scored (research/still_lock_decision).",
+ "configs": {
+  "base": "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.json",
+  "still": "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.still_lock.json"
+ },
+ "decision": {
+  "checks": {
+   "1_lock_gone": false,
+   "2_qf2_found_up_3_real_down_at_most_3": false,
+   "3_no_window_3_points_worse": false,
+   "4_qf1_within_2_points": true
+  },
+  "passes": false,
+  "qf2_found_gain_points": 1.9,
+  "qf2_real_change_points": -2.1,
+  "worse": [
+   "qf2_touches_v3:w1 touch_count_error",
+   "qf2_touches_v3:w1 pass_count_error"
+  ]
+ },
+ "verdict": "FAIL by the fixed rule: the lock stayed on two of QF-2's three windows (outputs identical to base); on QF-2 00:00-05:00, where it went, the window over-counts like QF-1. Ball default unchanged.",
+ "cause_lock_stayed": "Two spare balls lie side by side about 0.65 m behind the goal line by the parked bikes, about 10 px apart in the right camera (pictures: output/ball_events_evidence_2026_11_28/still_lock/two_spare_balls_*.png). The rule pools every sighting within static_spot_cell_px (12 px) into one place and needs 90% of them within 6 px of their median; with both balls in one place the share falls short whenever the second ball is a candidate in over 10% of sightings. Local-search probe on CPU, every 10th frame: QF-2 05:00 window both balls in 22/120 frames (lock stayed), 00:00 window 6/90 (learned). On 15:00 the simple probe saw no second ball (0/120), but the real tracker on the clip's first 90 s (phase2i on the Mac's GPU) started the place over 50 times, each with 14-48% of its sightings on the second ball at about (279, 611); one start-over came from the 0.5 m guard.",
+ "probe_local_search_every_10th_frame": {
+  "qf2_w1_right": {
+   "frames_sampled": 120,
+   "both_balls": 22,
+   "ball1_only": 98
+  },
+  "qf2_w3_right": {
+   "frames_sampled": 90,
+   "both_balls": 6,
+   "ball1_only": 80
+  },
+  "qf2_w2_right": {
+   "frames_sampled": 120,
+   "both_balls": 0,
+   "ball1_only": 120
+  }
+ },
+ "cameras": {
+  "qf1_w1_left": {
+   "base": {
+    "ball_frames_in_window": 6521,
+    "wall_s": 1557.1,
+    "static_spots_learned": 5
+   },
+   "still": {
+    "ball_frames_in_window": 6508,
+    "wall_s": 1562.9,
+    "static_spots_learned": 6
+   }
+  },
+  "qf1_w1_right": {
+   "base": {
+    "ball_frames_in_window": 5306,
+    "wall_s": 1749.9,
+    "static_spots_learned": 2
+   },
+   "still": {
+    "ball_frames_in_window": 5216,
+    "wall_s": 1751.1,
+    "static_spots_learned": 5
+   }
+  },
+  "qf1_w2_left": {
+   "base": {
+    "ball_frames_in_window": 6038,
+    "wall_s": 1635.2,
+    "static_spots_learned": 4
+   },
+   "still": {
+    "ball_frames_in_window": 6058,
+    "wall_s": 1625.2,
+    "static_spots_learned": 5
+   }
+  },
+  "qf1_w2_right": {
+   "base": {
+    "ball_frames_in_window": 6127,
+    "wall_s": 1291.4,
+    "static_spots_learned": 1
+   },
+   "still": {
+    "ball_frames_in_window": 6124,
+    "wall_s": 1299.8,
+    "static_spots_learned": 1
+   }
+  },
+  "qf2_w1_left": {
+   "base": {
+    "ball_frames_in_window": 6331,
+    "wall_s": 1515.1,
+    "static_spots_learned": 2
+   },
+   "still": {
+    "ball_frames_in_window": 6331,
+    "wall_s": 1536.1,
+    "static_spots_learned": 2
+   }
+  },
+  "qf2_w1_right": {
+   "base": {
+    "ball_frames_in_window": 8858,
+    "wall_s": 419.5,
+    "static_spots_learned": 0,
+    "on_spare_balls_share": 0.827
+   },
+   "still": {
+    "ball_frames_in_window": 8858,
+    "wall_s": 406.2,
+    "static_spots_learned": 0,
+    "on_spare_balls_share": 0.827
+   }
+  },
+  "qf2_w2_left": {
+   "base": {
+    "ball_frames_in_window": 5876,
+    "wall_s": 1740.5,
+    "static_spots_learned": 6
+   },
+   "still": {
+    "ball_frames_in_window": 5834,
+    "wall_s": 1732.5,
+    "static_spots_learned": 6
+   }
+  },
+  "qf2_w2_right": {
+   "base": {
+    "ball_frames_in_window": 8731,
+    "wall_s": 464.0,
+    "static_spots_learned": 1,
+    "on_spare_balls_share": 0.74
+   },
+   "still": {
+    "ball_frames_in_window": 8731,
+    "wall_s": 460.7,
+    "static_spots_learned": 1,
+    "on_spare_balls_share": 0.74
+   }
+  },
+  "qf2_w3_left": {
+   "base": {
+    "ball_frames_in_window": 6293,
+    "wall_s": 1256.5,
+    "static_spots_learned": 4
+   },
+   "still": {
+    "ball_frames_in_window": 6291,
+    "wall_s": 1252.4,
+    "static_spots_learned": 4
+   }
+  },
+  "qf2_w3_right": {
+   "base": {
+    "ball_frames_in_window": 8854,
+    "wall_s": 378.3,
+    "static_spots_learned": 2,
+    "on_spare_balls_share": 0.767
+   },
+   "still": {
+    "ball_frames_in_window": 6272,
+    "wall_s": 1088.1,
+    "static_spots_learned": 8,
+    "on_spare_balls_share": 0.106
+   }
+  }
+ },
+ "windows": {
+  "qf1_03-08": {
+   "base": {
+    "labelled": 124,
+    "run": 175,
+    "touch_count_error": 0.411,
+    "found": 0.8871,
+    "real": 0.6286,
+    "pass_count_error": 0.46,
+    "completion_gap": 11.3,
+    "tackles": [
+     3,
+     21
+    ],
+    "right_player": 0.6321,
+    "teams": {
+     "A": {
+      "touch_count_error": 0.426,
+      "pass_count_error": 0.767,
+      "completion_gap": 12.0,
+      "tackles_won": [
+       1,
+       14
+      ]
+     },
+     "B": {
+      "touch_count_error": 0.397,
+      "pass_count_error": 0.182,
+      "completion_gap": 10.3,
+      "tackles_won": [
+       2,
+       7
+      ]
+     }
+    }
+   },
+   "still": {
+    "labelled": 124,
+    "run": 174,
+    "touch_count_error": 0.403,
+    "found": 0.871,
+    "real": 0.6207,
+    "pass_count_error": 0.476,
+    "completion_gap": 10.8,
+    "tackles": [
+     3,
+     19
+    ],
+    "right_player": 0.6442,
+    "teams": {
+     "A": {
+      "touch_count_error": 0.377,
+      "pass_count_error": 0.733,
+      "completion_gap": 12.9,
+      "tackles_won": [
+       1,
+       13
+      ]
+     },
+     "B": {
+      "touch_count_error": 0.429,
+      "pass_count_error": 0.242,
+      "completion_gap": 8.2,
+      "tackles_won": [
+       2,
+       6
+      ]
+     }
+    }
+   },
+   "kept_right_camera_ball_frames": {
+    "base": 5213,
+    "still": 5124
+   },
+   "dead_ball_filter_lowo_2pct": {
+    "base": {
+     "dropped": {
+      "real": 0,
+      "dead": 9,
+      "other": 0,
+      "real_total": 110,
+      "dead_total": 24
+     },
+     "run": 166,
+     "touch_count_error": 0.339,
+     "found": 0.8871,
+     "real": 0.6627,
+     "pass_count_error": 0.397,
+     "completion_gap": 12.2
+    },
+    "still": {
+     "dropped": {
+      "real": 2,
+      "dead": 10,
+      "other": 0,
+      "real_total": 108,
+      "dead_total": 27
+     },
+     "run": 162,
+     "touch_count_error": 0.306,
+     "found": 0.8548,
+     "real": 0.6543,
+     "pass_count_error": 0.349,
+     "completion_gap": 11.4
+    }
+   }
+  },
+  "qf1_16-21": {
+   "base": {
+    "labelled": 95,
+    "run": 128,
+    "touch_count_error": 0.347,
+    "found": 0.8105,
+    "real": 0.6016,
+    "pass_count_error": 0.386,
+    "completion_gap": 13.9,
+    "tackles": [
+     3,
+     12
+    ],
+    "right_player": 0.7867,
+    "teams": {
+     "A": {
+      "touch_count_error": 0.324,
+      "pass_count_error": 0.471,
+      "completion_gap": 6.8,
+      "tackles_won": [
+       1,
+       7
+      ]
+     },
+     "B": {
+      "touch_count_error": 0.361,
+      "pass_count_error": 0.333,
+      "completion_gap": 19.4,
+      "tackles_won": [
+       2,
+       5
+      ]
+     }
+    }
+   },
+   "still": {
+    "labelled": 95,
+    "run": 129,
+    "touch_count_error": 0.358,
+    "found": 0.8105,
+    "real": 0.5969,
+    "pass_count_error": 0.386,
+    "completion_gap": 13.9,
+    "tackles": [
+     3,
+     12
+    ],
+    "right_player": 0.7867,
+    "teams": {
+     "A": {
+      "touch_count_error": 0.324,
+      "pass_count_error": 0.471,
+      "completion_gap": 6.8,
+      "tackles_won": [
+       1,
+       7
+      ]
+     },
+     "B": {
+      "touch_count_error": 0.377,
+      "pass_count_error": 0.333,
+      "completion_gap": 19.4,
+      "tackles_won": [
+       2,
+       5
+      ]
+     }
+    }
+   },
+   "kept_right_camera_ball_frames": {
+    "base": 5962,
+    "still": 5960
+   },
+   "dead_ball_filter_lowo_2pct": {
+    "base": {
+     "dropped": {
+      "real": 0,
+      "dead": 5,
+      "other": 0,
+      "real_total": 77,
+      "dead_total": 32
+     },
+     "run": 123,
+     "touch_count_error": 0.295,
+     "found": 0.8105,
+     "real": 0.626,
+     "pass_count_error": 0.341,
+     "completion_gap": 9.3
+    },
+    "still": {
+     "dropped": {
+      "real": 2,
+      "dead": 5,
+      "other": 0,
+      "real_total": 77,
+      "dead_total": 33
+     },
+     "run": 122,
+     "touch_count_error": 0.284,
+     "found": 0.7895,
+     "real": 0.6148,
+     "pass_count_error": 0.318,
+     "completion_gap": 6.9
+    }
+   }
+  },
+  "qf2_05-10": {
+   "base": {
+    "labelled": 191,
+    "run": 174,
+    "touch_count_error": -0.089,
+    "found": 0.6806,
+    "real": 0.7471,
+    "pass_count_error": 0.0,
+    "completion_gap": 3.6,
+    "tackles": [
+     13,
+     9
+    ],
+    "right_player": 0.8175,
+    "teams": {
+     "A": {
+      "touch_count_error": -0.008,
+      "pass_count_error": 0.106,
+      "completion_gap": 1.6,
+      "tackles_won": [
+       5,
+       3
+      ]
+     },
+     "B": {
+      "touch_count_error": -0.222,
+      "pass_count_error": -0.139,
+      "completion_gap": 9.9,
+      "tackles_won": [
+       8,
+       6
+      ]
+     }
+    }
+   },
+   "still": {
+    "labelled": 191,
+    "run": 174,
+    "touch_count_error": -0.089,
+    "found": 0.6806,
+    "real": 0.7471,
+    "pass_count_error": 0.0,
+    "completion_gap": 3.6,
+    "tackles": [
+     13,
+     9
+    ],
+    "right_player": 0.8175,
+    "teams": {
+     "A": {
+      "touch_count_error": -0.008,
+      "pass_count_error": 0.106,
+      "completion_gap": 1.6,
+      "tackles_won": [
+       5,
+       3
+      ]
+     },
+     "B": {
+      "touch_count_error": -0.222,
+      "pass_count_error": -0.139,
+      "completion_gap": 9.9,
+      "tackles_won": [
+       8,
+       6
+      ]
+     }
+    }
+   },
+   "kept_right_camera_ball_frames": {
+    "base": 1745,
+    "still": 1743
+   },
+   "dead_ball_filter_lowo_2pct": {
+    "base": {
+     "dropped": {
+      "real": 9,
+      "dead": 13,
+      "other": 0,
+      "real_total": 130,
+      "dead_total": 18
+     },
+     "run": 152,
+     "touch_count_error": -0.204,
+     "found": 0.6387,
+     "real": 0.8026,
+     "pass_count_error": -0.108,
+     "completion_gap": 3.8
+    },
+    "still": {
+     "dropped": {
+      "real": 5,
+      "dead": 11,
+      "other": 0,
+      "real_total": 130,
+      "dead_total": 18
+     },
+     "run": 158,
+     "touch_count_error": -0.173,
+     "found": 0.6545,
+     "real": 0.7911,
+     "pass_count_error": -0.084,
+     "completion_gap": 1.6
+    }
+   }
+  },
+  "qf2_15-20": {
+   "base": {
+    "labelled": 216,
+    "run": 191,
+    "touch_count_error": -0.116,
+    "found": 0.6944,
+    "real": 0.7853,
+    "pass_count_error": -0.011,
+    "completion_gap": 8.8,
+    "tackles": [
+     10,
+     11
+    ],
+    "right_player": 0.6806,
+    "teams": {
+     "A": {
+      "touch_count_error": -0.079,
+      "pass_count_error": 0.163,
+      "completion_gap": 5.3,
+      "tackles_won": [
+       5,
+       6
+      ]
+     },
+     "B": {
+      "touch_count_error": -0.167,
+      "pass_count_error": -0.196,
+      "completion_gap": 14.9,
+      "tackles_won": [
+       5,
+       5
+      ]
+     }
+    }
+   },
+   "still": {
+    "labelled": 216,
+    "run": 190,
+    "touch_count_error": -0.12,
+    "found": 0.6944,
+    "real": 0.7895,
+    "pass_count_error": -0.032,
+    "completion_gap": 7.4,
+    "tackles": [
+     10,
+     11
+    ],
+    "right_player": 0.6806,
+    "teams": {
+     "A": {
+      "touch_count_error": -0.079,
+      "pass_count_error": 0.143,
+      "completion_gap": 4.1,
+      "tackles_won": [
+       5,
+       6
+      ]
+     },
+     "B": {
+      "touch_count_error": -0.178,
+      "pass_count_error": -0.217,
+      "completion_gap": 13.4,
+      "tackles_won": [
+       5,
+       5
+      ]
+     }
+    }
+   },
+   "kept_right_camera_ball_frames": {
+    "base": 2312,
+    "still": 2297
+   },
+   "dead_ball_filter_lowo_2pct": {
+    "base": {
+     "dropped": {
+      "real": 8,
+      "dead": 5,
+      "other": 0,
+      "real_total": 150,
+      "dead_total": 16
+     },
+     "run": 178,
+     "touch_count_error": -0.176,
+     "found": 0.6574,
+     "real": 0.7978,
+     "pass_count_error": -0.042,
+     "completion_gap": 11.1
+    },
+    "still": {
+     "dropped": {
+      "real": 9,
+      "dead": 5,
+      "other": 0,
+      "real_total": 150,
+      "dead_total": 15
+     },
+     "run": 176,
+     "touch_count_error": -0.185,
+     "found": 0.6528,
+     "real": 0.8011,
+     "pass_count_error": -0.084,
+     "completion_gap": 10.5
+    }
+   }
+  },
+  "qf2_00-05": {
+   "base": {
+    "labelled": 178,
+    "run": 172,
+    "touch_count_error": -0.034,
+    "found": 0.6798,
+    "real": 0.7035,
+    "pass_count_error": 0.066,
+    "completion_gap": 5.9,
+    "tackles": [
+     8,
+     21
+    ],
+    "right_player": 0.7815,
+    "teams": {
+     "A": {
+      "touch_count_error": -0.133,
+      "pass_count_error": 0.0,
+      "completion_gap": 4.0,
+      "tackles_won": [
+       2,
+       10
+      ]
+     },
+     "B": {
+      "touch_count_error": 0.22,
+      "pass_count_error": 0.2,
+      "completion_gap": 12.7,
+      "tackles_won": [
+       6,
+       11
+      ]
+     }
+    }
+   },
+   "still": {
+    "labelled": 178,
+    "run": 204,
+    "touch_count_error": 0.146,
+    "found": 0.7416,
+    "real": 0.6471,
+    "pass_count_error": 0.303,
+    "completion_gap": 4.5,
+    "tackles": [
+     8,
+     24
+    ],
+    "right_player": 0.7385,
+    "teams": {
+     "A": {
+      "touch_count_error": 0.078,
+      "pass_count_error": 0.275,
+      "completion_gap": 2.9,
+      "tackles_won": [
+       2,
+       12
+      ]
+     },
+     "B": {
+      "touch_count_error": 0.32,
+      "pass_count_error": 0.36,
+      "completion_gap": 8.9,
+      "tackles_won": [
+       6,
+       12
+      ]
+     }
+    }
+   },
+   "kept_right_camera_ball_frames": {
+    "base": 2231,
+    "still": 5467
+   },
+   "dead_ball_filter_lowo_2pct": {
+    "base": {
+     "dropped": {
+      "real": 2,
+      "dead": 11,
+      "other": 0,
+      "real_total": 121,
+      "dead_total": 22
+     },
+     "run": 159,
+     "touch_count_error": -0.107,
+     "found": 0.6685,
+     "real": 0.7484,
+     "pass_count_error": -0.013,
+     "completion_gap": 3.5
+    },
+    "still": {
+     "dropped": {
+      "real": 2,
+      "dead": 14,
+      "other": 0,
+      "real_total": 132,
+      "dead_total": 35
+     },
+     "run": 188,
+     "touch_count_error": 0.056,
+     "found": 0.7303,
+     "real": 0.6915,
+     "pass_count_error": 0.184,
+     "completion_gap": 4.6
+    }
+   }
+  }
+ },
+ "real_tracker_trace_qf2_15-20_first_90s": {
+  "start_overs": 50,
+  "from_guard": 1,
+  "second_ball_share_range": [
+   0.14,
+   0.48
+  ],
+  "spots_learned": 0
+ },
+ "fix": "Opt-in static_spot_split_neighbours (config ...field_of_play.still_lock_split.json): off the pitch, a still neighbour inside a place gets a place of its own. Re-test: product_pipeline/colab/ball_still_lock_split_window_test.ipynb, scored with research/still_lock_decision --candidate split.",
+ "fix_real_tracker_qf2_15-20_first_90s": {
+  "config": "ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.still_lock_split.json",
+  "spare_ball_learned_at_frame": 26100,
+  "first_sighting_frame": 25200,
+  "hand_overs": 8,
+  "ball_frames_on_spare_balls": {
+   "still_lock": [
+    2029,
+    2667
+   ],
+   "split": [
+    11,
+    1604
+   ]
+  },
+  "ball_frames_elsewhere": {
+   "still_lock": 638,
+   "split": 1593
+  },
+  "broad_searches": {
+   "still_lock": 101,
+   "split": 665
+  },
+  "second_ball_learned": false,
+  "note": "phase2i on the Mac's GPU (MPS), frames 25200-27900; the second ball is rarely found by broad searches, and the tracker never locked onto it."
+ }
+}
