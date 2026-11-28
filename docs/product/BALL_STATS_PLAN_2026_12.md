@@ -165,6 +165,13 @@ touch on the wrong team makes up to two fake changes of team, and 14-20% of touc
 Possession changes between spells of at least 1 s are within 30% on every window, but count how often the ball changes
 hands, not who won it. Tackles stay withheld for the pilot (Stage 3).
 
+**Update, 28 Nov (night): the still-lock re-run passes, and rule C passes the touch-count check.** The fix frees
+QF-2's right camera on all three windows (spare-ball share 74-83% -> 0-1%) and finds 7 points more of the labelled
+touches (playbook round 28). With QF-2 unstuck, rule C (the dead-ball filter judged with neighbours) keeps every
+team's touch count within 20% on all five windows (worst -18.5%); rules A and B fail on QF-2 05:00. Team touches under
+rule C are the pilot candidate. Still to do: rule C in the pipeline and the report's team touches gate, the still-lock
+fix as the ball default (Aditya's OK and the ADR-0004 benchmark), and the pilot-rig windows as the clean test.
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.

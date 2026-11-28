@@ -1062,3 +1062,31 @@ duplicates and unknowns 9.
 Every touch on the wrong team makes up to two changes of team, and 14-20% of touches are on the wrong team (round 25),
 so fake changes outnumber the real ones. Tackles need touch-level team accuracy near 97%, against 80-86% today: duel
 attribution, not a counting rule. Withheld for the pilot; re-run `research/tackles` on better footage.
+
+### Round 28 (2026-11-28): the still-lock fix passes its rule; rule C passes the touch-count check
+
+Colab T4 re-run of `...field_of_play.still_lock_split.json` (code c41a835) on the ten window clips; the first test's
+base reused. `still_lock_decision --candidate split`; evidence
+`evidence/benchmarks/still-lock-split-window-test-2026-11-28/summary.json`; picture
+`output/ball_events_evidence_2026_11_28/still_lock/qf2_right_ball_x_base_vs_split.png`.
+
+**The fix passes the rule written in the notebook** (the tracker-only rule): the lock is gone on all three QF-2
+windows (right camera's ball frames on the spare balls 83% -> 0%, 74% -> 0%, 77% -> 1%; kept after the post-filter
+1,745 -> 6,481, 2,312 -> 5,910, 2,231 -> 5,592); QF-2's touches found +7.0 points (QF-2 15:00 0.69 -> 0.79); no window
+loses touches found; QF-1 unchanged. The first rule fails on counts, as round 20 said it would: real touches -5.9
+points, and QF-2 now over-counts like QF-1 (touches +7% / +7% / +17%, passes +18% / +27% / +37%).
+
+**The touch-count check fixed before this run** (every team within 20% on all five windows, the QF-2 windows now
+unstuck):
+
+| Each team's touches, A / B | QF-1 03:00 | QF-1 16:00 | QF-2 05:00 | QF-2 15:00 | QF-2 00:00 | Passes |
+|---|---|---|---|---|---|---|
+| Rule A (dead-ball 2% + same player 0.8 s) | +12 / +3% | 0 / -2% | -18 / -28% | -18 / -20% | -15 / +2% | fails |
+| Rule B (dead-ball 10%) | +12 / +13% | +6 / 0% | -15 / -21% | -6 / -17% | -7 / +2% | fails |
+| **Rule C (dead-ball with neighbours)** | +15 / +5% | 0 / 0% | -18 / -18% | -6 / -11% | -12 / -2% | **passes** |
+| Rule C with touch teams | +12 / +25% | -9 / 0% | -20 / -8% | -16 / -4% | -11 / +18% | fails |
+
+Rule C's worst team is QF-2 05:00 A at -18.5%. Team passes (known players) within 20%: rule C 6 of 10, with touch
+teams 7 of 10, A and B 5 of 10. Team touches are the candidate stat for the pilot, under rule C; the pilot-rig windows
+decide. No default changed: the still-lock fix becomes the ball default only with Aditya's OK and the ADR-0004
+per-camera benchmark.

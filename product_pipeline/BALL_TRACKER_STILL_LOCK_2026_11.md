@@ -151,3 +151,17 @@ three QF-2 windows, QF-2 touches found up at least 3 points, no window losing mo
 within 2 points; counts are judged with the touch-stage fixes. The first rule is reported too
 (`still_lock_decision --candidate split`). Not a default until Aditya agrees and the ADR-0004 benchmark is run.
 
+## Window test 2 on Colab, 28 Nov 2026: the fix passes its rule
+
+`ball_still_lock_split_window_test.ipynb`, the ten clips with `...field_of_play.still_lock_split.json` (code c41a835),
+the first test's base reused; scored with `research/still_lock_decision --candidate split`. Evidence:
+`evidence/benchmarks/still-lock-split-window-test-2026-11-28/summary.json`.
+
+By the rule fixed in the notebook (what the tracker controls), all four checks pass: the lock is gone on all three
+QF-2 windows (right camera on the spare balls 83% -> 0%, 74% -> 0%, 77% -> 1%; kept ball frames 2.5 to 3.7 times
+base); QF-2's touches found +7.0 points; no window loses touches found; QF-1 within 2 points. The first rule's count
+checks fail as expected: with the camera free, QF-2 over-counts like QF-1 (the touch stage's extras), which the touch
+count rules handle (playbook round 28).
+
+Not yet the default: that needs Aditya's OK and the per-camera benchmark of record (ADR-0004).
+
