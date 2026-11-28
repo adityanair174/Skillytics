@@ -24,6 +24,21 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-27] top-speed-tag-anchored | A player's top speed waits for their own tags; the app says why
+
+- change_type: `product`
+- summary: Before the 30 Nov pilot. A top speed is a row's single fastest moment, and no gate made a row one person. On QF-1 with the pilot's settings (`qf1_heldout_validated`: ReID, automatic half-time and teams, no tags), all 13 rows passing the other gates showed a top speed; the hand labels show 7 of them mix players, including the fastest (7.00 m/s, about 25 km/h in the app, from a row that is 30% one player; PR #65).
+  - `post_game_report` 0.9.0 (schema and gates): a player's `sustained_top_speed` is withheld with `identity_not_tag_anchored` unless the run manifest's `identity.identity_seeds.player_global_ids` names the row (`run_game --identity-seeds`, from the app's player tags). `coverage_policy` records the rule and the tag-anchored ids. Other metrics, their gates and the run-level statuses are unchanged.
+  - A match's first publish has no tags, so every top speed is held back there. A tagged refinish (`requeue_finish_with_seeds`) shows it for the rows the players' tags name, when their other gates pass.
+  - Player app: a held-back top speed says why; the fastest second (story diagram marker, moments, numbers) shows only when the top speed itself does. The story's speed diagram used to mark it even when the number was held back.
+  - Measured on QF-1 hand labels (AWS bundle, pilot identity settings, rows passing the player-level gates):
+    - Without tags, 6 of 16 rows are one person; the fastest, 7.04 m/s, is 48% one.
+    - Tagged rows are one person in 10 of 13 with all 18 players tapping, and in 4 of 7 with 9 tapping; p18's row is only 38% p18.
+    - Rows whose tags fall in both halves are one person in 13 of 15 cases; rows with tags in one half only, in 1 of 5. Requiring tags in every period is the candidate next rule, not applied.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: none
+- evidence: [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [trust.ts](../../player-app/src/data/trust.ts), [match.tsx](../../player-app/src/data/match.tsx), [results.json](../../evidence/benchmarks/top-speed-tag-anchored-2026-11-27/results.json)
+
 ## [2026-11-27] prokick-app-publish | Pro Kick's matches publish to the player app: consent recorded, storage switched on
 
 - change_type: `product`

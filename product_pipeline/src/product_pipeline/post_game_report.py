@@ -29,8 +29,13 @@ REPORT_VERSION = "post_game_report_v2"
 # possession_edge_only, and team_possession carries the call (even / team_a / team_b) with no percentages.
 # 0.8.0: team_possession.edge.segments gives the call 5 minutes at a time; a per-player tackles metric (won and
 # lost) has its own gate, withheld until the touch model passes a tackles check (ball_events_unvalidated).
-SCHEMA_VERSION = "post_game_report/0.8.0"
-GATE_POLICY_VERSION = "post_game_report_gates/0.8.0"
+# 0.9.0: a player's sustained top speed is withheld (identity_not_tag_anchored) unless the player's own tags name
+# the row (run manifest identity.identity_seeds.player_global_ids, from run_game --identity-seeds). A top speed is
+# the row's single fastest moment, and an untagged row can join several players' sightings: on QF-1, 7 of the 13
+# rows passing every other gate mixed players and held the fastest values. Other metrics, their gates and the
+# run-level statuses are unchanged.
+SCHEMA_VERSION = "post_game_report/0.9.0"
+GATE_POLICY_VERSION = "post_game_report_gates/0.9.0"
 SESSION_MATCH = "match"
 SESSION_PRACTICE = "practice"
 INSIGHT_POLICY_VERSION = "post_game_report_insights/0.1.0"
@@ -93,6 +98,10 @@ REASON_MESSAGES = {
     "distance_unavailable": "Confirmed players do not have distance estimates.",
     "efforts_unavailable": "Confirmed players do not have acceleration-effort counts.",
     "heatmap_unavailable": "A trusted-position heatmap was not available.",
+    "identity_not_tag_anchored": (
+        "A top speed is the single fastest moment of a player's row, and only the player's own tags confirm a row "
+        "is one person, so it is shown only for rows their tags name."
+    ),
     "no_pass_events": "No verified pass attempts were available.",
     "no_touch_events": "No verified touch events were available.",
     "player_speed_cap_hit": (
@@ -192,6 +201,13 @@ def _player_rows(player_metrics: Any) -> list[Dict[str, Any]]:
 def _session_type(run_manifest: Mapping[str, Any]) -> str:
     settings = run_manifest.get("settings") or {}
     return SESSION_PRACTICE if settings.get("session_type") == SESSION_PRACTICE else SESSION_MATCH
+
+
+def _tag_anchored_ids(run_manifest: Mapping[str, Any]) -> frozenset[int]:
+    """Global ids that players' own tags name (`run_game --identity-seeds` records them in the manifest)."""
+    seeds = (run_manifest.get("identity") or {}).get("identity_seeds") or {}
+    ids = (_integer(gid) for gid in (seeds.get("player_global_ids") or {}).values())
+    return frozenset(gid for gid in ids if gid is not None)
 
 
 def _confirmed_player(row: Mapping[str, Any], session_type: str = SESSION_MATCH) -> bool:
@@ -590,6 +606,11 @@ def _withhold_user_message(
         return "Withheld because the estimate hit the reliability cap; a capped value is not shown as real performance."
     if "sustained_windows_insufficient" in codes:
         return "Withheld because there was not enough uninterrupted tracking to estimate a reliable top speed."
+    if "identity_not_tag_anchored" in codes:
+        return (
+            "Withheld because a top speed is a single moment and nobody has confirmed yet that this row is only "
+            "this player; it shows once the player's own tags name the row."
+        )
     # Checked last: player-specific causes are more actionable to a reader than
     # a run-wide one, but a run-wide cause must still never withhold silently.
     if "calibration_accuracy_unvalidated" in codes:
@@ -642,6 +663,7 @@ def _player_summaries(
     eligibility: Mapping[str, Mapping[str, Any]],
     analytics_visuals_manifest: Mapping[str, Any] | None,
     match: Mapping[str, Any],
+    tag_anchored_ids: frozenset[int] = frozenset(),
 ) -> list[Dict[str, Any]]:
     visual_files = (analytics_visuals_manifest or {}).get("files") or {}
     analyzed_duration_s = _number(match.get("analyzed_duration_s"))
@@ -681,6 +703,10 @@ def _player_summaries(
         valid_window_s = _number(row.get("sustained_speed_valid_window_s"))
         if valid_window_s is not None and valid_window_s < MIN_SUSTAINED_SPEED_VALID_WINDOW_S:
             speed_codes.append("sustained_windows_insufficient")
+        # A top speed is the row's single fastest moment, so a row that may join several players' sightings
+        # would show someone else's sprint: only a row the player's own tags name shows one.
+        if gid not in tag_anchored_ids:
+            speed_codes.append("identity_not_tag_anchored")
 
         sustained_speed = _first_number(
             row.get("sustained_top_speed_mps"),
@@ -1124,7 +1150,8 @@ def build_post_game_report(
         },
     }
     match = {**_match_metadata(run_manifest), "session_type": session_type}
-    players = _player_summaries(confirmed_rows, eligibility, analytics_visuals_manifest, match)
+    tag_anchored_ids = _tag_anchored_ids(run_manifest)
+    players = _player_summaries(confirmed_rows, eligibility, analytics_visuals_manifest, match, tag_anchored_ids)
 
     return {
         "version": REPORT_VERSION,
@@ -1160,6 +1187,11 @@ def build_post_game_report(
             "cap_policy": (
                 "values that hit a report cap are withheld from display and recorded in the player's quality block"
             ),
+            "top_speed_identity_policy": (
+                "a player's sustained top speed is shown only for a row their own tags name "
+                "(identity.identity_seeds.player_global_ids); other rows withhold it as identity_not_tag_anchored"
+            ),
+            "tag_anchored_global_player_ids": sorted(tag_anchored_ids),
         },
         "metric_definitions": {
             "sustained_top_speed": {

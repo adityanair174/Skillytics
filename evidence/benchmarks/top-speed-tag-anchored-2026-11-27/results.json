@@ -1,0 +1,462 @@
+{
+ "match": "QF-1 2025-07-05 (24.4 min, 18 players)",
+ "question": "Do rows named by players' own tags hold one person, so a top speed shown for them is theirs?",
+ "runs": "run_game from output/aws_pilot/finish_profile (the AWS QF-1 bundle, detections reused, no model) with the pilot's identity settings: --identity-mode reid --team-seeds auto --period-breaks 725, compute profile standard; seeded runs add --identity-seeds from evidence/benchmarks/identity-seeds-partial-roster-2026-10-31",
+ "code": "origin/main 8b33676 (no_tags, all18); half9 with this branch's post_game_report (the fix applied)",
+ "labels": "data_output/player_tracking_gt/qf1_identity_v1 (local only): hand-labelled crops matched to each run's person boxes by IoU >= 0.5; 'unsure' crops ignored; referee and non-player crops count against a row",
+ "one_person": "share of a row's labelled sightings that are its tagged player (untagged: its most common label)",
+ "pure_share": 0.9,
+ "gates_note": "This bundle's calibration has no held-out evidence, so every top speed is withheld run-wide (calibration_accuracy_unvalidated). Rows here pass every player-level top-speed gate (coverage, sustained windows, cap): what would show with a validated calibration such as the pilot's Marking-3.",
+ "scenarios": {
+  "no_tags": {
+   "what": "no player tags: the pilot's first publish",
+   "players_tagged": 0,
+   "rows_passing_player_gates": 16,
+   "tagged_rows": {
+    "rows": 0,
+    "one_person_rows": 0
+   },
+   "untagged_rows": {
+    "rows": 16,
+    "one_person_rows": 6
+   },
+   "rows": [
+    {
+     "gid": 7,
+     "tagged": false,
+     "person": "p06",
+     "crops": 80,
+     "one_person": 0.475,
+     "top_speed_mps": 7.043,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 9,
+     "tagged": false,
+     "person": "p02",
+     "crops": 107,
+     "one_person": 0.972,
+     "top_speed_mps": 6.682,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 10,
+     "tagged": false,
+     "person": "p13",
+     "crops": 102,
+     "one_person": 0.667,
+     "top_speed_mps": 6.543,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 11,
+     "tagged": false,
+     "person": "p11",
+     "crops": 82,
+     "one_person": 0.866,
+     "top_speed_mps": 6.217,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 8,
+     "tagged": false,
+     "person": "p14",
+     "crops": 60,
+     "one_person": 0.533,
+     "top_speed_mps": 6.182,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 40,
+     "tagged": false,
+     "person": "p15",
+     "crops": 52,
+     "one_person": 0.577,
+     "top_speed_mps": 5.863,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 23,
+     "tagged": false,
+     "person": "p09",
+     "crops": 60,
+     "one_person": 0.5,
+     "top_speed_mps": 5.694,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 5,
+     "tagged": false,
+     "person": "p03",
+     "crops": 100,
+     "one_person": 1.0,
+     "top_speed_mps": 5.679,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 26,
+     "tagged": false,
+     "person": "p15",
+     "crops": 55,
+     "one_person": 0.709,
+     "top_speed_mps": 5.529,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 33,
+     "tagged": false,
+     "person": "p18",
+     "crops": 19,
+     "one_person": 0.421,
+     "top_speed_mps": 5.52,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 18,
+     "tagged": false,
+     "person": "p07",
+     "crops": 93,
+     "one_person": 0.796,
+     "top_speed_mps": 5.448,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 21,
+     "tagged": false,
+     "person": "p01",
+     "crops": 117,
+     "one_person": 0.974,
+     "top_speed_mps": 5.387,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 6,
+     "tagged": false,
+     "person": "p12",
+     "crops": 82,
+     "one_person": 0.902,
+     "top_speed_mps": 5.379,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 27,
+     "tagged": false,
+     "person": "p04",
+     "crops": 75,
+     "one_person": 0.947,
+     "top_speed_mps": 5.248,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 2,
+     "tagged": false,
+     "person": "p04",
+     "crops": 49,
+     "one_person": 0.796,
+     "top_speed_mps": 4.522,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 39,
+     "tagged": false,
+     "person": "ref",
+     "crops": 69,
+     "one_person": 0.957,
+     "top_speed_mps": 3.311,
+     "held_back_by_this_fix": true
+    }
+   ]
+  },
+  "all18": {
+   "what": "all 18 players tap (seeds_all_players_longest_track.json, the shipped default)",
+   "players_tagged": 18,
+   "rows_passing_player_gates": 14,
+   "tagged_rows": {
+    "rows": 13,
+    "one_person_rows": 10
+   },
+   "untagged_rows": {
+    "rows": 1,
+    "one_person_rows": 1
+   },
+   "rows": [
+    {
+     "gid": 15,
+     "tagged": true,
+     "person": "p11",
+     "crops": 78,
+     "one_person": 0.949,
+     "top_speed_mps": 6.911,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 12,
+     "tagged": true,
+     "person": "p02",
+     "crops": 109,
+     "one_person": 0.991,
+     "top_speed_mps": 6.682,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 28,
+     "tagged": true,
+     "person": "p13",
+     "crops": 110,
+     "one_person": 0.973,
+     "top_speed_mps": 6.543,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 10,
+     "tagged": true,
+     "person": "p14",
+     "crops": 66,
+     "one_person": 0.545,
+     "top_speed_mps": 6.182,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 23,
+     "tagged": true,
+     "person": "p09",
+     "crops": 56,
+     "one_person": 0.839,
+     "top_speed_mps": 6.106,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 33,
+     "tagged": true,
+     "person": "p15",
+     "crops": 97,
+     "one_person": 0.99,
+     "top_speed_mps": 5.949,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 6,
+     "tagged": true,
+     "person": "p03",
+     "crops": 104,
+     "one_person": 0.971,
+     "top_speed_mps": 5.679,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 7,
+     "tagged": true,
+     "person": "p12",
+     "crops": 80,
+     "one_person": 0.988,
+     "top_speed_mps": 5.57,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 61,
+     "tagged": true,
+     "person": "p18",
+     "crops": 23,
+     "one_person": 0.826,
+     "top_speed_mps": 5.52,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 14,
+     "tagged": true,
+     "person": "p06",
+     "crops": 79,
+     "one_person": 1.0,
+     "top_speed_mps": 5.498,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 30,
+     "tagged": true,
+     "person": "p01",
+     "crops": 125,
+     "one_person": 0.976,
+     "top_speed_mps": 5.387,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 2,
+     "tagged": true,
+     "person": "p04",
+     "crops": 92,
+     "one_person": 0.967,
+     "top_speed_mps": 5.248,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 25,
+     "tagged": true,
+     "person": "p07",
+     "crops": 98,
+     "one_person": 0.969,
+     "top_speed_mps": 4.127,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 55,
+     "tagged": false,
+     "person": "ref",
+     "crops": 69,
+     "one_person": 0.957,
+     "top_speed_mps": 3.311,
+     "held_back_by_this_fix": true
+    }
+   ]
+  },
+  "half9": {
+   "what": "9 of 18 players tap (seeds_half_players_draw0.json)",
+   "players_tagged": 9,
+   "rows_passing_player_gates": 15,
+   "tagged_rows": {
+    "rows": 7,
+    "one_person_rows": 4
+   },
+   "untagged_rows": {
+    "rows": 8,
+    "one_person_rows": 5
+   },
+   "rows": [
+    {
+     "gid": 7,
+     "tagged": false,
+     "person": "p06",
+     "crops": 52,
+     "one_person": 0.615,
+     "top_speed_mps": 7.043,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 10,
+     "tagged": true,
+     "person": "p02",
+     "crops": 110,
+     "one_person": 0.927,
+     "top_speed_mps": 6.682,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 28,
+     "tagged": true,
+     "person": "p13",
+     "crops": 94,
+     "one_person": 1.0,
+     "top_speed_mps": 6.542,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 13,
+     "tagged": false,
+     "person": "p11",
+     "crops": 80,
+     "one_person": 0.887,
+     "top_speed_mps": 6.217,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 9,
+     "tagged": true,
+     "person": "p14",
+     "crops": 36,
+     "one_person": 0.611,
+     "top_speed_mps": 6.182,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 24,
+     "tagged": true,
+     "person": "p09",
+     "crops": 62,
+     "one_person": 0.758,
+     "top_speed_mps": 6.106,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 22,
+     "tagged": true,
+     "person": "p15",
+     "crops": 56,
+     "one_person": 0.982,
+     "top_speed_mps": 5.863,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 5,
+     "tagged": false,
+     "person": "p03",
+     "crops": 100,
+     "one_person": 1.0,
+     "top_speed_mps": 5.679,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 30,
+     "tagged": true,
+     "person": "p18",
+     "crops": 52,
+     "one_person": 0.385,
+     "top_speed_mps": 5.498,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 27,
+     "tagged": false,
+     "person": "p01",
+     "crops": 117,
+     "one_person": 0.974,
+     "top_speed_mps": 5.387,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 6,
+     "tagged": false,
+     "person": "p12",
+     "crops": 81,
+     "one_person": 0.914,
+     "top_speed_mps": 5.379,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 35,
+     "tagged": false,
+     "person": "p04",
+     "crops": 74,
+     "one_person": 0.946,
+     "top_speed_mps": 5.248,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 16,
+     "tagged": true,
+     "person": "p07",
+     "crops": 104,
+     "one_person": 0.913,
+     "top_speed_mps": 5.002,
+     "held_back_by_this_fix": false
+    },
+    {
+     "gid": 2,
+     "tagged": false,
+     "person": "p04",
+     "crops": 45,
+     "one_person": 0.844,
+     "top_speed_mps": 4.522,
+     "held_back_by_this_fix": true
+    },
+    {
+     "gid": 47,
+     "tagged": false,
+     "person": "ref",
+     "crops": 69,
+     "one_person": 0.957,
+     "top_speed_mps": 3.311,
+     "held_back_by_this_fix": true
+    }
+   ]
+  }
+ }
+}
