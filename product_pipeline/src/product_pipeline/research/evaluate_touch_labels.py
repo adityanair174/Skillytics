@@ -307,6 +307,10 @@ def score_touch_labels(
     move_counts = {"pairs": 0, "same_player": 0, "unknown": 0, "matched_passes": 0}
     labelled_moves: List[Dict[str, Any]] = []
     run_moves: List[Dict[str, Any]] = []
+    # The run's moves away from labelled touches with no player: a labelled pair with an unknown player never counts
+    # as a pass or tackle, so comparing all of the run's moves with the labels' known ones over-states the run's count
+    # by the labels' gaps (6-7% of tapped touches have no player box: about 10% of labelled passes, 28 Nov 2026).
+    run_moves_known: List[Dict[str, Any]] = []
     labelled_per_player: Dict[int, int] = {}
     run_per_player: Dict[int, int] = {}
     labelled_team_touches: Dict[str, int] = {}
@@ -370,7 +374,8 @@ def score_touch_labels(
         pass_counts["outcome_agrees"] += sum(
             gt_passes[i]["completed"] == bool(run_passes[j].get("success")) for i, j in pass_pairs
         )
-        moves, pair_counts = classify_ball_moves(labelled_sequence(own, players, labelled_players(own, locate)))
+        sequence = labelled_sequence(own, players, labelled_players(own, locate))
+        moves, pair_counts = classify_ball_moves(sequence)
         for key, value in pair_counts.items():
             move_counts[key] += value
         run_window_moves, _ = classify_ball_moves(run_sequence(run_touches, team_of))
@@ -383,6 +388,8 @@ def score_touch_labels(
         )
         labelled_moves += moves
         run_moves += run_window_moves
+        unknown = [s["frame"] for s in sequence if s.get("player") is None]
+        run_moves_known += [m for m in run_window_moves if not _near_any(m, unknown, tolerance_frames)]
         for team, frames in labelled_possession(own, end, int(MAX_HOLD_S * float(pack["fps"]))).items():
             rows["possession_gt"][team] += frames
         for team, frames in run_possession(run_touches_all, team_of, start, end).items():
@@ -399,6 +406,8 @@ def score_touch_labels(
     labelled_outcomes, run_outcomes = _outcomes(labelled_moves), _outcomes(run_moves)
     labelled_passes_n = sum(labelled_outcomes[k] for k in ("completed", "intercepted", "out_of_play"))
     run_passes_n = sum(run_outcomes[k] for k in ("completed", "intercepted", "out_of_play"))
+    run_known_outcomes = _outcomes(run_moves_known)
+    run_known_passes_n = sum(run_known_outcomes[k] for k in ("completed", "intercepted", "out_of_play"))
     player_rows = [
         {
             "player_id": pid,
@@ -480,6 +489,14 @@ def score_touch_labels(
             "tackle_count_error": _ratio_error(run_outcomes["tackles"], labelled_outcomes["tackles"]),
             "labelled_completion_pct": _pct(labelled_outcomes["completed"], labelled_passes_n),
             "run_completion_pct": _pct(run_outcomes["completed"], run_passes_n),
+            # Like for like with the labels' known pairs: the run's moves near a labelled touch with no player left out.
+            "known_players": {
+                "run": run_known_outcomes,
+                "run_passes": run_known_passes_n,
+                "pass_count_error": _ratio_error(run_known_passes_n, labelled_passes_n),
+                "tackle_count_error": _ratio_error(run_known_outcomes["tackles"], labelled_outcomes["tackles"]),
+                "run_completion_pct": _pct(run_known_outcomes["completed"], run_known_passes_n),
+            },
         },
         "possession": {
             "labelled_held_pct_of_windows": _pct(gt_held, rows["window_frames"]),
@@ -492,7 +509,7 @@ def score_touch_labels(
         },
     }
     report["team_totals"] = team_totals(
-        mapping, labelled_team_touches, run_team_touches, labelled_moves, run_moves, move_counts
+        mapping, labelled_team_touches, run_team_touches, labelled_moves, run_moves, move_counts, run_moves_known
     )
     report["proposed_bar"] = proposed_bar(report)
     return report
@@ -505,9 +522,12 @@ def team_totals(
     labelled_moves: Sequence[Dict[str, Any]],
     run_moves: Sequence[Dict[str, Any]],
     move_counts: Dict[str, int],
+    run_moves_known: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Each team's totals, labels against the run: what a team-level stat shows. Pooled counts can be right while each
-    team's is wrong (one team's extras cancel the other's misses)."""
+    team's is wrong (one team's extras cancel the other's misses). With ``run_moves_known`` (the run's moves away from
+    labelled touches with no player), each team also gets its passes and completion like for like with the labels'
+    known pairs."""
 
     def moves_of(moves: Sequence[Dict[str, Any]], team: str) -> Dict[str, Any]:
         own = [m for m in moves if m["kind"] == "pass" and m["from_team"] == team]
@@ -535,8 +555,23 @@ def team_totals(
             if labelled["completion_pct"] is None or run["completion_pct"] is None
             else round(abs(labelled["completion_pct"] - run["completion_pct"]), 1),
         }
+        if run_moves_known is not None:
+            known = moves_of(run_moves_known, run_team)
+            out[letter]["run_known_players"] = known
+            out[letter]["pass_count_error_known_players"] = _ratio_error(known["passes"], labelled["passes"])
+            out[letter]["completion_gap_points_known_players"] = (
+                None
+                if labelled["completion_pct"] is None or known["completion_pct"] is None
+                else round(abs(labelled["completion_pct"] - known["completion_pct"]), 1)
+            )
     out["passes_known_share"] = _rate(move_counts["pairs"] - move_counts["unknown"], move_counts["pairs"])
     return out
+
+
+def _near_any(move: Dict[str, Any], frames: Sequence[int], tolerance: int) -> bool:
+    """The move starts or ends within ``tolerance`` frames of one of ``frames``."""
+    ends = (int(move["from_frame"]), int(move["to_frame"]))
+    return any(abs(end - f) <= tolerance for f in frames for end in ends)
 
 
 def _call_ab(call: Optional[str]) -> Optional[str]:

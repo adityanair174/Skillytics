@@ -871,3 +871,35 @@ leaves a 19-point completion gap on QF-1 03:00.
 **Fixed before the split Colab results are scored:** each rule passes if every team's touch count is within ±20% on
 all five windows once QF-2's camera is unstuck (the `still_lock_decision --candidate split` bundles); a rule that
 passes goes to the pilot-rig windows, which decide. Team passes and completion stay withheld.
+
+### Round 22 (2026-11-28): passes, a fairer yardstick, and what limits them
+
+**A fairer yardstick.** 6-7% of tapped touches have no player box (the click falls too far from any box), and every
+labelled pair that touches one is "unknown": never a pass or a tackle. All of the run's moves were counted, so its pass
+count was set against a labelled count missing about a tenth of its passes (estimated +9-12% on four windows, +2% on
+QF-2 00:00). The scorer now also reports passes like for like (`passes_and_tackles.known_players`,
+`team_totals.<team>.pass_count_error_known_players` and `completion_gap_points_known_players`): the run's moves within
+the tolerance of a labelled touch with no player are left out. It moves each team's pass error by 0-9 points; the
+existing fields are unchanged.
+
+**What limits passes.** Dead-ball 10% touches on the still-lock runs; each team's pass count error (known players),
+A / B, with the run given one thing from the labels at a time:
+
+| | QF-1 03:00 | QF-1 16:00 | QF-2 00:00 |
+|---|---|---|---|
+| The run as it is | +30% / -12% | +24% / -4% | +12% / 0% |
+| The labels' team on each touch | +33% / -3% | +18% / +7% | +37% / -12% |
+| The labels' player and team | 0% / -3% | +18% / -7% | +24% / -20% |
+| No extra touches | +3% / -39% | -18% / -26% | -14% / -20% |
+| No extra touches and the labels' player | -30% / -27% | -24% / -26% | -16% / -40% |
+
+With the right player and team on every touch, passes are still up to 24% off; with every extra touch removed they
+fall 14-40% under. A pass needs two touches in a row, both found and both credited to the right player, so the run's
+misses (it finds 68-87% of touches) and its extras compound instead of cancelling. Requiring a completed pass to move
+the ball 2-3 m only moves error between the teams (QF-1 03:00: A +30% -> +13%, B -12% -> -21%, completion gap
+20.5 -> 28.5 points).
+
+**So team passes and completion wait for better touches, not a counting rule:** touches found and real both near 90%,
+and the right player near 90% (today 68-87%, 60-79% and 63-82%). Directions after the pilot: quick touches lost to the
+0.4 s merge in fast play (29% of misses), ball positions (the 12-MP recording test), and identity (players' tags; a
+team constraint on merges, which have none).

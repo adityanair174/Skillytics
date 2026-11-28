@@ -68,11 +68,19 @@ def team_rows(scores: Mapping[str, Mapping[str, Any]]) -> Dict[str, Dict[str, An
             "real": h["real"],
             "touch_count_error": h["touch_count_error"],
             "pass_count_error": h["pass_count_error"],
+            "pass_count_error_known": h.get("pass_count_error_known"),
             "tackles": h.get("tackles"),
             "teams": {
                 team: {
                     k: (teams.get(team) or {}).get(k)
-                    for k in ("touch_count_error", "pass_count_error", "completion_gap", "tackles_won")
+                    for k in (
+                        "touch_count_error",
+                        "pass_count_error",
+                        "pass_count_error_known",
+                        "completion_gap",
+                        "completion_gap_known",
+                        "tackles_won",
+                    )
                 }
                 for team in ("A", "B")
             },
@@ -136,7 +144,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(
                 f"{key:20} touches A {t['A']['touch_count_error']:+.0%} B {t['B']['touch_count_error']:+.0%}"
                 f" | passes A {t['A']['pass_count_error']:+.0%} B {t['B']['pass_count_error']:+.0%}"
-                f" | completion gap A {t['A']['completion_gap']} B {t['B']['completion_gap']}"
+                f" (known players A {t['A']['pass_count_error_known']:+.0%} B {t['B']['pass_count_error_known']:+.0%})"
+                f" | completion gap A {t['A']['completion_gap_known']} B {t['B']['completion_gap_known']}"
                 f" | found {row['found']:.2f} real {row['real']:.2f}"
             )
     if args.out_json:

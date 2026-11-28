@@ -262,11 +262,18 @@ def headline(score: Mapping[str, Any]) -> Dict[str, Any]:
         "tackles": [pk["labelled"]["tackles"], pk["run"]["tackles"]],
         "right_player": score["player"].get("right_player_rate"),
         "possession_call": [po.get("labelled_call"), po.get("run_call")],
+        "pass_count_error_known": (pk.get("known_players") or {}).get("pass_count_error"),
         "teams": {
             letter: {
                 "touch_count_error": (score.get("team_totals") or {}).get(letter, {}).get("touch_count_error"),
                 "pass_count_error": (score.get("team_totals") or {}).get(letter, {}).get("pass_count_error"),
+                "pass_count_error_known": (score.get("team_totals") or {})
+                .get(letter, {})
+                .get("pass_count_error_known_players"),
                 "completion_gap": (score.get("team_totals") or {}).get(letter, {}).get("completion_gap_points"),
+                "completion_gap_known": (score.get("team_totals") or {})
+                .get(letter, {})
+                .get("completion_gap_points_known_players"),
                 "tackles_won": [
                     (score.get("team_totals") or {}).get(letter, {}).get("labelled", {}).get("tackles_won"),
                     (score.get("team_totals") or {}).get(letter, {}).get("run", {}).get("tackles_won"),

@@ -126,6 +126,13 @@ QF-2's camera is unstuck (the split Colab run), then the pilot-rig windows decid
 of reach for the pilot: QF-1's team A passes stay 24-65% over under every rule, from dead-ball knock-abouts and the
 ball brushing past players, so Stage 1 narrows to team touches and passes move to Stage 3.
 
+**Update, 28 Nov (night): passes.** The scorer's pass yardstick was unfair to the run (labelled pairs with a touch
+that has no player never count, about a tenth of passes); it now also reports passes like for like, which moves each
+team's error by 0-9 points. The real limit: even with the labels' player and team on every touch, team passes stay up
+to 24% off, and with every extra touch removed they fall 14-40% under, because a pass needs two touches in a row found
+and credited right (playbook round 22). Team passes and completion need touches found and real near 90% and the right
+player near 90% (today 68-87%, 60-79%, 63-82%): after the pilot.
+
 **Stage 2: your touches, directional, for tagged players only.** Build the gate and the person-space check; expect the
 slot to stay dark for the pilot. Moving from 42% to 80% of players within 25% needs better attribution in duels, ball
 positions and identity, none of which is a December fix.
