@@ -24,6 +24,7 @@ import {
   numberWord,
   onTheBall,
   possessionLine,
+  teamTouchesLine,
   withheldReason,
 } from "../../data/trust";
 import type { MatchData, MetricKey } from "../../data/types";
@@ -182,6 +183,9 @@ export function YourNumbers({
   const seenShort = seenFigure(seen, duration);
   // The team's share of the ball is about the match, not about you: shown as the report allows it.
   const ball = possessionLine(data.bundle, report.team);
+  // Each team's touches, beside it, when the report shows them (always an estimate so far).
+  const touches = teamTouchesLine(data.bundle, report.team);
+  const ballLight: Light = ball?.light === "soft" || touches?.light === "soft" ? "soft" : "lit";
   // Your own ball numbers: a slot each, dark until each passes its own check.
   const onBall = onTheBall(report);
   const onBallLit = onBall.filter((row) => row.light !== "dark");
@@ -367,11 +371,22 @@ export function YourNumbers({
             <CoverageCard pct={coverage} waiting={waiting} noun={matchNoun(duration)} tapsLeft={tapsLeft} />
           </Reveal>
         )}
-        {ball && (
+        {(ball || touches) && (
           <Reveal className="mg-ball">
-            <Figure label="The ball" light={ball.light}>
-              <p className="mg-ball-call">{ball.title}</p>
-              <p className="mg-figure-note">{ball.body}</p>
+            <Figure label="The ball" light={ballLight}>
+              {ball && <p className="mg-ball-call">{ball.title}</p>}
+              {touches && (
+                <ul className="mg-onball mg-teamtouches">
+                  {touches.rows.map((row) => (
+                    <li key={row.team}>
+                      <span className="mg-onball-label">{row.label}</span>
+                      <span className="mg-onball-value">{row.value}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {/* with counts beside it, "who had more, not by how much" would read as a contradiction */}
+              <p className="mg-figure-note">{touches ? touches.note : ball?.body}</p>
             </Figure>
           </Reveal>
         )}

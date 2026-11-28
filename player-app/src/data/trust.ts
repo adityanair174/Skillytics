@@ -238,6 +238,42 @@ export function possessionLine(bundle: MatchBundle, team: TeamId): { light: Ligh
   };
 }
 
+export interface TeamTouches {
+  light: Light;
+  /** your team first */
+  rows: { team: TeamId; label: string; value: string }[];
+  note: string;
+}
+
+/**
+ * Each team's touches, for one team's player, as the report allows them: an estimate is rounded (to 10 from 100
+ * touches up, to 5 below) and always "about"; withheld, absent, or too few to round to anything says nothing.
+ */
+export function teamTouchesLine(bundle: MatchBundle, team: TeamId): TeamTouches | null {
+  const stat = bundle.team_ball?.touches;
+  const light = lightOf(stat?.status);
+  if (!stat || light === "dark") return null;
+  const other: TeamId = team === "team_a" ? "team_b" : "team_a";
+  const yours = stat.teams?.[team];
+  const theirs = stat.teams?.[other];
+  if (typeof yours !== "number" || typeof theirs !== "number") return null;
+  const soft = light === "soft";
+  const step = Math.max(yours, theirs) >= 100 ? 10 : 5;
+  const shown = (n: number) => (soft ? roundTo(n, step) : Math.round(n));
+  if (shown(yours) === 0 && shown(theirs) === 0) return null;
+  const value = (n: number) => `${soft ? "about " : ""}${shown(n)} touches`;
+  return {
+    light,
+    rows: [
+      { team, label: "Your team", value: value(yours) },
+      { team: other, label: bundle.teams[other].name, value: value(theirs) },
+    ],
+    note:
+      bundle.trust.eligibility.team_touches?.explanation ??
+      (soft ? "Each team's total comes from the touches we detected: an estimate, not an exact count." : "Each team's total comes from the touches we detected."),
+  };
+}
+
 export type BallKey = "touches" | "passing" | "tackles";
 
 export interface BallRow {

@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-11-27
+updated: 2026-11-28
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -38,6 +38,14 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/outputs-and-data-contract]]
 - decision_refs: none
 - evidence: [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [trust.ts](../../player-app/src/data/trust.ts), [match.tsx](../../player-app/src/data/match.tsx), [results.json](../../evidence/benchmarks/top-speed-tag-anchored-2026-11-27/results.json)
+
+## [2026-11-28] app-team-touches | The player app shows each team's touches where the report opens them
+
+- change_type: `product`
+- summary: The app bundle carries the run's team ball stats (`app_bundle.team_ball_payload` -> `team_ball`): only the stats the report shows (post_game_report `team_ball_stats`, directional or available), with the report's status, reason codes and exact counts; nothing when every stat is withheld or the report has no block. The app shows each team's touches under "The ball" on the Match screen, your team first, rounded and always "about" while directional, with the report's own explanation. Nothing changes until a report carries the block: the team-touches gate is built on `feature/ball-stats`, not on main yet.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: none
+- evidence: [app_bundle.py](../../product_pipeline/src/product_pipeline/app_bundle.py), [test_app_publish.py](../../product_pipeline/tests/test_app_publish.py), [trust.ts](../../player-app/src/data/trust.ts), [PLAYER_APP_V2.md](../../docs/product/PLAYER_APP_V2.md)
 
 ## [2026-11-27] prokick-app-publish | Pro Kick's matches publish to the player app: consent recorded, storage switched on
 

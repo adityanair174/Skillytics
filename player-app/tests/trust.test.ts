@@ -11,8 +11,9 @@ import {
   overallLine,
   possessionLine,
   possessionStrip,
+  teamTouchesLine,
 } from "../src/data/trust";
-import type { MatchBundle, MetricPayload, PlayerReport, SpeedZones, TeamPossession } from "../src/data/types";
+import type { MatchBundle, MetricPayload, PlayerReport, SpeedZones, TeamBallStat, TeamPossession } from "../src/data/types";
 import { bundle } from "./fixture";
 
 const withheld: MetricPayload = { status: "withheld", value: null };
@@ -105,6 +106,46 @@ describe("who had more of the ball", () => {
     const shared = withPossession({ status: "directional", call: "team_a", share: { team_a: 61.3, team_b: 38.7 } });
     expect(possessionLine(shared, "team_a")?.title).toBe("Your team had about 60% of the ball");
     expect(possessionLine(shared, "team_b")?.title).toBe("Your team had about 40% of the ball");
+  });
+});
+
+describe("each team's touches", () => {
+  // QF-1's report with `team_ball_stats`: team touches open as an estimate
+  const qf1: TeamBallStat = { status: "directional", reason_codes: ["team_ball_estimate"], teams: { team_a: 284, team_b: 221 } };
+  const explanation = "Each team's total comes from detected touches. Checked against hand-labelled match minutes: an estimate, not an exact count.";
+  const withTouches = (touches: TeamBallStat): MatchBundle => ({
+    ...bundle,
+    team_ball: { touches },
+    trust: { ...bundle.trust, eligibility: { ...bundle.trust.eligibility, team_touches: { status: touches.status, explanation } } },
+  });
+
+  it("says nothing unless the report shows them", () => {
+    expect(teamTouchesLine({ ...bundle, team_ball: undefined }, "team_a")).toBeNull(); // a bundle from a report without the block
+    expect(teamTouchesLine({ ...bundle, team_ball: null }, "team_a")).toBeNull(); // QF-2: withheld for calibration
+    expect(teamTouchesLine(withTouches({ ...qf1, status: "withheld" }), "team_a")).toBeNull();
+  });
+
+  it("rounds an estimate to about 10, your team first, in the report's own words", () => {
+    const line = teamTouchesLine(withTouches(qf1), "team_b");
+    expect(line?.light).toBe("soft");
+    expect(line?.rows).toEqual([
+      { team: "team_b", label: "Your team", value: "about 220 touches" },
+      { team: "team_a", label: bundle.teams.team_a.name, value: "about 280 touches" },
+    ]);
+    expect(line?.note).toBe(explanation);
+    expect(JSON.stringify(line)).not.toMatch(/284|221/); // never an estimate's exact count
+  });
+
+  it("rounds smaller counts to 5, and says nothing when there are too few to round", () => {
+    const small = teamTouchesLine(withTouches({ ...qf1, teams: { team_a: 43, team_b: 27 } }), "team_a");
+    expect(small?.rows.map((row) => row.value)).toEqual(["about 45 touches", "about 25 touches"]);
+    expect(teamTouchesLine(withTouches({ ...qf1, teams: { team_a: 2, team_b: 1 } }), "team_a")).toBeNull();
+  });
+
+  it("shows exact counts only once the report verifies them", () => {
+    const line = teamTouchesLine(withTouches({ ...qf1, status: "available" }), "team_a");
+    expect(line?.light).toBe("lit");
+    expect(line?.rows.map((row) => row.value)).toEqual(["284 touches", "221 touches"]);
   });
 });
 

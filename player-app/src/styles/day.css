@@ -2028,6 +2028,11 @@
   color: var(--fg-3);
 }
 
+/* each team's touches, under who had more of the ball */
+.mg-ball-call + .mg-teamtouches {
+  margin-top: 12px;
+}
+
 .mg-ball-call {
   margin: 0;
   font-family: var(--serif);
