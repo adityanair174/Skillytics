@@ -1,0 +1,142 @@
+{
+ "date": "2026-11-28",
+ "what": "Team touches opened on the five labelled windows of QF-1 and QF-2",
+ "approval": "adityanair174, 2026-11-28: Open it now",
+ "validation_team_touches": {
+  "passes": true,
+  "opened": {
+   "approval": "adityanair174, 2026-11-28: Open it now",
+   "on": "the labelled windows; this ground not checked yet"
+  },
+  "check": "every team's touch count within 20% of the labels on every labelled window",
+  "labelled_windows": {
+   "passes": true,
+   "worst": 0.185,
+   "team_touch_count_errors_A_B": {
+    "qf1_touches_v1:w1": [
+     0.148,
+     0.048
+    ],
+    "qf1_touches_v1:w2": [
+     0.0,
+     0.0
+    ],
+    "qf2_touches_v1:w1": [
+     -0.185,
+     -0.181
+    ],
+    "qf2_touches_v2:w1": [
+     -0.063,
+     -0.111
+    ],
+    "qf2_touches_v3:w1": [
+     -0.117,
+     -0.02
+    ]
+   },
+   "how": "count_rules (rule C) with each window's dead-ball model trained on the other windows; benchmark playbook rounds 24 and 28"
+  },
+  "this_ground": {
+   "passes": null,
+   "needed": "two labelled windows of a match recorded on the pilot rig (BALL_STATS_PLAN_2026_12)"
+  },
+  "why": "Opened on the QF-1 and QF-2 windows before the pilot rig was checked. QF-1 and QF-2 come from another camera pose, recorder and year: two labelled windows of a pilot-rig match re-check it, and team touches close again (passes: false) if either team is outside 20% there."
+ },
+ "reports": {
+  "qf1": {
+   "bundle": "output/ball_events_evidence_2026_11_28/team_touches_open/qf1 (reanalyse_touches of still_lock/qf1_split)",
+   "schema": "post_game_report/0.9.0",
+   "touches": {
+    "status": "directional",
+    "reason_codes": [
+     "team_ball_estimate"
+    ],
+    "teams": {
+     "team_a": 284,
+     "team_b": 221
+    }
+   },
+   "passing": {
+    "status": "withheld",
+    "reason_codes": [
+     "ball_events_unvalidated"
+    ],
+    "teams": null
+   },
+   "tackles": {
+    "status": "withheld",
+    "reason_codes": [
+     "ball_events_unvalidated"
+    ],
+    "teams": null
+   },
+   "checks": {
+    "ball_coverage_pct": 73.6,
+    "ball_coverage_min_pct": 60.0,
+    "still_object_share_pct": {
+     "left": 0.5,
+     "right": 1.3
+    },
+    "still_object_share_max_pct": 25.0
+   }
+  },
+  "qf2": {
+   "bundle": "output/ball_events_evidence_2026_11_28/team_touches_open/qf2 (reanalyse_touches of still_lock/qf2_split)",
+   "schema": "post_game_report/0.9.0",
+   "touches": {
+    "status": "withheld",
+    "reason_codes": [
+     "calibration_accuracy_unvalidated"
+    ],
+    "teams": null
+   },
+   "passing": {
+    "status": "withheld",
+    "reason_codes": [
+     "calibration_accuracy_unvalidated",
+     "ball_events_unvalidated"
+    ],
+    "teams": null
+   },
+   "tackles": {
+    "status": "withheld",
+    "reason_codes": [
+     "calibration_accuracy_unvalidated",
+     "ball_events_unvalidated"
+    ],
+    "teams": null
+   },
+   "checks": {
+    "ball_coverage_pct": 77.1,
+    "ball_coverage_min_pct": 60.0,
+    "still_object_share_pct": {
+     "left": 0.6,
+     "right": 0.7
+    },
+    "still_object_share_max_pct": 25.0
+   }
+  }
+ },
+ "report_blocks_changed_vs_closed": [
+  "data_quality.ball_analytics.touch_model.team_touches_validated",
+  "metric_eligibility.team_touches",
+  "team_ball_stats.touches"
+ ],
+ "whole_match_context": {
+  "qf1": {
+   "match_min": 24.4,
+   "labelled_min": 10.0,
+   "counted_touches_per_min_inside_windows": 23.0,
+   "outside": 19.1
+  },
+  "qf2": {
+   "match_min": 23.6,
+   "labelled_min": 15.0,
+   "counted_touches_per_min_inside_windows": 34.9,
+   "outside": 10.2,
+   "note": "split bundle: fixed ball track inside the windows only; outside them the old tracker follows the spare balls. The still-object post-filter (independent of tracker settings) needs one 12-px square within 8 px for at least half the match; the splice cut the only qualifying square to 21,028 frames (21,239 needed; base 37,256), so it kept those frames (77% of the right camera's kept frames outside the windows in one 24-px spot; removals 237 vs base 31,484). Whole-match QF-2 totals from this bundle mean little outside the windows. The real QF-2 run's still-object share (75.6%) withholds team stats there."
+  }
+ },
+ "re_check": "two labelled windows of a pilot-rig match; close (passes: false) if either team is outside 20% on either window",
+ "follow_up": "the report's stuck-camera check flags a camera only when the still-object rule fires (one 12-px square within 8 px for half the match); on QF-2 one of four squares passed. A camera stuck for under half a match would not be flagged: measure stuckness directly before relying on team touches at the pilot"
+}

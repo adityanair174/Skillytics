@@ -1,0 +1,446 @@
+{
+ "what": "ADR-0004 benchmark of record for the still-lock fix: ab_ball_track_v2_paired_benchmark on paired_benchmark_v2 (10 camera clips of 45 s, Mac, phase2i on MPS), production config against ...field_of_play.still_lock_split.json (still-guard masks at 0.5 m; night clips have none and run the strict rule), production post stack, each clip scored on its own. Baseline: the run of record (ab_static_spots_30s_2026_10_11) copied for 9 clips, anchor_jan19_cam0 re-run as the reproduction check.",
+ "code": "bfcdbb5 (worktree feature/ball-stats)",
+ "run": {
+  "output": "data_output/ball_track_v2_runs/ab_still_lock_split_2026_11_28",
+  "started": "2026-11-28 20:00:59 IST",
+  "finished": "2026-11-29 00:42:26 IST",
+  "interruption": "the Mac hibernated 22:58:58-00:25:08 on a flat battery (pmset 'Low Power Sleep', 1%) during qf1_cam1; the process resumed on AC and its scores equal the baseline's"
+ },
+ "deciding_rule": "research/still_lock_benchmark_decision, written and tested before the run (BALL_TRACKER_STILL_LOCK_2026_11.md, 'Benchmark of record'): 1 the re-run baseline reproduces the run of record; 2 over the 10 clips visible hits and IoU>=0.25 hits fall by at most 2 each and false-sighting frames rise by at most 5; 3 no clip loses more than 3 visible hits or 2 IoU>=0.25 hits, or gains more than 5 false-sighting frames",
+ "reproduction_check": "anchor_jan19_cam0 identical: 1,074 of 1,074 boxes (frames, boxes and scores)",
+ "decision": {
+  "passes": false,
+  "checks": {
+   "1_baseline_reproduces": true,
+   "2_totals_within_bounds": false,
+   "3_no_clip_worse": false
+  },
+  "total_delta": {
+   "visible_hits": 2,
+   "iou_0_25_hits": 1,
+   "non_visible_fp_frames": 6
+  },
+  "clips_failing": {
+   "prokick_game1_cam0": [
+    "false-sighting frames +6"
+   ]
+  },
+  "per_clip_delta": {
+   "anchor_jan19_cam0": {
+    "visible_hits": 0,
+    "iou_0_25_hits": 0,
+    "non_visible_fp_frames": 0
+   },
+   "anchor_jan19_cam1": {
+    "visible_hits": 0,
+    "iou_0_25_hits": 0,
+    "non_visible_fp_frames": 0
+   },
+   "jan19_g2_cam0": {
+    "visible_hits": 0,
+    "iou_0_25_hits": 0,
+    "non_visible_fp_frames": 0
+   },
+   "jan19_g2_cam1": {
+    "visible_hits": 0,
+    "iou_0_25_hits": 0,
+    "non_visible_fp_frames": 0
+   },
+   "night_cam0": {
+    "visible_hits": 0,
+    "iou_0_25_hits": 0,
+    "non_visible_fp_frames": 0
+   },
+   "night_cam1": {
+    "visible_hits": 0,
+    "iou_0_25_hits": 0,
+    "non_visible_fp_frames": 0
+   },
+   "prokick_game1_cam0": {
+    "visible_hits": 2,
+    "iou_0_25_hits": 1,
+    "non_visible_fp_frames": 6
+   },
+   "prokick_game1_cam1": {
+    "visible_hits": 0,
+    "iou_0_25_hits": 0,
+    "non_visible_fp_frames": 0
+   },
+   "qf1_cam0": {
+    "visible_hits": 0,
+    "iou_0_25_hits": 0,
+    "non_visible_fp_frames": 0
+   },
+   "qf1_cam1": {
+    "visible_hits": 0,
+    "iou_0_25_hits": 0,
+    "non_visible_fp_frames": 0
+   }
+  }
+ },
+ "per_clip": {
+  "anchor_jan19_cam0": {
+   "still_guard": true,
+   "baseline": {
+    "visible_labeled": 80,
+    "visible_hits": 72,
+    "boxed_frames": 25,
+    "boxed_hits": 19,
+    "iou_0_25_hits": 16,
+    "non_visible_labeled": 47,
+    "non_visible_fp_frames": 21
+   },
+   "candidate": {
+    "visible_labeled": 80,
+    "visible_hits": 72,
+    "boxed_frames": 25,
+    "boxed_hits": 19,
+    "iou_0_25_hits": 16,
+    "non_visible_labeled": 47,
+    "non_visible_fp_frames": 21
+   }
+  },
+  "anchor_jan19_cam1": {
+   "still_guard": true,
+   "baseline": {
+    "visible_labeled": 58,
+    "visible_hits": 56,
+    "boxed_frames": 17,
+    "boxed_hits": 17,
+    "iou_0_25_hits": 12,
+    "non_visible_labeled": 54,
+    "non_visible_fp_frames": 17
+   },
+   "candidate": {
+    "visible_labeled": 58,
+    "visible_hits": 56,
+    "boxed_frames": 17,
+    "boxed_hits": 17,
+    "iou_0_25_hits": 12,
+    "non_visible_labeled": 54,
+    "non_visible_fp_frames": 17
+   }
+  },
+  "jan19_g2_cam0": {
+   "still_guard": true,
+   "baseline": {
+    "visible_labeled": 34,
+    "visible_hits": 30,
+    "boxed_frames": 7,
+    "boxed_hits": 5,
+    "iou_0_25_hits": 4,
+    "non_visible_labeled": 56,
+    "non_visible_fp_frames": 6
+   },
+   "candidate": {
+    "visible_labeled": 34,
+    "visible_hits": 30,
+    "boxed_frames": 7,
+    "boxed_hits": 5,
+    "iou_0_25_hits": 4,
+    "non_visible_labeled": 56,
+    "non_visible_fp_frames": 6
+   }
+  },
+  "jan19_g2_cam1": {
+   "still_guard": true,
+   "baseline": {
+    "visible_labeled": 63,
+    "visible_hits": 54,
+    "boxed_frames": 18,
+    "boxed_hits": 15,
+    "iou_0_25_hits": 12,
+    "non_visible_labeled": 18,
+    "non_visible_fp_frames": 2
+   },
+   "candidate": {
+    "visible_labeled": 63,
+    "visible_hits": 54,
+    "boxed_frames": 18,
+    "boxed_hits": 15,
+    "iou_0_25_hits": 12,
+    "non_visible_labeled": 18,
+    "non_visible_fp_frames": 2
+   }
+  },
+  "night_cam0": {
+   "still_guard": false,
+   "baseline": {
+    "visible_labeled": 48,
+    "visible_hits": 36,
+    "boxed_frames": 24,
+    "boxed_hits": 15,
+    "iou_0_25_hits": 13,
+    "non_visible_labeled": 30,
+    "non_visible_fp_frames": 7
+   },
+   "candidate": {
+    "visible_labeled": 48,
+    "visible_hits": 36,
+    "boxed_frames": 24,
+    "boxed_hits": 15,
+    "iou_0_25_hits": 13,
+    "non_visible_labeled": 30,
+    "non_visible_fp_frames": 7
+   }
+  },
+  "night_cam1": {
+   "still_guard": false,
+   "baseline": {
+    "visible_labeled": 26,
+    "visible_hits": 13,
+    "boxed_frames": 21,
+    "boxed_hits": 10,
+    "iou_0_25_hits": 9,
+    "non_visible_labeled": 132,
+    "non_visible_fp_frames": 32
+   },
+   "candidate": {
+    "visible_labeled": 26,
+    "visible_hits": 13,
+    "boxed_frames": 21,
+    "boxed_hits": 10,
+    "iou_0_25_hits": 9,
+    "non_visible_labeled": 132,
+    "non_visible_fp_frames": 32
+   }
+  },
+  "prokick_game1_cam0": {
+   "still_guard": true,
+   "baseline": {
+    "visible_labeled": 41,
+    "visible_hits": 35,
+    "boxed_frames": 7,
+    "boxed_hits": 2,
+    "iou_0_25_hits": 2,
+    "non_visible_labeled": 29,
+    "non_visible_fp_frames": 0
+   },
+   "candidate": {
+    "visible_labeled": 41,
+    "visible_hits": 37,
+    "boxed_frames": 7,
+    "boxed_hits": 4,
+    "iou_0_25_hits": 3,
+    "non_visible_labeled": 29,
+    "non_visible_fp_frames": 6
+   }
+  },
+  "prokick_game1_cam1": {
+   "still_guard": true,
+   "baseline": {
+    "visible_labeled": 18,
+    "visible_hits": 17,
+    "boxed_frames": 3,
+    "boxed_hits": 2,
+    "iou_0_25_hits": 0,
+    "non_visible_labeled": 80,
+    "non_visible_fp_frames": 17
+   },
+   "candidate": {
+    "visible_labeled": 18,
+    "visible_hits": 17,
+    "boxed_frames": 3,
+    "boxed_hits": 2,
+    "iou_0_25_hits": 0,
+    "non_visible_labeled": 80,
+    "non_visible_fp_frames": 17
+   }
+  },
+  "qf1_cam0": {
+   "still_guard": true,
+   "baseline": {
+    "visible_labeled": 61,
+    "visible_hits": 51,
+    "boxed_frames": 2,
+    "boxed_hits": 2,
+    "iou_0_25_hits": 0,
+    "non_visible_labeled": 13,
+    "non_visible_fp_frames": 1
+   },
+   "candidate": {
+    "visible_labeled": 61,
+    "visible_hits": 51,
+    "boxed_frames": 2,
+    "boxed_hits": 2,
+    "iou_0_25_hits": 0,
+    "non_visible_labeled": 13,
+    "non_visible_fp_frames": 1
+   }
+  },
+  "qf1_cam1": {
+   "still_guard": true,
+   "baseline": {
+    "visible_labeled": 45,
+    "visible_hits": 39,
+    "boxed_frames": 9,
+    "boxed_hits": 4,
+    "iou_0_25_hits": 3,
+    "non_visible_labeled": 53,
+    "non_visible_fp_frames": 4
+   },
+   "candidate": {
+    "visible_labeled": 45,
+    "visible_hits": 39,
+    "boxed_frames": 9,
+    "boxed_hits": 4,
+    "iou_0_25_hits": 3,
+    "non_visible_labeled": 53,
+    "non_visible_fp_frames": 4
+   }
+  }
+ },
+ "prokick_game1_cam0": {
+  "still_object": "a still object on the far side at about pixel (880, 205) for the whole clip; the baseline learns one place there, the candidate splits it into two neighbouring places",
+  "first_difference": "frame 15: the baseline takes the still object at (877, 201) for frames 15-23; the candidate reports nothing; both are back on the ball at frame 24",
+  "tracker_stats": {
+   "static_spots_created": [
+    1,
+    2
+   ],
+   "static_spot_neighbour_splits": [
+    0,
+    1
+   ],
+   "static_spot_suppressed_candidates": [
+    20,
+    147
+   ],
+   "static_spot_retro_dropped_frames": [
+    31,
+    97
+   ],
+   "global_sweeps": [
+    354,
+    409
+   ],
+   "full_frame_sweeps": [
+    61,
+    83
+   ],
+   "track_resets": [
+    30,
+    36
+   ],
+   "reacquire_successes": [
+    52,
+    29
+   ]
+  },
+  "tracker_stats_order": [
+   "baseline",
+   "candidate"
+  ],
+  "new_false_sightings": [
+   {
+    "frame": 1283,
+    "label": "out_of_frame",
+    "label_source": "focus_window_top_2",
+    "centre_px": [
+     193,
+     544
+    ],
+    "score": 0.257,
+    "source": "prediction",
+    "search_scope": "global_tiles_full_frame"
+   },
+   {
+    "frame": 1298,
+    "label": "out_of_frame",
+    "label_source": "focus_window_top_2, focus_window_top_2",
+    "centre_px": [
+     1274,
+     338
+    ],
+    "score": 0.282,
+    "source": "prediction",
+    "search_scope": "global_tiles_full_frame"
+   },
+   {
+    "frame": 1300,
+    "label": "out_of_frame",
+    "label_source": "focus_window_top_3, focus_window_top_3",
+    "centre_px": [
+     1275,
+     340
+    ],
+    "score": 0.34,
+    "source": "prediction",
+    "search_scope": "local"
+   },
+   {
+    "frame": 1303,
+    "label": "out_of_frame",
+    "label_source": "focus_window_top_2",
+    "centre_px": [
+     1194,
+     371
+    ],
+    "score": 0.392,
+    "source": "detection",
+    "search_scope": "local"
+   },
+   {
+    "frame": 1305,
+    "label": "out_of_frame",
+    "label_source": "focus_window_top_3",
+    "centre_px": [
+     1162,
+     388
+    ],
+    "score": 0.237,
+    "source": "prediction",
+    "search_scope": "global_tiles_full_frame"
+   },
+   {
+    "frame": 1330,
+    "label": "out_of_frame",
+    "label_source": "focus_window_top_3",
+    "centre_px": [
+     400,
+     374
+    ],
+    "score": 0.249,
+    "source": "prediction",
+    "search_scope": "local"
+   }
+  ],
+  "other_camera_labels": {
+   "1260": "occluded",
+   "1290": "visible",
+   "1320": "occluded"
+  },
+  "looked_at_by_eye": "prokick_game1_cam0_new_false_sightings.jpg in the run folder: the six boxes are on players' heads, hands and shoes",
+  "new_hits": {
+   "real": {
+    "frame": 1080,
+    "labelled_ball_centre_px": [
+     1214,
+     305
+    ],
+    "candidate_centre_px": [
+     1216,
+     306
+    ],
+    "distance_px": 2,
+    "iou": 0.55
+   },
+   "not_the_ball": {
+    "frame": 1050,
+    "labelled_ball_centre_px": [
+     1199,
+     294
+    ],
+    "candidate_centre_px": [
+     1133,
+     565
+    ],
+    "distance_px": 278,
+    "iou": 0.0
+   },
+   "why_it_counts": "visible and boxed hits count any sighting on a labelled-visible frame wherever it is; only the IoU hits check the place"
+  }
+ },
+ "verdict": "fails (checks 2 and 3): prokick_game1_cam0 gains 6 false-sighting frames (bound 5), all in its last 2 s while the ball is out of this camera's view; the other 9 clips are unchanged in every scored number. The fix stays opt-in; the product config is unchanged. A stuck camera is guarded by the report's stuck-camera check (ball stats withheld), not fixed."
+}

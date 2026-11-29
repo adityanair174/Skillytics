@@ -5,6 +5,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .dead_ball_filter import counted
 from .pipeline_constants import FIELD_MAP_POLISHED_TRUST_STATES
 from .team_detection import TEAM_ANALYTICS_IDS
 
@@ -228,6 +229,39 @@ def passes_and_tackles_from_touches(
             "touch_pairs": counts,
         },
     )
+
+
+def team_ball_counts(
+    touch_events: Sequence[Mapping[str, Any]],
+    pass_events: Sequence[Mapping[str, Any]],
+    tackle_events: Sequence[Mapping[str, Any]],
+    team_map: Dict[int, Any],
+) -> Dict[str, Dict[str, int]]:
+    """Each team's touches, passes (completed, intercepted, out of play) and tackles won, as counted by
+    ``classify_ball_moves``. A touch's team is the one the touch stage gave it (a keeper's resolved from their
+    touches), else the player's match team. Only team_a and team_b are counted."""
+    counts = {
+        team: {"touches": 0, "passes": 0, "passes_completed": 0, "passes_intercepted": 0, "tackles_won": 0}
+        for team in ("team_a", "team_b")
+    }
+    for event in touch_events:
+        team = _touch_team(dict(event), team_map)
+        if team in counts:
+            counts[team]["touches"] += 1
+    for event in pass_events:
+        team = event.get("from_team")
+        if team not in counts:
+            continue
+        counts[team]["passes"] += 1
+        if event.get("success") is True:
+            counts[team]["passes_completed"] += 1
+        elif event.get("outcome") == "intercepted":
+            counts[team]["passes_intercepted"] += 1
+    for event in tackle_events:
+        team = event.get("won_by_team")
+        if team in counts:
+            counts[team]["tackles_won"] += 1
+    return counts
 
 
 def compute_possession_and_touches(
@@ -530,6 +564,8 @@ def compute_game_analytics(
     until the next. Without them, touches and possession come from ball-to-player proximity."""
     if touches is not None:
         touch_events = list(touches["touch_events"])
+        # Dead-ball touches (dead_ball_filter) hold the ball for possession but are not counted.
+        counted_touches = counted(touch_events)
         player_poss: Dict[int, int] = defaultdict(int)
         for event in touch_events:
             player_poss[int(event["player_id"])] += int(event["segment_length_frames"])
@@ -546,12 +582,13 @@ def compute_game_analytics(
         )
         player_poss = possession_result["player_possession"]
         touch_events = possession_result["touch_events"]
+        counted_touches = touch_events
         frames_with_ball = possession_result["frames_with_ball"]
         touch_model = {"detector": "proximity"}
 
     if touches is not None:
         pass_events, tackle_events, pass_filter_stats = passes_and_tackles_from_touches(
-            touch_events, team_map, long_ball_min_distance_m=long_ball_min_distance_m
+            counted_touches, team_map, long_ball_min_distance_m=long_ball_min_distance_m
         )
     else:
         pass_events, pass_filter_stats = detect_passes_with_stats(
@@ -576,7 +613,7 @@ def compute_game_analytics(
             passes_completed[int(event["from_player"])] += 1
 
     touches_per_player: Dict[int, int] = defaultdict(int)
-    for event in touch_events:
+    for event in counted_touches:
         touches_per_player[int(event["player_id"])] += 1
     tackles_won: Dict[int, int] = defaultdict(int)
     tackles_lost: Dict[int, int] = defaultdict(int)
@@ -643,6 +680,10 @@ def compute_game_analytics(
         "team_stats": team_stats,
         "possession_segments": possession_segments(touch_events, team_map, fps, n_frames),
         "team_stats_raw": team_stats_raw,
+        # Raw counts per team; the report decides whether any of them may be shown.
+        "team_ball_stats": team_ball_counts(counted_touches, pass_events, tackle_events, team_map)
+        if touches is not None
+        else None,
         "pass_events": pass_events,
         "tackle_events": tackle_events,
         "touch_events": touch_events,
@@ -656,7 +697,7 @@ def compute_game_analytics(
             "successful_passes": successful_passes,
             "turnovers": turnovers,
             "unknown_team_passes": unknown_team_passes,
-            "total_touches": len(touch_events),
+            "total_touches": len(counted_touches),
             "total_tackles": len(tackle_events),
             "ball_detected_frames": frames_with_ball,
             "low_confidence": bool(quality["low_confidence"]),

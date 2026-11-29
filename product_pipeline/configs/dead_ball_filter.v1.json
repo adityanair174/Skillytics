@@ -1,0 +1,165 @@
+{
+ "schema": "dead_ball_filter/1",
+ "name": "dead_ball_filter.v1",
+ "features": [
+  "since_out_s",
+  "out_depth_m",
+  "ball_speed_before",
+  "ball_speed_after",
+  "team_rel_3s",
+  "team_rel_8s",
+  "edge_m",
+  "candidates_3s",
+  "camera_disagreement_m",
+  "same_player_as_previous",
+  "gap_to_previous_s",
+  "player_speed"
+ ],
+ "standardise": {
+  "mean": [
+   10.6982612383,
+   2.7461349213,
+   1.6720983703,
+   1.9932127424,
+   1.2103680963,
+   1.1417587155,
+   5.7412307879,
+   9.727735369,
+   -0.4904201585,
+   0.4160305344,
+   1.6553011026,
+   2.2529021327
+  ],
+  "std": [
+   11.1747672868,
+   3.2654120526,
+   0.7775824142,
+   0.823592373,
+   0.3464883807,
+   0.2107064567,
+   3.2786235582,
+   3.8716256547,
+   0.6023517886,
+   0.4928987014,
+   1.8021657185,
+   1.7408687138
+  ]
+ },
+ "weights": [
+  -2.9592332842,
+  -2.1661583554,
+  -0.1804138765,
+  -0.1168973386,
+  -0.0692553372,
+  -1.3194867793,
+  -0.2905780422,
+  0.1665260512,
+  -0.6328833874,
+  -0.4820627363,
+  -0.1980628349,
+  0.2427293849,
+  -0.1346571454
+ ],
+ "neighbours": {
+  "span_s": 5.0,
+  "own_weight": 3.0
+ },
+ "threshold_log_odds": -1.024632,
+ "trained_on": {
+  "runs": [
+   "qf1_split:qf1_touches_v1",
+   "qf2_split:qf2_touches_v1,qf2_touches_v2,qf2_touches_v3"
+  ],
+  "how": "research/train_dead_ball_filter.py: L2 logistic regression (l2 1, 60 Newton steps), real against dead-ball extras, on the touch classifier's touches of the labelled windows (still-lock fix on)",
+  "touches": {
+   "real": 627,
+   "dead": 159,
+   "other": 160
+  },
+  "threshold_from": "loses 10% of the real touches, after the neighbour average",
+  "in_sample_marked": {
+   "real": 63,
+   "dead": 121,
+   "other": 9
+  }
+ },
+ "validation": {
+  "dead_balls_leave_one_window_out": {
+   "qf1_touches_v1:w1": {
+    "real": 13,
+    "dead": 21,
+    "other": 4,
+    "real_total": 108,
+    "dead_total": 27
+   },
+   "qf1_touches_v1:w2": {
+    "real": 13,
+    "dead": 20,
+    "other": 1,
+    "real_total": 77,
+    "dead_total": 33
+   },
+   "qf2_touches_v1:w1": {
+    "real": 18,
+    "dead": 30,
+    "other": 1,
+    "real_total": 140,
+    "dead_total": 31
+   },
+   "qf2_touches_v2:w1": {
+    "real": 14,
+    "dead": 16,
+    "other": 2,
+    "real_total": 170,
+    "dead_total": 30
+   },
+   "qf2_touches_v3:w1": {
+    "real": 19,
+    "dead": 25,
+    "other": 2,
+    "real_total": 132,
+    "dead_total": 38
+   }
+  },
+  "team_touches": {
+   "passes": true,
+   "opened": {
+    "approval": "adityanair174, 2026-11-28: Open it now",
+    "on": "the labelled windows; this ground not checked yet"
+   },
+   "check": "every team's touch count within 20% of the labels on every labelled window",
+   "labelled_windows": {
+    "passes": true,
+    "worst": 0.185,
+    "team_touch_count_errors_A_B": {
+     "qf1_touches_v1:w1": [
+      0.148,
+      0.048
+     ],
+     "qf1_touches_v1:w2": [
+      0.0,
+      0.0
+     ],
+     "qf2_touches_v1:w1": [
+      -0.185,
+      -0.181
+     ],
+     "qf2_touches_v2:w1": [
+      -0.063,
+      -0.111
+     ],
+     "qf2_touches_v3:w1": [
+      -0.117,
+      -0.02
+     ]
+    },
+    "how": "count_rules (rule C) with each window's dead-ball model trained on the other windows; benchmark playbook rounds 24 and 28"
+   },
+   "this_ground": {
+    "passes": null,
+    "needed": "two labelled windows of a match recorded on the pilot rig (BALL_STATS_PLAN_2026_12)"
+   },
+   "why": "Opened on the QF-1 and QF-2 windows before the pilot rig was checked. QF-1 and QF-2 come from another camera pose, recorder and year: two labelled windows of a pilot-rig match re-check it, and team touches close again (passes: false) if either team is outside 20% there."
+  }
+ }
+}

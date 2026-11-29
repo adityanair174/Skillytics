@@ -307,8 +307,14 @@ def score_touch_labels(
     move_counts = {"pairs": 0, "same_player": 0, "unknown": 0, "matched_passes": 0}
     labelled_moves: List[Dict[str, Any]] = []
     run_moves: List[Dict[str, Any]] = []
+    # The run's moves away from labelled touches with no player: a labelled pair with an unknown player never counts
+    # as a pass or tackle, so comparing all of the run's moves with the labels' known ones over-states the run's count
+    # by the labels' gaps (6-7% of tapped touches have no player box: about 10% of labelled passes, 28 Nov 2026).
+    run_moves_known: List[Dict[str, Any]] = []
     labelled_per_player: Dict[int, int] = {}
     run_per_player: Dict[int, int] = {}
+    labelled_team_touches: Dict[str, int] = {}
+    run_team_touches: Dict[str, int] = {}
     touches_with_player = 0
     for window in chosen:
         start, end = to_run(window["start_aligned"]), to_run(window["end_aligned"])
@@ -316,12 +322,18 @@ def score_touch_labels(
         own = [e for e in events if e["window"] == window["id"]]
         gt_touches = sorted((e for e in own if e["kind"] == "touch"), key=lambda e: e["aligned_frame"])
         players = labelled_players(own, resolve)
+        # Dead-ball touches (dead_ball_filter) hold the ball for possession (run_possession, below) but do not count.
         run_touches = sorted(
-            (t for t in run_touches_all if start <= int(t["aligned_frame_index"]) < end),
+            (t for t in run_touches_all if start <= int(t["aligned_frame_index"]) < end and not t.get("dead_ball")),
             key=lambda t: int(t["aligned_frame_index"]),
         )
         counts["labelled"] += len(gt_touches)
         counts["run"] += len(run_touches)
+        for gt in gt_touches:
+            labelled_team_touches[gt["team"]] = labelled_team_touches.get(gt["team"], 0) + 1
+        for run in run_touches:
+            key = _run_team(run, team_of) or "none"
+            run_team_touches[key] = run_team_touches.get(key, 0) + 1
         pairs = match_in_time(
             [e["aligned_frame"] for e in gt_touches],
             [int(t["aligned_frame_index"]) for t in run_touches],
@@ -363,7 +375,8 @@ def score_touch_labels(
         pass_counts["outcome_agrees"] += sum(
             gt_passes[i]["completed"] == bool(run_passes[j].get("success")) for i, j in pass_pairs
         )
-        moves, pair_counts = classify_ball_moves(labelled_sequence(own, players, labelled_players(own, locate)))
+        sequence = labelled_sequence(own, players, labelled_players(own, locate))
+        moves, pair_counts = classify_ball_moves(sequence)
         for key, value in pair_counts.items():
             move_counts[key] += value
         run_window_moves, _ = classify_ball_moves(run_sequence(run_touches, team_of))
@@ -376,6 +389,8 @@ def score_touch_labels(
         )
         labelled_moves += moves
         run_moves += run_window_moves
+        unknown = [s["frame"] for s in sequence if s.get("player") is None]
+        run_moves_known += [m for m in run_window_moves if not _near_any(m, unknown, tolerance_frames)]
         for team, frames in labelled_possession(own, end, int(MAX_HOLD_S * float(pack["fps"]))).items():
             rows["possession_gt"][team] += frames
         for team, frames in run_possession(run_touches_all, team_of, start, end).items():
@@ -392,6 +407,8 @@ def score_touch_labels(
     labelled_outcomes, run_outcomes = _outcomes(labelled_moves), _outcomes(run_moves)
     labelled_passes_n = sum(labelled_outcomes[k] for k in ("completed", "intercepted", "out_of_play"))
     run_passes_n = sum(run_outcomes[k] for k in ("completed", "intercepted", "out_of_play"))
+    run_known_outcomes = _outcomes(run_moves_known)
+    run_known_passes_n = sum(run_known_outcomes[k] for k in ("completed", "intercepted", "out_of_play"))
     player_rows = [
         {
             "player_id": pid,
@@ -473,6 +490,14 @@ def score_touch_labels(
             "tackle_count_error": _ratio_error(run_outcomes["tackles"], labelled_outcomes["tackles"]),
             "labelled_completion_pct": _pct(labelled_outcomes["completed"], labelled_passes_n),
             "run_completion_pct": _pct(run_outcomes["completed"], run_passes_n),
+            # Like for like with the labels' known pairs: the run's moves near a labelled touch with no player left out.
+            "known_players": {
+                "run": run_known_outcomes,
+                "run_passes": run_known_passes_n,
+                "pass_count_error": _ratio_error(run_known_passes_n, labelled_passes_n),
+                "tackle_count_error": _ratio_error(run_known_outcomes["tackles"], labelled_outcomes["tackles"]),
+                "run_completion_pct": _pct(run_known_outcomes["completed"], run_known_passes_n),
+            },
         },
         "possession": {
             "labelled_held_pct_of_windows": _pct(gt_held, rows["window_frames"]),
@@ -484,8 +509,70 @@ def score_touch_labels(
             "run_call": _call_ab(possession_call(_pct(run_a, run_a + run_b))),
         },
     }
+    report["team_totals"] = team_totals(
+        mapping, labelled_team_touches, run_team_touches, labelled_moves, run_moves, move_counts, run_moves_known
+    )
     report["proposed_bar"] = proposed_bar(report)
     return report
+
+
+def team_totals(
+    mapping: Dict[str, str],
+    labelled_touches: Dict[str, int],
+    run_touches: Dict[str, int],
+    labelled_moves: Sequence[Dict[str, Any]],
+    run_moves: Sequence[Dict[str, Any]],
+    move_counts: Dict[str, int],
+    run_moves_known: Optional[Sequence[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Each team's totals, labels against the run: what a team-level stat shows. Pooled counts can be right while each
+    team's is wrong (one team's extras cancel the other's misses). With ``run_moves_known`` (the run's moves away from
+    labelled touches with no player), each team also gets its passes and completion like for like with the labels'
+    known pairs."""
+
+    def moves_of(moves: Sequence[Dict[str, Any]], team: str) -> Dict[str, Any]:
+        own = [m for m in moves if m["kind"] == "pass" and m["from_team"] == team]
+        completed = sum(1 for m in own if m["outcome"] == "completed")
+        tackles = sum(1 for m in moves if m["kind"] == "tackle" and m["to_team"] == team)
+        return {
+            "passes": len(own),
+            "completed": completed,
+            "completion_pct": _pct(completed, len(own)),
+            "tackles_won": tackles,
+        }
+
+    out: Dict[str, Any] = {}
+    for letter in ("A", "B"):
+        run_team = mapping[letter]
+        labelled = {"touches": labelled_touches.get(letter, 0), **moves_of(labelled_moves, letter)}
+        run = {"touches": run_touches.get(run_team, 0), **moves_of(run_moves, run_team)}
+        out[letter] = {
+            "run_team": run_team,
+            "labelled": labelled,
+            "run": run,
+            "touch_count_error": _ratio_error(run["touches"], labelled["touches"]),
+            "pass_count_error": _ratio_error(run["passes"], labelled["passes"]),
+            "completion_gap_points": None
+            if labelled["completion_pct"] is None or run["completion_pct"] is None
+            else round(abs(labelled["completion_pct"] - run["completion_pct"]), 1),
+        }
+        if run_moves_known is not None:
+            known = moves_of(run_moves_known, run_team)
+            out[letter]["run_known_players"] = known
+            out[letter]["pass_count_error_known_players"] = _ratio_error(known["passes"], labelled["passes"])
+            out[letter]["completion_gap_points_known_players"] = (
+                None
+                if labelled["completion_pct"] is None or known["completion_pct"] is None
+                else round(abs(labelled["completion_pct"] - known["completion_pct"]), 1)
+            )
+    out["passes_known_share"] = _rate(move_counts["pairs"] - move_counts["unknown"], move_counts["pairs"])
+    return out
+
+
+def _near_any(move: Dict[str, Any], frames: Sequence[int], tolerance: int) -> bool:
+    """The move starts or ends within ``tolerance`` frames of one of ``frames``."""
+    ends = (int(move["from_frame"]), int(move["to_frame"]))
+    return any(abs(end - f) <= tolerance for f in frames for end in ends)
 
 
 def _call_ab(call: Optional[str]) -> Optional[str]:
@@ -541,6 +628,14 @@ def proposed_bar(report: Dict[str, Any]) -> Dict[str, Any]:
     )
     player = report["player_touches"]
     players_known = player["known_share"] is not None and player["known_share"] >= MIN_KNOWN_SHARE
+    teams = report.get("team_totals") or {}
+
+    def each_team(key: str, limit: float, needs_known_passes: bool) -> Optional[bool]:
+        values = [(teams.get(letter) or {}).get(key) for letter in ("A", "B")]
+        if not teams or any(v is None for v in values) or (needs_known_passes and not passes_known):
+            return None
+        return all(abs(v) <= limit for v in values)
+
     checks = {
         "possession_share": None if share_gap is None else share_gap <= bar["possession_share_points_max"],
         "possession_edge": (
@@ -555,6 +650,10 @@ def proposed_bar(report: Dict[str, Any]) -> Dict[str, Any]:
             else abs(moves["pass_count_error"]) <= bar["pass_count_error_max"]
         ),
         "completion": None if completion_gap is None else completion_gap <= bar["completion_points_max"],
+        # What a team-level stat shows: each team's own total.
+        "team_touch_counts": each_team("touch_count_error", bar["touch_count_error_max"], False),
+        "team_pass_counts": each_team("pass_count_error", bar["pass_count_error_max"], True),
+        "team_completion": each_team("completion_gap_points", bar["completion_points_max"], True),
         "player_touches": (
             None
             if not players_known or player["within_share"] is None

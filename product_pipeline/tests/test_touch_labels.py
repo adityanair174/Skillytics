@@ -254,6 +254,23 @@ def test_score_on_a_small_run(tmp_path):
     assert report["proposed_bar"]["all_pass"] is False
 
 
+def test_a_dead_ball_touch_is_not_scored_as_a_touch(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "run_manifest.json").write_text(
+        json.dumps({"alignment": {"left_start_frame": 1, "right_start_frame": 0, "aligned_frames": 1000}})
+    )
+    touches = [
+        {"aligned_frame_index": 102, "segment_end_frame": 125, "player_id": 7},
+        {"aligned_frame_index": 400, "segment_end_frame": 420, "player_id": 7, "dead_ball": True},  # marked
+    ]
+    (run / "game_analytics.json").write_text(json.dumps({"touch_events": touches, "pass_events": []}))
+    (run / "player_metrics.json").write_text(json.dumps([{"global_player_id": 7, "team_id": "team_b"}]))
+    labels = {"events": [tap("e1", 100, "A")], "done_windows": ["w1"]}
+    report = score_touch_labels(PACK, labels, run, tolerance_frames=15, boxes_by_camera={"left": {}, "right": {}})
+    assert report["touches"]["run"] == 1 and report["touches"]["precision"] == 1.0
+
+
 def test_score_with_who_touched_it_answers(tmp_path):
     run = tmp_path / "run"
     run.mkdir()
@@ -313,4 +330,61 @@ def test_score_with_who_touched_it_answers(tmp_path):
     assert report["player_touches"]["known_share"] == 1.0 and report["player_touches"]["players"] == []
     bar = report["proposed_bar"]
     assert bar["checks"]["completion"] is True and bar["checks"]["pass_count"] is True
-    assert bar["not_measured"] == ["player_touches"]
+    # Each team's own totals: labels A are the run's team_b. A touched it three times and passed twice (one
+    # completed, one intercepted); B touched it once and made no pass, so B's pass checks are not measured.
+    teams = report["team_totals"]
+    assert teams["A"]["run_team"] == "team_b" and teams["A"]["touch_count_error"] == 0.0
+    assert teams["A"]["labelled"] == {
+        "touches": 3,
+        "passes": 2,
+        "completed": 1,
+        "completion_pct": 50.0,
+        "tackles_won": 0,
+    }
+    assert teams["A"]["run"] == teams["A"]["labelled"]
+    assert teams["B"]["labelled"]["passes"] == 0 and teams["B"]["pass_count_error"] is None
+    assert bar["checks"]["team_touch_counts"] is True
+    assert bar["not_measured"] == ["player_touches", "team_completion", "team_pass_counts"]
+
+
+def test_passes_like_for_like_leave_out_the_run_moves_at_a_labelled_touch_with_no_player(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "run_manifest.json").write_text(
+        json.dumps({"alignment": {"left_start_frame": 1, "right_start_frame": 0, "aligned_frames": 1000}})
+    )
+    touches = [
+        {"aligned_frame_index": 101, "segment_end_frame": 145, "player_id": 7, "ball_xy_m": [5.0, 10.0]},
+        {"aligned_frame_index": 151, "segment_end_frame": 165, "player_id": 9, "ball_xy_m": [10.0, 10.0]},
+        {"aligned_frame_index": 181, "segment_end_frame": 195, "player_id": 5, "ball_xy_m": [20.0, 10.0]},
+    ]
+    (run / "game_analytics.json").write_text(json.dumps({"touch_events": touches, "pass_events": []}))
+    (run / "player_metrics.json").write_text(
+        json.dumps(
+            [
+                {"global_player_id": 7, "team_id": "team_b"},
+                {"global_player_id": 9, "team_id": "team_b"},
+                {"global_player_id": 5, "team_id": "team_a"},
+            ]
+        )
+    )
+    labels = {
+        "events": [touch("e1", 100, "A"), touch("e3", 150, "A", x=500.0), touch("e4", 180, "B", x=900.0)],
+        "done_windows": ["w1"],
+    }
+    boxes = {  # e4's click lands on no player box: its pairs are unknown in the labels
+        "left": {
+            101: [{"bbox_xyxy": [80, 150, 140, 300], "global_player_id": 7, "field_xy_m": [5.0, 10.0]}],
+            151: [{"bbox_xyxy": [480, 150, 540, 300], "global_player_id": 9, "field_xy_m": [10.0, 10.0]}],
+        },
+        "right": {},
+    }
+    report = score_touch_labels(PACK, labels, run, tolerance_frames=15, boxes_by_camera=boxes)
+    moves = report["passes_and_tackles"]
+    # Labels: 7 -> 9 completed; 9 -> e4 unknown. The run also counts 9 -> 5 (intercepted): one pass too many...
+    assert moves["labelled_passes"] == 1 and moves["run_passes"] == 2 and moves["pass_count_error"] == 1.0
+    # ... unless its moves at e4 are left out, as the labels' are.
+    assert moves["known_players"]["run_passes"] == 1 and moves["known_players"]["pass_count_error"] == 0.0
+    team_a = report["team_totals"]["A"]
+    assert team_a["pass_count_error"] == 1.0 and team_a["pass_count_error_known_players"] == 0.0
+    assert team_a["completion_gap_points_known_players"] == 0.0

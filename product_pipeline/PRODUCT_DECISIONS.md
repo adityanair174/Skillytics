@@ -38,7 +38,13 @@ These decisions are intentionally explicit and should be treated as default prod
    Instead the report says who had more of the ball (even within 5 points
    of 50%), right on all five windows; approved 2026-11-02, to be tested
    on the next labelled window. No touch counts while play is stopped (team
-   median speed over ±8 s under 0.7 m/s), approved 2026-11-02.
+   median speed over ±8 s under 0.7 m/s), approved 2026-11-02. A touch while
+   the ball is dead (the dead-ball filter, `configs/dead_ball_filter.v1.json`)
+   still holds the ball for possession but is not counted as a touch, pass or
+   tackle, approved 2026-11-28. Each team's touch count is shown as an
+   estimate (directional), opened 2026-11-28 by adityanair174 on the QF-1 and
+   QF-2 windows ("Open it now"); two labelled windows of a pilot-rig match
+   re-check it, and it is withheld again if either team is outside 20%.
    Touches and passing stay withheld until their own labelled checks pass.
    A pass goes to a teammate; to the other team after the ball moved at least
    3 m it was intercepted; a change of team where the ball barely moved is a

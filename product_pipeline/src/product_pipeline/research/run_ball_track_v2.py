@@ -5,7 +5,7 @@ import json
 from dataclasses import fields
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, get_args, get_type_hints
 
 import cv2
 import numpy as np
@@ -124,6 +124,12 @@ def _config_defaults() -> Dict[str, Any]:
     return {field.name: field.default for field in fields(BallTrackConfig)}
 
 
+def _optional_field_type(key: str) -> Optional[type]:
+    """The X of a field declared ``Optional[X]`` (default None), for X a plain scalar type."""
+    inner = [t for t in get_args(get_type_hints(BallTrackConfig).get(key)) if t is not type(None)]
+    return inner[0] if len(inner) == 1 and inner[0] in (bool, int, float, str) else None
+
+
 def _coerce_config_value(key: str, raw_value: Any) -> Any:
     defaults = _config_defaults()
     if key not in defaults:
@@ -131,6 +137,14 @@ def _coerce_config_value(key: str, raw_value: Any) -> Any:
 
     target = defaults[key]
     target_type = type(target)
+    if target is None:
+        # An Optional field (such as static_spot_still_off_pitch_m): None, or a value of its declared type.
+        if raw_value is None or (isinstance(raw_value, str) and raw_value.strip().lower() in {"none", "null"}):
+            return None
+        declared = _optional_field_type(key)
+        if declared is None:
+            raise TypeError(f"Unsupported BallTrackConfig field type for {key}: {target_type}")
+        target_type = declared
 
     if isinstance(raw_value, target_type):
         return raw_value

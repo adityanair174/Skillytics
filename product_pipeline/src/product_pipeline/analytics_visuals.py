@@ -9,6 +9,7 @@ from typing import Any, Dict, Iterable, List, Sequence, Tuple
 import cv2
 import numpy as np
 
+from .dead_ball_filter import counted
 from .io_models import FieldSpec
 from .team_detection import TEAM_ANALYTICS_IDS, color_for_player_assignment
 
@@ -31,6 +32,7 @@ PITCH_LINE_SOFT = (65, 150, 75)
 TEXT = (238, 238, 238)
 TEXT_MUTED = (165, 172, 168)
 GRID = (62, 70, 64)
+DEAD_BALL_TOUCH = (105, 110, 107)  # touches while the ball was dead: shown, not counted
 
 
 def _field_to_pixel(
@@ -417,7 +419,9 @@ def _write_touch_sequence(
     lane_h = 42
     height = 104 + lane_h * len(gids)
     canvas = np.full((height, width, 3), PITCH_BG, dtype=np.uint8)
-    _draw_title(canvas, title, f"{len(events)} touches from frame {min_frame} to {max_frame}")
+    dead = sum(1 for event in events if event.get("dead_ball"))
+    subtitle = f"{len(events) - dead} touches from frame {min_frame} to {max_frame}"
+    _draw_title(canvas, title, subtitle + (f"; {dead} more while the ball was dead (grey)" if dead else ""))
     left = 230
     right = width - 52
     for gid in gids:
@@ -441,7 +445,11 @@ def _write_touch_sequence(
         x1 = left + int(round((end_frame - min_frame) / span * (right - left)))
         y = 90 + lanes[gid] * lane_h
         team_id = metrics_by_gid.get(gid, {}).get("team_id")
-        color = color_for_player_assignment(gid, str(team_id) if team_id is not None else None)
+        color = (
+            DEAD_BALL_TOUCH
+            if event.get("dead_ball")
+            else color_for_player_assignment(gid, str(team_id) if team_id is not None else None)
+        )
         cv2.line(canvas, (x0, y), (max(x1, x0 + 2), y), color, 5)
         cv2.circle(canvas, (x0, y), 6, color, -1)
     cv2.imwrite(str(path), canvas)
@@ -517,7 +525,7 @@ def _write_passing_network(
     game_analytics: Dict[str, Any] | None,
     metrics_by_gid: Dict[int, Dict[str, Any]],
 ) -> Dict[str, Any]:
-    touches = list((game_analytics or {}).get("touch_events") or [])
+    touches = counted((game_analytics or {}).get("touch_events") or [])  # where each player plays the ball
     passes = list((game_analytics or {}).get("pass_events") or [])
     canvas = _pitch_canvas(field_spec, pixels_per_meter=24.0, margin_px=44, extra_top_px=64)
     if not touches:

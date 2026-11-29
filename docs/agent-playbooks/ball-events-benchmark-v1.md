@@ -695,3 +695,522 @@ faster, at 38-43 touches a minute against about 25.
 differences between matches and from who-touched-it (round 12), not from a missing rule. The next evidence has to be
 more varied labelled matches (the first Pro Kick pilot matches) and better ball positions (the 12 MP recording test).
 Scratch: `deadball/dupes_learn.py`, `expected_count.py`, `pass_share.py`.
+
+### Round 17 (2026-11-28): one cause per error, and touches per person
+
+Two research tools, no pipeline change; the plan that follows from them is `docs/product/BALL_STATS_PLAN_2026_12.md`.
+
+- `research/diagnose_ball_events` redoes the touch stage with its internals kept (749 QF-2 touches, identical to the
+  pipeline) and gives every missed touch, extra touch and wrong player one cause.
+- `research/person_touch_counts` counts touches per person through the QF-1 identity labels, as a player would see
+  their own number, on the 27 Nov re-runs with no tags, 9 tapping and all 18 tapping.
+
+Five windows pooled (main's classifier, the round 15 numbers unchanged):
+
+| Errors | Causes |
+|---|---|
+| 250 extra touches | dead ball 44%; duplicate within 1 s 48% (same player 23, opponent 16, teammate 9); ball-track jump 1% |
+| 219 missed touches | ball lost while a camera sat on a spare ball 37% (QF-2 only, 79 of its 185); two touches within ~0.9 s, one kept 29%; toucher without a team 6%; real ball rejected by fusion 6%; no contact signal 6%; ball far from the player 5% |
+| 149 wrong players | duel 36%; ball position 3 m or more off 26%; one person split into two ids 16%; fusion picked the other camera 1% |
+
+Per person on QF-1's ten minutes: within 25% of their labelled touches 14% (no tags), 8% (9 tapping), 42% (all 18);
+touches credited to the right person's row 40% / 49% / 56%. A "busier than most of your team" band has a rank
+correlation of 0.0-0.43. The row-level "players within 25%" above (18-46%) flatters what a player sees.
+
+### Round 18 (2026-11-28): each team's totals, dead balls across matches, and pictures of the errors
+
+**Each team's totals.** A team stat shows each team's own count, so the scorer now reports `team_totals` per team
+and three checks (`team_touch_counts`, `team_pass_counts`, `team_completion`). Main's touches, five windows:
+
+| Window | Team touches A / B | Team passes A / B | Completion gap A / B (points) |
+|---|---|---|---|
+| QF-1 03:00-08:00 | +39% / +38% | +70% / +21% | 13.8 / 11.7 |
+| QF-1 16:00-21:00 | +32% / +33% | +47% / +33% | 6.8 / 19.4 |
+| QF-2 05:00-10:00 | -1% / -22% | +11% / -14% | 1.6 / 9.9 |
+| QF-2 15:00-20:00 | -7% / -18% | +16% / -22% | 3.6 / 13.4 |
+| QF-2 00:00-05:00 | -13% / +22% | 0% / +20% | 4.0 / 12.7 |
+
+Team touches pass on one window, team passes on none. QF-2's pooled counts passed because one team's misses
+cancelled the other's extras: QF-2 has as many extra touches as QF-1 (137 against 113), offset by misses while its
+right camera sat on a spare ball. The report's team gates (0.10.0 on main; built as 0.9.0) stay closed; the evidence is in the model config.
+
+**A dead-ball state does not transfer between the two matches (nothing adopted).** Logistic regression on per-second
+signals (ball speed, team speed relative to the match, ball seen, ball off the pitch, distance to a line), smoothed
+over time, trained on one match and tested on the other:
+- trained on QF-1, it calls 25-29% of QF-2's live play dead (ball found 0.68 -> 0.57) because it leans on "ball not
+  seen", and QF-2's ball goes unseen while its camera is stuck;
+- trained on QF-2, it barely touches QF-1 (counts +39 / +33% -> +39 / +26% at best);
+- without the coverage signals it no longer hurts QF-2 but leaves QF-1 at +39 / +21-30%.
+Re-test once QF-2's camera is fixed (the still-lock Colab test), when the coverage confound is gone.
+
+**Times on the ball (consecutive touches by one player counted once) is not a clean fix either.** Contact sheets show
+most same-player "duplicates" are dribble contacts the tap-along counts as one spell. Counting spells on both sides:
+QF-1 +39 / +33% -> +33 / +17%, but QF-2 -9 / -12 / -3% -> -22 / -25 / +6%, because QF-2's misses weigh more.
+
+**Tools.** `research/refuse_ball` redoes post-filter, fusion and touches from raw tracks with clip results spliced in
+(reproduces both runs' ball timelines exactly, 3 s). `research/ball_events_evidence` draws, per window, a timeline
+(labelled against run touches, dead balls shaded, ball found, camera on a still object) and contact sheets of extra,
+missed and wrong-player touches (three crops around each, with the ball, the credited and the labelled player).
+
+### Round 19 (2026-11-28): dead balls judged touch by touch (candidate, waiting for the still-lock test)
+
+How the 66 labelled stoppages start and end, from what the run saw:
+- they start with the ball seen leaving the pitch: in 62 of 66 its raw projection is over 0.3 m outside within 2 s of
+  the stoppage mark. But the ball is also "seen out" about 3 times per minute of live play (balls in the air project
+  outside, the cage), and real touches often follow those;
+- they do not end with a placed ball: only 1 of 66 restarts has the ball still for a second before it. 5-a-side
+  restarts are quick;
+- 85 of the 113 dead-ball extras are in stoppages of 5-20 s.
+
+So no per-second state; instead `research/dead_ball_touches` judges each kept touch, real or dead-ball extra, from
+positive evidence: time since the ball was last seen out and how far, ball speed before and after, the player's speed,
+team speed over +-3 s and +-8 s relative to the match, distance to a line, contacts within +-3 s, the two cameras'
+disagreement on the ball (in the air or in hands), and the previous touch.
+
+- Trained on one match, tested on the other: AUC 0.85 (QF-1 -> QF-2) and 0.87 (QF-2 -> QF-1). The ranking transfers;
+  the probability scale does not (a QF-1 threshold drops 27 of QF-2's 400 real touches, a QF-2 one only 7 of QF-1's
+  54 dead extras).
+- Trained on the other four windows (both matches), threshold losing 2% of their real touches:
+
+| Window | Dead extras dropped | Real touches lost | Touches | Real (precision) |
+|---|---|---|---|---|
+| QF-1 03:00-08:00 | 10 / 23 | 1 / 109 | +39% -> +30% | 0.63 -> 0.67 |
+| QF-1 16:00-21:00 | 5 / 31 | 0 / 76 | +33% -> +27% | 0.60 -> 0.63 |
+| QF-2 05:00-10:00 | 13 / 18 | 8 / 130 | -9% -> -20% | 0.75 -> 0.80 |
+| QF-2 15:00-20:00 | 5 / 17 | 8 / 149 | -12% -> -18% | 0.78 -> 0.79 |
+| QF-2 00:00-05:00 | 11 / 22 | 2 / 121 | -3% -> -11% | 0.70 -> 0.75 |
+
+Precision rises on every window; the counts move toward the labels on QF-1 and away from them on QF-2, whose counts
+were right only because its misses (the stuck camera) cancelled its extras. Not adopted: it is to be tested together
+with the still-lock setting, which should give QF-2 its missed touches back. `research/still_lock_decision` scores
+the Colab results by the rule fixed in the notebook (smoke-tested end to end, 80 s).
+
+### Round 20 (2026-11-28): the still-lock Colab test fails its rule (two spare balls), and dead balls on top
+
+Colab T4, phase2i, the 10 window clips (60 s warm-up, none for QF-2 00:00) tracked twice in one session: `base` (the
+AWS runs' config) and `still` (`...field_of_play.still_lock.json`: still share 0.9, off the pitch by over 0.5 m). Each
+label's results were spliced into the AWS runs' raw tracks, re-fused (`refuse_ball`) and the touches redone and scored
+(`still_lock_decision`, 83 s). Evidence: `evidence/benchmarks/still-lock-window-test-2026-11-28/summary.json`.
+
+**Verdict by the rule fixed before the run: fail** (1 lock gone: no; 2 QF-2 found +3 / real -3: +1.9 / -2.1, no; 3 no
+window 3 points worse: no; 4 QF-1 within 2 points: yes). The ball default is unchanged.
+
+- The lock stayed on two of QF-2's three windows: on 05:00-10:00 and 15:00-20:00 the still-lock output is identical to
+  base, with the right camera on the spare balls for 83% and 74% of its ball frames. On 00:00-05:00 it let go (77% to
+  11%), and the right camera kept 2.45 times the ball frames after the post-filter (2,231 to 5,467).
+- Why it stayed: the "spare ball" is two balls side by side by the parked bikes, about 10 px apart in the right camera
+  and about 0.65 m behind the goal line (`output/ball_events_evidence_2026_11_28/still_lock/two_spare_balls_*.png`).
+  The rule pools every sighting within `static_spot_cell_px` (12 px) into one place and needs 90% of them within 6 px
+  of their median. The local search returned the second ball as well in 22 of 120 sampled frames on 05:00-10:00
+  (never learned) and 6 of 90 on 00:00-05:00 (learned), measured with the phase2i detector on the Mac. The balls are
+  also only about 0.15 m beyond the 0.5 m guard, which is read from 8 px mask cells.
+- Where the lock went (00:00-05:00), QF-2 errs like QF-1: touches found 0.68 to 0.74 but real 0.70 to 0.65; the touch
+  count -3% to +15%, passes +7% to +30%; team A touches -13% to +8%, team B +22% to +32%. Its near-right counts were
+  the stuck camera hiding extras.
+
+With the dead-ball filter of round 19 on top (trained on the other four windows of the same label, 2% real loss):
+
+| Window | Base | Still-lock | Still-lock + dead-ball filter |
+|---|---|---|---|
+| QF-1 03:00-08:00 | touches +41%, passes +46% | +40%, +48% | +31%, +35% (dead 10/27 dropped, real 2/108 lost) |
+| QF-1 16:00-21:00 | +35%, +39% | +36%, +39% | +28%, +32% (5/33, 2/77) |
+| QF-2 05:00-10:00 (lock stayed) | -9%, 0% | -9%, 0% | -17%, -8% (11/18, 5/130) |
+| QF-2 15:00-20:00 (lock stayed) | -12%, -1% | -12%, -3% | -18%, -8% (5/15, 9/150) |
+| QF-2 00:00-05:00 (lock went) | -3%, +7% | +15%, +30% | +6%, +18% (14/35, 2/132) |
+
+(The Colab base differs from the AWS runs by a point or two: each clip starts its tracker fresh 60 s before the
+window.) Where both cameras see the ball, both matches over-count; the dead-ball filter takes 8 or 9 points off each
+such window, and what is left is mostly duplicates and the dead balls it misses (round 17's causes).
+
+The real tracker on the Mac (phase2i on MPS, the 15:00-20:00 clip's first 90 s) confirms the cause there too: the
+place started over 50 times, each time with 14-48% of its sightings on the second ball. Fix, opt-in:
+`static_spot_split_neighbours` (`...field_of_play.still_lock_split.json`) hands a still neighbour's sightings to a place
+of its own, off the pitch only (`product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md`). On the same 90 s with the
+fix, the real tracker learned the spare ball after 900 frames and the right camera's share of ball frames on the
+spare balls fell from 76% to 0.7%; on the 05:00-10:00 clip's first 90 s, from 94% (the Colab base) to 2%. Re-test:
+`product_pipeline/colab/ball_still_lock_split_window_test.ipynb` (this config only, base reused, about 4 T4-hours),
+scored with `still_lock_decision --candidate split`. Its rule judges what the tracker controls (lock gone, QF-2 found
++3, no window losing 3 points of found, QF-1 within 2); the first rule's count checks cannot pass while the touch stage
+over-counts, because a camera that sees more of the ball shows more of its extras.
+
+### Round 21 (2026-11-28): duplicate touches, and count rules for team touches
+
+On the still-lock runs (QF-2 00:00 sees the ball; QF-2 05:00 and 15:00 are still stuck), duplicates are as many extra
+touches as dead balls: 125 against 128 over the five windows (same player 60, opponent 40, teammate 25).
+
+**They cannot be told from real touches one by one** (rounds 11 and 16 found the same):
+- in a player's run of touches (gaps up to 3 s), middle contacts match a tapped touch as often as first ones (69% and
+  68%; lone touches 63%): the labels do count a player's repeat touches;
+- real second touches are as common as extras even 0.4-0.6 s apart (same player 30 real, 20 extra; opponent 13, 14),
+  and in 22 same-player pairs the extra comes first;
+- merging two different players' touches when close in time and space (0.6-0.8 s, within 1.5-2.5 m) changes almost
+  nothing;
+- fake passes move the ball as far as real ones (median 7.1-7.5 m against 6.1-7.8 m).
+
+**Where the extra passes come from** (run passes with no labelled pass, QF-1 03:00 / 16:00 / QF-2 00:00): a touch in a
+dead ball 21 / 19 / 30; another player's duplicate, often the ball passing a player, 17 / 12 / 15; the rest are timing
+shifts, a wrong player, or a labelled touch the run missed.
+
+**A count can be right when single touches are not.** `research/count_rules` scores each team's counts under the
+dead-ball filter (round 19, leave-one-window-out at a set loss of real touches) and `same_player_merge` (a player's
+touches within a set time count once, the likelier kept; it never changes passes):
+
+| Each team's counts, A / B | QF-1 03:00 | QF-1 16:00 | QF-2 00:00 | QF-2 05:00 (stuck) | QF-2 15:00 (stuck) |
+|---|---|---|---|---|---|
+| Today: touches | +38% / +43% | +32% / +38% | +8% / +32% | -1% / -22% | -8% / -18% |
+| Today: passes | +73% / +24% | +47% / +33% | +28% / +36% | +11% / -14% | +14% / -22% |
+| Dead-ball 2% + same player 0.8 s: touches | +10% / +8% | +9% / +2% | -15% / 0% | -30% / -38% | -35% / -37% |
+| passes | +53% / +18% | +65% / +26% | +22% / +16% | 0% / -17% | +10% / -28% |
+| Dead-ball 10%: touches | +7% / +11% | +15% / 0% | -7% / -2% | -24% / -35% | -14% / -34% |
+| passes | +33% / 0% | +24% / -4% | +12% / +4% | -21% / -19% | +8% / -37% |
+
+Touches found fall from 0.87 / 0.81 / 0.74 to about 0.63-0.77 on the three windows where the ball is seen. Both rules
+put every team's touch count within ±20% there; neither brings QF-1's team A passes within 20%, and the 10% filter
+leaves a 19-point completion gap on QF-1 03:00.
+
+**Fixed before the split Colab results are scored:** each rule passes if every team's touch count is within ±20% on
+all five windows once QF-2's camera is unstuck (the `still_lock_decision --candidate split` bundles); a rule that
+passes goes to the pilot-rig windows, which decide. Team passes and completion stay withheld.
+
+### Round 22 (2026-11-28): passes, a fairer yardstick, and what limits them
+
+**A fairer yardstick.** 6-7% of tapped touches have no player box (the click falls too far from any box), and every
+labelled pair that touches one is "unknown": never a pass or a tackle. All of the run's moves were counted, so its pass
+count was set against a labelled count missing about a tenth of its passes (estimated +9-12% on four windows, +2% on
+QF-2 00:00). The scorer now also reports passes like for like (`passes_and_tackles.known_players`,
+`team_totals.<team>.pass_count_error_known_players` and `completion_gap_points_known_players`): the run's moves within
+the tolerance of a labelled touch with no player are left out. It moves each team's pass error by 0-9 points; the
+existing fields are unchanged.
+
+**What limits passes.** Dead-ball 10% touches on the still-lock runs; each team's pass count error (known players),
+A / B, with the run given one thing from the labels at a time:
+
+| | QF-1 03:00 | QF-1 16:00 | QF-2 00:00 |
+|---|---|---|---|
+| The run as it is | +30% / -12% | +24% / -4% | +12% / 0% |
+| The labels' team on each touch | +33% / -3% | +18% / +7% | +37% / -12% |
+| The labels' player and team | 0% / -3% | +18% / -7% | +24% / -20% |
+| No extra touches | +3% / -39% | -18% / -26% | -14% / -20% |
+| No extra touches and the labels' player | -30% / -27% | -24% / -26% | -16% / -40% |
+
+With the right player and team on every touch, passes are still up to 24% off; with every extra touch removed they
+fall 14-40% under. A pass needs two touches in a row, both found and both credited to the right player, so the run's
+misses (it finds 68-87% of touches) and its extras compound instead of cancelling. Requiring a completed pass to move
+the ball 2-3 m only moves error between the teams (QF-1 03:00: A +30% -> +13%, B -12% -> -21%, completion gap
+20.5 -> 28.5 points).
+
+**So team passes and completion wait for better touches, not a counting rule:** touches found and real both near 90%,
+and the right player near 90% (today 68-87%, 60-79% and 63-82%). Directions after the pilot: quick touches lost to the
+0.4 s merge in fast play (29% of misses), ball positions (the 12-MP recording test), and identity (players' tags; a
+team constraint on merges, which have none).
+
+### Round 23 (2026-11-28): quick touches are not recoverable on this ball track (nothing adopted)
+
+The touch stage keeps the likeliest candidate within 0.4 s (`decide`). On the still-lock runs, merged quick touches are
+the largest cause of missed touches after the stuck camera: 69 of 207 missed, against 64 for the camera on the spare
+balls, and no other cause above 13.
+
+**What the merge drops** (`research/quick_touches`, five windows): 507 candidates, of which 48 (9%) are a missed
+labelled touch. By who took the candidate's place: same player 9% real, opponent 15% (12% on the three windows where
+the ball is seen), teammate 4%. A wider chain is rare (25 drops more than 0.4 s from the touch that kept them).
+
+**The real and the junk ones look the same:** probability 0.24 against 0.26, the other candidate's 0.43 against 0.41,
+ball travel between them 1.4 m against 1.5 m, players apart 1.3 m against 1.1 m, velocity change 3.5 against 4.0 m/s,
+distance to the player 1.0 m against 1.2 m (medians). The junk is not the fused track switching cameras: within 0.1 s of
+a switch sit 20% of junk candidates, 19% of real touches.
+
+**The contact signal is not the limit:** quick touches (another labelled touch within 0.4 s; 40 of 397 on the three
+windows) have a contact peak within 0.2 s as often as the rest (75% against 83%), at 3.4 peaks per labelled touch. A
+least-squares contact signal (a line fitted on each side instead of three points) gives the same recall at the same
+number of peaks; fitting over 8 frames thins the peaks to 2.9 per touch but loses quick touches (66%).
+
+So the merge is right for this ball track: every real contact comes with about two junk peaks that look like it.
+Round 6 measured the trade the other way (a 0.27 s merge on QF-2 15:00: found +4 points, real -12). Quick touches are
+10% of touches; recovering them needs a ball track with less wobble around a contact (the 12-MP recording test), then
+re-running `research/quick_touches`.
+
+### Round 24 (2026-11-28): dead balls judged with their neighbours
+
+**Where the per-touch filter misses** (still-lock runs, five windows, 66 labelled stoppages, 128 dead-ball extras):
+
+| Stoppage length | Stoppages | Dead-ball extras | Caught at 2% / 10% real loss |
+|---|---|---|---|
+| under 5 s | 20 | 9 | 0 / 3 |
+| 5-15 s | 36 | 70 | 23 / 44 |
+| 15-30 s | 8 | 34 | 22 / 27 |
+| 30 s or more | 2 | 15 | 0 / 7 |
+
+Misses come in whole stoppages: on QF-2 00:00 a 10 s stoppage holds 7 extras and none is caught at 2%; QF-1
+16:00's 39 s and 32 s stoppages hold 15, none at 2%. Where a stoppage is partly caught, its neighbours are often not.
+
+**A touch's dead-ball log-odds averaged with its window's touches within 5 s**
+(`dead_ball_touches.leave_one_window_out_smoothed`; the model that never saw the held-out window scores every touch,
+and the threshold loses a share of the other windows' real touches), pooled over the five windows:
+
+| | 2% setting: dead caught / real lost | 5% | 10% |
+|---|---|---|---|
+| Each touch alone (round 19) | 45 of 128 / 3.4% | 60 / 6.5% | 81 / 11.9% |
+| With neighbours within 5 s | 56 / 2.8% | 69 / 5.9% | 88 / 10.7% |
+| With neighbours, own score weighted 3 | 53 / 3.0% | 70 / 6.2% | 94 / 11.1% |
+
+Within 3 s helps less, within 8 s is worse (it reaches into live play).
+
+**Each team's counts, A / B** (`count_rules --neighbours-s 5 --own-weight 3 --real-loss 0.10 --same-player-s 0`;
+passes and completion like for like with the labels' known players):
+
+| | QF-1 03:00 | QF-1 16:00 | QF-2 00:00 | QF-2 05:00 (stuck) | QF-2 15:00 (stuck) |
+|---|---|---|---|---|---|
+| Touches | +7% / -2% | -6% / -2% | -9% / -4% | -24% / -33% | -14% / -24% |
+| Passes | +23% / -30% | 0% / -7% | +8% / -8% | -26% / -25% | +2% / -39% |
+| Completion gap (points) | 18.1 / 18.9 | 0.0 / 8.4 | 3.9 / 4.9 | 2.3 / 10.2 | 5.5 / 11.0 |
+
+On the three windows where the ball is seen, every team's touch count is within 10%, and passes within 10% on QF-1
+16:00 and QF-2 00:00: dead-ball knock-abouts were most of their extra passes. QF-1 03:00's passes go wrong in opposite
+directions per team, the mark of team errors (rows the run gives the other team, round 22), not dead balls. Touches
+found fall to 0.65-0.74. The span, the weight and the 10% were chosen on these five windows.
+
+**Added to the check fixed before the split Colab results are scored:** rule C (this filter, no same-player merge)
+alongside rules A and B of round 21; each passes if every team's touch count is within ±20% on all five windows once
+QF-2's camera is unstuck. Team passes are reported for each rule against the same ±20% per team (known players); QF-1
+03:00 already fails it. The pilot-rig windows decide.
+
+### Round 25 (2026-11-28): team errors are duels; four fixes tried (nothing adopted)
+
+**What they are** (`research/team_errors`, still-lock runs). Matched touches with the wrong team: QF-1 03:00 27 of 108
+(25%), 16:00 13 of 77, QF-2 00:00 25 of 132, 05:00 14 of 130, 15:00 25 of 150. By cause over the five windows: given
+to an opponent's row (a duel or a crowd) about 80%; the labelled player's row has no team, 20 of 104 (split-off pieces
+of a player's track, under 15% presence, are left out of the team step, so the run cannot credit them); rows that the
+labels put on both teams, 2-4 a window; a whole row on the wrong team, once. When the run gives a touch to an opponent,
+the labelled player is the second nearest in 49 of 71, a median 0.85 m further away, within 1 m in 54%; on the touches
+it gets right, the runner-up is a median 2.2 m away.
+
+**Fixes tried for who touched it** (the right player on the 579 matched touches with a labelled player; today 73.1%):
+- the team of the touches around it (Viterbi over the window's touches; distance spread 0.5-1 m, 0.8 to stay with the
+  team): team accuracy falls (QF-1 03:00 80% -> 78-79%, 16:00 86% -> 82-83%) and team touch counts skew, because the
+  run's own extras and misses break the sequence it leans on;
+- the ball's motion (away from the kicker after the contact, towards the receiver before): 73.9% at best (20 fixed, 15
+  broken);
+- image space (the teamed player box holding the ball, within 2 frames, in either camera): 71.6% (31 fixed, 40
+  broken); used only when clear, 73.7%;
+- the split-off rows given the labels' team (an upper bound, in sample): team accuracy up 2-3 points (QF-1 03:00
+  80% -> 83%); QF-1 03:00 passes +23% / -30% -> +20% / -18%, completion gap for B 18.9 -> 7.4 points.
+
+Who touched it in a duel is at the limit of these positions (players about 80 px tall). The one concrete lever is
+giving split-off rows a team from their colour profile, with the kit gate that keeps referees out: a change to the
+team step (`team_detection`), validated against the labels' teams for those rows.
+
+### Round 26 (2026-11-28): touch teams for teamless rows (built, off by default)
+
+`team_detection`'s `touch_team_min_observations` (0 = off; run here at 8, set before any result): a row the report
+leaves teamless gets a team for the touch stage only (`touch_team_map`; `run_game` fills it in on the positions it
+hands `detect_touches`, `touch_detection.with_touch_teams`; `touch_internals` and `reanalyse_touches` read it from
+`team_identification.json`). Player rows, team maps, renders, metrics and the report are unchanged, and with the option
+off the team step writes exactly what it did. `research/touch_teams` re-runs the team step on a bundle (colours
+sampled again, about 3 minutes a match): the core players' teams came out identical on both matches.
+
+**Which rows, and the rule.** First version: split-off pieces (under 15% presence) with at least 8 colour samples, the
+display's 0.15 margin floor and the kit gate. On QF-2 it teamed 1 of the 8 teamless rows the labels clicked: those
+were core players (present 16-92% of the match) left uncoloured because QF-2's kits are close (margins 0.07-0.14),
+two of them just over the kit gate. Their nearer kit matched the labels on all five. So the touch team is now the
+nearer kit inside the auto-seed kit gate, unless the call is a coin flip (`low_confidence_margin`), for split-off
+pieces and for players left unassigned for a low margin; without a kit gate (seeds from a file) the display floor
+stays, so a referee cannot pass. This rule was chosen after looking at those five rows (in sample).
+
+**Against the labels' team** (teamless rows clicked as the toucher): QF-1 4 of 7 rows teamed, 3 right (9 touches
+right, 2 wrong); QF-2 5 of 8 teamed, 5 right (13 touches right, 0 wrong; in sample).
+
+**Rule C with and without touch teams** (each team A / B; passes and completion like for like):
+
+| | QF-1 03:00 | QF-1 16:00 | QF-2 00:00 | QF-2 15:00 (stuck) |
+|---|---|---|---|---|
+| Right player | 70% -> 73% | 80% -> 83% | 73% -> 74% | 67% -> 71% |
+| Right team | 80% -> 84% | 86% -> 88% | 80% -> 81% | 85% -> 89% |
+| Touches found | 0.74 -> 0.79 | 0.68 -> 0.68 | 0.65 -> 0.69 | 0.67 -> 0.65 |
+| Touches | +7/-2% -> +8/+16% | -6/-2% -> -12/0% | -9/-4% -> -10/+16% | -14/-24% -> -18/-16% |
+| Passes | +23/-30% -> +30/-15% | 0/-7% -> -6/-7% | +8/-8% -> +6/+12% | +2/-39% -> -2/-13% |
+
+QF-2 05:00 (stuck): right team 91% -> 90%, passes -26/-25% -> -32/-19%. Wrong-team touches on QF-1 03:00 fall from 27
+to 21 of 108 (production touches; the teamless cause 6 -> 2).
+
+Real but modest, as the upper bound of round 25 said: attribution up 1-4 points on four windows and more labelled
+touches found where teamless players touch the ball; team touch counts stay within 20% but less tight; QF-1 03:00's
+passes still fail. Off by default; carried as a variant (rule C with touch teams) for the split Colab results and
+the pilot-rig windows. Evidence: `evidence/benchmarks/touch-teams-2026-11-28/summary.json`.
+
+### Round 27 (2026-11-28): tackles are swamped by team errors (nothing adopted)
+
+`research/tackles` (rule C touches on the still-lock runs; the scorer's own sequences, labels and run alike). A tackle
+is a change of team between two consecutive touches under 3 m apart.
+
+| | QF-1 03:00 | QF-1 16:00 | QF-2 00:00 | QF-2 05:00 (stuck) | QF-2 15:00 (stuck) |
+|---|---|---|---|---|---|
+| Tackles, labels / run | 3 / 15 | 3 / 8 | 8 / 19 | 13 / 8 | 10 / 8 |
+
+8 of the run's 58 tackles match one of the labels' 37. The other 50: a touch the labels give to the same team as the
+one before (a duel credited to the opponent) 11; an opponent's duplicate as the winning or losing touch 17; a dead
+ball 5; a labelled touch missed in between 4; a change of team of 3 m or more in the labels (an interception) 4; other
+duplicates and unknowns 9.
+
+**Two steadier counts tried, the same rule on labels and run:**
+- balls won that stick (the winner also has the next touch): tackles alone are too few to judge (QF-1 03:00 A 1 / 5,
+  B 2 / 2); tackles and interceptions together are still about twice the labels' (QF-1 03:00 13 / 27, 16:00 6 / 13,
+  QF-2 00:00 16 / 25);
+- possession changes between spells of at least 1 s: within 30% on every window (QF-1 03:00 26 / 31, 16:00 21 / 15,
+  QF-2 00:00 28 / 28), but its two teams' counts differ by at most one by construction, so it says how often the ball
+  changes hands, not who won it.
+
+Every touch on the wrong team makes up to two changes of team, and 14-20% of touches are on the wrong team (round 25),
+so fake changes outnumber the real ones. Tackles need touch-level team accuracy near 97%, against 80-86% today: duel
+attribution, not a counting rule. Withheld for the pilot; re-run `research/tackles` on better footage.
+
+### Round 28 (2026-11-28): the still-lock fix passes its rule; rule C passes the touch-count check
+
+Colab T4 re-run of `...field_of_play.still_lock_split.json` (code c41a835) on the ten window clips; the first test's
+base reused. `still_lock_decision --candidate split`; evidence
+`evidence/benchmarks/still-lock-split-window-test-2026-11-28/summary.json`; picture
+`output/ball_events_evidence_2026_11_28/still_lock/qf2_right_ball_x_base_vs_split.png`.
+
+**The fix passes the rule written in the notebook** (the tracker-only rule): the lock is gone on all three QF-2
+windows (right camera's ball frames on the spare balls 83% -> 0%, 74% -> 0%, 77% -> 1%; kept after the post-filter
+1,745 -> 6,481, 2,312 -> 5,910, 2,231 -> 5,592); QF-2's touches found +7.0 points (QF-2 15:00 0.69 -> 0.79); no window
+loses touches found; QF-1 unchanged. The first rule fails on counts, as round 20 said it would: real touches -5.9
+points, and QF-2 now over-counts like QF-1 (touches +7% / +7% / +17%, passes +18% / +27% / +37%).
+
+**The touch-count check fixed before this run** (every team within 20% on all five windows, the QF-2 windows now
+unstuck):
+
+| Each team's touches, A / B | QF-1 03:00 | QF-1 16:00 | QF-2 05:00 | QF-2 15:00 | QF-2 00:00 | Passes |
+|---|---|---|---|---|---|---|
+| Rule A (dead-ball 2% + same player 0.8 s) | +12 / +3% | 0 / -2% | -18 / -28% | -18 / -20% | -15 / +2% | fails |
+| Rule B (dead-ball 10%) | +12 / +13% | +6 / 0% | -15 / -21% | -6 / -17% | -7 / +2% | fails |
+| **Rule C (dead-ball with neighbours)** | +15 / +5% | 0 / 0% | -18 / -18% | -6 / -11% | -12 / -2% | **passes** |
+| Rule C with touch teams | +12 / +25% | -9 / 0% | -20 / -8% | -16 / -4% | -11 / +18% | fails |
+
+Rule C's worst team is QF-2 05:00 A at -18.5%. Team passes (known players) within 20%: rule C 6 of 10, with touch
+teams 7 of 10, A and B 5 of 10. Team touches are the candidate stat for the pilot, under rule C; the pilot-rig windows
+decide. No default changed: the still-lock fix becomes the ball default only with Aditya's OK and the ADR-0004
+per-camera benchmark.
+
+### Round 29 (2026-11-28): rule C in the pipeline, team touches still gated
+
+Built on Aditya's "Yes, build it" (rule C and the team touches gate). Evidence
+`evidence/benchmarks/dead-ball-filter-pipeline-2026-11-28/summary.json`; bundles, diagnoses, scores and pictures in
+`output/ball_events_evidence_2026_11_28/dead_ball_filter/`.
+
+**What runs.** `dead_ball_filter` (product module) is rounds 19 and 24's dead-ball model inside `detect_touches`:
+after the decision and the keepers' teams, each touch gets its 12 features, the model's log-odds averaged with the
+touches within 5 s (own weight 3), and `dead_ball: true` over the threshold (-1.0246: loses 10% of real touches after
+the average). The model is `configs/dead_ball_filter.v1.json`, trained on all five windows (627 real, 159 dead, 160
+other) by `research/train_dead_ball_filter`, which reproduces the file exactly; `touch_classifier.v1.json` names it
+under `decisions.dead_ball`, so it is on by default. A marked touch is kept: it holds the ball for possession (removing
+them turned one who-had-more call wrong, round 24) but is not counted as a touch, pass or tackle (`game_analytics`
+totals, `team_ball_stats`, per-player touches, the scorer). Research that judges the filter itself loads the model
+with `load_touch_model(with_dead_ball=False)`.
+
+**Same as the harness.** `reanalyse_touches` on the split bundles marks the same touches as `touch_harness` (QF-1
+190 of 190, QF-2 218 of 218). Possession, its five-minute stretches and who had more are identical with and without
+the filter. Totals: QF-1 touches 695 -> 505, passes 359 -> 260, tackles 78 -> 56; QF-2 829 -> 611, 412 -> 299,
+66 -> 44.
+
+| Each team's touches, A / B | QF-1 03:00 | QF-1 16:00 | QF-2 05:00 | QF-2 15:00 | QF-2 00:00 |
+|---|---|---|---|---|---|
+| Leave one window out (the evidence, round 28) | +15 / +5% | 0 / 0% | -18 / -18% | -6 / -11% | -12 / -2% |
+| Shipped model (in-sample: it saw every window) | +15 / +8% | -3 / -3% | -15 / -18% | -7 / -10% | -9 / -2% |
+
+In-sample the filter costs 70 of 804 labelled touches (8.7%; `diagnose_ball_events` now names this cause
+`dead_ball_filter`) and leaves 38 extras inside labelled dead balls. Team passes (known players) within 20% on 5 of
+10 team-windows.
+
+**The gate.** The dead-ball model holds the team touches verdict, because the check was made with it on:
+`validation.team_touches` records the five windows (pass, worst 18.5%) and the ground (`this_ground.passes: null`:
+two labelled windows of a pilot-rig match needed), and `passes: false`. So `touch_model_summary` gives
+`team_touches_validated: false` and the report withholds team touches (`ball_events_unvalidated`) on QF-1 and QF-2;
+the match checks pass (ball found 73.6% / 77.1%, still objects at most 1.3%). On a scratch copy with `passes: true`,
+QF-1's team touches become directional (`team_ball_estimate`, about 284 and 221) and passing and tackles stay
+withheld.
+
+**Pictures.** `ball_events_evidence --timelines-only` draws the marked touches as grey ticks under the run's touches
+(`pictures/*_timeline.png`); most sit in the shaded labelled dead balls, and where they fall on live play the red
+crosses show the real touches lost.
+
+Renders: the touch-sequence image draws marked touches grey and counts only the rest; the passing network places
+players by counted touches. `touch_events.csv` gains `dead_ball` and `dead_ball_score`. Next: two labelled windows
+of a pilot-rig match decide whether team touches open (`count_rules` rule C, then set `passes: true`).
+
+### Round 30 (2026-11-28): team touches opened on the labelled windows
+
+Aditya opened team touches on round 29's evidence rather than waiting for the pilot rig ("Open it now"). The dead-ball
+config's `validation.team_touches` now has `passes: true` and records the approval (`opened`);
+`train_dead_ball_filter --open-team-touches "<who, date: words>"` writes it (the model is unchanged) and refuses when
+the labelled windows fail. Evidence `evidence/benchmarks/team-touches-opened-2026-11-28/summary.json`; bundles
+`output/ball_events_evidence_2026_11_28/team_touches_open/`.
+
+Rebuilt with `reanalyse_touches`, the report changes in one block only: on QF-1 `team_ball_stats.touches` is
+directional (`team_ball_estimate`), team A 284 and team B 221 for the whole 24.4 minutes; on QF-2 it is withheld for
+calibration alone. Team passes and tackles stay withheld (`ball_events_unvalidated`).
+
+The whole-match counts lean on the labelled windows: 10 of QF-1's 24.4 minutes and 15 of QF-2's 23.6 minutes were
+labelled. QF-2's split bundle carries the fixed ball track only inside its three windows. Outside them the old tracker
+still follows the spare balls, and the still-object post-filter (`ball_static_object_filter`, which does not depend on
+the tracker's settings) no longer removes those frames: it needs one 12-px square of sightings that stays within 8 px
+for at least half the match, and the only such square around the two spare balls now spans 21,028 frames against
+21,239 needed, because the splice cut its early sightings (base: 37,256). So 77% of the right camera's kept ball
+frames outside the windows sit in one 24-px spot (base: 12%; still-object removals 237 against 31,484), the run finds
+10 counted touches a minute there against 35 inside (QF-1, never stuck: 19 against 23), and QF-2's whole-match totals
+from this bundle mean little outside the windows. The filter's before/after comparison is like for like (same ball
+track). On the real QF-2 run the report's still-object check reads 75.6% for the right camera and withholds team
+stats; the spliced bundle reads 0.7%.
+
+The check has a real gap: a camera counts as stuck only when that rule fires. On QF-2 one of the four 12-px squares
+around the two spare balls stayed within 8 px (2.6 px; the other three were 8.6-11.4 px wide, holding 28,500 of the
+sightings). A camera stuck for under half a match, or on two balls a little further apart, would not be flagged, and
+its team touch counts would come out low without a warning.
+
+Re-check: two labelled windows of a pilot-rig match; if either team is outside 20% on either window, set `passes`
+back to false (re-run the trainer without `--open-team-touches`).
+
+### Round 31 (2026-11-28): the stuck-camera check measures the spot directly
+
+Round 30 found the report's stuck-camera check blind to a camera stuck for less than half a match. The post-filter's
+report now also gives, per camera and before any filter, the spot holding most of the tracker's ball sightings
+(`ball_static_object_filter.top_spot`: of the 5 most crowded 12-px cells, the most sightings within 16 px of a cell's
+median, so QF-2's two spare balls 10 px apart count as one) and the camera's frame count. `camera_stuck_on_still_object`
+also fires when that spot holds over 25% of the camera's frames and at least 2 minutes. Evidence
+`evidence/benchmarks/stuck-camera-check-2026-11-28/summary.json`; bundles
+`output/ball_events_evidence_2026_11_28/stuck_check/` (`refuse_ball` with the new code).
+
+| Run | Old measure (removed as a still object) | Top spot, share of frames | Team touches |
+|---|---|---|---|
+| QF-1 (AWS run) | 0.6 / 1.3% | 5.9 / 3.5% | shown (282 / 223) |
+| QF-2 (AWS run) | 0.6 / 75.6% | 3.8 / 76.0% | withheld: stuck (and calibration) |
+| QF-2, fix spliced into its three windows | 0.6 / 0.7% | 3.8 / 27.7% | withheld: stuck (was missed) |
+
+On every other run under `output/` with raw tracks: full QF matches as above; Pro Kick game 2 (90 s) 5.1 / 6.4%. Test
+clips of 1-10 s read 18-99% and a 90-s QF-2 clip's left camera 30.7% (one spot near the frame's bottom edge for 28 s):
+a resting ball is a large share of a short clip, hence the 2-minute floor, which only matters for recordings under 8
+minutes. The left camera's most crowded spot on QF-1 and QF-2 is the same point, 4-6% of the match: most likely the
+centre spot at kick-offs.
+
+
+### Round 32 (2026-11-29): the still-lock fix fails the benchmark of record
+
+The ADR-0004 per-camera benchmark (paired_benchmark_v2 on the Mac, rule fixed before the run) fails on one clip:
+`prokick_game1_cam0` gains 6 false-sighting frames (bound 5), on players while the ball is out of that camera's view;
+the other nine clips are unchanged. The fix stays opt-in, so QF-2's stuck camera is caught by the round 31 check (ball
+stats withheld) rather than fixed. Team touches are unaffected on matches whose cameras are not stuck; a stuck match is
+withheld. Details and the proposed next step: `product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md`; evidence
+`evidence/benchmarks/still-lock-benchmark-of-record-2026-11-29/summary.json`.
+
+### Round 33 (2026-11-29): what the benchmark failure means; a retry for stuck slices is proposed
+
+Research on files of earlier runs after round 32, no GPU (`evidence/benchmarks/stuck-camera-research-2026-11-29/`; the
+full account is the last section of `product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md`).
+- The Colab window results re-scored with the dead-ball filter in the pipeline (five windows, 804 labelled touches):
+  touches found 65.5% -> 70.2% with the still-lock fix, real touches 77.5% -> 74.9%. Team touch counts are within
+  20% on 6 of the 10 team-windows with today's settings (QF-2's windows fail, worst -34.7%) and on 10 of 10 with the
+  fix (worst -18.1%).
+- A camera stuck like QF-2's shows on every production slice: 46% to 91% of each 148-s slice on one spot, against at
+  most 27% on the 30 other slice-cameras of QF-1 and QF-2.
+- Dropping short chains of ball sightings (under 5, 10 or 15 frames) loses touches found (65.5% -> 63.2 / 62.4 /
+  63.7% with today's settings) for one to two points of real touches. Rejected for the touch stats: do not retry.
+- Proposed, not built: re-track only a camera's stuck slices with the fix; the default tracker stays as it is.

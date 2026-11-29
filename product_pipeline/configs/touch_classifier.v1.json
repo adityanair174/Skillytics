@@ -97,6 +97,10 @@
    "span_s": 8.0,
    "max_team_speed_mps": 0.7,
    "why": "No touch while play is stopped: team median speed over +-8 s under 0.7 m/s. QF-1 16:00-21:00 25 dead-ball extras removed for 2 real touches; no change on the other windows; passed its pre-set check on QF-2 00:00-05:00 (benchmark playbook, rounds 12-13)."
+  },
+  "dead_ball": {
+   "model": "dead_ball_filter.v1.json",
+   "why": "Each decided touch judged with its neighbours within 5 s and marked dead_ball when over the model's threshold: it still holds the ball for possession, but is not counted as a touch, pass or tackle. Every team's touch count within 20% on all five labelled windows (benchmark playbook rounds 24 and 28); possession unchanged."
   }
  },
  "validated_fps": [
@@ -306,6 +310,175 @@
    ],
    "caveat": "Chosen 2026-11-02 after seeing all five windows (round 13), at adityanair's request; the next labelled window is its first clean test. QF-2 15:00-20:00 sits near the band's edge (labels 55.7%, run 56.9%)."
   },
-  "with_stoppage_rule": true
+  "with_stoppage_rule": true,
+  "team_touches": {
+   "passes": false,
+   "bar": "each team's touch count within 20% on every labelled window, including one from the pilot rig",
+   "how": "research/evaluate_touch_labels.py team_totals (labels' team A/B against the run's team_a/team_b), main 337e3b2 touches on output/aws_pilot/qf1_heldout_validated and qf2_auto_teams; research/touch_harness reproduces them",
+   "windows": [
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w1",
+     "match_clock": "03:00-08:00",
+     "team_a_count_error": 0.39,
+     "team_b_count_error": 0.38
+    },
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w2",
+     "match_clock": "16:00-21:00",
+     "team_a_count_error": 0.32,
+     "team_b_count_error": 0.33
+    },
+    {
+     "pack": "qf2_touches_v1",
+     "window": "w1",
+     "match_clock": "05:00-10:00",
+     "team_a_count_error": -0.01,
+     "team_b_count_error": -0.22
+    },
+    {
+     "pack": "qf2_touches_v2",
+     "window": "w1",
+     "match_clock": "15:00-20:00",
+     "team_a_count_error": -0.07,
+     "team_b_count_error": -0.18
+    },
+    {
+     "pack": "qf2_touches_v3",
+     "window": "w1",
+     "match_clock": "00:00-05:00",
+     "team_a_count_error": -0.13,
+     "team_b_count_error": 0.22
+    }
+   ],
+   "why": "Each team's count is 32-39% high on QF-1 (dead balls, duplicates) and up to 22% off on QF-2; within 20% for both teams on one window of five. Pooled counts looked better because one team's extras cancelled the other's misses (2026-11-28, docs/product/BALL_STATS_PLAN_2026_12.md)."
+  },
+  "team_passing": {
+   "passes": false,
+   "bar": "each team's pass count within 20% and completion within 10 points on every labelled window, including one from the pilot rig",
+   "how": "research/evaluate_touch_labels.py team_totals (labels' team A/B against the run's team_a/team_b), main 337e3b2 touches on output/aws_pilot/qf1_heldout_validated and qf2_auto_teams; research/touch_harness reproduces them",
+   "windows": [
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w1",
+     "match_clock": "03:00-08:00",
+     "team_a_pass_count_error": 0.7,
+     "team_b_pass_count_error": 0.21,
+     "team_a_completion_gap_points": 13.8,
+     "team_b_completion_gap_points": 11.7
+    },
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w2",
+     "match_clock": "16:00-21:00",
+     "team_a_pass_count_error": 0.47,
+     "team_b_pass_count_error": 0.33,
+     "team_a_completion_gap_points": 6.8,
+     "team_b_completion_gap_points": 19.4
+    },
+    {
+     "pack": "qf2_touches_v1",
+     "window": "w1",
+     "match_clock": "05:00-10:00",
+     "team_a_pass_count_error": 0.11,
+     "team_b_pass_count_error": -0.14,
+     "team_a_completion_gap_points": 1.6,
+     "team_b_completion_gap_points": 9.9
+    },
+    {
+     "pack": "qf2_touches_v2",
+     "window": "w1",
+     "match_clock": "15:00-20:00",
+     "team_a_pass_count_error": 0.16,
+     "team_b_pass_count_error": -0.22,
+     "team_a_completion_gap_points": 3.6,
+     "team_b_completion_gap_points": 13.4
+    },
+    {
+     "pack": "qf2_touches_v3",
+     "window": "w1",
+     "match_clock": "00:00-05:00",
+     "team_a_pass_count_error": 0.0,
+     "team_b_pass_count_error": 0.2,
+     "team_a_completion_gap_points": 4.0,
+     "team_b_completion_gap_points": 12.7
+    }
+   ],
+   "why": "No window has both teams within the bar: team B's completion is 10-19 points off on four windows, and QF-1's pass counts are 21-70% high."
+  },
+  "team_tackles": {
+   "passes": false,
+   "bar": "each team's tackles won within 25% pooled over a match's labelled windows, and who won more right on every window",
+   "how": "research/evaluate_touch_labels.py team_totals (labels' team A/B against the run's team_a/team_b), main 337e3b2 touches on output/aws_pilot/qf1_heldout_validated and qf2_auto_teams; research/touch_harness reproduces them",
+   "windows": [
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w1",
+     "match_clock": "03:00-08:00",
+     "team_a_labelled_run": [
+      1,
+      13
+     ],
+     "team_b_labelled_run": [
+      2,
+      7
+     ]
+    },
+    {
+     "pack": "qf1_touches_v1",
+     "window": "w2",
+     "match_clock": "16:00-21:00",
+     "team_a_labelled_run": [
+      1,
+      7
+     ],
+     "team_b_labelled_run": [
+      2,
+      5
+     ]
+    },
+    {
+     "pack": "qf2_touches_v1",
+     "window": "w1",
+     "match_clock": "05:00-10:00",
+     "team_a_labelled_run": [
+      5,
+      3
+     ],
+     "team_b_labelled_run": [
+      8,
+      6
+     ]
+    },
+    {
+     "pack": "qf2_touches_v2",
+     "window": "w1",
+     "match_clock": "15:00-20:00",
+     "team_a_labelled_run": [
+      5,
+      6
+     ],
+     "team_b_labelled_run": [
+      5,
+      5
+     ]
+    },
+    {
+     "pack": "qf2_touches_v3",
+     "window": "w1",
+     "match_clock": "00:00-05:00",
+     "team_a_labelled_run": [
+      2,
+      10
+     ],
+     "team_b_labelled_run": [
+      6,
+      11
+     ]
+    }
+   ],
+   "why": "The run finds 32 tackles where QF-1's labels have 6, and 41 against 31 on QF-2: an opponent's duplicate touch next to a real one reads as a tackle."
+  }
  }
 }

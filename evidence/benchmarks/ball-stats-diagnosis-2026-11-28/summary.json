@@ -1,0 +1,358 @@
+{
+ "what": "Five labelled windows scored with main 337e3b2 touch classifier (reanalyse_touches + evaluate_touch_labels), causes from research/diagnose_ball_events, per-person counts from research/person_touch_counts.",
+ "windows": {
+  "qf1_03-08": {
+   "touches": {
+    "labelled": 124,
+    "run": 172,
+    "matched": 109,
+    "recall": 0.879,
+    "precision": 0.6337,
+    "median_run_minus_labelled_frames": -2
+   },
+   "right_player_rate": 0.6286,
+   "team_rate": 0.7431,
+   "pass_count_error": 0.444,
+   "completion_labels_run": [
+    66.7,
+    53.8
+   ],
+   "tackles_labels_run": [
+    3,
+    20
+   ],
+   "possession": {
+    "labelled_held_pct_of_windows": 50.7,
+    "run_held_pct_of_windows": 95.5,
+    "labelled_team_a_share_pct": 46.3,
+    "run_team_a_share_pct": 50.5,
+    "labelled_call": "even",
+    "run_call": "even"
+   },
+   "players_within_25pct_row_space": 0.1818,
+   "missed_causes": {
+    "merged": 9,
+    "ball_lost:fusion_rejected_real_ball": 2,
+    "no_player_in_reach:other": 2,
+    "ball_lost:not_detected": 1,
+    "no_player_in_reach:ball_far_from_player": 1
+   },
+   "extra_causes": {
+    "dead_ball": 23,
+    "duplicate:same_player": 15,
+    "duplicate:opponent": 14,
+    "other": 4,
+    "duplicate:teammate": 4,
+    "timing": 2,
+    "ball_jump": 1
+   },
+   "wrong_player_causes": {
+    "duel": 15,
+    "identity_split": 9,
+    "ball_far:ball_position": 7,
+    "ball_far:timing": 3,
+    "teammate": 2,
+    "ball_far:ball_jump": 2,
+    "not_tracked": 1
+   }
+  },
+  "qf1_16-21": {
+   "touches": {
+    "labelled": 95,
+    "run": 126,
+    "matched": 76,
+    "recall": 0.8,
+    "precision": 0.6032,
+    "median_run_minus_labelled_frames": -2.0
+   },
+   "right_player_rate": 0.7838,
+   "team_rate": 0.8289,
+   "pass_count_error": 0.386,
+   "completion_labels_run": [
+    50.0,
+    63.9
+   ],
+   "tackles_labels_run": [
+    3,
+    12
+   ],
+   "possession": {
+    "labelled_held_pct_of_windows": 36.5,
+    "run_held_pct_of_windows": 82.7,
+    "labelled_team_a_share_pct": 35.5,
+    "run_team_a_share_pct": 38.0,
+    "labelled_call": "B",
+    "run_call": "B"
+   },
+   "players_within_25pct_row_space": 0.3333,
+   "missed_causes": {
+    "ball_lost:not_detected": 7,
+    "merged": 6,
+    "stoppage_rule": 3,
+    "no_contact_peak": 2,
+    "ball_lost:camera_on_still_object": 1
+   },
+   "extra_causes": {
+    "dead_ball": 31,
+    "duplicate:same_player": 10,
+    "duplicate:opponent": 6,
+    "duplicate:teammate": 3
+   },
+   "wrong_player_causes": {
+    "duel": 7,
+    "identity_split": 4,
+    "teammate": 3,
+    "ball_far:ball_position": 2
+   }
+  },
+  "qf2_05-10": {
+   "touches": {
+    "labelled": 191,
+    "run": 174,
+    "matched": 130,
+    "recall": 0.6806,
+    "precision": 0.7471,
+    "median_run_minus_labelled_frames": -3.0
+   },
+   "right_player_rate": 0.8175,
+   "team_rate": 0.8923,
+   "pass_count_error": 0.0,
+   "completion_labels_run": [
+    68.7,
+    65.1
+   ],
+   "tackles_labels_run": [
+    13,
+    9
+   ],
+   "possession": {
+    "labelled_held_pct_of_windows": 68.5,
+    "run_held_pct_of_windows": 97.3,
+    "labelled_team_a_share_pct": 62.6,
+    "run_team_a_share_pct": 67.2,
+    "labelled_call": "A",
+    "run_call": "A"
+   },
+   "players_within_25pct_row_space": 0.4615,
+   "missed_causes": {
+    "ball_lost:camera_on_still_object": 27,
+    "merged": 16,
+    "no_player_in_reach:ball_far_from_player": 4,
+    "classifier_rejected": 4,
+    "ball_lost:fusion_rejected_real_ball": 3,
+    "no_player_in_reach:other": 3,
+    "no_contact_peak": 3,
+    "no_player_in_reach:labelled_player_teamless": 1
+   },
+   "extra_causes": {
+    "dead_ball": 18,
+    "duplicate:same_player": 12,
+    "duplicate:opponent": 7,
+    "other": 4,
+    "duplicate:teammate": 2,
+    "timing": 1
+   },
+   "wrong_player_causes": {
+    "duel": 8,
+    "ball_far:ball_position": 7,
+    "ball_far:ball_jump": 3,
+    "identity_split": 2,
+    "teammate": 1,
+    "ball_far:timing": 1,
+    "ball_far:fusion_other_camera": 1
+   }
+  },
+  "qf2_15-20": {
+   "touches": {
+    "labelled": 216,
+    "run": 191,
+    "matched": 149,
+    "recall": 0.6898,
+    "precision": 0.7801,
+    "median_run_minus_labelled_frames": -2
+   },
+   "right_player_rate": 0.6853,
+   "team_rate": 0.8322,
+   "pass_count_error": -0.021,
+   "completion_labels_run": [
+    73.7,
+    66.7
+   ],
+   "tackles_labels_run": [
+    10,
+    11
+   ],
+   "possession": {
+    "labelled_held_pct_of_windows": 69.5,
+    "run_held_pct_of_windows": 98.7,
+    "labelled_team_a_share_pct": 55.7,
+    "run_team_a_share_pct": 56.9,
+    "labelled_call": "A",
+    "run_call": "A"
+   },
+   "players_within_25pct_row_space": 0.4375,
+   "missed_causes": {
+    "ball_lost:camera_on_still_object": 30,
+    "merged": 19,
+    "ball_lost:fusion_rejected_real_ball": 5,
+    "no_contact_peak": 5,
+    "no_player_in_reach:labelled_player_teamless": 4,
+    "no_player_in_reach:ball_far_from_player": 2,
+    "classifier_rejected": 1,
+    "no_player_in_reach:other": 1
+   },
+   "extra_causes": {
+    "dead_ball": 17,
+    "duplicate:same_player": 10,
+    "duplicate:teammate": 8,
+    "duplicate:opponent": 5,
+    "timing": 1,
+    "other": 1
+   },
+   "wrong_player_causes": {
+    "ball_far:ball_position": 16,
+    "duel": 13,
+    "identity_split": 6,
+    "ball_far:ball_jump": 3,
+    "not_tracked": 3,
+    "teammate": 2,
+    "ball_far:timing": 1,
+    "ball_far:fusion_other_camera": 1
+   }
+  },
+  "qf2_00-05": {
+   "touches": {
+    "labelled": 178,
+    "run": 172,
+    "matched": 121,
+    "recall": 0.6798,
+    "precision": 0.7035,
+    "median_run_minus_labelled_frames": -2
+   },
+   "right_player_rate": 0.7815,
+   "team_rate": 0.8512,
+   "pass_count_error": 0.066,
+   "completion_labels_run": [
+    63.2,
+    69.1
+   ],
+   "tackles_labels_run": [
+    8,
+    21
+   ],
+   "possession": {
+    "labelled_held_pct_of_windows": 64.0,
+    "run_held_pct_of_windows": 93.1,
+    "labelled_team_a_share_pct": 72.9,
+    "run_team_a_share_pct": 56.6,
+    "labelled_call": "A",
+    "run_call": "A"
+   },
+   "players_within_25pct_row_space": 0.3333,
+   "missed_causes": {
+    "ball_lost:camera_on_still_object": 22,
+    "merged": 14,
+    "no_player_in_reach:labelled_player_teamless": 9,
+    "no_contact_peak": 3,
+    "ball_lost:fusion_rejected_real_ball": 3,
+    "no_player_in_reach:ball_far_from_player": 3,
+    "classifier_rejected": 2,
+    "no_player_in_reach:other": 1
+   },
+   "extra_causes": {
+    "dead_ball": 22,
+    "duplicate:same_player": 11,
+    "duplicate:opponent": 7,
+    "duplicate:teammate": 5,
+    "timing": 3,
+    "other": 2,
+    "ball_jump": 1
+   },
+   "wrong_player_causes": {
+    "duel": 10,
+    "ball_far:ball_position": 6,
+    "not_tracked": 4,
+    "identity_split": 3,
+    "teammate": 1,
+    "ball_far:timing": 1,
+    "ball_far:ball_jump": 1
+   }
+  }
+ },
+ "person_space_qf1": {
+  "qf1_no_tags": {
+   "truth_sources": {
+    "row_60s": 152,
+    "no_label": 21,
+    "tracklet": 41,
+    "no_box": 5
+   },
+   "matched_touches_known_person": 160,
+   "credited_to_that_persons_row": 0.4,
+   "all_players": {
+    "players": 14,
+    "within_25pct": 0.143,
+    "within_40pct": 0.286,
+    "median_abs_error": 0.767
+   },
+   "tagged_players": null,
+   "untagged_players": {
+    "players": 14,
+    "within_25pct": 0.143,
+    "within_40pct": 0.286,
+    "median_abs_error": 0.767
+   }
+  },
+  "qf1_half9": {
+   "truth_sources": {
+    "row_60s": 145,
+    "no_label": 28,
+    "tracklet": 41,
+    "no_box": 5
+   },
+   "matched_touches_known_person": 154,
+   "credited_to_that_persons_row": 0.494,
+   "all_players": {
+    "players": 13,
+    "within_25pct": 0.077,
+    "within_40pct": 0.231,
+    "median_abs_error": 0.429
+   },
+   "tagged_players": {
+    "players": 7,
+    "within_25pct": 0.143,
+    "within_40pct": 0.286,
+    "median_abs_error": 0.429
+   },
+   "untagged_players": {
+    "players": 6,
+    "within_25pct": 0.0,
+    "within_40pct": 0.167,
+    "median_abs_error": 0.767
+   }
+  },
+  "qf1_all18": {
+   "truth_sources": {
+    "row_60s": 148,
+    "no_label": 25,
+    "tracklet": 41,
+    "no_box": 5
+   },
+   "matched_touches_known_person": 144,
+   "credited_to_that_persons_row": 0.562,
+   "all_players": {
+    "players": 12,
+    "within_25pct": 0.417,
+    "within_40pct": 0.5,
+    "median_abs_error": 0.5
+   },
+   "tagged_players": {
+    "players": 12,
+    "within_25pct": 0.417,
+    "within_40pct": 0.5,
+    "median_abs_error": 0.5
+   },
+   "untagged_players": null
+  }
+ }
+}

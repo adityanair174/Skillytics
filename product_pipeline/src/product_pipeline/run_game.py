@@ -81,7 +81,7 @@ from .report_export import export_output_bundle, field_positions_frames
 from .team_detection import GOALKEEPER, UNASSIGNED, detect_teams
 from .team_detection import TEAM_A as TEAM_A_ROLE
 from .team_detection import TEAM_B as TEAM_B_ROLE
-from .touch_detection import detect_touches, load_touch_model
+from .touch_detection import detect_touches, load_touch_model, with_touch_teams
 
 
 def _load_yaml(path: Path) -> Dict[str, Any]:
@@ -1476,10 +1476,20 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
                 fallback_reason = "no_team_labels"
             else:
                 # The same positions as field_positions_timeline.json (team labels applied above), read once.
+                # Split-off pieces of a player's track take their touch team here only (team_detection's
+                # touch_team_min_observations; empty when off).
+                touch_team_map = {
+                    int(gid): str(team)
+                    for gid, team in (team_identification_result.get("touch_team_map") or {}).items()
+                    if team is not None
+                }
                 touches = detect_touches(
                     ball_timeline=ball_timeline,
-                    position_frames=field_positions_frames(
-                        association["timeline"], allowed_projection_qualities={"exact", "degraded"}
+                    position_frames=with_touch_teams(
+                        field_positions_frames(
+                            association["timeline"], allowed_projection_qualities={"exact", "degraded"}
+                        ),
+                        touch_team_map,
                     ),
                     n_frames=int(alignment.aligned_frames),
                     fps=fps,

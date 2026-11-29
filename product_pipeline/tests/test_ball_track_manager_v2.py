@@ -1159,6 +1159,49 @@ def test_off_pitch_guard_keeps_the_strict_rule_on_the_pitch():
     assert len(tail) >= 80 and all(abs(y - 150.0) < 5 for _x, y in tail)
 
 
+def _two_spare_balls_then_ball(frame_index):
+    """As _disc_then_ball, with a second still ball 10.3 px from the first (outside a learned spot's 10 px, inside
+    a place's 12 px), sighted in one frame of four: QF-2's right camera, two spare balls side by side behind the
+    goal line."""
+    objects = _disc_then_ball(frame_index)
+    if frame_index % 4 == 1:
+        objects.append((69.0, 55.0, 0.9))
+    return objects
+
+
+def test_two_still_balls_in_one_place_keep_the_mostly_still_rule_from_learning_either():
+    still = dict(static_spot_memory_enabled=True, static_spot_still_fraction=0.9, static_spot_still_off_pitch_m=0.5)
+    detector = ScriptedSceneDetector(_two_spare_balls_then_ball)
+    manager = _static_manager(detector, still_guard=_pitch_from_row(100), **still)
+    tail = [c for c in _run(detector, manager, 200)[100:] if c is not None]
+    assert tail and all(abs(y - 60.0) < 8 for _x, y in tail), "the lock stays on the spare balls"
+    assert manager.stats["static_spots_created"] == 0
+
+
+def test_split_neighbours_learns_both_still_balls_off_the_pitch_and_follows_the_moving_ball():
+    still = dict(
+        static_spot_memory_enabled=True,
+        static_spot_still_fraction=0.9,
+        static_spot_still_off_pitch_m=0.5,
+        static_spot_split_neighbours=True,
+    )
+    detector = ScriptedSceneDetector(_two_spare_balls_then_ball)
+    manager = _static_manager(detector, still_guard=_pitch_from_row(100), **still)
+    tail = [c for c in _run(detector, manager, 200)[100:] if c is not None]
+    assert len(tail) >= 80 and all(abs(y - 150.0) < 5 for _x, y in tail), "after release it follows the ball"
+    spots = sorted((round(s["x"]), round(s["y"])) for s in manager.static_spot_history)
+    assert spots == [(60, 60), (69, 55)], "both spare balls, and nothing on the pitch"
+    assert manager.stats["static_spot_neighbour_splits"] >= 1
+
+    # On the pitch nothing changes: the strict rule, so a jittery resting ball is not learned.
+    on_pitch = ScriptedSceneDetector(_jittery_disc_then_ball)
+    manager = _static_manager(on_pitch, still_guard=_pitch_from_row(0), **still)
+    tail = [c for c in _run(on_pitch, manager, 200)[100:] if c is not None]
+    assert tail and all(abs(y - 60.0) < 5 for _x, y in tail)
+    assert manager.stats["static_spots_created"] == 0
+    assert "static_spot_neighbour_splits" not in manager.stats
+
+
 def test_off_pitch_guard_needs_a_mask():
     config = BallTrackConfig(
         static_spot_memory_enabled=True, static_spot_still_fraction=0.9, static_spot_still_off_pitch_m=0.5

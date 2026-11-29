@@ -19,7 +19,13 @@ from typing import Any, Dict, List, Optional
 
 from ..game_analytics import compute_game_analytics
 from ..post_game_report import main as post_game_report_main
-from ..touch_detection import DEFAULT_TOUCH_MODEL_PATH, detect_touches, load_touch_model
+from ..touch_detection import (
+    DEFAULT_TOUCH_MODEL_PATH,
+    detect_touches,
+    load_touch_model,
+    touch_team_map_of,
+    with_touch_teams,
+)
 
 # Written fresh in the new bundle; every other file of the run is linked.
 REWRITTEN = {"game_analytics.json", "post_game_report.json"}
@@ -35,15 +41,16 @@ def reanalyse(run_dir: Path, out_dir: Path, model_path: Path = DEFAULT_TOUCH_MOD
     fps = float(manifest.get("fps") or 30.0)
     field = manifest.get("field") or {}
     ball_timeline: List[Dict[str, Any]] = _load_json(run_dir / "ball_timeline.json")
+    team_identification = _load_json(run_dir / "team_identification.json")
     team_map = {
         int(gid): str(team)
-        for gid, team in (_load_json(run_dir / "team_identification.json").get("analytics_team_map") or {}).items()
+        for gid, team in (team_identification.get("analytics_team_map") or {}).items()
         if team is not None
     }
     positions = _load_json(run_dir / "field_positions_timeline.json")["frames"]
     touches = detect_touches(
         ball_timeline=ball_timeline,
-        position_frames=positions,
+        position_frames=with_touch_teams(positions, touch_team_map_of(team_identification)),
         n_frames=int(manifest["alignment"]["aligned_frames"]),
         fps=fps,
         field_size_m=(float(field["length_m"]), float(field["width_m"])),
@@ -65,7 +72,9 @@ def reanalyse(run_dir: Path, out_dir: Path, model_path: Path = DEFAULT_TOUCH_MOD
         "out_dir": str(out_dir),
         "contact_peaks": touches["contact_peaks"],
         "candidates": touches["candidates"],
-        "touches": len(analytics["touch_events"]),
+        "touch_events": len(analytics["touch_events"]),
+        "dead_ball_touches": int(touches.get("dead_ball_touches", 0)),
+        "touches": analytics["summary"]["total_touches"],  # counted: touches while the ball was dead are not
         "passes": len(analytics["pass_events"]),
         "team_stats": analytics["team_stats"],
         "touch_model": analytics["quality"]["touch_model"],

@@ -414,6 +414,101 @@ def test_who_had_the_ball_five_minutes_at_a_time_and_tackles_held_back() -> None
     assert report["players"][0]["metrics"]["tackles"]["won"] == 3
 
 
+def _team_ball_analytics(touch_model: dict) -> dict:
+    analytics = _ball_analytics(touch_model, [])
+    analytics["team_ball_stats"] = {
+        "team_a": {"touches": 181, "passes": 92, "passes_completed": 55, "passes_intercepted": 30, "tackles_won": 9},
+        "team_b": {"touches": 140, "passes": 70, "passes_completed": 38, "passes_intercepted": 25, "tackles_won": 12},
+    }
+    return analytics
+
+
+def _cameras(left_removed: int, right_removed: int) -> dict:
+    return {
+        "post_filter": {
+            "cameras": {
+                "left": {"input_detected_frames": 1000, "removed_static_object_frames": left_removed},
+                "right": {"input_detected_frames": 1000, "removed_static_object_frames": right_removed},
+            }
+        }
+    }
+
+
+def test_each_teams_ball_totals_wait_for_their_own_check() -> None:
+    classifier = {"detector": "classifier", "model": "touch_classifier.v1", "possession_edge_validated": True}
+    manifest = dict(_ball_manifest(), ball_tracking=_cameras(10, 12))
+    report = build_post_game_report(manifest, _metric_players(), _team_ball_analytics(classifier), _visuals())
+    block = report["team_ball_stats"]
+    for stat in ("touches", "passing", "tackles"):
+        assert report["metric_eligibility"][f"team_{stat}"]["reason_codes"] == ["ball_events_unvalidated"]
+        assert block[stat]["status"] == "withheld" and block[stat]["teams"] is None
+    assert block["checks"] == {
+        "ball_coverage_pct": 66.7,
+        "ball_coverage_min_pct": 60.0,
+        "still_object_share_pct": {"left": 1.0, "right": 1.2},
+        "still_object_share_max_pct": 25.0,
+        "stuck_spot_share_pct": {},
+        "stuck_spot_share_max_pct": 25.0,
+        "stuck_spot_min_s": 120.0,
+    }
+
+    # Checked against labels: each team's totals are an estimate; a player's own numbers stay held back.
+    validated = dict(classifier, team_touches_validated=True, team_passing_validated=True)
+    report = build_post_game_report(manifest, _metric_players(), _team_ball_analytics(validated), _visuals())
+    block = report["team_ball_stats"]
+    assert report["metric_eligibility"]["team_touches"]["status"] == "directional"
+    assert report["metric_eligibility"]["team_touches"]["reason_codes"] == ["team_ball_estimate"]
+    assert block["touches"]["teams"] == {"team_a": 181, "team_b": 140}
+    assert block["passing"]["teams"]["team_a"] == {"attempts": 92, "completed": 55, "completion_pct": 59.8}
+    assert block["tackles"]["status"] == "withheld" and block["tackles"]["teams"] is None
+    assert report["metric_eligibility"]["touches"]["status"] == "withheld"
+    assert {p["metrics"]["touches"]["status"] for p in report["players"]} == {"withheld"}
+
+
+def test_a_stuck_camera_or_a_lost_ball_holds_each_teams_totals_back() -> None:
+    validated = {
+        "detector": "classifier",
+        "team_touches_validated": True,
+        "team_passing_validated": True,
+        "team_tackles_validated": True,
+    }
+    # QF-2's right camera: 76% of its detections on a spare ball behind the goal line.
+    stuck = dict(_ball_manifest(), ball_tracking=_cameras(6, 756))
+    report = build_post_game_report(stuck, _metric_players(), _team_ball_analytics(validated), _visuals())
+    for stat in ("touches", "passing", "tackles"):
+        assert report["metric_eligibility"][f"team_{stat}"]["reason_codes"] == ["camera_stuck_on_still_object"]
+        assert report["team_ball_stats"][stat]["teams"] is None
+    assert report["team_ball_stats"]["checks"]["still_object_share_pct"]["right"] == 75.6
+
+    # Stuck for under half the match: the still-object filter removes nothing, but the tracker sat at one spot for a
+    # third of the right camera's frames (QF-2's spliced research run: 28%).
+    partly = dict(_ball_manifest(), ball_tracking=_cameras(6, 7))
+    for camera, at_spot in (("left", 500), ("right", 6000)):
+        stats = partly["ball_tracking"]["post_filter"]["cameras"][camera]
+        stats.update(track_frames=18000, top_spot={"center_px": [271.1, 617.7], "frames": at_spot, "radius_px": 16.0})
+    report = build_post_game_report(partly, _metric_players(), _team_ball_analytics(validated), _visuals())
+    assert report["metric_eligibility"]["team_touches"]["reason_codes"] == ["camera_stuck_on_still_object"]
+    assert report["team_ball_stats"]["checks"]["stuck_spot_share_pct"] == {"left": 2.8, "right": 33.3}
+    # In a short clip a resting ball is a large share: a spot must also hold for two minutes.
+    for stats in partly["ball_tracking"]["post_filter"]["cameras"].values():
+        stats.update(track_frames=2700, top_spot={"center_px": [1494.7, 1055.3], "frames": 900, "radius_px": 16.0})
+    report = build_post_game_report(partly, _metric_players(), _team_ball_analytics(validated), _visuals())
+    assert "camera_stuck_on_still_object" not in report["metric_eligibility"]["team_touches"]["reason_codes"]
+
+    # The ball found for half the match: too little to count each team's touches fairly.
+    lost = dict(_ball_manifest(), ball_tracking=_cameras(6, 7))
+    analytics = _team_ball_analytics(validated)
+    analytics["summary"]["ball_detected_frames"] = 900
+    report = build_post_game_report(lost, _metric_players(), analytics, _visuals())
+    assert report["metric_eligibility"]["team_touches"]["reason_codes"] == ["ball_coverage_insufficient"]
+
+    # A run from before team totals: nothing to show.
+    old = _ball_analytics(validated, [])
+    report = build_post_game_report(lost, _metric_players(), old, _visuals())
+    assert "team_stats_unavailable" in report["metric_eligibility"]["team_touches"]["reason_codes"]
+    assert report["team_ball_stats"]["touches"]["teams"] is None
+
+
 def test_optional_analytics_and_visuals_are_safely_suppressed() -> None:
     manifest = {
         "alignment": {"aligned_frames": 300},
@@ -1022,8 +1117,8 @@ def test_schema_and_gate_policy_versions_record_the_new_semantics() -> None:
     """Consumers must be able to detect that gating semantics changed."""
     from product_pipeline.post_game_report import GATE_POLICY_VERSION, SCHEMA_VERSION
 
-    assert SCHEMA_VERSION == "post_game_report/0.9.0"
-    assert GATE_POLICY_VERSION == "post_game_report_gates/0.9.0"
+    assert SCHEMA_VERSION == "post_game_report/0.10.0"
+    assert GATE_POLICY_VERSION == "post_game_report_gates/0.10.0"
 
     report = build_post_game_report(
         _metric_manifest({"calibration_gate_passed": True}), _metric_players(), None, _visuals()

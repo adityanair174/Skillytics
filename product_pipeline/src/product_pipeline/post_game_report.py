@@ -34,8 +34,11 @@ REPORT_VERSION = "post_game_report_v2"
 # the row's single fastest moment, and an untagged row can join several players' sightings: on QF-1, 7 of the 13
 # rows passing every other gate mixed players and held the fastest values. Other metrics, their gates and the
 # run-level statuses are unchanged.
-SCHEMA_VERSION = "post_game_report/0.9.0"
-GATE_POLICY_VERSION = "post_game_report_gates/0.9.0"
+# 0.10.0: each team's touches, passes and tackles (team_ball_stats) have their own gates (team_touches, team_passing,
+# team_tackles): directional at best, once the touch model passes that team-level check, and withheld in a match
+# where the ball was found too little or a camera sat on a still object (a spare ball) for long.
+SCHEMA_VERSION = "post_game_report/0.10.0"
+GATE_POLICY_VERSION = "post_game_report_gates/0.10.0"
 SESSION_MATCH = "match"
 SESSION_PRACTICE = "practice"
 INSIGHT_POLICY_VERSION = "post_game_report_insights/0.1.0"
@@ -52,6 +55,18 @@ TEAM_OR_PASS_ANALYTICS_WARNINGS = frozenset(
 MIN_PUBLISH_EXACT_PROJECTION_PCT = 80.0
 MIN_TOUCH_TEAM_LABEL_COVERAGE_PCT = 80.0
 MIN_POSSESSION_BALL_COVERAGE_PCT = 50.0
+# Per-match checks for each team's ball stats, needing no labels. Below this share of the match with the ball found,
+# touches go missing; QF-1 and QF-2 had 73% and 69%.
+MIN_TEAM_BALL_COVERAGE_PCT = 60.0
+# A camera whose ball detections sit on a still object (a spare ball) is not looking for the real ball: QF-2's right
+# camera, 76% of its detections, missed most touches in its end. Normal cameras: about 1%.
+MAX_STILL_OBJECT_SHARE_PCT = 25.0
+# The same camera measured directly: its tracker reported the ball at one spot (two balls side by side count as one)
+# for this share of its frames. QF-2's right camera: 74%. It also catches a camera stuck for less than half a match,
+# which the still-object filter (and so the share above) misses.
+MAX_STUCK_SPOT_SHARE_PCT = 25.0
+# ... and for at least this long: in a clip of a few minutes a ball resting before kick-off is a large share.
+MIN_STUCK_SPOT_S = 120.0
 # A possession stretch gets a call only when a team held the ball for at least this share of it.
 MIN_SEGMENT_HELD_SHARE = 0.2
 # Pass candidates rejected as implausible say nothing about which team held the ball.
@@ -87,6 +102,13 @@ REASON_MESSAGES = {
         "so distances and speeds derived from it cannot be published as measurements."
     ),
     "calibration_gate_failed": "The field calibration quality gate did not pass.",
+    "ball_coverage_insufficient": (
+        "The ball was found for too little of this match for each team's ball totals to be counted fairly."
+    ),
+    "camera_stuck_on_still_object": (
+        "A camera spent much of this match fixed on a still object, such as a spare ball, instead of the match "
+        "ball, so touches in its end of the pitch went missing."
+    ),
     "confirmed_players_unavailable": "No confirmed core outfield players were available.",
     "coverage_below_minimum": (
         "The player was observed for too small a share of the analyzed period to pass this metric's coverage gate."
@@ -130,6 +152,10 @@ REASON_MESSAGES = {
         "Too little fully-observed window time exists for a reliable sustained top speed."
     ),
     "not_applicable_practice_session": "Team statistics do not apply to a practice session without sides.",
+    "team_ball_estimate": (
+        "Each team's total comes from detected touches. Checked against hand-labelled match minutes: an estimate, "
+        "not an exact count."
+    ),
     "team_stats_suppressed": "The analytics pipeline suppressed team statistics for this run.",
     "team_stats_unavailable": "Two-team statistics were not available.",
     "touch_team_labels_incomplete": "Too many touch events are missing a confirmed team label.",
@@ -312,6 +338,53 @@ def _match_metadata(run_manifest: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _ball_coverage_pct(run_manifest: Mapping[str, Any], game_analytics: Mapping[str, Any] | None) -> float | None:
+    """Share of the analysed frames with the ball found (after fusion)."""
+    frames = _integer((run_manifest.get("alignment") or {}).get("aligned_frames"))
+    found = _integer(((game_analytics or {}).get("summary") or {}).get("ball_detected_frames"))
+    if not frames or found is None:
+        return None
+    return round(100.0 * found / frames, 1)
+
+
+def _still_object_share_pct(run_manifest: Mapping[str, Any]) -> Dict[str, float]:
+    """Per camera, the share of its ball detections the static-object post-filter removed (a still object)."""
+    cameras = (((run_manifest.get("ball_tracking") or {}).get("post_filter") or {}).get("cameras")) or {}
+    out: Dict[str, float] = {}
+    for camera, stats in sorted(cameras.items()):
+        detected = _integer((stats or {}).get("input_detected_frames"))
+        removed = _integer((stats or {}).get("removed_static_object_frames"))
+        if detected and removed is not None:
+            out[str(camera)] = round(100.0 * removed / detected, 1)
+    return out
+
+
+def _stuck_spot_share_pct(run_manifest: Mapping[str, Any]) -> Dict[str, float]:
+    """Per camera, the share of its frames whose ball sighting sat at its most crowded spot (before any filter)."""
+    cameras = (((run_manifest.get("ball_tracking") or {}).get("post_filter") or {}).get("cameras")) or {}
+    out: Dict[str, float] = {}
+    for camera, stats in sorted(cameras.items()):
+        frames = _integer((stats or {}).get("track_frames"))
+        at_spot = _integer(((stats or {}).get("top_spot") or {}).get("frames"))
+        if frames and at_spot is not None:
+            out[str(camera)] = round(100.0 * at_spot / frames, 1)
+    return out
+
+
+def _stuck_spot_cameras(run_manifest: Mapping[str, Any]) -> list[str]:
+    """Cameras whose tracker sat at one spot for over MAX_STUCK_SPOT_SHARE_PCT of their frames and MIN_STUCK_SPOT_S."""
+    fps = _number(run_manifest.get("fps")) or 30.0
+    cameras = (((run_manifest.get("ball_tracking") or {}).get("post_filter") or {}).get("cameras")) or {}
+    stuck = []
+    for camera, stats in sorted(cameras.items()):
+        frames = _integer((stats or {}).get("track_frames"))
+        at_spot = _integer(((stats or {}).get("top_spot") or {}).get("frames"))
+        if frames and at_spot is not None and 100.0 * at_spot / frames > MAX_STUCK_SPOT_SHARE_PCT:
+            if at_spot / fps >= MIN_STUCK_SPOT_S:
+                stuck.append(str(camera))
+    return stuck
+
+
 def _metric_eligibility(
     run_manifest: Mapping[str, Any],
     confirmed_rows: Sequence[Mapping[str, Any]],
@@ -486,6 +559,7 @@ def _metric_eligibility(
         touches = _eligibility("withheld", "analytics_unavailable")
         passing = _eligibility("withheld", "analytics_unavailable")
         tackles = _eligibility("withheld", "analytics_unavailable")
+        team_touches = team_passing = team_tackles = _eligibility("withheld", "analytics_unavailable")
     else:
         quality = game_analytics.get("quality") or {}
         summary = game_analytics.get("summary") or {}
@@ -566,10 +640,36 @@ def _metric_eligibility(
         tackles_reasons = list(common_reasons) + _unvalidated("tackles")
         tackles = _eligibility("withheld", *tackles_reasons) if tackles_reasons else _eligibility("available")
 
+        # Each team's totals: their own check against labelled minutes, and two checks every match gets with no
+        # labels: the ball found for most of the match, and no camera sat on a still object for long. At best an
+        # estimate (directional), never an exact count.
+        match_checks: list[str] = []
+        ball_coverage = _ball_coverage_pct(run_manifest, game_analytics)
+        if ball_coverage is None or ball_coverage < MIN_TEAM_BALL_COVERAGE_PCT:
+            match_checks.append("ball_coverage_insufficient")
+        still_shares = _still_object_share_pct(run_manifest)
+        if (still_shares and max(still_shares.values()) > MAX_STILL_OBJECT_SHARE_PCT) or _stuck_spot_cameras(
+            run_manifest
+        ):
+            match_checks.append("camera_stuck_on_still_object")
+
+        def _team_eligibility(stat: str, *extra: str) -> Dict[str, Any]:
+            reasons = list(dict.fromkeys([*common_reasons, *extra, *match_checks]))
+            if not game_analytics.get("team_ball_stats"):
+                reasons.append("team_stats_unavailable")
+            if touch_model.get(f"team_{stat}_validated") is not True:
+                reasons.append("ball_events_unvalidated")
+            return _eligibility("withheld", *reasons) if reasons else _eligibility("directional", "team_ball_estimate")
+
+        team_touches = _team_eligibility("touches")
+        team_passing = _team_eligibility("passing", *(["no_pass_events"] if not total_passes else []))
+        team_tackles = _team_eligibility("tackles")
+
     if practice:
         possession = _eligibility("withheld", "not_applicable_practice_session")
         passing = _eligibility("withheld", "not_applicable_practice_session")
         tackles = _eligibility("withheld", "not_applicable_practice_session")
+        team_touches = team_passing = team_tackles = _eligibility("withheld", "not_applicable_practice_session")
 
     return {
         "movement_heatmap": movement,
@@ -582,6 +682,9 @@ def _metric_eligibility(
         "possession": possession,
         "passing": passing,
         "tackles": tackles,
+        "team_touches": team_touches,
+        "team_passing": team_passing,
+        "team_tackles": team_tackles,
     }
 
 
@@ -880,6 +983,44 @@ def _team_possession(possession: Mapping[str, Any], game_analytics: Mapping[str,
             payload["teams"] = teams
         payload["touch_model"] = ((game_analytics.get("quality") or {}).get("touch_model") or {}).get("model")
     return payload
+
+
+def _team_ball_stats(
+    eligibility: Mapping[str, Mapping[str, Any]],
+    game_analytics: Mapping[str, Any] | None,
+    run_manifest: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Each team's touches, passes and tackles won, each under its own gate; values are null while withheld."""
+    counts = (game_analytics or {}).get("team_ball_stats") or {}
+
+    def block(stat: str, value: Any) -> Dict[str, Any]:
+        gate = eligibility[f"team_{stat}"]
+        shown = gate["status"] != "withheld" and bool(counts)
+        teams = {team: value(counts[team]) for team in sorted(counts) if team in COMPETITIVE_TEAM_IDS}
+        return {"status": gate["status"], "reason_codes": list(gate["reason_codes"]), "teams": teams if shown else None}
+
+    def passing(team: Mapping[str, Any]) -> Dict[str, Any]:
+        attempts, completed = _integer(team.get("passes")) or 0, _integer(team.get("passes_completed")) or 0
+        return {
+            "attempts": attempts,
+            "completed": completed,
+            "completion_pct": round(100.0 * completed / attempts, 1) if attempts else None,
+        }
+
+    return {
+        "touches": block("touches", lambda team: _integer(team.get("touches"))),
+        "passing": block("passing", passing),
+        "tackles": block("tackles", lambda team: {"won": _integer(team.get("tackles_won"))}),
+        "checks": {
+            "ball_coverage_pct": _ball_coverage_pct(run_manifest, game_analytics),
+            "ball_coverage_min_pct": MIN_TEAM_BALL_COVERAGE_PCT,
+            "still_object_share_pct": _still_object_share_pct(run_manifest),
+            "still_object_share_max_pct": MAX_STILL_OBJECT_SHARE_PCT,
+            "stuck_spot_share_pct": _stuck_spot_share_pct(run_manifest),
+            "stuck_spot_share_max_pct": MAX_STUCK_SPOT_SHARE_PCT,
+            "stuck_spot_min_s": MIN_STUCK_SPOT_S,
+        },
+    }
 
 
 def _insight_cards(
@@ -1211,6 +1352,7 @@ def build_post_game_report(
         },
         "metric_eligibility": eligibility,
         "team_possession": _team_possession(eligibility["possession"], game_analytics),
+        "team_ball_stats": _team_ball_stats(eligibility, game_analytics, run_manifest),
         "player_filter": {
             "policy": (
                 "practice session: core tracks by presence on the pitch and movement, no sides; "

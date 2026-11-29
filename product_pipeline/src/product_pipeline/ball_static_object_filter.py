@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -362,6 +363,40 @@ def _product_track_center(frame: Dict[str, Any]) -> Tuple[float, float] | None:
     return cx, cy
 
 
+# Wide enough to hold two balls side by side as one spot: QF-2's two spare balls sat about 10 px apart.
+STUCK_SPOT_RADIUS_PX = 16.0
+
+
+def top_spot(
+    points: Sequence[Tuple[float, float, int]],
+    cell_px: int = 12,
+    radius_px: float = STUCK_SPOT_RADIUS_PX,
+    candidates: int = 5,
+) -> Dict[str, Any]:
+    """The spot holding the most of a camera's ball sightings, and how many: of the ``candidates`` most crowded
+    ``cell_px`` cells, the one whose sightings' median has the most sightings within ``radius_px``.
+
+    A tracker that sits on a still object (a spare ball beside the pitch) piles its sightings there for as long as it
+    sits. The static-object rule above removes them only when one cell stays within ``max_position_span_px`` for at
+    least half the recording; on QF-2 one of four cells around two spare balls did. This count needs neither."""
+    if not points:
+        return {"center_px": None, "frames": 0, "radius_px": float(radius_px)}
+    keys = [(round(x / cell_px), round(y / cell_px)) for x, y, _ in points]
+    best_frames, best_centre = 0, (0.0, 0.0)
+    for key, _ in Counter(keys).most_common(candidates):
+        xs = sorted(points[i][0] for i, k in enumerate(keys) if k == key)
+        ys = sorted(points[i][1] for i, k in enumerate(keys) if k == key)
+        centre = (xs[len(xs) // 2], ys[len(ys) // 2])
+        frames = sum(1 for x, y, _ in points if math.hypot(x - centre[0], y - centre[1]) <= radius_px)
+        if frames > best_frames:
+            best_frames, best_centre = frames, centre
+    return {
+        "center_px": [round(best_centre[0], 1), round(best_centre[1], 1)],
+        "frames": int(best_frames),
+        "radius_px": float(radius_px),
+    }
+
+
 def filter_product_ball_tracks(
     ball_tracks: Dict[str, Any],
     static_config: StaticObjectFilterConfig = StaticObjectFilterConfig(),
@@ -447,8 +482,11 @@ def filter_product_ball_tracks(
                 "max_excursion_detections": int(max_excursion_detections),
             },
         },
+        "track_frames": len(ball_tracks.get("frames", [])),
         "input_detected_frames": int(input_detected_frames),
         "filterable_detected_frames": len(points),
+        # Before any filter: where the tracker reported the ball most (post_game_report's stuck-camera check).
+        "top_spot": top_spot(points, cell_px=static_config.cell_px),
         "unfilterable_detected_frames": len(unfilterable_frame_indices),
         "unfilterable_frame_index_sample": unfilterable_frame_indices[:sample_limit],
         "removed_static_object_frames": len(static_row_indices),

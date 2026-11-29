@@ -24,6 +24,70 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-11-28] stuck-camera-check | The report measures directly how long each camera's tracker sat at one spot
+
+- change_type: `product`
+- summary: `ball_static_object_filter` reports, per camera and before any filter, the spot holding most of the tracker's ball sightings (`top_spot`: of the 5 most crowded 12-px cells, the most sightings within 16 px, so two balls side by side count as one) and the camera's frame count (`track_frames`); `run_game` carries both into the manifest. The report's `camera_stuck_on_still_object` check now also fires when that spot holds over 25% of a camera's frames and at least 2 minutes (`stuck_spot_share_pct` in `team_ball_stats.checks`).
+  - Why: the old measure (detections the static-object filter removed) fires only when one 12-px cell stays within 8 px for half the recording. On QF-2 one of four cells around two spare balls did; a camera stuck for less than half a match was missed, and team touches (now shown) would read low without a warning.
+  - Checked: QF-2's AWS run 76.0% (withheld, as before); QF-2 with the still-lock fix spliced into three windows 27.7% (old measure 0.7%: now withheld); QF-1 3.5-5.9% and Pro Kick 90-s clips 5-6% (shown). Clips under 8 minutes need the 2-minute floor: a resting ball is a large share of them.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [summary.json](../../evidence/benchmarks/stuck-camera-check-2026-11-28/summary.json), [ball_static_object_filter.py](../../product_pipeline/src/product_pipeline/ball_static_object_filter.py), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py)
+
+## [2026-11-28] team-touches-open | Each team's touch count is shown as an estimate, opened on the QF-1 and QF-2 windows
+
+- change_type: `product`
+- summary: adityanair174 opened team touches on the labelled windows' evidence before the pilot rig is checked ("Open it now", 2026-11-28). `configs/dead_ball_filter.v1.json` `validation.team_touches.passes` is now true, with the approval recorded (`opened`); `research/train_dead_ball_filter --open-team-touches` writes it and refuses when the labelled windows fail.
+  - The report's `team_ball_stats.touches` becomes directional (`team_ball_estimate`: "an estimate, not an exact count") on a 30 fps match whose other checks pass: QF-1 shows team A 284, team B 221 for the whole match; QF-2 stays withheld for its calibration alone. Team passes and tackles stay withheld; nothing else in the report changes.
+  - Evidence: every team's touch count within 20% on all five labelled windows, leave-one-window-out (worst -18.5%). QF-1 and QF-2 come from another camera pose, recorder and year: two labelled windows of a pilot-rig match re-check it, and team touches close again if either team is outside 20% there.
+  - The app does not show team touches yet; its display is a separate change.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [summary.json](../../evidence/benchmarks/team-touches-opened-2026-11-28/summary.json), [dead_ball_filter.v1.json](../../product_pipeline/configs/dead_ball_filter.v1.json), [train_dead_ball_filter.py](../../product_pipeline/src/product_pipeline/research/train_dead_ball_filter.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-28] dead-ball-filter | Touches while the ball is dead are marked and not counted (on by default); team touches keep their gate
+
+- change_type: `product`
+- summary: The touch stage marks each decided touch `dead_ball` with the dead-ball filter, rule C of the ball-stats benchmark: a logistic model over 12 features (time since the ball was seen leaving the pitch and how far, ball and player speed, the teams' speed against the match's, distance to a line, contacts nearby, the cameras' disagreement, the previous touch), each touch's log-odds averaged with its neighbours within 5 s (its own counted 3 times), threshold set to lose 10% of real touches. Model `configs/dead_ball_filter.v1.json` (`research/train_dead_ball_filter`, which reproduces it exactly), referenced from `configs/touch_classifier.v1.json` `decisions.dead_ball`: on by default.
+  - A marked touch still holds the ball: possession, possession segments and who had more of the ball are unchanged (identical on QF-1 and QF-2). It is not counted as a touch, pass or tackle (`game_analytics` totals, `team_ball_stats`, per-player touches, the touch scorer). QF-1: touches 695 -> 505, passes 359 -> 260, tackles 78 -> 56; QF-2: 829 -> 611, 412 -> 299, 66 -> 44.
+  - Evidence: with each window's model trained on the other windows, every team's touch count is within 20% on all five labelled windows of QF-1 and QF-2 (worst -18.5%; playbook rounds 24, 28 and 29). The model holds the team touches verdict (`validation.team_touches.passes: false`) until two labelled windows of a pilot-rig match pass the same check, so the report still withholds team touches (`ball_events_unvalidated`) on every match. Nothing in the app changes.
+  - `touch_events.csv` gains `dead_ball` and `dead_ball_score`; the touch-sequence render draws marked touches grey; the passing network places players by counted touches; `diagnose_ball_events` lists marked touches per window and names the cause of a labelled touch lost to the filter; `ball_events_evidence --timelines-only` draws them as grey ticks.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [dead_ball_filter.py](../../product_pipeline/src/product_pipeline/dead_ball_filter.py), [dead_ball_filter.v1.json](../../product_pipeline/configs/dead_ball_filter.v1.json), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md), [BALL_STATS_PLAN_2026_12.md](../../docs/product/BALL_STATS_PLAN_2026_12.md)
+
+## [2026-11-28] touch-teams | Teamless players can be credited with touches (opt-in, off by default)
+
+- change_type: `product`
+- summary: `team_detection` gains `touch_team_min_observations` (0 = off). On, a row the report leaves teamless (a split-off piece of a player's track with enough colour samples, or a player left unassigned because the two kits are close) gets a team for the touch stage only: the nearer kit inside the auto-seed kit gate, unless the call is a coin flip; with seeds from a file, the display's margin floor.
+  - `run_game` fills these teams in on the positions it hands `detect_touches` (`touch_detection.with_touch_teams`); `touch_internals` and `reanalyse_touches` read them from `team_identification.json`. Player rows, team maps, renders, metrics, readiness gates and the report do not change, and with the option off the team step writes exactly what it did.
+  - On the still-lock runs with rule C: right player and right team each up 1-4 points on four of five labelled windows, more labelled touches found where teamless players touch the ball; team touch counts stay within 20% but less tight; QF-1 03:00 team passes still fail. `research/touch_teams` re-runs the team step on a bundle and checks the touch teams against the labels.
+- affected_areas: [[wiki/core/canonical-two-camera-pipeline]]
+- decision_refs: none
+- evidence: [summary.json](../../evidence/benchmarks/touch-teams-2026-11-28/summary.json), [team_detection.py](../../product_pipeline/src/product_pipeline/team_detection.py), [touch_detection.py](../../product_pipeline/src/product_pipeline/touch_detection.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-28] still-lock-split | The still-lock test failed (two spare balls in one place); an opt-in fix hands a still neighbour its own place
+
+- change_type: `benchmark`
+- summary: The still-lock setting, scored on the five labelled touch windows on Colab, fails the rule fixed before the run: the right camera's lock went on one QF-2 window of three. The "spare ball" is two balls about 10 px apart, which the rule pools into one place.
+  - Evidence: `evidence/benchmarks/still-lock-window-test-2026-11-28/summary.json`; record `product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md`; playbook round 20.
+  - Where the lock went (QF-2 00:00-05:00), touches found rose 0.68 -> 0.74 and the touch count went -3% -> +15%: the touch stage over-counts whenever the ball is seen (QF-1 +35% to +41%).
+  - New opt-in `static_spot_split_neighbours` (config `...field_of_play.still_lock_split.json`): off the pitch, a place's still neighbour gets a place of its own instead of starting it over. Default tracking and the still-lock config are unchanged. On the stuck QF-2 15:00 clip's first 90 s (real tracker, Mac) the right camera's ball frames on the spare balls fell from 76% to 0.7%.
+  - `research/still_lock_decision --candidate` judges any results folder against base and also reports a rule on what the tracker controls; `product_pipeline/colab/ball_still_lock_split_window_test.ipynb` re-runs only the new config (about 4 T4-hours).
+  - Re-run (28 Nov): passes the rule written in its notebook: lock gone on all three QF-2 windows (spare-ball share 74-83% -> 0-1%), QF-2 touches found +7 points, QF-1 unchanged. With QF-2 unstuck, rule C keeps every team's touch count within 20% on all five windows (`evidence/benchmarks/still-lock-split-window-test-2026-11-28/summary.json`). Not the default yet.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [BALL_TRACKER_STILL_LOCK_2026_11.md](../../product_pipeline/BALL_TRACKER_STILL_LOCK_2026_11.md), [ball_track_manager_v2.py](../../product_pipeline/src/product_pipeline/ball_track_manager_v2.py), [still_lock_decision.py](../../product_pipeline/src/product_pipeline/research/still_lock_decision.py), [notebook](../../product_pipeline/colab/ball_still_lock_split_window_test.ipynb)
+
+## [2026-11-28] team-ball-stats-gates | Each team's touches, passes and tackles in the report, each withheld behind its own gate
+
+- change_type: `product`
+- summary: Report and gates 0.10.0 (built as 0.9.0; renumbered when main was merged in, where 0.9.0 is the top-speed rule): `team_ball_stats` (touches, passing, tackles per team) with its own eligibility, directional at best and withheld today on every match.
+  - Withheld when the touch classifier's team checks have not passed (`configs/touch_classifier.v1.json` `validation.team_touches/team_passing/team_tackles`, all false: team touches pass 1 of 5 labelled windows, team passes 0 of 5), when the ball is found in under 60% of the analysed frames, or when the post-filter removes over 25% of a camera's ball detections as a still object.
+  - `game_analytics.team_ball_counts`; research tools for the ball-stats plan (`diagnose_ball_events`, `person_touch_counts`, `touch_harness`, `ball_events_evidence`, `refuse_ball`, `dead_ball_touches`, `count_rules`: each team's counts under the dead-ball filter and a same-player merge, playbook round 21); the touch scorer also reports passes like for like with the labels' known players (round 22); `quick_touches` shows what the 0.4 s merge drops (round 23); the dead-ball filter can average each touch with its neighbours within a few seconds (round 24); `team_errors` splits wrong-team touches by cause (round 25); `tackles` explains the run's tackles against the labels (round 27). Nothing changes in the app.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
+- evidence: [BALL_STATS_PLAN_2026_12.md](../../docs/product/BALL_STATS_PLAN_2026_12.md), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md), [summary.json](../../evidence/benchmarks/ball-stats-diagnosis-2026-11-28/summary.json)
 ## [2026-11-27] top-speed-tag-anchored | A player's top speed waits for their own tags; the app says why
 
 - change_type: `product`
@@ -69,6 +133,18 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/outputs-and-data-contract]]
 - decision_refs: none
 - evidence: [prokick.yaml](../../product_pipeline/calibration/grounds/prokick.yaml), [app_publish.py](../../product_pipeline/src/product_pipeline/app_publish.py), [ground_ingest.py](../../product_pipeline/src/product_pipeline/ground_ingest.py), [wrangler.toml](../../player-app/wrangler.toml), [app_store_secret.sh](../../deploy/aws/pilot/app_store_secret.sh)
+
+## [2026-11-24] proposer-colab-test | A Colab test of the ball proposer on the labelled windows, with and without it in one session
+
+- change_type: `benchmark`
+- summary: Colab is where tests run; AWS is the pilot. On AWS (24 Nov, QF-2's first slice) the proposer made ball tracking 1.7x faster, but QF-2's right camera kept 8.5% fewer ball frames after the post-filter. This test checks it on the windows with touch labels.
+  - `research/ball_window_test` (the 1 Nov held-out test) `run` takes `--ball-config`, `--ball-proposer`, `--log-sweeps` (each broad search's model time), `--matches` and `--limit-frames` (smoke test). Each result keeps its wall time. With the proposer off it calls the detector and tracker as `run_game` does.
+  - `product_pipeline/colab/ball_proposer_window_test.ipynb` runs the proposer and the baseline on the six clips (QF-2 first, then QF-1) on one T4, writing to Drive clip by clip, then prints the speed table.
+  - The rule is fixed before the run: at least 1.4x faster here. On the Mac, after splicing into the AWS bundles, QF-1's per-camera kept ball frames stay within 2% and the touch ceiling and touches found within 2 points. QF-2's stuck right camera is reported, not judged.
+  - Mac smoke run (one QF-2 clip, 30 frames, CPU): both labels write match frame numbers. The proposer took 20 s against 28 s, with 10 proposal searches.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [ball_window_test.py](../../product_pipeline/src/product_pipeline/research/ball_window_test.py), [notebook](../../product_pipeline/colab/ball_proposer_window_test.ipynb), [tests](../../product_pipeline/tests/test_ball_window_test.py)
 
 ## [2026-11-24] ball-proposer-wiring | The ball proposer, the still-lock rule and small GPU traces are on main, off; one switch turns the proposer on per ground
 
@@ -170,6 +246,19 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/canonical-two-camera-pipeline]], [[wiki/catalogs/benchmarks-and-gt]]
 - decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
 - evidence: [game_analytics.py](../../product_pipeline/src/product_pipeline/game_analytics.py), [evaluate_touch_labels.py](../../product_pipeline/src/product_pipeline/research/evaluate_touch_labels.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md)
+
+## [2026-11-01] ball-window-test | Held-out test of ball weights: same clips, same code, same GPU, then a Mac re-run
+
+- change_type: `benchmark`
+- summary: New `research/ball_window_test`, to judge phase2j against phase2i on the labelled touch windows, from which no training data came.
+  - `pack` cuts each camera's window with 10 s of pre-roll, starting on a keyframe. It uses stream copy, so the clips keep the source's pixels: checked frame-exact at frame 0 and 5,000 on two clips. It also copies each match's calibration and writes a plan.
+  - `run`, on a GPU, calls `run_ball_tracking_single_camera` as `run_game` does: same calibration, transforms, promoted config and compute profile. The clip's first frame is declared, so frames keep the match's numbers. Each clip runs with every weights file before the next clip, decision match first, and finished results are skipped on a rerun.
+  - `splice` copies a match bundle and swaps in the window frames of a result, so `run_game --reuse-detections-from` re-runs post-filter and fusion.
+  - Dry run on the Mac: 40 QF-2 frames came back with match frame numbers. At frame 8701 the ball was within 0.2 px of the AWS run; confidence differed between full and half precision, which is why both weights run on one GPU.
+  - Package: QF-1 03:00-08:00 and 16:00-21:00, QF-2 05:00-10:00, six clips of about 275 MB each, in `data_output/ball_track_v2_gt/phase2j_test_colab`.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [ball_window_test.py](../../product_pipeline/src/product_pipeline/research/ball_window_test.py), [tests](../../product_pipeline/tests/test_ball_window_test.py)
 
 ## [2026-11-01] touch-picks-rescore | Who-touched-it answers scored: team possession holds, per-player ball stats miss their bars (research)
 

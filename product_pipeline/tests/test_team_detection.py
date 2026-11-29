@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import product_pipeline.team_detection as team_detection_module
 from product_pipeline.team_detection import (
+    AUTO_TEAM_SEEDS,
     DEFAULT_TEAM_DETECTION_CONFIG,
     GOALKEEPER,
     NON_PLAYER,
@@ -826,3 +827,148 @@ def test_job_settings_pass_auto_team_seeds_to_run_game() -> None:
     from product_pipeline.job_worker import _settings_to_cli_args
 
     assert _settings_to_cli_args({"team_seeds": "auto"}) == ["--team-seeds", "auto"]
+
+
+def _split_piece_inputs(tmp_path: Path):
+    """Core players 1-4 (seeds 1 and 3) on the pitch in every frame, and split-off pieces 8-11 in two frames of 20:
+    8 in team A's kit, 9 in B's, 10 in A's but sampled once, 11 halfway between the kits."""
+    kits = {
+        1: [1.0, 0.0, 0.0, 0.0],
+        2: [0.95, 0.05, 0.0, 0.0],
+        3: [0.0, 1.0, 0.0, 0.0],
+        4: [0.05, 0.95, 0.0, 0.0],
+        8: [0.9, 0.1, 0.0, 0.0],
+        9: [0.1, 0.9, 0.0, 0.0],
+        10: [1.0, 0.0, 0.0, 0.0],
+        11: [0.5, 0.5, 0.0, 0.0],
+    }
+    samples = {gid: (1 if gid == 10 else 3) for gid in kits}
+
+    def _fake_collect(detections, *args, **kwargs):  # the left camera's samples; the right camera has none
+        del args, kwargs
+        if detections.get("camera_id") != "left":
+            return {}
+        return {
+            gid: [
+                {
+                    "feature": np.asarray(kit, dtype=np.float32),
+                    "weight": 1.0,
+                    "bbox_area_px2": 2400.0,
+                    "valid_mask_fraction": 0.9,
+                    "camera_id": "left",
+                }
+                for _ in range(samples[gid])
+            ]
+            for gid, kit in kits.items()
+        }
+
+    seeds = tmp_path / "team_seeds.json"
+    seeds.write_text(json.dumps({"team_a_global_ids": [1], "team_b_global_ids": [3]}), encoding="utf-8")
+    gids = sorted(kits)
+    frames = [
+        {
+            "aligned_frame_index": i,
+            "players": [{"global_player_id": g, "x_m": float(g), "y_m": 1.0} for g in gids if g <= 4 or i in (0, 1)],
+        }
+        for i in range(20)
+    ]
+    kwargs = dict(
+        left_detections={"camera_id": "left", "frames": []},
+        right_detections={"camera_id": "right", "frames": []},
+        left_video=tmp_path / "left.mp4",
+        right_video=tmp_path / "right.mp4",
+        global_track_map=[{"global_player_id": g, "left_track_id": g, "right_track_id": g} for g in gids],
+        team_seeds_path=seeds,
+        player_metrics=[{"global_player_id": g, "frames_seen": 60} for g in gids],
+        polished_field_map_timeline={"frames": frames},
+    )
+    return _fake_collect, kwargs
+
+
+def test_split_off_pieces_get_a_team_for_touches_only(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake_collect, kwargs = _split_piece_inputs(tmp_path)
+    monkeypatch.setattr(team_detection_module, "_collect_player_observations", fake_collect)
+    result = detect_teams(**kwargs, config={"touch_team_min_observations": 2})
+    reports = result["player_reports"]
+    assert reports[8]["filtered_reason"] == "low_polished_presence"
+    assert result["touch_team_map"] == {8: TEAM_A, 9: TEAM_B}
+    assert reports[8]["touch_team_source"] == "split_piece_inferred" and reports[8]["team_id"] is None
+    assert reports[11]["touch_team_id"] is None and reports[11]["touch_team_source"] == "unassigned_low_margin"
+    assert "touch_team_id" not in reports[10]  # one colour sample: not a candidate
+    # The player's own team, the team maps and the counts are as without the option.
+    assert set(result["team_map"]) == {1, 2, 3, 4} and result["analytics_team_map"] == {
+        1: TEAM_A,
+        2: TEAM_A,
+        3: TEAM_B,
+        4: TEAM_B,
+    }
+    assert result["summary"]["touch_team_count"] == 2 and result["summary"]["touch_team_candidates"] == 3
+
+
+def test_without_the_option_nothing_about_touch_teams_is_written(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_collect, kwargs = _split_piece_inputs(tmp_path)
+    monkeypatch.setattr(team_detection_module, "_collect_player_observations", fake_collect)
+    result = detect_teams(**kwargs)
+    assert "touch_team_map" not in result and "touch_team_count" not in result["summary"]
+    assert not any("touch_team_id" in report for report in result["player_reports"].values())
+    assert "touch_team_min_observations" not in result["config"]
+
+
+def _close_kits_inputs(tmp_path: Path):
+    """Auto seeds: six players in each of two close kits (0.118 apart, under the 0.15 display floor) and a referee
+    in neither."""
+    kit_a, kit_b, referee = [1.0, 0.6, 0.0, 0.0], [0.6, 1.0, 0.0, 0.0], [0.7, 0.7, 0.6, 0.0]
+    kits = {g: kit_a for g in range(1, 7)} | {g: kit_b for g in range(11, 17)} | {20: referee}
+
+    def _fake_collect(detections, *args, **kwargs):
+        del args, kwargs
+        if detections.get("camera_id") != "left":
+            return {}
+        return {
+            gid: [
+                {
+                    "feature": np.asarray(kit, dtype=np.float32),
+                    "weight": 1.0,
+                    "bbox_area_px2": 2400.0,
+                    "valid_mask_fraction": 0.9,
+                    "camera_id": "left",
+                }
+            ]
+            * 3
+            for gid, kit in kits.items()
+        }
+
+    gids = sorted(kits)
+    frames = [
+        {"aligned_frame_index": i, "players": [{"global_player_id": g, "x_m": 10.0, "y_m": 1.0} for g in gids]}
+        for i in range(20)
+    ]
+    kwargs = dict(
+        left_detections={"camera_id": "left", "frames": []},
+        right_detections={"camera_id": "right", "frames": []},
+        left_video=tmp_path / "left.mp4",
+        right_video=tmp_path / "right.mp4",
+        global_track_map=[{"global_player_id": g, "left_track_id": g, "right_track_id": g} for g in gids],
+        team_seeds_path=AUTO_TEAM_SEEDS,
+        player_metrics=[{"global_player_id": g, "frames_seen": 100 if g == 1 else 60} for g in gids],
+        polished_field_map_timeline={"frames": frames},
+    )
+    return _fake_collect, kwargs
+
+
+def test_players_too_close_to_call_on_the_minimap_get_a_touch_team_inside_the_kit_gate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake_collect, kwargs = _close_kits_inputs(tmp_path)
+    monkeypatch.setattr(team_detection_module, "_collect_player_observations", fake_collect)
+    off = detect_teams(**kwargs)
+    on = detect_teams(**kwargs, config={"touch_team_min_observations": 2})
+    inferred = [g for g, r in off["player_reports"].items() if r["assignment_source"] == "unassigned_low_margin"]
+    assert len(inferred) == 6  # every non-seed player: the kits are too close for the display floor
+    assert on["touch_team_map"] == {g: (TEAM_A if g < 10 else TEAM_B) for g in inferred}
+    assert {on["player_reports"][g]["touch_team_source"] for g in inferred} == {"low_margin_player_inferred"}
+    assert on["player_reports"][20]["assignment_source"] == "unassigned_kit_mismatch"
+    assert "touch_team_id" not in on["player_reports"][20]  # the referee is never a touch candidate
+    assert on["team_map"] == off["team_map"] and on["analytics_team_map"] == off["analytics_team_map"]
