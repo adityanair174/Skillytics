@@ -173,3 +173,15 @@ On You: a line saying where progress is kept and when it was last saved; "Forget
 signs it out of Access; "Delete my saved progress" deletes the file. Checked with the dev server's stand-in
 (`scripts/local-store.ts`, fixed dev player): localhost and 127.0.0.1 as two phones, a claim and a goal carried over,
 a change on the second phone winning on the first, delete clearing both. 486 tests.
+
+## Each team's touches (2026-11-28)
+
+The first ball stat to pass its report gate is each team's touches (post_game_report `team_ball_stats`, built on
+`feature/ball-stats`): directional on a 30 fps match whose ball, still-object, calibration and practice checks pass,
+withheld otherwise. The bundle carries what the report shows (`app_bundle.team_ball_payload` -> `team_ball`: status,
+reason codes, exact counts; nothing when withheld). The Match screen shows them under "The ball", your team first,
+rounded (to 10 from 100 touches up, to 5 below) and always "about" while directional, with the report's own
+explanation; with counts beside it, the possession call drops its "not by how much" note. The How screen says how
+they're counted. Your own touches, passes and tackles stay dark. Checked on QF-1's real report (284 / 221 ->
+"about 280" / "about 220", estimated) and QF-2's (withheld: nothing shown). 490 tests.
+

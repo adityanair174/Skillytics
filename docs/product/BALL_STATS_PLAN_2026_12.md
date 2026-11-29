@@ -104,7 +104,7 @@ pushing QF-2 under -20%.
 touches pass on one window of five and team passes on none: QF-2's pooled counts passed because one team's misses
 cancelled the other's extras. A dead-ball state learned on one match does not transfer to the other (playbook round
 18). The next evidence is the still-lock Colab test: with QF-2's stuck camera fixed, both matches should err the same
-way (too many touches), and a precision fix can then be judged on both. The report's team gates are built (0.9.0) and
+way (too many touches), and a precision fix can then be judged on both. The report's team gates are built (0.10.0 on main) and
 stay closed until a team check passes.
 
 **Update, 28 Nov (evening): the still-lock test failed its rule.** The lock stayed on two of QF-2's three windows: the

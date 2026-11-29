@@ -82,12 +82,46 @@ This page answers what major product-facing truths changed, when they changed, a
 ## [2026-11-28] team-ball-stats-gates | Each team's touches, passes and tackles in the report, each withheld behind its own gate
 
 - change_type: `product`
-- summary: Report and gates 0.9.0: `team_ball_stats` (touches, passing, tackles per team) with its own eligibility, directional at best and withheld today on every match.
+- summary: Report and gates 0.10.0 (built as 0.9.0; renumbered when main was merged in, where 0.9.0 is the top-speed rule): `team_ball_stats` (touches, passing, tackles per team) with its own eligibility, directional at best and withheld today on every match.
   - Withheld when the touch classifier's team checks have not passed (`configs/touch_classifier.v1.json` `validation.team_touches/team_passing/team_tackles`, all false: team touches pass 1 of 5 labelled windows, team passes 0 of 5), when the ball is found in under 60% of the analysed frames, or when the post-filter removes over 25% of a camera's ball detections as a still object.
   - `game_analytics.team_ball_counts`; research tools for the ball-stats plan (`diagnose_ball_events`, `person_touch_counts`, `touch_harness`, `ball_events_evidence`, `refuse_ball`, `dead_ball_touches`, `count_rules`: each team's counts under the dead-ball filter and a same-player merge, playbook round 21); the touch scorer also reports passes like for like with the labels' known players (round 22); `quick_touches` shows what the 0.4 s merge drops (round 23); the dead-ball filter can average each touch with its neighbours within a few seconds (round 24); `team_errors` splits wrong-team touches by cause (round 25); `tackles` explains the run's tackles against the labels (round 27). Nothing changes in the app.
 - affected_areas: [[wiki/core/outputs-and-data-contract]]
 - decision_refs: [[wiki/audit/decisions/ADR-0011-touch-classifier-and-directional-possession]]
 - evidence: [BALL_STATS_PLAN_2026_12.md](../../docs/product/BALL_STATS_PLAN_2026_12.md), [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [ball-events-benchmark-v1.md](../../docs/agent-playbooks/ball-events-benchmark-v1.md), [summary.json](../../evidence/benchmarks/ball-stats-diagnosis-2026-11-28/summary.json)
+## [2026-11-27] top-speed-tag-anchored | A player's top speed waits for their own tags; the app says why
+
+- change_type: `product`
+- summary: Before the 30 Nov pilot. A top speed is a row's single fastest moment, and no gate made a row one person. On QF-1 with the pilot's settings (`qf1_heldout_validated`: ReID, automatic half-time and teams, no tags), all 13 rows passing the other gates showed a top speed; the hand labels show 7 of them mix players, including the fastest (7.00 m/s, about 25 km/h in the app, from a row that is 30% one player; PR #65).
+  - `post_game_report` 0.9.0 (schema and gates): a player's `sustained_top_speed` is withheld with `identity_not_tag_anchored` unless the run manifest's `identity.identity_seeds.player_global_ids` names the row (`run_game --identity-seeds`, from the app's player tags). `coverage_policy` records the rule and the tag-anchored ids. Other metrics, their gates and the run-level statuses are unchanged.
+  - A match's first publish has no tags, so every top speed is held back there. A tagged refinish (`requeue_finish_with_seeds`) shows it for the rows the players' tags name, when their other gates pass.
+  - Player app: a held-back top speed says why; the fastest second (story diagram marker, moments, numbers) shows only when the top speed itself does. The story's speed diagram used to mark it even when the number was held back.
+  - Measured on QF-1 hand labels (AWS bundle, pilot identity settings, rows passing the player-level gates):
+    - Without tags, 6 of 16 rows are one person; the fastest, 7.04 m/s, is 48% one.
+    - Tagged rows are one person in 10 of 13 with all 18 players tapping, and in 4 of 7 with 9 tapping; p18's row is only 38% p18.
+    - Rows whose tags fall in both halves are one person in 13 of 15 cases; rows with tags in one half only, in 1 of 5. Requiring tags in every period is the candidate next rule, not applied.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: none
+- evidence: [post_game_report.py](../../product_pipeline/src/product_pipeline/post_game_report.py), [trust.ts](../../player-app/src/data/trust.ts), [match.tsx](../../player-app/src/data/match.tsx), [results.json](../../evidence/benchmarks/top-speed-tag-anchored-2026-11-27/results.json)
+
+## [2026-11-28] app-team-touches | The player app shows each team's touches where the report opens them
+
+- change_type: `product`
+- summary: The app bundle carries the run's team ball stats (`app_bundle.team_ball_payload` -> `team_ball`): only the stats the report shows (post_game_report `team_ball_stats`, directional or available), with the report's status, reason codes and exact counts; nothing when every stat is withheld or the report has no block. The app shows each team's touches under "The ball" on the Match screen, your team first, rounded and always "about" while directional, with the report's own explanation. Nothing changes until a report carries the block: the team-touches gate is built on `feature/ball-stats`, not on main yet.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: none
+- evidence: [app_bundle.py](../../product_pipeline/src/product_pipeline/app_bundle.py), [test_app_publish.py](../../product_pipeline/tests/test_app_publish.py), [trust.ts](../../player-app/src/data/trust.ts), [PLAYER_APP_V2.md](../../docs/product/PLAYER_APP_V2.md)
+
+## [2026-11-27] sprints-vs-usual | Your sprints vs your usual: how big a match-to-match change must be to beat the noise (research)
+
+- change_type: `benchmark`
+- summary: The research module `research/sprint_profile_vs_usual.py` scores three numbers per player per match: top speed, hard accelerations per 10 observed minutes, and late drop-off (last-quarter over first-quarter high-speed share). It uses the product's own `distance_metrics` and `post_game_report` player gates, and compares each player with their own earlier matches against measured noise. Pipeline unchanged.
+  - No two whole matches of one player are on disk: QF-1 and QF-2 are four different teams. The Jan-19 red-bib team, in 90-s clips of games 2 and 4, is linked by an unconfirmed manual map; every change there is within noise.
+  - Whole-match MDC95 on QF-1 rows that the hand labels show to be one person: top speed ±0.48 m/s (9%), hard accelerations ±5.4 per 10 min (60%), drop-off ratio ±1.5 (125%).
+  - 7 of 13 rows that pass the product's player gates mix players, and those rows hold the fastest top speeds.
+  - Verdict: top speed is worth showing against a player's usual later, for tag-anchored identities over whole matches only. Hard accelerations and late drop-off are not.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]], [[wiki/core/outputs-and-data-contract]]
+- decision_refs: none
+- evidence: [SPRINTS_VS_USUAL_2026_11.md](../../product_pipeline/SPRINTS_VS_USUAL_2026_11.md), [sprint_profile_vs_usual.py](../../product_pipeline/src/product_pipeline/research/sprint_profile_vs_usual.py), [test_sprint_profile_vs_usual.py](../../product_pipeline/tests/test_sprint_profile_vs_usual.py), [player_map_jan19_red_bibs.json](../../docs/research/sprints_vs_usual_2026_11/player_map_jan19_red_bibs.json)
 
 ## [2026-11-27] prokick-app-publish | Pro Kick's matches publish to the player app: consent recorded, storage switched on
 
@@ -367,6 +401,56 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/api-and-worker-flow]]
 - decision_refs: none
 - evidence: [worker](../../product_pipeline/src/product_pipeline/job_worker.py), [tests](../../product_pipeline/tests/test_cloud_autoscale.py)
+
+## [2026-11-01] phase2j-verdict | phase2j ball weights not promoted: more ball, no more touches
+
+- change_type: `benchmark`
+- summary: phase2j (phase2i's dataset plus 166 crowded boxes, trained on a Colab T4 with phase2i's call) against phase2i on the six labelled touch windows, the same clips, code and GPU.
+  - On QF-2 (held out), the fused ball goes 68.5% -> 77.8% of frames and 76.7% -> 84.8% near labelled touches. The right camera is largely freed from a spare ball behind the goal line (kept frames 1,745 -> 5,648).
+  - But the touch classifier finds 70.7% against 71.7%, real touches fall 67.8% -> 61.9%, and passes found stay at 26%.
+  - Rescored with the 12-frame merge, F1 is 0.693 against 0.714.
+  - It fails all three measured rules of the decision fixed before the run (candidate ceiling at least 85%, touches found up 5 points, real down at most 3). phase2i stays.
+- affected_areas: [[wiki/core/ball-tracker-and-game-analytics]], [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [BALL_PHASE2J_HELDOUT_TEST_2026_11.md](../../product_pipeline/BALL_PHASE2J_HELDOUT_TEST_2026_11.md)
+
+## [2026-11-01] ball-window-test | Held-out test of ball weights: same clips, same code, same GPU, then a Mac re-run
+
+- change_type: `benchmark`
+- summary: New `research/ball_window_test`, to judge phase2j against phase2i on the labelled touch windows, from which no training data came.
+  - `pack` cuts each camera's window with 10 s of pre-roll, starting on a keyframe. It uses stream copy, so the clips keep the source's pixels: checked frame-exact at frame 0 and 5,000 on two clips. It also copies each match's calibration and writes a plan.
+  - `run`, on a GPU, calls `run_ball_tracking_single_camera` as `run_game` does: same calibration, transforms, promoted config and compute profile. The clip's first frame is declared, so frames keep the match's numbers. Each clip runs with every weights file before the next clip, decision match first, and finished results are skipped on a rerun.
+  - `splice` copies a match bundle and swaps in the window frames of a result, so `run_game --reuse-detections-from` re-runs post-filter and fusion.
+  - Dry run on the Mac: 40 QF-2 frames came back with match frame numbers. At frame 8701 the ball was within 0.2 px of the AWS run; confidence differed between full and half precision, which is why both weights run on one GPU.
+  - Package: QF-1 03:00-08:00 and 16:00-21:00, QF-2 05:00-10:00, six clips of about 275 MB each, in `data_output/ball_track_v2_gt/phase2j_test_colab`.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [ball_window_test.py](../../product_pipeline/src/product_pipeline/research/ball_window_test.py), [tests](../../product_pipeline/tests/test_ball_window_test.py)
+
+## [2026-11-01] phase2j-dataset | Ball detector training set phase2j (phase2i + 166 crowded balls) and a training script with phase2i's call
+
+- change_type: `benchmark`
+- summary: adityanair labelled the crowded pack: 166 balls boxed (33 partial slivers where only part is visible) and 408 fully hidden.
+  - New `build_ball_phase2j_dataset` copies phase2i's dataset unchanged and adds each box as a 960x960 crop. Crops are placed (seeded) so that no resting spot from the tracker's static-object filter falls inside them. When that is impossible (39 crops, 69 spots: spare balls by the fence and junk alike), the spots are inpainted out, so the crop teaches neither "ignore this ball" nor "this junk is a ball". A spot on the labelled ball itself is kept.
+  - 16 crops (10 of 69 gaps, split by gap) go to valid. Totals: train 1,757 images / 1,394 boxes, valid 195 / 157.
+  - New `train_ball_rfdetr` repeats phase2i's notebook call exactly (Colab Tesla T4, rfdetr 1.4.3: `RFDETRBase(pretrain_weights=phase1_hardneg20_best_ema, num_classes=1)`, `train(epochs=6, batch_size=1, grad_accum_steps=8, lr=2e-5, resolution=728)`).
+  - A 1-epoch probe on this Mac's M5 GPU (`mps`) works at about 2.3 s per image, against 0.58 s on a T4. A full phase2j run would take about 7 h here or about 1.7 h on a T4.
+  - Nothing trained yet. The dataset and a Colab notebook are local (`data_output/ball_track_v2_gt/phase2j_colab`).
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [build_ball_phase2j_dataset.py](../../product_pipeline/src/product_pipeline/research/build_ball_phase2j_dataset.py), [train_ball_rfdetr.py](../../product_pipeline/src/product_pipeline/research/train_ball_rfdetr.py), [tests](../../product_pipeline/tests/test_build_ball_phase2j_dataset.py)
+
+## [2026-11-01] crowded-ball-pack | Ball labelling pack of crowded ball-lost moments, with a last-seen hint and zoom
+
+- change_type: `benchmark`
+- summary: On labelled touches, most of the ball the tracker loses is lost among players: about a quarter of QF-2's touches leave no contact in the ball track. This adds the material for retraining the ball detector on those moments.
+  - New `build_crowded_ball_pack`: in each camera's own post-filtered ball track, it finds gaps of 5-90 frames that start right after a detection with at least 2 players within 2 m. Held-out touch windows (plus 5 s either side) are excluded. It samples up to 3 frames per gap and writes them with a `hard_mining_manifest.json`. Each frame carries `hint_px`, where that camera last saw the ball.
+  - `serve_ball_hard_mining_labeler` now draws a dashed circle at `hint_px` and zooms 4x around it with `z`. Its canvas follows its container on narrow screens. Labels keep their format, and `export_ball_training_coco` exports them unchanged (checked on a test label).
+  - Pack built locally from QF-1 and QF-2: `data_output/ball_track_v2_gt/ball_crowded_mining_v1`, 574 frames from 223 crowded gaps (QF-1 left 147, right 183; QF-2 left 190, right 54). It is unlabelled.
+  - No pipeline code or defaults change.
+- affected_areas: [[wiki/catalogs/benchmarks-and-gt]]
+- decision_refs: none
+- evidence: [build_crowded_ball_pack.py](../../product_pipeline/src/product_pipeline/research/build_crowded_ball_pack.py), [serve_ball_hard_mining_labeler.py](../../product_pipeline/src/product_pipeline/research/serve_ball_hard_mining_labeler.py), [tests](../../product_pipeline/tests/test_build_crowded_ball_pack.py)
 
 ## [2026-10-31] qf1-heldout-profile | QF-1 runs with the held-out QF-era calibration (`--profile qf1-heldout`); QF-2 and Game 2 do not
 

@@ -7,6 +7,7 @@ import { type BallPattern, type BallSpell, type GameArc, type Partner, fastestMo
 import type { Finding } from "./insights";
 import { loadMatch } from "./load";
 import { usePassport } from "./passport";
+import { formatSpeed } from "./trust";
 import type { MatchData, PlayerReport, Track } from "./types";
 
 interface MatchState {
@@ -93,6 +94,8 @@ export interface GameContext {
   spells: BallSpell[];
   pattern: BallPattern | null;
   partner: Partner | null;
+  /** your fastest second, or null whenever the report holds your top speed back: the fastest second of a row
+   * nobody has confirmed is only you can be someone else's sprint */
   fastest: number | null;
 }
 
@@ -118,7 +121,7 @@ export function playerView(data: MatchData, key: string, profile: Profile = NO_P
     spells,
     pattern,
     partner: nearestTeammate(data, track, report.team),
-    fastest: fastestMoment(track, data.hz),
+    fastest: formatSpeed(report.metrics.sustained_top_speed) ? fastestMoment(track, data.hz) : null,
   };
   const focus = chooseFocus(input, matchNorms(data), profile, teammatesOf(data, key));
   const edge = edgeFor(focus.id, input) ?? edgeFor("baseline", input)!;

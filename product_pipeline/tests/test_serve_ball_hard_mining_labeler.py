@@ -54,3 +54,13 @@ def test_store_rejects_invalid_box(tmp_path: Path):
             assert False, f"should have rejected {bad}"
         except ValueError:
             pass
+
+
+def test_hint_reaches_the_page_when_the_manifest_has_one(tmp_path: Path):
+    manifest = _manifest(tmp_path)
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    payload["frames"][0]["hint_px"] = [40.0, 30.0]
+    manifest.write_text(json.dumps(payload), encoding="utf-8")
+    frames = BallLabelStore(manifest).state()["frames"]
+    assert frames[0]["hint_px"] == [40.0, 30.0]
+    assert frames[1]["hint_px"] is None  # older packs have no hint

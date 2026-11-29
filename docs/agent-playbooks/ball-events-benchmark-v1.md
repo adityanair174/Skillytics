@@ -732,7 +732,7 @@ and three checks (`team_touch_counts`, `team_pass_counts`, `team_completion`). M
 
 Team touches pass on one window, team passes on none. QF-2's pooled counts passed because one team's misses
 cancelled the other's extras: QF-2 has as many extra touches as QF-1 (137 against 113), offset by misses while its
-right camera sat on a spare ball. The report's team gates (0.9.0) stay closed; the evidence is in the model config.
+right camera sat on a spare ball. The report's team gates (0.10.0 on main; built as 0.9.0) stay closed; the evidence is in the model config.
 
 **A dead-ball state does not transfer between the two matches (nothing adopted).** Logistic regression on per-second
 signals (ball speed, team speed relative to the match, ball seen, ball off the pitch, distance to a line), smoothed

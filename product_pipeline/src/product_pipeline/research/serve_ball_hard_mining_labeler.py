@@ -1,8 +1,9 @@
 """Local web tool to label ball boxes on the hard-mining pack (one box per frame).
 
-Reads a hard_mining_manifest.json (from export_ball_hard_mining_frames), serves each
-core_miss frame, and lets you draw one ball box or mark "no ball". Saves to a
-ball_labels.json that export_ball_training_coco turns into a detector training set.
+Reads a hard_mining_manifest.json (from export_ball_hard_mining_frames or build_crowded_ball_pack),
+serves each core_miss frame, and lets you draw one ball box or mark "no ball". Saves to a
+ball_labels.json that export_ball_training_coco turns into a detector training set. A frame with a
+``hint_px`` (where the ball was last seen) shows a dashed circle there, and ``z`` zooms 4x around it.
 
 Run:
     python -m product_pipeline.research.serve_ball_hard_mining_labeler \
@@ -31,6 +32,7 @@ class BallLabelStore:
                 "frame_index": int(row["frame_index"]),
                 "image_path": str(row["image_path"]),
                 "key": f"{row['clip_id']}/{int(row['frame_index'])}",
+                "hint_px": row.get("hint_px"),
             }
             for row in manifest.get("frames", [])
             if str(row.get("mining_role")) == "core_miss"
@@ -52,6 +54,7 @@ class BallLabelStore:
                     "frame_index": frame["frame_index"],
                     "status": str(label.get("status", "todo")),
                     "bbox_xyxy": label.get("bbox_xyxy"),
+                    "hint_px": frame["hint_px"],
                 }
             )
         labeled = sum(1 for f in frames if f["status"] == "labeled")
@@ -114,6 +117,7 @@ button{margin:4px;padding:8px 12px;font-size:14px}
 .row{padding:2px 4px;cursor:pointer;border-radius:4px}.row:hover{background:#eee}
 .labeled{color:#0a0}.no_ball{color:#999}.todo{color:#c00}
 #bar{margin:6px;font-weight:bold}
+@media (max-width:900px){body{flex-direction:column;height:auto}#side{width:auto;max-height:22vh;border-right:0;border-bottom:1px solid #ccc}}
 </style></head><body>
 <div id="side"><div id="prog"></div><div id="list"></div></div>
 <div id="main">
@@ -126,10 +130,15 @@ button{margin:4px;padding:8px 12px;font-size:14px}
     <button onclick="next()">Next &rarr; (d)</button>
     <button onclick="clearBox()">Clear box (c)</button>
   </div>
-  <div style="color:#666;font-size:12px">Drag on the image to draw a tight box around the ball.</div>
+  <div style="color:#666;font-size:12px">Drag on the image to draw a tight box around the ball. Dashed circle = where the ball was last seen; z = zoom 4x around it.</div>
 </div>
 <script>
-let frames=[],cur=0,img=new Image(),box=null,drawing=false,start=null,scale=1;
+let frames=[],cur=0,img=new Image(),box=null,drawing=false,start=null,scale=1,zoom=false,view=[0,0,1,1];
+// view = the part of the image on the canvas (x0, y0, w, h in image px): all of it, or 1/4 around the hint with z.
+function setView(){const h=frames[cur].hint_px;
+  if(zoom&&h){const w=img.width/4,hh=img.height/4;view=[Math.max(0,Math.min(img.width-w,h[0]-w/2)),Math.max(0,Math.min(img.height-hh,h[1]-hh/2)),w,hh];}
+  else view=[0,0,img.width,img.height];}
+function toImg(e){const r=cv.getBoundingClientRect();return [view[0]+(e.clientX-r.left)*view[2]/r.width,view[1]+(e.clientY-r.top)*view[3]/r.height];}
 const cv=document.getElementById('canvas'),ctx=cv.getContext('2d');
 async function api(p,opt){const r=await fetch(p,opt);return await r.json();}
 async function load(){const s=await api('/api/state');frames=s.frames;renderProg(s.progress);renderList();show(cur);}
@@ -141,12 +150,15 @@ function renderList(){const l=document.getElementById('list');l.innerHTML='';
     d.onclick=()=>show(i);l.appendChild(d);});}
 function show(i){cur=Math.max(0,Math.min(frames.length-1,i));box=frames[cur].bbox_xyxy||null;
   document.getElementById('bar').textContent=`[${cur+1}/${frames.length}] ${frames[cur].clip_id} frame ${frames[cur].frame_index} — ${frames[cur].status}`;
-  img=new Image();img.onload=()=>{const maxW=Math.min(1280,window.innerWidth-280);scale=Math.min(1,maxW/img.width);
-    cv.width=img.width*scale;cv.height=img.height*scale;draw();};img.src='/api/image?i='+cur+'&t='+Date.now();renderList();}
-function draw(){ctx.clearRect(0,0,cv.width,cv.height);ctx.drawImage(img,0,0,cv.width,cv.height);
-  if(box){ctx.strokeStyle='#f00';ctx.lineWidth=2;ctx.strokeRect(box[0]*scale,box[1]*scale,(box[2]-box[0])*scale,(box[3]-box[1])*scale);}}
-cv.onmousedown=e=>{const r=cv.getBoundingClientRect();start=[(e.clientX-r.left)/scale,(e.clientY-r.top)/scale];drawing=true;};
-cv.onmousemove=e=>{if(!drawing)return;const r=cv.getBoundingClientRect();const x=(e.clientX-r.left)/scale,y=(e.clientY-r.top)/scale;
+  img=new Image();img.onload=()=>{const maxW=Math.min(1280,document.getElementById('main').clientWidth-16);scale=Math.min(1,maxW/img.width);
+    cv.width=img.width*scale;cv.height=img.height*scale;setView();draw();};img.src='/api/image?i='+cur+'&t='+Date.now();renderList();}
+function draw(){ctx.clearRect(0,0,cv.width,cv.height);ctx.drawImage(img,view[0],view[1],view[2],view[3],0,0,cv.width,cv.height);
+  const k=cv.width/view[2],h=frames[cur].hint_px;
+  if(h){ctx.save();ctx.setLineDash([6,4]);ctx.strokeStyle='#0ff';ctx.lineWidth=2;ctx.beginPath();
+    ctx.arc((h[0]-view[0])*k,(h[1]-view[1])*k,Math.max(10,25*k),0,2*Math.PI);ctx.stroke();ctx.restore();}
+  if(box){ctx.strokeStyle='#f00';ctx.lineWidth=2;ctx.strokeRect((box[0]-view[0])*k,(box[1]-view[1])*k,(box[2]-box[0])*k,(box[3]-box[1])*k);}}
+cv.onmousedown=e=>{start=toImg(e);drawing=true;};
+cv.onmousemove=e=>{if(!drawing)return;const [x,y]=toImg(e);
   box=[Math.min(start[0],x),Math.min(start[1],y),Math.max(start[0],x),Math.max(start[1],y)];draw();};
 cv.onmouseup=()=>{drawing=false;};
 function clearBox(){box=null;draw();}
@@ -159,7 +171,8 @@ async function noBall(){await api('/api/label',{method:'POST',headers:{'Content-
   const s=await api('/api/state');renderProg(s.progress);next();}
 function next(){show(cur+1);}function prev(){show(cur-1);}
 document.onkeydown=e=>{if(e.key==='s')saveBox();else if(e.key==='n')noBall();else if(e.key==='d')next();
-  else if(e.key==='a')prev();else if(e.key==='c')clearBox();};
+  else if(e.key==='a')prev();else if(e.key==='c')clearBox();
+  else if(e.key==='z'){zoom=!zoom;setView();draw();}};
 load();
 </script></body></html>"""
 

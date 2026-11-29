@@ -571,10 +571,21 @@ def _players_with_sustained_metrics(capped: bool = False) -> dict:
     return payload
 
 
+def _tag_rows(manifest: dict, players: dict | list, only: set[int] | None = None) -> dict:
+    """Name rows after their players' own tags, as `run_game --identity-seeds` records them in the manifest
+    (identity.identity_seeds.player_global_ids). Every row with an id unless `only` picks some."""
+    rows = players["players"] if isinstance(players, dict) else players
+    ids = sorted(int(row["global_player_id"]) for row in rows if row.get("global_player_id") is not None)
+    tagged = {f"tagger_{gid}": gid for gid in ids if only is None or gid in only}
+    manifest.setdefault("identity", {})["identity_seeds"] = {"player_global_ids": tagged}
+    return manifest
+
+
 def test_sustained_speed_goes_directional_with_robust_metric() -> None:
+    players = _players_with_sustained_metrics()
     report = build_post_game_report(
-        _game4_like_manifest(),
-        _players_with_sustained_metrics(),
+        _tag_rows(_game4_like_manifest(), players),
+        players,
         _game4_like_analytics(),
         _visuals(),
     )
@@ -619,7 +630,9 @@ def test_partial_speed_cap_withholds_only_the_capped_player() -> None:
     payload["players"][0]["sustained_top_speed_raw_mps"] = 12.1
     payload["players"][0]["top_speed_capped"] = True
 
-    report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
+    report = build_post_game_report(
+        _tag_rows(_game4_like_manifest(), payload), payload, _game4_like_analytics(), _visuals()
+    )
 
     # One clean player keeps the run-level metric alive.
     assert report["metric_eligibility"]["sustained_speed"]["status"] == "directional"
@@ -692,7 +705,7 @@ def test_coverage_gates_withhold_low_coverage_player_metrics() -> None:
         },
     ]
 
-    report = build_post_game_report(manifest, players, None, _visuals())
+    report = build_post_game_report(_tag_rows(manifest, players), players, None, _visuals())
 
     assert report["coverage_policy"]["gates_pct"]["distance"] == 70.0
 
@@ -763,7 +776,9 @@ def test_insufficient_sustained_windows_withhold_player_speed() -> None:
             row["observed_time_s"] = 72.9
     payload["players"][0]["sustained_speed_valid_window_s"] = 2.0
 
-    report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
+    report = build_post_game_report(
+        _tag_rows(_game4_like_manifest(), payload), payload, _game4_like_analytics(), _visuals()
+    )
 
     thin = report["players"][0]["metrics"]["sustained_top_speed"]
     assert thin["status"] == "withheld"
@@ -771,6 +786,51 @@ def test_insufficient_sustained_windows_withhold_player_speed() -> None:
     solid = report["players"][1]["metrics"]["sustained_top_speed"]
     assert solid["status"] == "directional"
     assert solid["value"] == 5.2
+
+
+def test_top_speed_waits_for_the_players_own_tags() -> None:
+    """An untagged row can join several players' sightings, and a top speed is the row's single fastest moment
+    (QF-1 hand labels: 7 of 13 rows passing every other gate mixed players, holding the fastest values). Only a
+    row named by the player's own tags shows one; the rest are withheld with a reason a player can read."""
+    payload = _players_with_sustained_metrics()
+    confirmed = [int(row["global_player_id"]) for row in payload["players"] if row["team_id"] in {"team_a", "team_b"}]
+    tagged_id = confirmed[1]
+
+    untagged_report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
+    for player in untagged_report["players"]:
+        speed = player["metrics"]["sustained_top_speed"]
+        assert speed["status"] == "withheld"
+        assert speed["value"] is None
+        assert "identity_not_tag_anchored" in speed["reason_codes"]
+        assert "tags" in speed["user_message"]
+        # Only the top speed waits: the other numbers keep their own gates.
+        assert player["metrics"]["distance"]["status"] == "directional"
+    # The run-level eligibility is unchanged; the hold is per player.
+    assert untagged_report["metric_eligibility"]["sustained_speed"]["status"] == "directional"
+
+    report = build_post_game_report(
+        _tag_rows(_game4_like_manifest(), payload, only={tagged_id}),
+        payload,
+        _game4_like_analytics(),
+        _visuals(),
+    )
+    shown = {
+        p["global_player_id"]: p["metrics"]["sustained_top_speed"]["value"]
+        for p in report["players"]
+        if p["metrics"]["sustained_top_speed"]["status"] != "withheld"
+    }
+    assert shown == {tagged_id: 4.4}
+
+
+def test_a_coverage_gap_still_explains_a_withheld_top_speed_first() -> None:
+    """A row seen too little stays dark even after tags, so its message names the coverage, not the tags."""
+    payload = _players_with_sustained_metrics()
+    for row in payload["players"]:
+        row["observed_time_s"] = 10.0  # of a 90-second match: under the 40% top-speed gate
+    report = build_post_game_report(_game4_like_manifest(), payload, _game4_like_analytics(), _visuals())
+    speed = report["players"][0]["metrics"]["sustained_top_speed"]
+    assert {"coverage_below_minimum", "identity_not_tag_anchored"} <= set(speed["reason_codes"])
+    assert speed["user_message"].startswith("Withheld because this player was visible for only")
 
 
 def test_visibility_is_independent_of_metric_statuses() -> None:
@@ -1057,8 +1117,8 @@ def test_schema_and_gate_policy_versions_record_the_new_semantics() -> None:
     """Consumers must be able to detect that gating semantics changed."""
     from product_pipeline.post_game_report import GATE_POLICY_VERSION, SCHEMA_VERSION
 
-    assert SCHEMA_VERSION == "post_game_report/0.9.0"
-    assert GATE_POLICY_VERSION == "post_game_report_gates/0.9.0"
+    assert SCHEMA_VERSION == "post_game_report/0.10.0"
+    assert GATE_POLICY_VERSION == "post_game_report_gates/0.10.0"
 
     report = build_post_game_report(
         _metric_manifest({"calibration_gate_passed": True}), _metric_players(), None, _visuals()
