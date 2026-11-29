@@ -4,7 +4,7 @@ five labelled windows. Research only: nothing in the product changes. Bundles ar
 removed after scoring (about 23 s a match and variant).
 
     PYTHONPATH=product_pipeline/src .vision/bin/python \
-      evidence/benchmarks/stuck-camera-research-2026-11-29/short_chain_touch_test.py <scratch dir> \
+      evidence/benchmarks/stuck-camera-research-2026-11-29/short_chain_touches.py <scratch dir> \
       output/ball_events_evidence_2026_11_29/short_chain_touch_test.json
 """
 

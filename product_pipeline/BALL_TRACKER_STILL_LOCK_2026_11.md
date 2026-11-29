@@ -241,7 +241,7 @@ failed, so a pass would show it no longer harms these 10 clips, not that it neve
 ## Research after the failure (29 Nov 2026): the tracker parks, and a retry for stuck slices is proposed
 
 Read from files of earlier runs, no new GPU run. Evidence and the scripts that made it:
-`evidence/benchmarks/stuck-camera-research-2026-11-29/` (`build_summary.py`, `short_chain_touch_test.py`,
+`evidence/benchmarks/stuck-camera-research-2026-11-29/` (`build_summary.py`, `short_chain_touches.py`,
 `summary.json`); pictures `output/ball_events_evidence_2026_11_29/`.
 
 **What the benchmark failure was.** In `prokick_game1_cam0`, two balls lie at a seated spectator's feet about 0.5 m

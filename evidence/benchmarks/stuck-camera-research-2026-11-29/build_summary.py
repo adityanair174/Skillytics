@@ -5,7 +5,7 @@ whether a camera can be re-tracked only where it is stuck. Everything is read fr
   the tracker spent on still objects, track lengths, and a short-chain post-filter tried offline;
 - the AWS runs of QF-1 and QF-2: per production slice (148 s), the share of a camera's frames on one spot;
 - the Colab window test (T4): the same share with today's settings and with the fix, and the run times;
-- ``short_chain_touch_test.json`` (``short_chain_touch_test.py``): the labelled touch windows with and without a
+- ``short_chain_touch_test.json`` (``short_chain_touches.py``): the labelled touch windows with and without a
   short-chain filter.
 
     PYTHONPATH=product_pipeline/src .vision/bin/python \
