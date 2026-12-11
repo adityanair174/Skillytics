@@ -18,6 +18,12 @@ videos against that reference with the drift gate (``calibration_drift_gate``, A
 * A run given a corrected game calibration projects with it, and it counts only when this run's cameras
   qualify and each camera's given pose is within 0.25 m (p90, the gate's reuse tolerance) of the pose this
   run measures.
+* Per-window pose (``per_window_pose_inheritance/1.0.0``, proposed 2026-12-12): switched on by
+  ``per_window_pose: true`` in the ground entry, or for one run by ``per_window_pose=True``. A moved camera
+  then qualifies when consecutive windows are within 0.25 m of each other (instead of the whole game), and the
+  run projects each frame with the pose measured around its own time (``pose_schedule``), on top of the same
+  game calibration. The schedule is recorded here (``pose_schedule``) and in ``pose_check/pose_schedule.json``.
+  A given corrected game calibration is never scheduled: its single pose is what the run projects with.
 * Anything else fails closed: no ground entry, two entries, a camera that moved and does not qualify, a lens
   mismatch, a gate error. The run projects with the calibration it was given; the held-out block is
   replaced by ``status: unavailable`` with the reason, so metres-based metrics stay withheld.
@@ -39,7 +45,7 @@ import yaml
 
 from .calibration_evidence import EVIDENCE_KEY, HELD_OUT_AVAILABLE, HELD_OUT_UNAVAILABLE, resolve_repo_path
 
-POSE_CHECK_VERSION = "run_pose_check/1.1.0"
+POSE_CHECK_VERSION = "run_pose_check/1.2.0"
 REGISTRY = "product_pipeline/calibration/grounds"
 NOT_REQUIRED = "not_required"
 PASSED = "passed"
@@ -50,6 +56,9 @@ PROJECTION_CORRECTED = "corrected"
 # Where run_game writes the check's outputs, relative to its output directory.
 RUN_SUBDIR = "pose_check"
 GAME_CALIBRATION = "game_calibration.yaml"
+POSE_SCHEDULE = "pose_schedule.json"
+# Which pose a camera was projected with: the given calibration, the game pose, or a pose per window.
+PROJECTED_PER_WINDOW = "per_window"
 
 
 def file_sha256(path: Path) -> str:
@@ -223,14 +232,39 @@ def _given_pose_offsets(points_payload: Mapping[str, Any], gate: Mapping[str, An
     return offsets
 
 
-def _game_calibration_text(gate: Mapping[str, Any]) -> str:
-    from .calibration_drift_gate import game_calibration
+def _game_calibration_text(gate: Mapping[str, Any], policy: Optional[str] = None) -> str:
+    from .calibration_drift_gate import INHERITANCE_POLICY, game_calibration
 
-    return yaml.safe_dump(game_calibration(gate), sort_keys=False, width=120)
+    return yaml.safe_dump(game_calibration(gate, policy or INHERITANCE_POLICY), sort_keys=False, width=120)
+
+
+def ground_per_window_pose(ground_path: Path) -> bool:
+    """Whether a ground entry switches per-window pose on (``per_window_pose: true``); off by default."""
+    value = (yaml.safe_load(Path(ground_path).read_text(encoding="utf-8")) or {}).get("per_window_pose", False)
+    if not isinstance(value, bool):
+        raise ValueError(f"{ground_path}: per_window_pose must be true or false")
+    return value
+
+
+def _pose_schedules(gate: Mapping[str, Any], cams: Sequence[str]) -> Dict[str, Dict[str, Any]]:
+    from .metric_projection import make_image_point_transform
+    from .pose_schedule import camera_schedule
+
+    return {
+        cam: camera_schedule(
+            gate["cameras"][cam],
+            make_image_point_transform("fisheye", dict(gate["_ground"]["cameras"][cam]["intrinsics"])).P,
+        )
+        for cam in cams
+    }
 
 
 def _write_outputs(
-    gate: Mapping[str, Any], game_calibration_text: str, videos: Mapping[str, Path], out_dir: Path
+    gate: Mapping[str, Any],
+    game_calibration_text: str,
+    videos: Mapping[str, Path],
+    out_dir: Path,
+    schedules: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, str]:
     from .calibration_drift_gate import draw_overlay, window_backgrounds
 
@@ -242,6 +276,9 @@ def _write_outputs(
     }
     paths["report"].write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     paths["game_calibration"].write_text(game_calibration_text, encoding="utf-8")
+    if schedules:
+        paths["pose_schedule"] = out_dir / POSE_SCHEDULE
+        paths["pose_schedule"].write_text(json.dumps(schedules, indent=2) + "\n", encoding="utf-8")
     for cam, video in videos.items():
         _, background = next(window_backgrounds(Path(video), float(gate["window_s"])))
         paths[f"overlay_{cam}"] = out_dir / f"pose_check_{cam}.jpg"
@@ -258,13 +295,15 @@ def check_run_pose(
     registry_dir: Optional[Path] = None,
     window_s: float = 120.0,
     image_point_transforms: Optional[Mapping[str, Any]] = None,
+    per_window_pose: Optional[bool] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Check this run's cameras against its calibration's ground; return (payload to project with, record).
 
     ``videos`` maps the ground's cameras to this run's files: ``{"cam0": left_video, "cam1": right_video}``.
     ``image_point_transforms`` is the run's own lens model per calibration block (``left_camera``,
     ``right_camera``), resolved from the given calibration before anything is swapped; without it a corrected
-    pose is never applied. The record goes into the run manifest (``distance_quality.calibration_pose_check``).
+    pose is never applied. ``per_window_pose`` overrides the ground entry's switch for this run (None: the
+    ground decides). The record goes into the run manifest (``distance_quality.calibration_pose_check``).
     """
     started = time.time()
     record: Dict[str, Any] = {
@@ -292,16 +331,35 @@ def check_run_pose(
         return apply_pose_check(points_payload, record), record
 
     projected: Optional[Dict[str, Any]] = None
+    schedules: Dict[str, Dict[str, Any]] = {}
+    policy = None
     try:
-        from .calibration_drift_gate import CAMERAS, CORRECTED, inheritance_eligibility, run_gate
+        from .calibration_drift_gate import (
+            CAMERAS,
+            CORRECTED,
+            INHERITANCE_POLICY,
+            SCHEDULE_POLICY,
+            inheritance_eligibility,
+            run_gate,
+        )
 
+        switched_on = ground_per_window_pose(grounds[0]) if per_window_pose is None else bool(per_window_pose)
+        reaimed = [cam for cam, block in CAMERAS.items() if block in _reaimed_blocks(points_payload)]
+        # A given corrected calibration is projected with its one pose, so it is judged by the one-pose policy.
+        policy = SCHEDULE_POLICY if switched_on and not reaimed else INHERITANCE_POLICY
+        record["per_window_pose"] = {
+            "switched_on": switched_on,
+            "by": "ground" if per_window_pose is None else "run",
+            "inheritance_policy": policy,
+        }
         gate = run_gate(grounds[0], videos, window_s=window_s)
-        eligibility = {cam: inheritance_eligibility(info, gate["thresholds"]) for cam, info in gate["cameras"].items()}
+        eligibility = {
+            cam: inheritance_eligibility(info, gate["thresholds"], policy) for cam, info in gate["cameras"].items()
+        }
         reasons = _camera_reasons(gate, eligibility)
         if set(gate["cameras"]) != set(videos):
             reasons.append(f"the gate checked {sorted(gate['cameras'])}, the run has {sorted(videos)}")
         moved = [cam for cam, info in gate["cameras"].items() if info["decision"] == CORRECTED]
-        reaimed = [cam for cam, block in CAMERAS.items() if block in _reaimed_blocks(points_payload)]
         offsets: Dict[str, float] = {}
         if not reasons:
             reasons += _lens_reasons(gate, sorted(set(moved) | set(reaimed)), image_point_transforms)
@@ -317,10 +375,14 @@ def check_run_pose(
         game_calibration_text = None
         if not reasons and moved and not reaimed:
             # Projecting the parsed text keeps the run identical to a re-solve of the file it writes.
-            game_calibration_text = _game_calibration_text(gate)
+            game_calibration_text = _game_calibration_text(gate, policy)
+            if policy == SCHEDULE_POLICY:
+                schedules = _pose_schedules(gate, moved)
             projected = yaml.safe_load(game_calibration_text)
             record["projection"] = PROJECTION_CORRECTED
             record["projection_calibration_sha256"] = hashlib.sha256(game_calibration_text.encode("utf-8")).hexdigest()
+            if schedules:
+                record["pose_schedule"] = schedules
         record.update(
             {
                 "status": PASSED if not reasons else FAILED,
@@ -334,9 +396,16 @@ def check_run_pose(
                         "windows": len(info["windows"]),
                         "max_covered_area_shift_p90_m": info.get("max_covered_area_shift_p90_m"),
                         "within_game_spread_p90_m": info.get("within_game_spread_p90_m"),
+                        **(
+                            {"max_window_step_p90_m": info.get("max_window_step_p90_m")}
+                            if policy == SCHEDULE_POLICY
+                            else {}
+                        ),
                         "corrected_pose_would_inherit": eligibility[cam]["eligible"],
                         "projected_pose": (
-                            "corrected"
+                            PROJECTED_PER_WINDOW
+                            if cam in schedules
+                            else "corrected"
                             if record["projection"] == PROJECTION_CORRECTED and info["decision"] == CORRECTED
                             else "given"
                         ),
@@ -366,12 +435,13 @@ def check_run_pose(
             }
         )
         record.pop("projection_calibration_sha256", None)
+        record.pop("pose_schedule", None)
     else:
         if out_dir is not None:
             try:
                 # The game calibration this run's own pose calls for, written whether or not it was applied.
-                text = game_calibration_text or _game_calibration_text(gate)
-                record["outputs"] = _write_outputs(gate, text, videos, Path(out_dir))
+                text = game_calibration_text or _game_calibration_text(gate, policy)
+                record["outputs"] = _write_outputs(gate, text, videos, Path(out_dir), schedules)
             except Exception as exc:  # the verdict stands; only its files are missing
                 record["outputs_error"] = f"{type(exc).__name__}: {exc}"
     record["elapsed_s"] = round(time.time() - started, 1)

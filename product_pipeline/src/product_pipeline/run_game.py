@@ -75,6 +75,7 @@ from .pipeline_constants import (
     PROJECTION_QUALITY_DEGRADED,
     PROJECTION_QUALITY_EXACT,
 )
+from .pose_schedule import run_pose_schedules
 from .post_game_report import build_post_game_report
 from .practice_session import MATCH, PRACTICE, SESSION_TYPES, practice_core_players
 from .report_export import export_output_bundle, field_positions_frames
@@ -376,6 +377,16 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["geometry", "reid"],
         default="geometry",
         help="Global identity association: geometry (mutual-best field distance) or reid (de-cross split + OSNet appearance merge).",
+    )
+    parser.add_argument(
+        "--per-window-pose",
+        choices=["ground", "on", "off"],
+        default="ground",
+        help=(
+            "Project a moved camera with the pose measured around each frame (per_window_pose_inheritance) "
+            "instead of one pose per game. ground (default): as the ground entry says (per_window_pose); "
+            "on/off: this run only."
+        ),
     )
     parser.add_argument(
         "--session-type",
@@ -1033,6 +1044,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         {"cam0": args.left_video, "cam1": args.right_video},
         out_dir=args.output_dir / RUN_SUBDIR,
         image_point_transforms=image_point_transforms,
+        per_window_pose={"on": True, "off": False}.get(str(getattr(args, "per_window_pose", "ground"))),
     )
     timings["calibration_pose_check"] = time.time() - t0
     t0 = time.time()
@@ -1077,6 +1089,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
     t0 = time.time()
     left_h = np.asarray(calibration["left_camera"]["homography_img_to_field"], dtype=np.float64)
     right_h = np.asarray(calibration["right_camera"]["homography_img_to_field"], dtype=np.float64)
+    # A moved camera under per-window pose: each frame's own homography (empty when one pose serves the game).
+    frame_homographies = run_pose_schedules(calibration_pose_check, calibration)
 
     projection_support_reference = build_projection_support_reference(
         calibration_points_payload,
@@ -1091,6 +1105,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         clamp=True,
         support_reference=projection_support_reference.get("left_camera"),
         image_point_transform=image_point_transforms.get("left_camera"),
+        homography_for_frame=frame_homographies.get("left_camera"),
     )
     project_detections_to_field(
         right_detections,
@@ -1099,6 +1114,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         clamp=True,
         support_reference=projection_support_reference.get("right_camera"),
         image_point_transform=image_point_transforms.get("right_camera"),
+        homography_for_frame=frame_homographies.get("right_camera"),
     )
     active_player_filter_summary = {}
     if bool(settings["field_map_active_player_filter_enabled"]):
@@ -1236,8 +1252,12 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         )
         # Keep the unclamped projection as audit evidence. This also makes the
         # fresh and reused paths obey the same projection-quality contract.
-        left_ball_raw = annotate_ball_projection_metadata(left_ball, left_h, field_spec)
-        right_ball_raw = annotate_ball_projection_metadata(right_ball, right_h, field_spec)
+        left_ball_raw = annotate_ball_projection_metadata(
+            left_ball, left_h, field_spec, homography_for_frame=frame_homographies.get("left_camera")
+        )
+        right_ball_raw = annotate_ball_projection_metadata(
+            right_ball, right_h, field_spec, homography_for_frame=frame_homographies.get("right_camera")
+        )
         left_ball, right_ball, post_filter_stats = _post_filter_ball_track_pair(
             left_raw=left_ball_raw,
             right_raw=right_ball_raw,
@@ -1295,8 +1315,12 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             left_ball_raw = json.load(f)
         with reused_right_path.open("r", encoding="utf-8") as f:
             right_ball_raw = json.load(f)
-        left_ball_raw = annotate_ball_projection_metadata(left_ball_raw, left_h, field_spec)
-        right_ball_raw = annotate_ball_projection_metadata(right_ball_raw, right_h, field_spec)
+        left_ball_raw = annotate_ball_projection_metadata(
+            left_ball_raw, left_h, field_spec, homography_for_frame=frame_homographies.get("left_camera")
+        )
+        right_ball_raw = annotate_ball_projection_metadata(
+            right_ball_raw, right_h, field_spec, homography_for_frame=frame_homographies.get("right_camera")
+        )
         left_ball, right_ball, post_filter_stats = _post_filter_ball_track_pair(
             left_raw=left_ball_raw,
             right_raw=right_ball_raw,

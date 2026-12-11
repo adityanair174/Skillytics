@@ -639,6 +639,8 @@ def process_live_finish(job: Dict[str, Any], s3: Any, work_root: Path) -> Dict[s
                     # Which calibration the finish projected with: the given one, or the gate's corrected one.
                     # Slices projected the ball with the given one; the finish re-projects it from pixels.
                     "calibration_projection": pose_check.get("projection"),
+                    # Corrected cameras projected with a pose per window (per-window pose on for the ground).
+                    "calibration_pose_schedule": sorted(pose_check.get("pose_schedule") or {}),
                     "app": app,
                     "timings_s": {
                         "fetch_slices": round(fetched_s, 1),

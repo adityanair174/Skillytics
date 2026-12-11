@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterable, Tuple
+from typing import Any, Callable, Dict, Iterable, Tuple
 
 import cv2
 import numpy as np
@@ -534,6 +534,7 @@ def project_detections_to_field(
     support_reference: Dict[str, Any] | None = None,
     camera_intrinsics: Dict[str, Any] | None = None,
     image_point_transform: ImagePointTransform | None = None,
+    homography_for_frame: Callable[[int], np.ndarray] | None = None,
 ) -> Dict[str, Any]:
     """Project pixel detections to field coordinates.
 
@@ -541,6 +542,10 @@ def project_detections_to_field(
     transformed into the same image coordinate space as the calibration YAML
     before projection through the homography.  The legacy *camera_intrinsics*
     argument is retained as pinhole undistortion compatibility.
+
+    *homography_for_frame* (per-window pose, ``pose_schedule``) gives each
+    frame its own homography by ``frame_index``; without it every frame uses
+    *homography_img_to_field*.
     """
     if image_point_transform is None:
         K, dist = parse_camera_intrinsics(camera_intrinsics)
@@ -552,6 +557,9 @@ def project_detections_to_field(
     frames = detections.get("frames", [])
     for frame in frames:
         tracks = frame.get("tracks", [])
+        homography = homography_img_to_field
+        if homography_for_frame is not None and tracks:
+            homography = homography_for_frame(int(frame["frame_index"]))
         for track in tracks:
             bc = track.get("bottom_center_px")
             if not bc:
@@ -569,7 +577,7 @@ def project_detections_to_field(
                 px, py = transform_point((px, py), image_point_transform)
             track["projection_input_px"] = [float(px), float(py)]
             track["projection_undistort_mode"] = image_point_transform.mode
-            projected = project_point_to_field((px, py), homography_img_to_field)
+            projected = project_point_to_field((px, py), homography)
             track["field_xy_m_unclamped"] = [float(projected[0]), float(projected[1])]
             if clamp:
                 projected = clamp_to_field(projected, field_spec)
