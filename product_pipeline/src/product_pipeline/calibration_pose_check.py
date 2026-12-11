@@ -341,6 +341,14 @@ def check_run_pose(
                             else "given"
                         ),
                         **({"given_pose_offset_p90_m": offsets[cam]} if cam in offsets else {}),
+                        # Shown only when another lighting's reference decided some windows (night games).
+                        **(
+                            {"windows_by_reference": info["windows_by_reference"]}
+                            if any(
+                                n for name, n in (info.get("windows_by_reference") or {}).items() if name != "primary"
+                            )
+                            else {}
+                        ),
                     }
                     for cam, info in gate["cameras"].items()
                 },

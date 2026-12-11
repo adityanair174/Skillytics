@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-11-28
+updated: 2026-12-12
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,17 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-12-12] night-reference | Night games can pass the pose check once a floodlit reference is tied on by a dusk bridge
+
+- change_type: `calibration`
+- summary: the drift gate (1.0.0 -> 1.1.0) accepts `extra_references` in a ground entry (a floodlit frame, CLAHE before matching, and the camera rotation from the daylight reference). Each window is tried against the daylight reference first; only a window it cannot verify is tried against the others, and that match is carried back to the daylight pose by the stored rotation, so spreads, corrections and the inheritance policy are unchanged. New `calibration_night_reference` builds the night reference from a dusk bridge (a 25 s clip every 5 minutes into full floodlight); new `skillytics_ground.bridge` records those clips on the Pi into a test spool (refuses the uplink's spool).
+  - Why: some January pilot games are under floodlights. On a Pro Kick day/night pair (2 Jan 2026) the daylight reference matched 0 of 50 night windows, with or without CLAHE, so every night game would be `not_verified` and all metres-based metrics withheld. The floodlit frame cannot be matched to the daylight frame directly, hence the bridge.
+  - Checked: night game through the new gate with a floodlit reference 25/25 windows on both cameras (CLAHE; without it cam1 failed 5/25); day practice still all via the daylight reference. Chaining 17-25 clips vs a direct match: 0.05-0.07 m p90 on the 10 Oct practice (Marking-3 calibration), 0.01-0.04 m on the night game. Old vs new gate on the 10 Oct practice: identical decisions and numbers; game calibration differs only in `gate_version`.
+  - Not yet: Pro Kick's floodlit reference (bridge not recorded), so Pro Kick night games stay withheld; dusk-to-floodlight games (recorder locks exposure at kick-off); the bridge under real changing light.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0008-per-game-pose-check-and-corrected-pose-inheritance]] (unchanged: night windows are carried back to the daylight pose before it applies)
+- evidence: [README.md](../../evidence/benchmarks/night-reference-2026-12-12/README.md), [summary.json](../../evidence/benchmarks/night-reference-2026-12-12/summary.json), [calibration_drift_gate.py](../../product_pipeline/src/product_pipeline/calibration_drift_gate.py), [calibration_night_reference.py](../../product_pipeline/src/product_pipeline/calibration_night_reference.py), [GROUND_REGISTRY_AND_DRIFT_GATE.md](../../product_pipeline/calibration/GROUND_REGISTRY_AND_DRIFT_GATE.md)
 
 ## [2026-11-28] stuck-camera-check | The report measures directly how long each camera's tracker sat at one spot
 

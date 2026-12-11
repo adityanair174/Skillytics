@@ -35,6 +35,18 @@ approved inheritance policy (PRODUCT_DECISIONS.md, 2026-10-10): every window
 passes the rotation fit, the pose is steady within the game (spread p90 <= 0.25 m)
 and the correction is under 2 m (p90). Anything else is written with
 ``held_out_validation`` unavailable, so metres-based metrics stay withheld.
+
+Lighting. SIFT cannot match a floodlit game to a daylight reference: on a Pro Kick
+day/night pair from 2 Jan 2026 none of 50 night windows matched, with or without
+contrast equalisation. A ground entry may therefore hold ``extra_references`` (a
+floodlit empty-pitch frame, say), each with the camera rotation from the primary
+reference measured once through a dusk bridge (``calibration_night_reference``).
+Every window is tried against the primary reference first, so daylight games are
+decided exactly as before; only a window the primary cannot verify is tried against
+the extra references, and a match there is carried back to the primary pose by the
+stored rotation. A reference may ask for CLAHE before matching (``preprocess:
+clahe``): on that night game it lifted the weaker camera from 150-190 inliers (5 of
+25 windows failing) to 470-1130 (none failing).
 """
 
 from __future__ import annotations
@@ -65,7 +77,9 @@ CAMERAS = {"cam0": "left_camera", "cam1": "right_camera"}
 UNCHANGED = "unchanged"
 CORRECTED = "corrected"
 NOT_VERIFIED = "not_verified"
-GATE_VERSION = "calibration_drift_gate/1.0.0"
+GATE_VERSION = "calibration_drift_gate/1.1.0"
+PRIMARY_REFERENCE = "primary"
+PREPROCESSING = ("none", "clahe")
 
 
 @dataclass(frozen=True)
@@ -90,6 +104,77 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
+def rotation_homography(R: np.ndarray, P: np.ndarray) -> np.ndarray:
+    """Undistorted-image motion of a camera turning by R (pure-rotation model)."""
+    H = P @ np.asarray(R, dtype=np.float64) @ np.linalg.inv(P)
+    return H / H[2, 2]
+
+
+def homography_rotation(H: np.ndarray, P: np.ndarray) -> np.ndarray:
+    """The rotation behind a pure-rotation image homography, projected onto a proper rotation."""
+    R = np.linalg.inv(P) @ np.asarray(H, dtype=np.float64) @ P
+    R = R / np.cbrt(np.linalg.det(R))
+    U, _, Vt = np.linalg.svd(R)
+    return U @ np.diag([1.0, 1.0, np.sign(np.linalg.det(U @ Vt))]) @ Vt
+
+
+def _rotation_matrix(value: Any, where: str) -> np.ndarray:
+    R = np.asarray(value, dtype=np.float64)
+    if (
+        R.shape != (3, 3)
+        or not np.isfinite(R).all()
+        or not np.allclose(R @ R.T, np.eye(3), atol=1e-6)
+        or abs(np.linalg.det(R) - 1.0) > 1e-6
+    ):
+        raise ValueError(f"{where} must be a 3x3 rotation matrix")
+    return R
+
+
+def preprocess_image(image: np.ndarray, method: str) -> np.ndarray:
+    """Optional contrast equalisation before feature matching (CLAHE on the LAB lightness)."""
+    if method == "none":
+        return image
+    if method == "clahe":
+        lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
+        lab[:, :, 0] = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8)).apply(lab[:, :, 0])
+        return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
+    raise ValueError(f"unknown preprocess {method!r} (one of {', '.join(PREPROCESSING)})")
+
+
+def _references(ground: Mapping[str, Any], cam: str, P: np.ndarray, root: Path | None) -> List[Dict[str, Any]]:
+    """The primary reference, then any extra ones (other lighting), each with its motion from the primary."""
+    references = [
+        {
+            "name": PRIMARY_REFERENCE,
+            "lighting": ground.get("reference_lighting", "daylight"),
+            "frame": resolve_repo_path(ground["reference_frames"][cam], root),
+            "preprocess": "none",
+            "primary_to_reference": None,
+        }
+    ]
+    for index, extra in enumerate(ground.get("extra_references") or []):
+        name = str(extra.get("name") or "")
+        where = f"extra_references[{index}] ({name or 'unnamed'})"
+        if not name or name in {r["name"] for r in references}:
+            raise ValueError(f"{where} needs a unique name other than {PRIMARY_REFERENCE!r}")
+        preprocess = str(extra.get("preprocess", "none"))
+        if preprocess not in PREPROCESSING:
+            raise ValueError(f"{where}: unknown preprocess {preprocess!r}")
+        R = _rotation_matrix(
+            extra["primary_to_reference_rotation"][cam], f"{where} primary_to_reference_rotation.{cam}"
+        )
+        references.append(
+            {
+                "name": name,
+                "lighting": extra.get("lighting"),
+                "frame": resolve_repo_path(extra["frames"][cam], root),
+                "preprocess": preprocess,
+                "primary_to_reference": rotation_homography(R, P),
+            }
+        )
+    return references
+
+
 def load_ground(ground_path: Path, root: Path | None = None) -> Dict[str, Any]:
     """Load a ground registry entry and the reference calibration it points to."""
     ground = yaml.safe_load(Path(ground_path).read_text())
@@ -102,11 +187,14 @@ def load_ground(ground_path: Path, root: Path | None = None) -> Dict[str, Any]:
         field_points = np.asarray(block["field_points_m"], dtype=np.float64)
         H, _ = cv2.findHomography(image_points, field_points, 0)
         support = np.asarray(block.get("support_image_points") or block["image_points"], dtype=np.float64)
+        intrinsics = load_camera_intrinsics(resolve_repo_path(ground["camera_intrinsics"], root), cam)
+        P = make_image_point_transform("fisheye", dict(intrinsics)).P
         cameras[cam] = {
             "H_ref": H / H[2, 2],
             "support_ref": support,
             "reference_frame": resolve_repo_path(ground["reference_frames"][cam], root),
-            "intrinsics": load_camera_intrinsics(resolve_repo_path(ground["camera_intrinsics"], root), cam),
+            "intrinsics": intrinsics,
+            "references": _references(ground, cam, P, root),
         }
     return {
         "ground": ground,
@@ -216,7 +304,12 @@ def check_window(
     camera: Mapping[str, Any],
     P: np.ndarray,
     thresholds: DriftGateThresholds,
+    *,
+    primary_to_reference: np.ndarray | None = None,
 ) -> Dict[str, Any]:
+    """Match one window against one reference. With ``primary_to_reference`` (another lighting's
+    reference), the measured motion is carried back to the primary pose, so every number below is
+    relative to the primary reference whichever frame was matched."""
     # The research registration supplies mutual ratio-test matches; the motion model is ours.
     matches = register_undistorted_images(
         reference_und,
@@ -259,6 +352,8 @@ def check_window(
         out["status"] = NOT_VERIFIED
         return out
     reference_to_target = P @ fit["R"] @ np.linalg.inv(P)
+    if primary_to_reference is not None:
+        reference_to_target = reference_to_target @ np.asarray(primary_to_reference, dtype=np.float64)
     reference_to_target = reference_to_target / reference_to_target[2, 2]
     shift = covered_area_shift(reference_to_target, camera["H_ref"], camera["support_ref"])
     out.update(
@@ -274,6 +369,54 @@ def check_window(
         }
     )
     return out
+
+
+def prepare_references(camera: Mapping[str, Any], detector: Any) -> List[Dict[str, Any]]:
+    """Undistort, preprocess and describe each reference frame of one camera once per game."""
+    prepared = []
+    for reference in camera["references"]:
+        raw = cv2.imread(str(reference["frame"]))
+        if raw is None:
+            raise FileNotFoundError(f"reference frame {reference['frame']} ({reference['name']}) could not be read")
+        image = preprocess_image(undistort_image(raw, camera["intrinsics"]), reference["preprocess"])
+        prepared.append(dict(reference, image=image, features=_detect_features(image, detector, None)))
+    return prepared
+
+
+def check_window_references(
+    target_und: np.ndarray,
+    references: Sequence[Mapping[str, Any]],
+    camera: Mapping[str, Any],
+    P: np.ndarray,
+    thresholds: DriftGateThresholds,
+) -> Dict[str, Any]:
+    """The primary reference first; the others only when it cannot verify the window, so a ground
+    without extra references, and every daylight window, is decided exactly as before."""
+    not_verified: Dict[str, List[str]] = {}
+    first: Dict[str, Any] | None = None
+    for reference in references:
+        result = check_window(
+            reference["image"],
+            reference["features"],
+            preprocess_image(target_und, reference["preprocess"]),
+            camera,
+            P,
+            thresholds,
+            primary_to_reference=reference["primary_to_reference"],
+        )
+        if result["status"] != NOT_VERIFIED:
+            result["reference"] = reference["name"]
+            if not_verified:
+                result["references_not_verified"] = not_verified
+            return result
+        not_verified[reference["name"]] = list(result.get("registration_reasons", []))
+        if first is None:
+            first = result
+    if first is None:
+        raise ValueError("a camera needs at least its primary reference")
+    if len(references) > 1:
+        first["references_not_verified"] = not_verified
+    return first
 
 
 def _medoid_window(windows: List[Dict[str, Any]], camera: Mapping[str, Any]) -> tuple[int, float]:
@@ -303,16 +446,14 @@ def run_gate(
     cameras_out: Dict[str, Any] = {}
     for cam, camera in ground["cameras"].items():
         P = make_image_point_transform("fisheye", dict(camera["intrinsics"])).P
-        reference_und = undistort_image(cv2.imread(str(camera["reference_frame"])), camera["intrinsics"])
-        reference_features = _detect_features(reference_und, detector, None)
+        references = prepare_references(camera, detector)
         windows = []
         for count, (start_s, background) in enumerate(window_backgrounds(Path(videos[cam]), window_s)):
             if max_windows is not None and count >= max_windows:
                 break
-            result = check_window(
-                reference_und,
-                reference_features,
+            result = check_window_references(
                 undistort_image(background, camera["intrinsics"]),
+                references,
                 camera,
                 P,
                 limits,
@@ -335,11 +476,18 @@ def run_gate(
             summary["within_game_spread_p90_m"] = round(spread, 4)
         if verified:
             summary["max_covered_area_shift_p90_m"] = max(w["covered_area_shift_m"]["p90"] for w in verified)
+        summary["windows_by_reference"] = {
+            r["name"]: sum(1 for w in verified if w.get("reference") == r["name"]) for r in references
+        }
         cameras_out[cam] = summary
     return {
         "gate_version": GATE_VERSION,
         "ground": ground["ground"].get("ground"),
         "reference_calibration": str(ground["ground"]["reference_calibration"]),
+        "references": [
+            {"name": r["name"], "lighting": r["lighting"], "preprocess": r["preprocess"]}
+            for r in ground["cameras"]["cam0"]["references"]
+        ],
         "thresholds": asdict(limits),
         "window_s": window_s,
         "cameras": cameras_out,
@@ -429,30 +577,33 @@ def game_calibration(gate: Mapping[str, Any]) -> Dict[str, Any]:
     return payload
 
 
+def draw_field_grid(
+    image: np.ndarray, H_image_to_field: np.ndarray, field: Mapping[str, Any], colour, thickness: int
+) -> None:
+    """Draw 5 m touchline-to-touchline lines plus both touchlines and halfway width, in place."""
+    length = float(field["length_m"])
+    width = float(field["width_m"])
+    inverse = np.linalg.inv(H_image_to_field)
+    lines = [[[x, 0.0], [x, width]] for x in np.arange(0.0, length + 1e-6, 5.0)] + [
+        [[0.0, y], [length, y]] for y in (0.0, width / 2.0, width)
+    ]
+    for a, b in lines:
+        pix = _map(np.linspace(a, b, 60), inverse)
+        if np.isfinite(pix).all():
+            cv2.polylines(image, [np.round(pix).astype(np.int32)], False, colour, thickness, cv2.LINE_AA)
+
+
 def draw_overlay(cam: str, background: np.ndarray, gate: Mapping[str, Any], out_path: Path) -> None:
     """Game background with the reference grid (red) and the corrected grid (green) drawn on it."""
     ground = gate["_ground"]
     camera = ground["cameras"][cam]
     info = gate["cameras"][cam]
     und = undistort_image(background, camera["intrinsics"])
-    length = float(ground["calibration"]["field"]["length_m"])
-    width = float(ground["calibration"]["field"]["width_m"])
-
-    def grid(H_image_to_field: np.ndarray, colour, thickness):
-        inverse = np.linalg.inv(H_image_to_field)
-        lines = [[[x, 0.0], [x, width]] for x in np.arange(0.0, length + 1e-6, 5.0)] + [
-            [[0.0, y], [length, y]] for y in (0.0, width / 2.0, width)
-        ]
-        for a, b in lines:
-            pts = np.linspace(a, b, 60)
-            pix = _map(pts, inverse)
-            if np.isfinite(pix).all():
-                cv2.polylines(und, [np.round(pix).astype(np.int32)], False, colour, thickness, cv2.LINE_AA)
-
-    grid(camera["H_ref"], (0, 0, 255), 2)
+    field = ground["calibration"]["field"]
+    draw_field_grid(und, camera["H_ref"], field, (0, 0, 255), 2)
     if info["decision"] == CORRECTED:
         C = np.linalg.inv(np.asarray(info["game_reference_to_target"]))
-        grid(camera["H_ref"] @ C, (0, 220, 0), 1)
+        draw_field_grid(und, camera["H_ref"] @ C, field, (0, 220, 0), 1)
     label = (
         f"{cam}: {info['decision']} | max covered-area shift p90 {info.get('max_covered_area_shift_p90_m', 'n/a')} m"
     )
