@@ -1,0 +1,13 @@
+{
+ "ball": {
+  "left": {
+   "detected_frames": 30799,
+   "dropped_on_static_spots_across_chunks": 276
+  },
+  "right": {
+   "detected_frames": 41666,
+   "dropped_on_static_spots_across_chunks": 0
+  }
+ },
+ "ball_stuck_retry": null
+}

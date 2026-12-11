@@ -78,17 +78,32 @@ team touches.
 **Outcome, on the labelled windows** (Colab, 28 Nov, BALL_TRACKER_STILL_LOCK_2026_11.md): the stuck clips go from
 83/74/77% to 0/0/1%; right-camera kept frames go up 2.5-3.7x; team touches are within 20% on 10 of 10 team-windows.
 
-**Not yet run:** the retry inside real slices over a whole match on a GPU. This is the confirmation run before
-switching it on for the pilot ground (see below).
+**Whole match, real code on a T4** (Colab, 12 Dec; `evidence/benchmarks/stuck-retry-qf2-whole-match-2026-12-12/`):
+`stuck_retry_replay retry` over QF-2's 15 AWS slices, right camera, then both finishes on the Mac with the same code
+and the pilot's finish settings (`finish.sh`), scored by `score.py`. **All four rules pass:**
+
+| Rule | Result |
+|---|---|
+| 1. No retry fails | 0 failed |
+| 2. At least 10 of 12 stuck slices keep the retry | 12 of 12; after the retry 2-16% on one spot (before 55-100%) |
+| 3. The report's stuck-camera check clears | right camera 76.0% -> 3.7% on one spot (left 3.8%); `camera_stuck_on_still_object` gone |
+| 4. Right-camera kept ball frames x1.5 | 10,089 -> 29,775 (x2.95) |
+
+- Fused ball frames rise 29,255 -> 33,065, and ball coverage 68.9% -> 77.8%. Team touches counted before the gates:
+  597 -> 696 (A 217 -> 266, B 380 -> 430). The whole match has no labels, so this is a change, not an accuracy.
+- The retried QF-2 report still withholds team touches, now only for `calibration_accuracy_unvalidated`: QF-2's
+  camera pose fails the per-run pose check, which has nothing to do with the ball.
+- The retry learned both spare balls as still spots. A Mac spot check of slice 12 (CPU) gave 100% -> 7%; the T4 gave
+  8%.
 
 ## Cost and turnaround (estimates)
 
-T4 speeds measured in November: a stuck camera's first pass takes about 1.2 min per video-minute, and a pass with the
-rule takes about 3.4. A full slice (148 s + 32 s warm-up) costs about 10 extra T4-minutes per stuck camera, and a 40-s
-tail slice about 4. QF-2 would need about 1.6 T4-hours extra (about $1 on on-demand T4, g4dn.xlarge). A 60-minute
-match stuck throughout would need about 4-5 T4-hours (about $3). Slices without a stuck camera cost nothing extra.
+Measured on a T4 (Colab, 12 Dec): a full stuck slice took 399-765 s, 9.1 T4-minutes on average, and a 40-s tail
+slice 142-305 s. QF-2 (24 minutes, 12 stuck slices) took 1.44 T4-hours extra, about $1 on on-demand T4
+(g4dn.xlarge). A 60-minute match stuck throughout would need about 3.5-4 T4-hours (about $2.50). Slices without a
+stuck camera cost nothing extra.
 
-A stuck last slice finishes about 4 minutes later, which delays the finish by the same amount. That still fits the
+A stuck last slice finishes 2-5 minutes later, which delays the finish by the same amount. That still fits the
 60-minute target (measured 43-48 min).
 
 ## Switching it on

@@ -1,0 +1,30 @@
+{
+ "ball": {
+  "left": {
+   "detected_frames": 30799,
+   "dropped_on_static_spots_across_chunks": 276
+  },
+  "right": {
+   "detected_frames": 30181,
+   "dropped_on_static_spots_across_chunks": 331
+  }
+ },
+ "ball_stuck_retry": {
+  "left": {
+   "slices_judged": 0,
+   "slices_stuck": 0,
+   "retries_kept": 0,
+   "retries_failed": 0,
+   "retries_still_stuck": 0
+  },
+  "right": {
+   "slices_judged": 15,
+   "slices_stuck": 12,
+   "retries_kept": 12,
+   "retries_failed": 0,
+   "retries_still_stuck": 0
+  },
+  "chunks_skipped": 0,
+  "chunks_failed": 0
+ }
+}
