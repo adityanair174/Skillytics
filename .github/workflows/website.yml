@@ -1,0 +1,36 @@
+# The website (skillytics.pro): its node --test suite. Runs only when the website changes.
+# Nothing here builds a deploy or touches Cloudflare.
+name: Website
+
+on:
+  pull_request:
+    paths: ["website/**", ".github/workflows/website.yml"]
+  push:
+    branches: [main]
+    paths: ["website/**", ".github/workflows/website.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: node --test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+      - run: npm test

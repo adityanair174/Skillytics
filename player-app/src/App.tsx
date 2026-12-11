@@ -13,6 +13,7 @@ import { Match } from "./screens/Match";
 import { Story } from "./screens/Story";
 import { Replay } from "./screens/Replay";
 import { Today } from "./screens/Today";
+import { SignedOutBar } from "./components/SignedOutBar";
 import { TagMoments } from "./components/TagMoments";
 import { Train } from "./screens/Train";
 import { You } from "./screens/You";
@@ -251,6 +252,7 @@ export function App() {
           <Shell />
         </YourMatch>
       </IdentityProvider>
+      <SignedOutBar />
     </Router>
   );
 }

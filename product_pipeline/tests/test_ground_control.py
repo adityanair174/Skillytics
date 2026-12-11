@@ -466,6 +466,78 @@ def test_restart_shows_the_last_recording_and_activity_again(make_controller, sp
     assert [a["action"] for a in status["activity"]] == ["stop", "start"]
 
 
+def test_a_forgotten_stop_ends_at_the_time_limit(make_controller, spool_dir):
+    clock = [1000.0]
+    ctl = make_controller(clock=lambda: clock[0], sample_every_s=3600, max_recording_s=120 * 60)
+    ctl.start("captain@example.com", floodlights=False)
+    ctl.wait_idle()
+    write_uplink_status(spool_dir, age_s=0)
+    assert ctl.status()["recording"]["stops_at"] == control.iso(1000.0 + 120 * 60)
+
+    clock[0] += 60 * 60  # an hour in: no warning yet
+    assert not ctl.check_limit()
+    assert not any("stops by itself" in w for w in ctl.status()["warnings"])
+
+    clock[0] += 50 * 60 + 30  # 9.5 minutes left
+    assert not ctl.check_limit()
+    assert any("stops by itself in 10 min, at the 120-minute limit" in w for w in ctl.status()["warnings"])
+
+    clock[0] += 9.5 * 60
+    assert ctl.check_limit()
+    assert ctl.wait_idle()
+    status = ctl.status()
+    assert status["state"] == "idle" and status["recording"] is None
+    assert status["last"]["stopped_by"] == control.AUTO_STOP
+    assert status["activity"][0] == {**status["activity"][0], "action": "stop", "ok": True, "auto": True}
+    assert not ctl.check_limit()  # nothing left to stop
+
+
+def test_no_time_limit_unless_set(make_controller):
+    clock = [1000.0]
+    ctl = make_controller(clock=lambda: clock[0], sample_every_s=3600)
+    ctl.start("captain@example.com", floodlights=False)
+    ctl.wait_idle()
+    clock[0] += 24 * 3600
+    assert not ctl.check_limit()
+    assert ctl.state == "recording"
+    assert "stops_at" not in ctl.status()["recording"]
+
+
+def test_a_stop_by_someone_is_never_marked_as_the_time_limit(make_controller):
+    ctl = make_controller(max_recording_s=120 * 60)
+    ctl.start("captain@example.com", floodlights=False)
+    ctl.wait_idle()
+    ctl.stop("owner@example.com")
+    ctl.wait_idle()
+    assert "auto" not in ctl.status()["activity"][0]
+
+
+def test_the_sampler_applies_the_time_limit(make_controller):
+    clock = [1000.0]
+    ctl = make_controller(clock=lambda: clock[0], sample_every_s=0.01, max_recording_s=60)
+    ctl.start("captain@example.com", floodlights=False)
+    ctl.wait_idle()
+    clock[0] += 61
+    deadline = time.monotonic() + 5
+    while ctl.state != "idle" and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert ctl.state == "idle"
+    assert ctl.status()["last"]["stopped_by"] == control.AUTO_STOP
+
+
+@pytest.mark.parametrize("raw, minutes", [("", 120.0), ("  ", 120.0), ("90", 90.0), ("0", 0.0), ("45.5", 45.5)])
+def test_time_limit_setting(raw, minutes):
+    settings = control.settings_from_env({"SKILLYTICS_GROUND_ID": "prokick", "SKILLYTICS_MAX_RECORDING_MIN": raw})
+    assert settings["max_recording_min"] == minutes
+    assert control.settings_from_env({"SKILLYTICS_GROUND_ID": "prokick"})["max_recording_min"] == 120.0
+
+
+@pytest.mark.parametrize("raw", ["-5", "two hours", "nan", "inf"])
+def test_time_limit_setting_refuses_nonsense(raw):
+    with pytest.raises(SystemExit, match="SKILLYTICS_MAX_RECORDING_MIN"):
+        control.max_recording_minutes(raw)
+
+
 def test_disk_and_hours_left(make_controller):
     status = make_controller().status()
     assert status["disk_free_gb"] > 0

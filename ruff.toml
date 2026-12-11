@@ -3,6 +3,8 @@ line-length = 120
 include = [
   "product_pipeline/src/**/*.py",
   "product_pipeline/tests/**/*.py",
+  # The code that runs on the Pi and in AWS (the uplink, the recorder page, the scaler...).
+  "deploy/**/*.py",
 ]
 
 [lint]
@@ -13,3 +15,5 @@ quote-style = "double"
 indent-style = "space"
 line-ending = "auto"
 docstring-code-format = false
+# One-off GPU benchmark scripts, kept as they ran (linted, not reformatted).
+exclude = ["deploy/gpu/cloud_tests/*.py"]

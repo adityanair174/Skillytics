@@ -1,4 +1,5 @@
 import catalog from "./matches.json";
+import { apiFetch } from "./session";
 
 // The matches this app can show, in the order they were played. Two kinds:
 // - shipped with the app: one data file (matches.json) plus each match's exported bundle under
@@ -69,7 +70,7 @@ export function setCatalog(next: Catalog): string[] {
 }
 
 /** Reads the app's list from /api/matches, once, before the app first draws. */
-export async function loadCatalog(fetcher: typeof fetch = fetch): Promise<void> {
+export async function loadCatalog(fetcher: typeof fetch = apiFetch): Promise<void> {
   try {
     const res = await fetcher(`${import.meta.env.BASE_URL}api/matches`, { headers: { Accept: "application/json" } });
     if (!res.ok || !(res.headers.get("Content-Type") ?? "").includes("application/json")) return;

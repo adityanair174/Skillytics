@@ -1,3 +1,4 @@
+import { apiFetch } from "./session";
 import { noteWrite } from "./sync";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Claim, useIdentity } from "./identity";
@@ -122,7 +123,7 @@ export function tagDocument(entry: MatchTags, slots: TagSlot[]) {
 }
 
 /** Sends your answers to the tag store; resolves to the entry as it now stands. Fails quietly. */
-export async function sendTags(entry: MatchTags, slots: TagSlot[], fetcher: typeof fetch = fetch): Promise<MatchTags> {
+export async function sendTags(entry: MatchTags, slots: TagSlot[], fetcher: typeof fetch = apiFetch): Promise<MatchTags> {
   try {
     const res = await fetcher(`/api/tags/${encodeURIComponent(entry.matchId)}`, {
       method: "PUT",
