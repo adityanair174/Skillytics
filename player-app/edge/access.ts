@@ -62,13 +62,17 @@ export async function verifyAccess(request: Request, env: AccessEnv, keys: TeamK
   }
 }
 
-/** Serves `next()` only to signed-in players; everyone else gets the locked page. */
+/**
+ * Serves `next()` only to signed-in players; everyone else gets the locked page, and a call to the
+ * API a 401 it can read (the app then offers "Sign in again": src/data/session.ts).
+ */
 export function accessGuard(keys: TeamKeys = remoteTeamKeys()) {
   return async (request: Request, env: AccessEnv, next: () => Promise<Response>): Promise<Response> => {
     const verdict = await verifyAccess(request, env, keys);
     if (!verdict.ok) {
-      console.warn(`locked ${new URL(request.url).pathname}: ${verdict.reason}`);
-      return lockedPage(request, env);
+      const path = new URL(request.url).pathname;
+      console.warn(`locked ${path}: ${verdict.reason}`);
+      return path.startsWith("/api/") ? signedOutAnswer() : lockedPage(request, env);
     }
     const response = await next();
     const served = new Response(response.body, response);
@@ -77,6 +81,14 @@ export function accessGuard(keys: TeamKeys = remoteTeamKeys()) {
     served.headers.delete("Access-Control-Allow-Origin");
     return served;
   };
+}
+
+/** The API's answer to a call without a sign-in: JSON, never the HTML locked page. */
+export function signedOutAnswer(): Response {
+  return new Response(JSON.stringify({ error: "signed_out" }), {
+    status: 401,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" },
+  });
 }
 
 const escapeHtml = (text: string) =>
