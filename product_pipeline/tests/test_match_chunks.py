@@ -558,7 +558,10 @@ def test_slice_command_on_partial_files_feeds_merge_and_run_game(tmp_path: Path,
     game = ["--left-video", str(whole_videos["left"]), "--right-video", str(whole_videos["right"]), *inputs]
     whole, live = tmp_path / "whole", tmp_path / "live"
     assert run_game_module.main([*game, "--output-dir", str(whole)]) == 0
-    assert run_game_module.main([*game, "--reuse-detections-from", str(tmp_path / "bundle"), "--output-dir", str(live)]) == 0
+    assert (
+        run_game_module.main([*game, "--reuse-detections-from", str(tmp_path / "bundle"), "--output-dir", str(live)])
+        == 0
+    )
 
     def person_rows(path: Path):
         payload = json.loads(path.read_text(encoding="utf-8"))
