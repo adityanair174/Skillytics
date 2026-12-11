@@ -451,3 +451,45 @@ and open `http://localhost:8091`. Never put `--no-auth` behind the tunnel.
   a bare `Cf-Access-Authenticated-User-Email` header (401); from the internet the address
   redirects to the Access login.
 - **Not yet tested:** a real match recorded from the page and uploaded (the 5-minute game).
+
+## 9. Night games: record the dusk bridge (once per ground, one evening)
+
+The cloud checks every game's camera pose against an empty-pitch reference frame before it trusts
+the calibration (`product_pipeline/calibration/GROUND_REGISTRY_AND_DRIFT_GATE.md`). A daylight
+frame cannot check a floodlit game: on Pro Kick footage from 2 Jan 2026 not one night window
+matched it, so every night game would have all its numbers withheld. A floodlit reference frame
+works, but it has to be tied to the daylight calibration, and the two frames cannot be matched to
+each other directly. The bridge does that: a short clip every 5 minutes from daylight into full
+floodlight, with nobody touching the cameras or the pole.
+
+`skillytics_ground/bridge.py` records the clips into a **test** spool. The uplink never sees it,
+so nothing is uploaded, processed or published to the app. It refuses the uplink's spool.
+
+1. Pick an evening with the floodlights on. Start about **30 minutes before sunset**. Keep the
+   pitch as empty as you can; people walking through one clip is fine (that clip is skipped).
+2. On the Pi (over SSH), stop the phone page's service so nobody starts a match meanwhile:
+
+   ```bash
+   sudo systemctl stop skillytics-recorder
+   cd ~/skillytics-ground && venv/bin/python -m skillytics_ground.bridge --ground prokick --spool ~/skillytics/bridge-spool
+   sudo systemctl start skillytics-recorder
+   ```
+
+   It records 25 s every 5 minutes, 18 times (90 minutes), with the floodlights shutter cap. Each
+   line shows the exposure and gain, which rise as it gets dark. Stop with Ctrl-C once the lights
+   have been fully on, with the sky dark, for two clips. The last clip becomes the night reference.
+3. Copy the folder to the Mac, then build the reference there:
+
+   ```bash
+   rsync -av pi@pi.local:~/skillytics/bridge-spool/ ~/bridge-prokick/
+   ```
+
+   ```bash
+   PYTHONPATH=product_pipeline/src python -m product_pipeline.calibration_night_reference --ground product_pipeline/calibration/grounds/prokick.yaml --clips ~/bridge-prokick/2* --output-dir output/night_reference_prokick
+   ```
+
+4. Look at `floodlights_cam{0,1}_grid_overlay.jpg`: the green grid is the validated calibration
+   carried onto the floodlit frame and must sit on the painted lines. Then follow the comment at the
+   top of `extra_reference.yaml` to add the night reference to `grounds/prokick.yaml`.
+
+Repeat the bridge if a camera is re-mounted or re-aimed, or if the floodlights change.
