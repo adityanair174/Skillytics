@@ -108,15 +108,21 @@ A stuck last slice finishes 2-5 minutes later, which delays the finish by the sa
 
 ## Switching it on
 
-1. Confirmation run on Colab (needs the owner's OK; about 2 T4-hours, about 4 compute units):
-   `colab/ball_stuck_retry_qf2.ipynb` runs `research/stuck_retry_replay retry` over QF-2's 15 saved AWS slices,
-   right camera. On the Mac, `stuck_retry_replay assemble` rebuilds the match with the kept passes, and
-   `deploy/aws/pilot/profile_finish.py` finishes it with and without the retry. The pass rule was fixed before the run:
+1. Confirmation run: **passed 12 Dec 2026** (table above). `colab/ball_stuck_retry_qf2.ipynb` ran
+   `research/stuck_retry_replay retry` over QF-2's 15 saved AWS slices, right camera, on a T4. On the Mac,
+   `stuck_retry_replay assemble` rebuilt the match with the kept passes, and `finish.sh` (in the evidence folder:
+   `match_chunks merge`, then `run_game` with the pilot profile's finish settings) finished it with and without the
+   retry. The pass rule was fixed before the run:
    1. no retry fails;
    2. at least 10 of the 12 stuck slices keep their retry;
    3. the finished report's `camera_stuck_on_still_object` check clears;
    4. right-camera ball frames kept after the post-filter rise by at least 1.5x against the finish without the retry.
 
    QF-1 needs no run: none of its slices trigger, so its output cannot change.
-2. Then flip the default in `1_setup.sh` (`BALL_STUCK_RETRY=${BALL_STUCK_RETRY:-prokick,prokick-qf}`), re-run
-   `1_setup.sh`, and check the published profile has `"ball_stuck_retry": "on"`.
+2. **Default flipped (12 Dec 2026):** `1_setup.sh` now has `BALL_STUCK_RETRY=${BALL_STUCK_RETRY:-$RIG_GROUND_ID,prokick-qf}`,
+   so the real rig (`prokick`) and the QF replay ground get it. It takes effect only when `1_setup.sh` is re-run from
+   main after this merges: that rebuilds the worker image and republishes both profiles. Check that the run prints
+   `prokick: stuck-camera ball retry ON` and that `ground_profile_prokick.json` has `"ball_stuck_retry": "on"`.
+   To switch it off again: `BALL_STUCK_RETRY=none bash deploy/aws/pilot/1_setup.sh`.
+
+The retry is a backup, not a reason to leave spare balls by the touchline: clear them before kick-off.
