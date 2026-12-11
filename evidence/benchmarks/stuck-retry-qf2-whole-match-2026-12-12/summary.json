@@ -1,0 +1,102 @@
+{
+ "base": {
+  "stuck_check_fires": true,
+  "checks": {
+   "ball_coverage_pct": 68.9,
+   "ball_coverage_min_pct": 60.0,
+   "still_object_share_pct": {
+    "left": 0.6,
+    "right": 75.6
+   },
+   "still_object_share_max_pct": 25.0,
+   "stuck_spot_share_pct": {
+    "left": 3.8,
+    "right": 76.0
+   },
+   "stuck_spot_share_max_pct": 25.0,
+   "stuck_spot_min_s": 120.0
+  },
+  "team_touches": {
+   "status": "withheld",
+   "teams": null
+  },
+  "kept_ball_frames": {
+   "left": 30416,
+   "right": 10089
+  },
+  "raw_ball_frames": {
+   "left": 30799,
+   "right": 41666
+  },
+  "fused_ball_frames": 29255,
+  "frames": 42481
+ },
+ "retry": {
+  "stuck_check_fires": false,
+  "checks": {
+   "ball_coverage_pct": 77.8,
+   "ball_coverage_min_pct": 60.0,
+   "still_object_share_pct": {
+    "left": 0.6,
+    "right": 0.7
+   },
+   "still_object_share_max_pct": 25.0,
+   "stuck_spot_share_pct": {
+    "left": 3.8,
+    "right": 3.7
+   },
+   "stuck_spot_share_max_pct": 25.0,
+   "stuck_spot_min_s": 120.0
+  },
+  "team_touches": {
+   "status": "withheld",
+   "teams": null
+  },
+  "kept_ball_frames": {
+   "left": 30416,
+   "right": 29775
+  },
+  "raw_ball_frames": {
+   "left": 30799,
+   "right": 30181
+  },
+  "fused_ball_frames": 33065,
+  "frames": 42481
+ },
+ "rules": {
+  "3_stuck_check_clears": true,
+  "4_right_kept_frames_ratio": 2.95,
+  "4_passes": true
+ },
+ "pass": true,
+ "team_ball_counts_before_gates": {
+  "base": {},
+  "retry": {}
+ },
+ "team_touches_reasons": {
+  "base": [
+   "calibration_accuracy_unvalidated",
+   "camera_stuck_on_still_object"
+  ],
+  "retry": [
+   "calibration_accuracy_unvalidated"
+  ]
+ },
+ "colab": {
+  "gpu": "T4",
+  "retry_s_per_slice": [
+   429.7,
+   764.9,
+   513.9,
+   541.6,
+   545.8,
+   398.9,
+   559.8,
+   612.8,
+   142.1,
+   168.2,
+   304.6,
+   211.7
+  ]
+ }
+}

@@ -43,6 +43,7 @@ from typing import Any, Dict, List, Sequence, Tuple
 import cv2
 import numpy as np
 
+from .. import ball_stuck_retry
 from ..ball_track_manager_v2 import frames_on_static_spots
 from ..ball_tracking import (
     default_product_ball_track_config_path,
@@ -221,36 +222,56 @@ def _track_chunk(
             else None
         )
         tracker_kwargs: Dict[str, Any] = {"proposer_weights": ball_proposer_path} if ball_proposer_path else {}
-        tracks = run_cameras(
-            [
-                partial(
-                    run_ball_tracking_single_camera,
-                    video_path=video,
-                    camera_id=camera,
-                    weights_path=args.ball_weights,
-                    model_name=model_name,
-                    homography_img_to_field=np.asarray(
-                        calibration[f"{camera}_camera"]["homography_img_to_field"], dtype=np.float64
-                    ),
-                    field_spec=field_spec,
-                    config=config,
-                    image_point_transform=transforms.get(f"{camera}_camera"),
-                    compute_profile=compute_profile,
-                    detector=shared,
-                    start_frame=chunk.ball_from,
-                    end_frame=chunk.end,
-                    **tracker_kwargs,
-                )
-                for video, camera in videos
-            ],
-            compute_profile.parallel_cameras,
-        )
+        video_of = {camera: video for video, camera in videos}
+
+        def homography(camera: str) -> np.ndarray:
+            return np.asarray(calibration[f"{camera}_camera"]["homography_img_to_field"], dtype=np.float64)
+
+        def ball_pass(camera: str, ball_config) -> partial:
+            return partial(
+                run_ball_tracking_single_camera,
+                video_path=video_of[camera],
+                camera_id=camera,
+                weights_path=args.ball_weights,
+                model_name=model_name,
+                homography_img_to_field=homography(camera),
+                field_spec=field_spec,
+                config=ball_config,
+                image_point_transform=transforms.get(f"{camera}_camera"),
+                compute_profile=compute_profile,
+                detector=shared,
+                start_frame=chunk.ball_from,
+                end_frame=chunk.end,
+                **tracker_kwargs,
+            )
+
+        tracks = run_cameras([ball_pass(camera, config) for _video, camera in videos], compute_profile.parallel_cameras)
         timings["ball_tracking"] = time.time() - t0
-        for (_video, camera), payload in zip(videos, tracks):
+        first_passes = {camera: payload for (_video, camera), payload in zip(videos, tracks)}
+        payloads = dict(first_passes)
+        stuck_retry: Dict[str, Any] | None = None
+        if str(getattr(args, "ball_stuck_retry", "off")) == "on":
+            t0 = time.time()
+            payloads, stuck_retry = _retry_stuck_ball_cameras(
+                payloads,
+                chunk,
+                config,
+                guard_for=lambda camera, margin_m: ball_stuck_retry.still_guard(
+                    video_of[camera], homography(camera), field_spec, transforms.get(f"{camera}_camera"), margin_m
+                ),
+                retry_job=ball_pass,
+                run_jobs=lambda jobs: run_cameras(jobs, compute_profile.parallel_cameras),
+            )
+            timings["ball_stuck_retry"] = time.time() - t0
+            for camera, entry in stuck_retry.get("cameras", {}).items():
+                if entry.get("kept") == "retry":  # the first pass, kept for the record
+                    _write_json(args.output_dir / f"ball_{camera}_first_pass.json", first_passes[camera])
+        for camera, payload in payloads.items():
             _write_json(args.output_dir / f"ball_{camera}.json", payload)
         ball = {
             "retroactive_drop": bool(config.static_spot_memory_enabled and config.static_spot_retroactive_drop),
             "static_spot_radius_px": float(config.static_spot_radius_px),
+            "stuck_retry": stuck_retry,
         }
 
     meta = {
@@ -265,6 +286,20 @@ def _track_chunk(
     }
     _write_json(args.output_dir / "chunk.json", meta)
     return meta
+
+
+def _retry_stuck_ball_cameras(
+    payloads: Dict[str, Dict[str, Any]], chunk: Chunk, config, guard_for, retry_job, run_jobs
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Any]]:
+    """ball_stuck_retry over this chunk's frames. The retry can only add to a slice: should anything in it fail,
+    the first passes stand and the failure is recorded, so a slice never fails because of it."""
+    try:
+        return ball_stuck_retry.retry_stuck_cameras(
+            payloads, chunk.start, chunk.end, config, guard_for, retry_job, run_jobs
+        )
+    except Exception as error:  # noqa: BLE001 - see the docstring
+        print(f"[ball] stuck-camera retry failed, first passes kept: {error!r}", file=sys.stderr)
+        return payloads, {"version": ball_stuck_retry.REPORT_VERSION, "error": repr(error), "cameras": {}}
 
 
 def check_live_slices(chunks: Sequence[Chunk], finals: Sequence[bool]) -> None:
@@ -453,6 +488,9 @@ def merge_chunks(chunks_dir: Path, output_dir: Path) -> Dict[str, Any]:
                 "detected_frames": sum(1 for f in joined["frames"] if f.get("ball_detected")),
                 "dropped_on_static_spots_across_chunks": dropped,
             }
+        retries = ball_stuck_retry.summarize([(meta.get("ball") or {}).get("stuck_retry") for meta in metas], CAMERAS)
+        if retries is not None:
+            report["ball_stuck_retry"] = retries
     if metas[0].get("identity") is not None:
         for camera in CAMERAS:
             store = FeatureStore.concatenate([FeatureStore.load(path / f"identity_{camera}") for path in chunk_dirs])

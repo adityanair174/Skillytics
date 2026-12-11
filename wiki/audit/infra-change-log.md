@@ -2,7 +2,7 @@
 title: Infra Change Log
 page_type: log
 status: canonical
-updated: 2026-11-24
+updated: 2026-12-12
 summary: Append-only log of major backend, storage, queue, worker, deployment, and operational changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -18,6 +18,22 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major infrastructure and operational truths changed, when they changed, and where the evidence lives.
+
+## [2026-12-12] stuck-retry-on-pilot | The stuck-camera ball retry is on by default for both pilot grounds
+
+- change_type: `infra`
+- summary: `1_setup.sh`'s `BALL_STUCK_RETRY` default changes from `none` to `$RIG_GROUND_ID,prokick-qf`, so a plain re-run publishes `prokick` (the real rig) and `prokick-qf` (the QF replays) with `"ball_stuck_retry": "on"` for their slices; the finish still never gets it. Switched on because the whole-match check passed all four pre-set rules on QF-2 (12/12 stuck slices kept the retry, 0 failed, the report's stuck-camera check cleared, right-camera kept ball frames x2.95). Cost: a slice with a stuck camera takes about 9 more T4-minutes (2-5 for a 40-s tail slice, about $1 for QF-2); slices without one cost nothing extra. Takes effect when `1_setup.sh` is re-run from main. Off again with `BALL_STUCK_RETRY=none bash deploy/aws/pilot/1_setup.sh`. Not yet run on AWS.
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [BALL_STUCK_RETRY_2026_12.md](../../product_pipeline/BALL_STUCK_RETRY_2026_12.md), [whole match](../../evidence/benchmarks/stuck-retry-qf2-whole-match-2026-12-12/summary.json), [1_setup.sh](../../deploy/aws/pilot/1_setup.sh)
+
+## [2026-12-12] stuck-retry-setting | A ground can switch on the stuck-camera ball retry for its slices; the finish never gets it
+
+- change_type: `infra`
+- summary: `1_setup.sh` adds `"ball_stuck_retry": "on"` to the profile of each ground named in `BALL_STUCK_RETRY` (comma separated; default `none`, so a plain re-run publishes every ground with the retry off, as before). `job_worker` maps the setting to `run_game --ball-stuck-retry`, and `live_slices.BALL_PASS_SETTINGS` keeps it out of the finish job (and so out of tag refinishes, which copy the finish job). A slice with the retry on can take about 10 more T4-minutes per stuck camera (4 for a 40-s tail slice); the worker already extends its queue message while a slice runs, so a longer slice is not handed to a second machine. Takes effect when `1_setup.sh` republishes the profiles and rebuilds the image. Checked offline: tests. Not run on AWS.
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: none
+- evidence: [BALL_STUCK_RETRY_2026_12.md](../../product_pipeline/BALL_STUCK_RETRY_2026_12.md), [1_setup.sh](../../deploy/aws/pilot/1_setup.sh), [tests](../../product_pipeline/tests/test_ball_stuck_retry.py)
 
 ## [2026-11-24] scaler-upload-events | The scaler starts T4s for the slices in waiting uploads, not one per upload
 

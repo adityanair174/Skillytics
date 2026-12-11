@@ -55,13 +55,24 @@ SETTINGS_JSON='{"compute_profile": "gpu", "identity_mode": "reid", "ball_weights
 # copies s3://$BUCKET/deploy/models/ (above) to /models.
 BALL_PROPOSER=${BALL_PROPOSER:-}
 PROPOSER_SETTINGS='"ball_config": "/app/configs/ball_track_v2.hybrid_moderate.finer_tiling_4x8.exit_gate.static_spots.field_of_play.proposer.json", "ball_proposer": "/models/ball-proposer-v2.pt"'
+# The stuck-camera ball retry (product_pipeline/BALL_STUCK_RETRY_2026_12.md: a slice camera that sat on a spare ball
+# is tracked again with the still-lock rule) runs on the grounds named here, comma separated; `none` for no ground.
+# On for both pilot grounds since its whole-match check passed on QF-2 (12 Dec 2026); to switch it off:
+# `BALL_STUCK_RETRY=none bash deploy/aws/pilot/1_setup.sh`.
+BALL_STUCK_RETRY=${BALL_STUCK_RETRY:-$RIG_GROUND_ID,prokick-qf}
 publish_ground() {  # $1: the ground id, $2: its registry entry
   local settings=$SETTINGS_JSON
   case ",$BALL_PROPOSER," in
     *",$1,"*)
       [ -f "$MODELS/ball-proposer-v2.pt" ] || { echo "BALL_PROPOSER names $1 but $MODELS/ball-proposer-v2.pt is missing" >&2; exit 1; }
-      settings="${SETTINGS_JSON%\}}, $PROPOSER_SETTINGS}"
+      settings="${settings%\}}, $PROPOSER_SETTINGS}"
       echo "   $1: ball proposer ON" ;;
+  esac
+  case ",$BALL_STUCK_RETRY," in
+    *",$1,"*)
+      settings="${settings%\}}, \"ball_stuck_retry\": \"on\"}"
+      echo "   $1: stuck-camera ball retry ON" ;;
+    *) echo "   $1: stuck-camera ball retry off" ;;
   esac
   PYTHONPATH="$REPO/product_pipeline/src" "${PYTHON:-/Users/adityanair/Dev/skillytics/.vision/bin/python}" -m product_pipeline.ground_ingest \
     publish-ground "$2" --bucket "$BUCKET" \
