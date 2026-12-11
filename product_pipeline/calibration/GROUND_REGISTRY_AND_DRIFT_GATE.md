@@ -3,7 +3,9 @@
 Status: built and validated on Pro Kick, 2026-10-10. Since 2026-10-31 every run checks itself
 (`calibration_pose_check`, below) before it counts a calibration's held-out evidence, and projects
 with the corrected pose when a moved camera qualifies. Since 2026-12-12 a ground can also hold a
-floodlit reference for night games (gate 1.1.0, below); Pro Kick's is not recorded yet.
+floodlit reference for night games (gate 1.1.0, below); Pro Kick's is not recorded yet. Per-window
+pose (a moved camera projected with the pose measured around each frame, `run_pose_check/1.2.0`,
+below) is built but off: it needs the policy approved and switched on per ground.
 
 ## Why
 
@@ -24,6 +26,7 @@ for every game is not practical.
 | Gate | `product_pipeline.calibration_drift_gate` |
 | Other-lighting references (night), optional | ground entry `extra_references` (below) |
 | Dusk bridge: records the clips (Pi) / builds the night reference (Mac) | `deploy/ground/skillytics_ground/bridge.py` / `product_pipeline.calibration_night_reference` |
+| Per-window pose, optional | ground entry `per_window_pose: true` (or `run_game --per-window-pose on`); `product_pipeline.pose_schedule` |
 
 ## What the gate does
 
@@ -76,7 +79,10 @@ videos whenever its calibration claims held-out evidence
    resolved from the given calibration before anything is swapped) must be the
    ground's for every corrected camera; a run without it, or with another,
    fails closed. Players, the ball (its pitch mask too) and the projection-support
-   region all use the corrected calibration.
+   region all use the corrected calibration. With per-window pose switched on
+   (below, `run_pose_check/1.2.0`), a corrected camera qualifies by the step
+   between consecutive windows instead of the spread over the game, and its
+   players and ball are projected with the pose measured around each frame.
 4. **A corrected game calibration given as input** (e.g. the gate's
    `game_calibration.yaml` for this match). The run re-gates its own videos; the
    file counts only when this run's cameras qualify as in 3 and, per camera, the
@@ -211,6 +217,92 @@ the correction is under 2 m (p90). The correction itself was measured to
 unavailable; re-validate with independent check points (cones, or the painted
 box corners, penalty spots and goal-post bases taped once).
 
+## Per-window pose (built 2026-12-12; proposed policy, off until approved)
+
+One pose per game cannot follow a mount that creeps. On the 10 Oct practice
+`cam0` crept 0.03 -> 0.44 m (p90) in 33 minutes: a spread of 0.24 m against the
+0.25 m steady limit, so a 60-minute game at that rate would fail and lose its
+held-out evidence. QF-2's `cam1` (settling from 0.57 to ~0.1 m) already fails it
+(spread 0.35 m).
+
+The gate already measures a pose in every 2-minute window. Per-window pose uses
+them all:
+
+- **When each pose was measured.** A window's background is the median of 9
+  frames over its first 24 s, so its pose is placed at their middle
+  (`pose_time_s`, window start + 12 s). The gate records it, the video's fps and,
+  per window, how far the pose moved since the previous window
+  (`step_from_previous_p90_m`; the largest is `max_window_step_p90_m`), in the
+  same p90 metres at the reference support points as the spread.
+- **How a frame is projected** (`product_pipeline.pose_schedule`). The game
+  calibration is the same file as before (the reference re-aimed to the medoid
+  window, solved as usual). Each frame then gets `H(t) = H_game . M_game .
+  M(t)^-1`: the medoid pose taken out, the pose at the frame's time put in. `M(t)`
+  is the measured rotation interpolated on the rotation group between the
+  windows either side of `t`, held at the first and last window. Frame time is
+  `frame_index / fps`, with the fps the gate read from the same video. Players
+  and the ball (fresh or re-projected in a finish) use it; the ball tracker's
+  pitch mask and the projection-support region keep the game pose (a few pixels
+  at most, against margins of metres).
+- **Which cameras.** Only cameras the gate decided `corrected`; an `unchanged`
+  camera projects with the given calibration as before. A given corrected game
+  calibration is never scheduled (it is judged by the one-pose policy, because
+  one pose is what the run projects with).
+- **Policy** (`per_window_pose_inheritance/1.0.0`). A corrected camera keeps the
+  reference's held-out evidence when every window passes the rotation fit, the
+  step between consecutive windows is within 0.25 m (p90, the same steady
+  limit, now applied where it matters: a frame between two windows is projected
+  with a pose between theirs) and the correction is under 2 m. Written under
+  `held_out_validation.pose_inheritance` with this policy's name.
+- **Switch.** Off by default. `per_window_pose: true` in a ground entry turns it
+  on for every run of that ground, the cloud finish included (it runs `run_game`
+  with the ground's setting); `run_game --per-window-pose on|off` overrides it
+  for one run. The record says which (`per_window_pose`: `switched_on`, `by`,
+  `inheritance_policy`), carries the schedule (`pose_schedule`, also
+  `pose_check/pose_schedule.json`), and marks scheduled cameras `projected_pose:
+  per_window`. A live finish's `job_status.json` lists them
+  (`calibration_pose_schedule`).
+
+Checked 2026-12-12 (`evidence/benchmarks/per-window-pose-2026-12-12/`):
+
+- **Static cones, 10 Oct practice** (Marking-3 cones still on the pitch; independent of
+  the gate's SIFT). Each cone was found by template matching every 60 s (each window's
+  sample time and half-way between, which the gate never measured); only cones agreeing
+  with the cones' own consensus motion count, the same cones for every method, because
+  players kicked some and collected them at the end. Error is p90 over the cones
+  against where the same calibration puts each cone in the reference frame (median /
+  worst over the practice):
+
+  | | as given | one pose per game | per window |
+  |---|---|---|---|
+  | `cam0` at windows | 0.27 / 0.49 m | 0.15 / 0.26 m | 0.03 / 0.08 m |
+  | `cam0` between windows | 0.30 / 0.58 m | 0.15 / 0.33 m | 0.04 / 0.10 m |
+  | `cam1` at windows | 0.06 / 0.32 m | 0.09 / 0.22 m | 0.02 / 0.10 m |
+  | `cam1` between windows | 0.09 / 0.34 m | 0.11 / 0.25 m | 0.04 / 0.09 m |
+
+  This practice passes today's one-pose rule (spread 0.24 m), yet one pose leaves
+  static cones 0.26-0.33 m off at its start and end; per window stays within 0.10 m.
+- **Leave one window out** (each interior window's pose predicted from its two
+  neighbours alone, a 4-minute gap where the schedule's is 2): 10 Oct 0.02 / 0.03 m
+  median, 0.07 / 0.06 m worst (one pose: 0.12 / 0.08, 0.23 / 0.16); QF-2 `cam1`
+  0.07 m median, 0.13 m worst (one pose 0.18, 0.35).
+- **Steps between windows**: 10 Oct 0.10 / 0.08 m at most; QF-2 `cam1` 0.17 m (its
+  spread is 0.35 m); QF-1 0.09 / 0.14 m (both `unchanged`, so never scheduled: that
+  much is window-to-window measurement noise on the QF-era footage).
+- **QF-2 whole match** (`run_game` from the AWS finish bundle, held-out QF-era
+  calibration, finish settings): off, the run fails as before (`in_sample_only`,
+  metres-based metrics withheld); on, it passes (`held_out_validated`) with `cam1`
+  projected per window, and distance, heatmap and work rate become `directional`
+  (held back by player continuity, as on QF-1). Left-camera positions are identical;
+  right-camera positions move 0.07 m median, 0.20 m p90, most in the first 8 minutes
+  (when `cam1` was 0.4-0.57 m off the reference). Same run time (569 s; pose check
+  36 s). Switched off, every output file is byte-identical to the same rerun with the
+  PR #74 code (the report differs only in its run name and time).
+- **Tests**: `tests/test_pose_schedule.py` (a camera creeping 0.06 degrees a window:
+  one pose fails, per window passes and puts every frame, also half-way between
+  windows, within 0.05 m; a knock between windows fails; rotation interpolation;
+  projection per frame; `run_game --per-window-pose`).
+
 ## Limits
 
 - Night games need a floodlit reference tied on by a dusk bridge (above); Pro
@@ -222,7 +314,9 @@ box corners, penalty spots and goal-post bases taped once).
   light. Its report lists every link's fit and their root-sum-square.
 - A camera moved to a different mount position fails the rotation fit
   (`not_verified`) and needs re-marking.
-- One pose per game: the gate picks the window pose closest to all others and
-  reports the within-game spread; it does not yet switch calibration mid-game.
+- One pose per game by default: the gate picks the window pose closest to all
+  others. Per-window pose (above) follows the creep but is off until approved;
+  it follows a gradual creep, not a knock between two windows (that fails its
+  step rule), and the ball's pitch mask during tracking keeps the game pose.
 - Live slices keep the given pose for their 3 m pitch mask (see above); the
   finish projects with the corrected one.

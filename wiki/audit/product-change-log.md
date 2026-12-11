@@ -24,6 +24,17 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-12-12] per-window-pose | A moved camera can be projected with the pose measured around each frame (built, off until approved)
+
+- change_type: `calibration`
+- summary: the pose check (`run_pose_check/1.2.0`) can project a `corrected` camera with a pose per window instead of one pose per game: the gate records when each window's pose was measured (`pose_time_s`), the camera's fps and the step between consecutive windows (`max_window_step_p90_m`); `pose_schedule` gives each frame `H_game . M_game . M(t)^-1` with the rotation interpolated between windows. Proposed policy `per_window_pose_inheritance/1.0.0`: the evidence counts when consecutive windows are within 0.25 m (p90) instead of the whole game, and the correction is under 2 m. Off by default: `per_window_pose: true` in a ground entry (the cloud finish follows it) or `run_game --per-window-pose on|off`. No ground entry turns it on.
+  - Why: one pose per game cannot follow a creeping mount. The 10 Oct practice's `cam0` spread 0.24 m in 33 minutes against the 0.25 m limit, so a 60-minute pilot game would likely lose its held-out evidence; QF-2's `cam1` already fails (spread 0.35 m).
+  - Checked: static cones on the 10 Oct practice, worst p90 per camera: one pose 0.26-0.33 / 0.22-0.25 m, per window 0.08-0.10 / 0.09-0.10 m (also half-way between windows, which the gate never measures). Leave one window out: per window 0.13 m worst (QF-2 `cam1`), one pose 0.35 m. QF-2 whole match: off = `in_sample_only` as before; on = `held_out_validated`, distance/heatmap/work rate withheld -> directional, left-camera positions identical, right-camera positions move 0.07 m median. Switched off, nothing else changes. (QF-2 rerun with the switch off: every output file byte-identical to the PR #74 code apart from the report's run name and time). 1033 tests pass.
+  - Not yet: the policy needs the user's approval before any ground switches it on; a knock between two windows is not followed (it fails the step rule); the ball tracker's pitch mask keeps the game pose.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0008-per-game-pose-check-and-corrected-pose-inheritance]] (unchanged while off; per-window pose is a proposed extension, not yet approved)
+- evidence: [README.md](../../evidence/benchmarks/per-window-pose-2026-12-12/README.md), [summary.json](../../evidence/benchmarks/per-window-pose-2026-12-12/summary.json), [pose_schedule.py](../../product_pipeline/src/product_pipeline/pose_schedule.py), [calibration_pose_check.py](../../product_pipeline/src/product_pipeline/calibration_pose_check.py), [GROUND_REGISTRY_AND_DRIFT_GATE.md](../../product_pipeline/calibration/GROUND_REGISTRY_AND_DRIFT_GATE.md)
+
 ## [2026-12-12] night-reference | Night games can pass the pose check once a floodlit reference is tied on by a dusk bridge
 
 - change_type: `calibration`
