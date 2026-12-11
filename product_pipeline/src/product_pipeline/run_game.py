@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List
 import numpy as np
 import yaml
 
+from . import ball_stuck_retry
 from .analytics_visuals import export_analytics_visuals
 from .associate_global import associate_global_tracks, build_alignment_plan
 from .associate_global_reid import associate_global_tracks_reid, load_identity_seeds, merge_identity_config
@@ -353,6 +354,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to motion ball proposer weights (.pt/.pth); required when --ball-config enables proposer_enabled.",
     )
     parser.add_argument(
+        "--ball-stuck-retry",
+        choices=ball_stuck_retry.MODES,
+        default="off",
+        help=(
+            "on: in match_chunks chunk/slice runs, track a camera's ball again with the still-lock rule when one "
+            "off-pitch spot holds 40%% of the slice (a spare ball; ball_stuck_retry.py). A whole-video run tracks once."
+        ),
+    )
+    parser.add_argument(
         "--ball-proximity-m", type=float, default=2.0, help="Proximity threshold for possession assignment."
     )
     parser.add_argument(
@@ -662,6 +672,8 @@ def _validate_inputs(
     ball_proposer = getattr(args, "ball_proposer", None)
     if ball_proposer is not None and not ball_proposer.is_file():
         raise FileNotFoundError(f"Missing --ball-proposer weights file: {ball_proposer}")
+    if str(getattr(args, "ball_stuck_retry", "off")) == "on" and ball_weights is None:
+        raise ValueError("--ball-stuck-retry on retries the ball tracker: it needs --ball-weights.")
     if ball_weights is not None:
         resolved_ball_cfg = load_ball_track_config(ball_config or default_product_ball_track_config_path())
         if resolved_ball_cfg.proposer_enabled and ball_proposer is None:
@@ -1211,6 +1223,8 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
             else None
         )
         tracker_kwargs: Dict[str, Any] = {"proposer_weights": ball_proposer_path} if ball_proposer_path else {}
+        if str(getattr(args, "ball_stuck_retry", "off")) == "on":
+            print("[ball] --ball-stuck-retry acts in match_chunks chunk/slice runs only; this run tracks once.")
         left_ball, right_ball = run_cameras(
             [
                 partial(
