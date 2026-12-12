@@ -14,8 +14,10 @@ import product_pipeline.gpu.match_chunks as match_chunks_module
 import product_pipeline.run_game as run_game_module
 import pytest
 from product_pipeline.gpu.live_slices import (
+    SEND_WAIT_S,
     LivePlan,
     contiguous_segments,
+    finish_attempt_key,
     maybe_queue_finish,
     plan_slices,
     process_live_finish,
@@ -205,6 +207,105 @@ def test_the_finish_is_queued_once_when_every_slice_is_done() -> None:
     assert maybe_queue_finish(s3, BUCKET, base, send) == "m-1"
     assert maybe_queue_finish(s3, BUCKET, base, send) is None  # a second caller finds the marker
     assert [(job["job_id"], queue_url) for job, queue_url in sent] == [("prokick_m1", "https://sqs/finish")]
+
+
+def _ready_match(s3: "FakeS3", base: str) -> None:
+    """A live match whose every slice is done: its finish is ready to queue."""
+    state = {
+        "slices": [{"index": 0, "final": True}],
+        "finish_job": {"job_id": "prokick_m1", "kind": "live_finish"},
+        "finish_queue_url": "https://sqs/finish",
+    }
+    s3.put_object(Bucket=BUCKET, Key=f"{base}/live/state.json", Body=json.dumps(state).encode())
+    s3.put_object(Bucket=BUCKET, Key=f"{base}/live/slices/slice_0000/done.json", Body=b"{}")
+
+
+def test_a_finish_whose_send_failed_is_sent_by_the_retry() -> None:
+    s3, sent, failures = FakeS3(), [], ["SQS throttled"]
+    base = "matches/prokick/m1"
+    _ready_match(s3, base)
+
+    def send(job, queue_url):
+        if failures:
+            raise RuntimeError(failures.pop())
+        sent.append(job["job_id"])
+        return f"m-{len(sent)}"
+
+    # The send fails: the error reaches the caller (so its job is retried) and nothing says "queued".
+    with pytest.raises(RuntimeError, match="SQS throttled"):
+        maybe_queue_finish(s3, BUCKET, base, send)
+    assert f"{BUCKET}/{base}/live/finish_queued.json" not in s3.objects
+    first = s3.json(finish_attempt_key(base, 0))
+    assert first["status"] == "failed" and first["error"] == "RuntimeError: SQS throttled"
+
+    # The retry claims the next attempt and sends; after that, every caller finds it queued.
+    assert maybe_queue_finish(s3, BUCKET, base, send) == "m-1"
+    assert s3.json(f"{base}/live/finish_queued.json")["attempt"] == 1
+    assert s3.json(finish_attempt_key(base, 1))["status"] == "sent"
+    assert maybe_queue_finish(s3, BUCKET, base, send) is None
+    assert sent == ["prokick_m1"]
+
+
+class _Clock:
+    """Time for maybe_queue_finish: sleeping moves it on and runs whatever the other caller does meanwhile."""
+
+    def __init__(self, start: float, meanwhile=None) -> None:
+        self.t, self.meanwhile, self.slept = start, meanwhile, 0.0
+
+    def now(self) -> float:
+        return self.t
+
+    def sleep(self, seconds: float) -> None:
+        self.t += seconds
+        self.slept += seconds
+        if self.meanwhile:
+            self.meanwhile(self.t)
+
+
+def test_a_caller_waits_for_a_send_in_flight_and_takes_over_one_cut_short() -> None:
+    base = "matches/prokick/m1"
+    claim = {"job_id": "prokick_m1", "attempt": 0, "status": "sending", "claimed_at_s": 1000.0}
+
+    def match_with_a_send_in_flight():
+        s3, sent = FakeS3(), []
+        _ready_match(s3, base)
+        s3.put_object(Bucket=BUCKET, Key=finish_attempt_key(base, 0), Body=json.dumps(claim).encode())
+        return s3, sent, lambda job, url: sent.append(job["job_id"]) or f"m-{len(sent)}"
+
+    # Another caller is sending it and is done a few seconds later: this one does not send it again.
+    s3, sent, send = match_with_a_send_in_flight()
+
+    def other_caller_finishes(t):
+        if t >= 1004.0:
+            s3.put_object(Bucket=BUCKET, Key=f"{base}/live/finish_queued.json", Body=b"{}")
+
+    clock = _Clock(1001.0, other_caller_finishes)
+    assert maybe_queue_finish(s3, BUCKET, base, send, now=clock.now, sleep=clock.sleep) is None
+    assert sent == [] and clock.slept < 10
+
+    # The other caller's machine stopped mid-send: this one waits SEND_WAIT_S, then sends it as try 1.
+    s3, sent, send = match_with_a_send_in_flight()
+    clock = _Clock(1001.0)
+    assert maybe_queue_finish(s3, BUCKET, base, send, now=clock.now, sleep=clock.sleep) == "m-1"
+    assert sent == ["prokick_m1"] and SEND_WAIT_S - 10 < clock.slept < SEND_WAIT_S + 10
+    assert s3.json(f"{base}/live/finish_queued.json")["attempt"] == 1
+
+    # Redelivered long after the machine stopped: it takes over at once.
+    s3, sent, send = match_with_a_send_in_flight()
+    clock = _Clock(1000.0 + SEND_WAIT_S + 60)
+    assert maybe_queue_finish(s3, BUCKET, base, send, now=clock.now, sleep=clock.sleep) == "m-1"
+    assert clock.slept == 0
+
+
+def test_a_match_queued_before_this_change_is_not_queued_again() -> None:
+    s3, sent = FakeS3(), []
+    base = "matches/prokick/m1"
+    _ready_match(s3, base)
+    # The old marker (written before sending, no attempt files): the finish counts as queued.
+    old = {"job_id": "prokick_m1", "queued_at_utc": "2026-11-29T10:00:00+00:00"}
+    s3.put_object(Bucket=BUCKET, Key=f"{base}/live/finish_queued.json", Body=json.dumps(old).encode())
+    assert maybe_queue_finish(s3, BUCKET, base, lambda job, url: sent.append(job) or "m-1") is None
+    assert sent == []
 
 
 def test_the_finish_passes_frame_times_half_time_and_tags_only_when_given(tmp_path: Path, monkeypatch) -> None:
@@ -530,6 +631,25 @@ def _failing_slice_job(s3: FakeS3, base: str = "matches/prokick/m1") -> dict:
         "match": {"bucket": BUCKET, "base": base},
         "output": {"s3_uri": f"s3://{BUCKET}/{base}/live/slices/slice_0000"},
     }
+
+
+def test_a_slice_already_done_only_retries_the_finish(tmp_path: Path) -> None:
+    s3, sent = FakeS3(), []
+    base = "matches/prokick/m1"
+    _ready_match(s3, base)  # slice 0's done.json is there: its tracking finished on the earlier attempt
+    job = _failing_slice_job(s3, base)  # fetching its segments would fail: it must not be tracked again
+    failed = {"job_id": job["job_id"], "kind": "live_slice", "status": "FAILED", "attempt": 1, "gave_up": False}
+    s3.put_object(Bucket=BUCKET, Key=f"{base}/live/slices/slice_0000/failed.json", Body=json.dumps(failed).encode())
+
+    def send(finish, queue_url):
+        sent.append((finish["job_id"], queue_url))
+        return "m-1"
+
+    done = process_live_slice(job, s3, tmp_path / "work", send)
+    assert done["finish_message_id"] == "m-1"
+    assert sent == [("prokick_m1", "https://sqs/finish")]
+    assert s3.json(f"{base}/live/slices/slice_0000/failed.json")["status"] == "RECOVERED"
+    assert not (tmp_path / "work").exists()
 
 
 def test_the_worker_records_each_failed_attempt_and_when_it_was_the_last(tmp_path: Path) -> None:
