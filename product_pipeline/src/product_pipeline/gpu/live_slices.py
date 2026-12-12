@@ -18,8 +18,11 @@ S3, under matches/<ground>/<match>/:
     live/slices/slice_KKKK/...      a slice's results; done.json is written last
     live/slices/slice_KKKK/failed.json  its last failed attempt; the ingest marks the match stalled
                                     once a slice has failed on every attempt (record_failure)
-    live/finish_queued.json         written once (a conditional put), so the finish is queued once,
-                                    to state.json's finish_queue_url if the ingest set one
+    live/finish_send/attempt_NN.json  one try at sending the finish, claimed by a conditional put so
+                                    only one caller sends; marked failed if the send raised, which
+                                    frees the next attempt for the retry
+    live/finish_queued.json         written once the finish has been sent, to state.json's
+                                    finish_queue_url if the ingest set one
     video/<camera>.mp4              the whole recordings, joined when the manifest lands
 
 Only the ingest writes state.json (run one ingest consumer); slice jobs read it to queue the finish.
@@ -279,28 +282,100 @@ def _read_json(s3: Any, bucket: str, key: str) -> Optional[Dict[str, Any]]:
         raise
 
 
+FINISH_QUEUED = "live/finish_queued.json"
+# A caller that finds a send in flight waits for it to end. One claimed this long ago and still not marked
+# sent or failed was cut short (its machine stopped): the caller takes it over. A send takes about a second.
+SEND_WAIT_S = 300.0
+SEND_POLL_S = 2.0
+
+
+def finish_attempt_key(base: str, attempt: int) -> str:
+    return f"{base}/live/finish_send/attempt_{attempt:02d}.json"
+
+
+def _last_finish_claim(s3: Any, bucket: str, base: str) -> Tuple[int, Optional[Dict[str, Any]]]:
+    """The finish's latest send attempt, and the number of the next one."""
+    attempt, last = 0, None
+    while True:
+        claim = _read_json(s3, bucket, finish_attempt_key(base, attempt))
+        if claim is None:
+            return attempt, last
+        attempt, last = attempt + 1, claim
+
+
+def _lost_the_race(exc: Exception) -> bool:
+    """A conditional put refused because the object already exists."""
+    code = str(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
+    return code in ("PreconditionFailed", "ConditionalRequestConflict", "412")
+
+
 def maybe_queue_finish(
-    s3: Any, bucket: str, base: str, send: Callable[[Dict[str, Any], Optional[str]], str]
+    s3: Any,
+    bucket: str,
+    base: str,
+    send: Callable[[Dict[str, Any], Optional[str]], str],
+    now: Callable[[], float] = time.time,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> Optional[str]:
     """Queue the finish job once: when the manifest has landed, every slice is done and the whole
     videos exist. Safe to call from every slice job and from the ingest; returns the message id.
     `send(job, queue_url)` sends to the queue the ingest chose for the finish (state.json's
-    finish_queue_url), or to the caller's own jobs queue when that is None."""
+    finish_queue_url), or to the caller's own jobs queue when that is None.
+
+    Exactly one caller sends: each try is claimed first (finish_send/attempt_NN.json, a conditional put).
+    A send that raises is marked failed and the error is raised again, so the caller's job is retried and
+    claims the next attempt; finish_queued.json is written only once a send has gone through. (Writing that
+    marker before sending, as before, left a match whose one send failed waiting for a finish forever.)
+    A caller that finds a try in flight waits for it to end, and takes it over after SEND_WAIT_S: its
+    machine stopped mid-send. Needs only get and put on the bucket: the cloud workers cannot delete."""
     state = _read_json(s3, bucket, state_key(base))
     if not state or not state.get("finish_job") or not state["slices"] or not state["slices"][-1].get("final"):
         return None
     for row in state["slices"]:
         if not _exists(s3, bucket, f"{slice_prefix(base, row['index'])}/done.json"):
             return None
-    marker = {"job_id": state["finish_job"]["job_id"], "queued_at_utc": _utc_now()}
+    while True:
+        if _exists(s3, bucket, f"{base}/{FINISH_QUEUED}"):
+            return None  # sent already
+        attempt, last = _last_finish_claim(s3, bucket, base)
+        status = (last or {}).get("status")
+        if status == "sent":
+            return None
+        if status == "sending":
+            age = now() - float(last.get("claimed_at_s", 0.0))
+            if age <= SEND_WAIT_S:
+                sleep(min(SEND_POLL_S, SEND_WAIT_S - age + 0.1))  # another caller is sending it: see how it ends
+                continue
+        break  # none yet, the last try failed, or it was cut short: claim the next
+    key = finish_attempt_key(base, attempt)
+    claim = {
+        "job_id": state["finish_job"]["job_id"],
+        "attempt": attempt,
+        "status": "sending",
+        "claimed_at_utc": _utc_now(),
+        "claimed_at_s": now(),
+    }
     try:
-        _put_json(s3, bucket, f"{base}/live/finish_queued.json", marker, IfNoneMatch="*")
+        _put_json(s3, bucket, key, claim, IfNoneMatch="*")
     except Exception as exc:  # noqa: BLE001
-        code = str(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
-        if code in ("PreconditionFailed", "ConditionalRequestConflict", "412"):
-            return None  # another slice job queued it first
+        if _lost_the_race(exc):
+            return None  # another caller claimed this attempt first
         raise
-    return send(state["finish_job"], state.get("finish_queue_url") or None)
+    try:
+        message_id = send(state["finish_job"], state.get("finish_queue_url") or None)
+    except Exception as exc:
+        failed = {**claim, "status": "failed", "error": f"{type(exc).__name__}: {exc}", "failed_at_utc": _utc_now()}
+        _put_json(s3, bucket, key, failed)
+        raise
+    marker = {
+        "job_id": state["finish_job"]["job_id"],
+        "queued_at_utc": _utc_now(),
+        "message_id": message_id,
+        "attempt": attempt,
+    }
+    _put_json(s3, bucket, f"{base}/{FINISH_QUEUED}", marker)
+    _put_json(s3, bucket, key, {**claim, "status": "sent", "message_id": message_id})
+    return message_id
 
 
 def record_failure(
@@ -395,6 +470,26 @@ def _upload_dir(s3: Any, source: Path, bucket: str, prefix: str) -> List[str]:
     return uploaded
 
 
+def _slice_done(
+    s3: Any,
+    out_bucket: str,
+    prefix: str,
+    done: Dict[str, Any],
+    bucket: str,
+    base: str,
+    send: Callable[[Dict[str, Any], Optional[str]], str],
+) -> Dict[str, Any]:
+    """After a slice's done.json: clear a failed attempt's mark, then queue the finish if this was the last."""
+    failed = _read_json(s3, out_bucket, f"{prefix}/{FAILED_NAME}")
+    if failed and failed.get("status") != "RECOVERED":
+        # Done after a failed attempt (perhaps redriven from the dead-letter queue, perhaps after
+        # failing there again): the ingest clears the slice's mark and the match's stall, if any.
+        recovered = {**failed, "status": "RECOVERED", "gave_up": False, "recovered_at_utc": _utc_now()}
+        _put_json(s3, out_bucket, f"{prefix}/{FAILED_NAME}", recovered)
+    done["finish_message_id"] = maybe_queue_finish(s3, bucket, base, send)
+    return done
+
+
 def process_live_slice(
     job: Dict[str, Any],
     s3: Any,
@@ -402,11 +497,17 @@ def process_live_slice(
     send: Callable[[Dict[str, Any], Optional[str]], str],
     encode_footage: bool = True,
 ) -> Dict[str, Any]:
-    """Run one slice job: fetch its segments, track it, encode its footage, upload, then maybe the finish."""
+    """Run one slice job: fetch its segments, track it, encode its footage, upload, then maybe the finish.
+    A slice already done (its attempt failed afterwards, queueing the finish, or SQS delivered it twice)
+    is not tracked again: only the finish is retried."""
     from ..job_worker import parse_s3_uri
     from . import match_chunks
     from .app_replay import encode_piece
 
+    out_bucket, prefix = parse_s3_uri(job["output"]["s3_uri"])
+    earlier = _read_json(s3, out_bucket, f"{prefix}/done.json")
+    if earlier is not None:
+        return _slice_done(s3, out_bucket, prefix, earlier, job["match"]["bucket"], job["match"]["base"], send)
     started = time.time()
     work = work_root / job["job_id"]
     shutil.rmtree(work, ignore_errors=True)
@@ -444,7 +545,6 @@ def process_live_slice(
                 encode_piece(videos[side], first_frames[side], chunk.start, chunk.end, out / f"replay_{side}.mp4")
             footage_s = time.time() - t0
 
-        out_bucket, prefix = parse_s3_uri(job["output"]["s3_uri"])
         uploaded = _upload_dir(s3, out, out_bucket, prefix)
         done = {
             "job_id": job["job_id"],
@@ -458,14 +558,7 @@ def process_live_slice(
             "finished_at_utc": _utc_now(),
         }
         _put_json(s3, out_bucket, f"{prefix}/done.json", done)  # last: the slice counts as done from here
-        failed = _read_json(s3, out_bucket, f"{prefix}/{FAILED_NAME}")
-        if failed and failed.get("status") != "RECOVERED":
-            # Done after a failed attempt (perhaps redriven from the dead-letter queue, perhaps after
-            # failing there again): the ingest clears the slice's mark and the match's stall, if any.
-            recovered = {**failed, "status": "RECOVERED", "gave_up": False, "recovered_at_utc": _utc_now()}
-            _put_json(s3, out_bucket, f"{prefix}/{FAILED_NAME}", recovered)
-        done["finish_message_id"] = maybe_queue_finish(s3, bucket, job["match"]["base"], send)
-        return done
+        return _slice_done(s3, out_bucket, prefix, done, bucket, job["match"]["base"], send)
     finally:
         shutil.rmtree(work, ignore_errors=True)  # a failed slice must not fill the worker's disk
 
@@ -532,7 +625,7 @@ def requeue_finish_with_seeds(
     state = _read_json(s3, bucket, state_key(base))
     if not state or not state.get("finish_job"):
         raise ValueError(f"s3://{bucket}/{state_key(base)} has no finish job")
-    if not _exists(s3, bucket, f"{base}/live/finish_queued.json"):
+    if not _exists(s3, bucket, f"{base}/{FINISH_QUEUED}"):
         raise ValueError("the match's first finish was never queued: wait for it before re-running with tags")
     label = label or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     seeds_key = f"{base}/identity_seeds/{label}.json"

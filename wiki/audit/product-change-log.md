@@ -24,6 +24,15 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-12-12] finish-queue-retry | A live match whose finish failed to send is sent again instead of waiting forever
+
+- change_type: `product`
+- summary: `live_slices.maybe_queue_finish` wrote `live/finish_queued.json` (a conditional put, so only one caller sends) before sending the finish job. If that send raised (an SQS error, throttling), the marker was already there: the slice job failed and SQS retried it, but every retry, and the ingest, read the marker as "queued" and stopped. The match never finished and nothing said so. Now each try is claimed in `live/finish_send/attempt_NN.json` (a conditional put), a failed send marks its try failed and raises, the next caller claims the next try, and `finish_queued.json` is written only after a send has gone through. A caller that finds a try in flight waits for it to end (about a second when two slices finish together) and takes it over after 5 minutes, when its machine stopped mid-send. A redelivered slice job whose `done.json` exists no longer tracks the slice again: it clears its failed mark and only retries the finish. Needs only get and put on the bucket (the cloud worker policy has no delete). Matches queued before this change keep their marker and are not queued again.
+  - Checked: tests for a failed send retried once (one finish sent), a send in flight waited for (not sent twice), a machine stopped mid-send taken over after 5 minutes or at once when redelivered later, an old marker respected, and a done slice that only retries the finish (its segments would fail to fetch). The 122 tests on the live, ingest, upload, tags and publish paths pass.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0002-thin-s3-api-sqs-worker-backend]]
+- evidence: [live_slices.py](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [test_live_slices.py](../../product_pipeline/tests/test_live_slices.py), [deploy/ground/README.md](../../deploy/ground/README.md)
+
 ## [2026-11-28] stuck-camera-check | The report measures directly how long each camera's tracker sat at one spot
 
 - change_type: `product`
