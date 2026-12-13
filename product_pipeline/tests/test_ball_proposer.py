@@ -12,10 +12,15 @@ import pytest
 from product_pipeline.ball_proposer import (
     STRIDE,
     BallProposer,
+    BallProposerReference,
     Proposal,
     build_network,
     export_torchscript,
     peaks,
+    stack_input,
+    stack_input_tensor,
+    to_working,
+    to_working_bgr,
     working_size,
 )
 from product_pipeline.ball_track_manager_v2 import BallTrackConfig, BallTrackManagerV2, RoiDetection
@@ -80,6 +85,33 @@ def test_the_torchscript_export_gives_the_checkpoints_heatmap(tmp_path: Path) ->
         heatmaps.append(proposer.heatmap())
     assert heatmaps[0].shape == (544 // STRIDE, 960 // STRIDE)  # a 160-px frame is seen 960 px wide
     np.testing.assert_allclose(heatmaps[0], heatmaps[1], atol=1e-5)
+
+
+def test_the_input_built_on_the_device_is_the_cpu_input_bit_for_bit() -> None:
+    size = working_size(1920, 1080)[:2]
+    frames = [np.random.default_rng(i).integers(0, 256, (1080, 1920, 3), dtype=np.uint8) for i in range(3)]
+    cpu = stack_input([to_working(f, size) for f in frames])
+    device = [torch.from_numpy(to_working_bgr(f, size)).flip(-1) for f in frames]
+    for dtype in (torch.float32, torch.float16):
+        built = stack_input_tensor(device, dtype)
+        expected = torch.from_numpy(cpu)[None].to(dtype)
+        assert built.dtype == dtype and built.shape == expected.shape
+        assert torch.equal(built, expected)
+
+
+def test_the_proposer_gives_the_reference_proposers_heatmaps_and_proposals(tmp_path: Path) -> None:
+    """BallProposer (input built on the device) against the pre-2026-12-13 CPU path, on moving noise."""
+    checkpoint = _checkpoint(tmp_path)
+    new, old = (cls(checkpoint, 320, 180, device="cpu") for cls in (BallProposer, BallProposerReference))
+    rng = np.random.default_rng(7)
+    for i in range(6):
+        frame = rng.integers(0, 256, (180, 320, 3), dtype=np.uint8)
+        new.push(frame, i)
+        old.push(frame, i)
+        if i >= 2:
+            assert torch.equal(new.current_input(), old.current_input())
+            np.testing.assert_array_equal(new.heatmap(), old.heatmap())
+            assert new.propose(6, 0.0) == old.propose(6, 0.0)
 
 
 class _ScriptedProposer:

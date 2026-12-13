@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -36,7 +36,12 @@ def working_size(width: int, height: int, working_width: int = WORKING_WIDTH) ->
 
 def to_working(frame_bgr: np.ndarray, size: Tuple[int, int]) -> np.ndarray:
     """A source frame as the proposer sees it: RGB, scaled to the working width (aspect kept), its
-    bottom and right edges repeated out to the working size.
+    bottom and right edges repeated out to the working size."""
+    return to_working_bgr(frame_bgr, size)[:, :, ::-1]
+
+
+def to_working_bgr(frame_bgr: np.ndarray, size: Tuple[int, int]) -> np.ndarray:
+    """`to_working` before the swap to RGB: BGR and contiguous, so it goes to the GPU in one copy.
 
     The resize runs in two steps, an area average by the whole factor (fast) and a linear resize for
     the rest: one area resize by a fractional factor took 36-160 ms of a CPU thread per frame at
@@ -54,7 +59,7 @@ def to_working(frame_bgr: np.ndarray, size: Tuple[int, int]) -> np.ndarray:
     pad_bottom, pad_right = size[1] - target[1], size[0] - target[0]
     if pad_bottom or pad_right:
         image = cv2.copyMakeBorder(image, 0, pad_bottom, 0, pad_right, cv2.BORDER_REPLICATE)
-    return image[:, :, ::-1]
+    return np.ascontiguousarray(image)
 
 
 def build_network(width: int = 16):
@@ -105,6 +110,16 @@ def stack_input(frames_rgb: Sequence[np.ndarray]) -> np.ndarray:
     return (np.concatenate(list(frames_rgb), axis=2).transpose(2, 0, 1).astype(np.float32) / 255.0) - 0.5
 
 
+def stack_input_tensor(frames_rgb: Sequence[Any], dtype: Any) -> Any:
+    """`stack_input` on the frames' own device (uint8 HWC tensors), batched and cast to the network's dtype.
+    The arithmetic is the same float32 steps in the same order, so the input is the same bit for bit; only
+    the uint8 frames cross to the GPU (once each), not three float copies every frame."""
+    import torch
+
+    x = torch.cat(list(frames_rgb), dim=2).permute(2, 0, 1).to(torch.float32)
+    return ((x / 255.0) - 0.5).to(dtype)[None]
+
+
 def peaks(
     heatmap: np.ndarray, top_k: int, min_score: float, min_separation_cells: float
 ) -> List[Tuple[float, float, float]]:
@@ -136,8 +151,10 @@ class Proposal:
 class BallProposer:
     """Runs the proposer network beside the ball tracker.
 
-    `push` takes every frame the tracker sees (a resize: cheap); `propose` runs the network on the
-    last three frames, at most once per frame, and only when a broad search asks for proposals.
+    `push` takes every frame the tracker sees (a resize, then one uint8 copy to the device); `propose` runs
+    the network on the last three frames, at most once per frame, and only when a broad search asks for
+    proposals. The network's input is built on the device (`stack_input_tensor`): on a T4 the CPU-built
+    input took most of the proposer's 39 ms a frame (Colab window test, 2026-12-13).
     """
 
     def __init__(
@@ -166,7 +183,7 @@ class BallProposer:
         self.border_cells = max(0, int(border_cells))
         self.net = load_proposer_network(weights, self.device, half_precision)
         self.dtype = torch.float16 if half_precision else torch.float32
-        self._frames: List[np.ndarray] = []
+        self._frames: List[Any] = []
         self._frame_index: Optional[int] = None
         self._cached: Optional[Tuple[int, np.ndarray]] = None
         self.calls = 0
@@ -174,11 +191,23 @@ class BallProposer:
     def push(self, frame_bgr: np.ndarray, frame_index: int) -> None:
         if self._frame_index is not None and int(frame_index) != self._frame_index + 1:
             self._frames = []  # a jump in the frames: the motion history no longer applies
-        self._frames.append(to_working(frame_bgr, self.size))
+        self._frames.append(self._working(frame_bgr))
         keep = 2 * self.frame_step + 1
         if len(self._frames) > keep:
             del self._frames[:-keep]
         self._frame_index = int(frame_index)
+
+    def _working(self, frame_bgr: np.ndarray) -> Any:
+        """The working frame as a uint8 RGB tensor on the device."""
+        return self._torch.from_numpy(to_working_bgr(frame_bgr, self.size)).to(self.device).flip(-1)
+
+    def _input(self, frames: Sequence[Any]) -> Any:
+        return stack_input_tensor(frames, self.dtype)
+
+    def current_input(self) -> Any:
+        """The network's input for this frame (1x9xHxW on the device), from the last three working frames."""
+        frames = [self._frames[-1 - 2 * self.frame_step], self._frames[-1 - self.frame_step], self._frames[-1]]
+        return self._input(frames)
 
     def heatmap(self) -> Optional[np.ndarray]:
         """This frame's heatmap (sigmoid scores at stride 4), or None before three frames are in."""
@@ -187,8 +216,7 @@ class BallProposer:
         if self._cached is not None and self._cached[0] == self._frame_index:
             return self._cached[1]
         torch = self._torch
-        frames = [self._frames[-1 - 2 * self.frame_step], self._frames[-1 - self.frame_step], self._frames[-1]]
-        x = torch.from_numpy(stack_input(frames))[None].to(self.device, dtype=self.dtype)
+        x = self.current_input()
         with torch.no_grad():
             hm = torch.sigmoid(self.net(x).float())[0, 0].cpu().numpy()
         self.calls += 1
@@ -215,6 +243,17 @@ class BallProposer:
                 )
             )
         return out
+
+
+class BallProposerReference(BallProposer):
+    """The proposer as it was before 2026-12-13: working frames kept on the CPU and the network's input
+    built there every frame. Kept to check that `BallProposer` gives the same heatmaps, and to time both."""
+
+    def _working(self, frame_bgr: np.ndarray) -> Any:
+        return to_working(frame_bgr, self.size)
+
+    def _input(self, frames: Sequence[Any]) -> Any:
+        return self._torch.from_numpy(stack_input(frames))[None].to(self.device, dtype=self.dtype)
 
 
 def load_proposer_network(weights: Path | str, device: str, half_precision: bool = False):

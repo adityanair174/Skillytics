@@ -50,6 +50,7 @@ from ..ball_tracking import (
     make_ball_detector,
     run_ball_tracking_single_camera,
 )
+from ..ball_v3.track import run_ball_tracking_v3_single_camera
 from ..calibrate_field import load_field_spec, solve_field_calibration
 from ..compute_profile import resolve_compute_profile
 from ..parallel_cameras import run_cameras
@@ -214,7 +215,9 @@ def _track_chunk(
         model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
         ball_proposer_path = getattr(args, "ball_proposer", None)
         # With the proposer off, the detector and the trackers are called exactly as before it existed.
-        detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if config.proposer_enabled else {}
+        v3 = str(getattr(args, "ball_tracker", "v2")) == "v3"
+        detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if config.proposer_enabled or v3 else {}
+        track_camera = run_ball_tracking_v3_single_camera if v3 else run_ball_tracking_single_camera
         shared = (
             make_ball_detector(model_name, args.ball_weights, compute_profile, **detector_kwargs)
             if compute_profile.parallel_cameras
@@ -224,7 +227,7 @@ def _track_chunk(
         tracks = run_cameras(
             [
                 partial(
-                    run_ball_tracking_single_camera,
+                    track_camera,
                     video_path=video,
                     camera_id=camera,
                     weights_path=args.ball_weights,
