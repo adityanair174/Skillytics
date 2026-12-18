@@ -117,6 +117,7 @@ def evaluate_clip(
     out_dir: Path,
     settings: SolverSettings,
     classifications: List[Dict[str, Any]],
+    whole_clip: bool = False,
 ) -> Dict[str, Any]:
     solved = solve(record, settings)
     coco = to_coco(solved, record)
@@ -125,7 +126,7 @@ def evaluate_clip(
     meta.write_text(json.dumps({"fps": record["fps"], "clip": clip}))
     (out_dir / "detections_coco_v3.json").write_text(json.dumps(coco))
     post = out_dir / "detections_coco_v3.post.json"
-    post.write_text(json.dumps(post_stack(coco, clip, classifications)))
+    post.write_text(json.dumps(post_stack(coco, clip, classifications, whole_clip)))
     report = evaluate_run(meta, post, gt_json)
     (out_dir / "gt_report_v3.json").write_text(json.dumps(report, indent=1, default=str))
     (out_dir / "solved_v3.json").write_text(json.dumps({k: v for k, v in solved.items() if k != "frames"}, indent=1))
@@ -175,11 +176,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p.add_argument("--clip", action="append", default=None)
     p.add_argument("--gt-dir", type=Path, default=None, help="label folder (default: the live labels of the set)")
     p.add_argument("--param", action="append", default=[], help="solver setting KEY=VALUE (repeatable)")
+    p.add_argument("--pack", type=Path, default=None, help="--set fresh: the fresh pack (default: round 2's)")
+    p.add_argument(
+        "--dead-ball-over",
+        choices=("reports", "clip"),
+        default="reports",
+        help="what the post-stack's dead-ball span is a fraction of: first-to-last report (round 2) or the clip "
+        "(round 3); V3 here, V2 in the pack's stored post-filtered detections, which must match",
+    )
     args = p.parse_args(argv)
     settings = settings_from(args.param)
+    whole_clip = args.dead_ball_over == "clip"
+    pack = args.pack or FRESH_PACK
+    if args.set == "fresh":
+        pack_info = json.loads((pack / "PACK.json").read_text())
+        if pack_info.get("dead_ball_over", "reports") != args.dead_ball_over:
+            raise SystemExit(f"{pack} stores V2 with dead_ball_over={pack_info.get('dead_ball_over', 'reports')}")
     classifications = json.loads(CLASSIFICATIONS.read_text())["classifications"] if args.set == "benchmark" else []
     default_clips = {"benchmark": BENCH_CLIPS, "dev": DEV_CLIPS, "fresh": FRESH_CLIPS}
-    default_gt = {"benchmark": BENCH_GT, "dev": DEV_GT, "fresh": FRESH_PACK / "gt_labels"}
+    default_gt = {"benchmark": BENCH_GT, "dev": DEV_GT, "fresh": pack / "gt_labels"}
     clips = args.clip or default_clips[args.set]
     rows, totals = [], {"v3": {}, "v2": {}, "ceiling": {}}
     for clip in clips:
@@ -190,10 +205,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         gt = (args.gt_dir or default_gt[args.set]) / f"{clip}.gt.json"
         row = {
             "clip": clip,
-            **evaluate_clip(clip, load_candidates(cand), gt, args.out / clip, settings, classifications),
+            **evaluate_clip(clip, load_candidates(cand), gt, args.out / clip, settings, classifications, whole_clip),
         }
         if args.set in ("benchmark", "fresh"):
-            run_root = V2_RUN_OF_RECORD if args.set == "benchmark" else FRESH_PACK / "v2"
+            run_root = V2_RUN_OF_RECORD if args.set == "benchmark" else pack / "v2"
             row["v2"] = v2_score(clip, gt, args.out / clip, run_root)
         rows.append(row)
         for part in ("v3", "v2", "ceiling"):
@@ -216,6 +231,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     gt_root = args.gt_dir or default_gt[args.set]
     labels = {c["clip"]: _sha256(gt_root / f"{c['clip']}.gt.json") for c in rows}
     summary = {"set": args.set, "gt_dir": str(gt_root), "labels_sha256": labels, "settings": settings.__dict__}
+    summary.update({"dead_ball_over": args.dead_ball_over, "pack": str(pack) if args.set == "fresh" else None})
     summary.update({"clips": rows, "totals": totals})
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "summary.json").write_text(json.dumps(summary, indent=1, default=str))

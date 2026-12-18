@@ -106,13 +106,28 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(videos: Path, v2_root: Path, candidates_root: Path, out: Path, clips: Sequence[str]) -> Dict[str, Any]:
+def build(
+    videos: Path,
+    v2_root: Path,
+    candidates_root: Path,
+    out: Path,
+    clips: Sequence[str],
+    name: str = "ball_v3_fresh_2026_12",
+    whole_clip: bool = False,
+) -> Dict[str, Any]:
+    """``whole_clip``: the post-stack's dead-ball filter measures over the whole clip (round 3's ruler) for
+    both trackers' stored post-filtered detections."""
     labels = out / "gt_labels"
     labels.mkdir(parents=True, exist_ok=True)
-    manifest: Dict[str, Any] = {"name": "ball_v3_fresh_2026_12", "benchmark_set": "ball_v3_fresh_2026_12", "clips": []}
+    manifest: Dict[str, Any] = {"name": name, "benchmark_set": name, "clips": []}
     focus: Dict[str, List[int]] = {}
     sources: Dict[str, Dict[str, str]] = {}
-    pack: Dict[str, Any] = {"solver": SOLVER_VERSION, "seed": SEED, "clips": {}}
+    pack: Dict[str, Any] = {
+        "solver": SOLVER_VERSION,
+        "seed": SEED,
+        "dead_ball_over": "clip" if whole_clip else "reports",
+        "clips": {},
+    }
     for clip in clips:
         video = videos / f"{clip}.mp4"
         v2_coco = v2_root / clip / "detections_coco_baseline.json"
@@ -124,10 +139,11 @@ def build(videos: Path, v2_root: Path, candidates_root: Path, out: Path, clips: 
         v2_dir.mkdir(parents=True, exist_ok=True)
         v3_dir.mkdir(parents=True, exist_ok=True)
         v2_post = v2_dir / "detections_coco_baseline.post.json"
-        v2_post.write_text(json.dumps(post_stack(json.loads(v2_coco.read_text()), clip, [])))
+        v2_post.write_text(json.dumps(post_stack(json.loads(v2_coco.read_text()), clip, [], whole_clip)))
         (v2_dir / "detections_meta_baseline.json").write_text(json.dumps({"fps": record["fps"], "clip": clip}))
         v3_post = v3_dir / "detections_coco_v3.post.json"
-        v3_post.write_text(json.dumps(post_stack(to_coco(solve(record, SolverSettings()), record), clip, [])))
+        v3_coco = to_coco(solve(record, SolverSettings()), record)
+        v3_post.write_text(json.dumps(post_stack(v3_coco, clip, [], whole_clip)))
         (v3_dir / "detections_meta_v3.json").write_text(json.dumps({"fps": record["fps"], "clip": clip}))
 
         frames, source = sample_frames(reported_boxes(v2_post), reported_boxes(v3_post), n_frames, clip_seed(clip))
@@ -187,8 +203,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     b.add_argument("--candidates-root", type=Path, required=True)
     b.add_argument("--out", type=Path, required=True)
     b.add_argument("--clip", action="append", default=None)
+    b.add_argument("--name", default="ball_v3_fresh_2026_12")
+    b.add_argument(
+        "--dead-ball-over",
+        choices=("reports", "clip"),
+        default="reports",
+        help="what the dead-ball filter's span is a fraction of: first-to-last report (round 2) or the clip (round 3)",
+    )
     args = p.parse_args(argv)
-    build(args.videos, args.v2_root, args.candidates_root, args.out, args.clip or FRESH_CLIPS)
+    build(
+        args.videos,
+        args.v2_root,
+        args.candidates_root,
+        args.out,
+        args.clip or FRESH_CLIPS,
+        args.name,
+        args.dead_ball_over == "clip",
+    )
     return 0
 
 

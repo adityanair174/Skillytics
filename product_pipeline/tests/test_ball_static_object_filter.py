@@ -126,6 +126,27 @@ def test_filter_coco_detections_removes_only_static():
     assert len(coco["annotations"]) == 80
 
 
+def test_whole_clip_measuring_keeps_a_match_ball_resting_through_a_stoppage():
+    """qf1_13m_cam1 (ball V3 round 3): a tracker reports the ball rolling in and resting 400 frames, and
+    nothing near the clip's ends. Against its first-to-last report (550 frames) the rest is a dead ball;
+    against the whole 1350-frame clip it is not."""
+    moving = _moving_points(50, start_frame=550)
+    rest = [(900.0, 700.0, f) for f in range(600, 1001, 10)]
+    tail = [(1500.0 - 6.0 * i, 300.0, 1050 + i) for i in range(51)]
+    coco = _make_coco(moving + rest + tail)
+    present = {im["frame_index"] for im in coco["images"]}
+    next_id = max(im["id"] for im in coco["images"]) + 1
+    for f in range(1350):
+        if f not in present:
+            coco["images"].append({"id": next_id, "width": 1920, "height": 1080, "frame_index": f})
+            next_id += 1
+    _, by_reports = filter_coco_detections(coco)
+    assert by_reports["removed_annotations"] == len(rest)
+    filtered, by_clip = filter_coco_detections(coco, whole_clip=True)
+    assert by_clip["removed_annotations"] == 0 and by_clip["whole_clip"]
+    assert len(filtered["annotations"]) == len(moving + rest + tail)
+
+
 def test_cli_writes_filtered_output_and_report(tmp_path):
     static = [(500.0, 400.0, i * 15) for i in range(40)]
     coco = _make_coco(_moving_points(20) + static)
