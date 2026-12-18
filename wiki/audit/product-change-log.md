@@ -24,6 +24,14 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-12-18] fresh-pack-refusal | A refused fresh-pack build writes nothing (research tool)
+
+- change_type: `benchmark`
+- summary: `research/ball_v3_fresh_pack.build` used to check a clip's label file only after writing that clip's V2 and V3 post-filtered detections. A rebuild over a labelled pack could therefore leave new detections beside the old labels. Every label file is now checked before anything is written. The three labelled packs on disk (`ball_v3_fresh_2026_12`, its night pack, and `ball_v3_round3_2026_12`) are intact: no detection file is newer than its `PACK.json`. The Codex review on PR #77 found it.
+- affected_areas: [[wiki/research/ball-tracker-program]]
+- decision_refs: [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
+- evidence: [ball_v3_fresh_pack.py](../../product_pipeline/src/product_pipeline/research/ball_v3_fresh_pack.py), [test](../../product_pipeline/tests/test_ball_v3_fresh_pack.py)
+
 ## [2026-12-18] ball-v3-pilot | The pilot grounds' slices track the ball with V3, by the owner's decision against its gates
 
 - change_type: `pipeline`
