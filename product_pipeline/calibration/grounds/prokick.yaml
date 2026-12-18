@@ -13,6 +13,9 @@ notes: >-
   Reference pose from the Marking-3 cone clip (Pi clock stamped 2026-06-27). Daylight reference:
   night games stay withheld until a floodlit reference is added under extra_references, built
   from a dusk bridge (deploy/ground/README.md section 9).
+# Per-window pose (GROUND_REGISTRY_AND_DRIFT_GATE.md): a moved camera projected with the pose measured
+# around each frame. Off until per_window_pose_inheritance/1.0.0 is approved; then set this to true.
+per_window_pose: false
 # The player app (product_pipeline/app_publish.py): with consent recorded, each finished match
 # goes into app.skillytics.pro by itself. The matches show real players, so this stays off until
 # the ground and the players (or their guardians) have agreed; write down who agreed and when.

@@ -47,6 +47,18 @@ the extra references, and a match there is carried back to the primary pose by t
 stored rotation. A reference may ask for CLAHE before matching (``preprocess:
 clahe``): on that night game it lifted the weaker camera from 150-190 inliers (5 of
 25 windows failing) to 470-1130 (none failing).
+
+Per-window pose (``per_window_pose_inheritance/1.0.0``, proposed 2026-12-12, off unless
+a ground entry or a run switches it on). One pose per game cannot follow a mount that
+creeps: on the 10 Oct practice cam0 crept 0.03 -> 0.44 m in 33 minutes, a spread of
+0.24 m against the 0.25 m steady limit, so a 60-minute game would lose its evidence.
+Every window already measures its own pose, placed at the middle of the frames it was
+sampled from (``pose_time_s``); ``pose_schedule`` projects each frame with the pose
+interpolated between the windows either side of it. What then has to stay small is
+not the spread over the game but the step between consecutive windows
+(``max_window_step_p90_m``, the same p90 metres at the reference support points): a
+frame between two windows is projected with a pose between theirs. The policy keeps
+the steady limit for that step and the 2 m limit for the correction.
 """
 
 from __future__ import annotations
@@ -98,6 +110,11 @@ class DriftGateThresholds:
 
 
 INHERITANCE_POLICY = "corrected_pose_inheritance/1.0.0"
+# Proposed 2026-12-12, not yet approved: each frame projected with the pose measured around its own time.
+SCHEDULE_POLICY = "per_window_pose_inheritance/1.0.0"
+POLICIES = (INHERITANCE_POLICY, SCHEDULE_POLICY)
+# A window's background is the median of frames spread over its first SAMPLE_SPAN_S seconds.
+SAMPLE_SPAN_S = 24.0
 
 
 def _repo_root() -> Path:
@@ -205,7 +222,25 @@ def load_ground(ground_path: Path, root: Path | None = None) -> Dict[str, Any]:
     }
 
 
-def window_backgrounds(video: Path, window_s: float, frames_per_window: int = 9, span_s: float = 24.0):
+def video_timing(video: Path) -> tuple[float, float | None]:
+    """(fps, duration in seconds) exactly as ``window_backgrounds`` reads them; duration None if unreadable."""
+    capture = cv2.VideoCapture(str(video))
+    try:
+        if not capture.isOpened():
+            return 30.0, None
+        fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
+        return float(fps), int(capture.get(cv2.CAP_PROP_FRAME_COUNT)) / fps
+    finally:
+        capture.release()
+
+
+def pose_time_s(start_s: float, duration_s: float | None, span_s: float = SAMPLE_SPAN_S) -> float:
+    """When a window's pose was measured: the middle of the frames its background was sampled from."""
+    span = span_s if duration_s is None else min(span_s, max(duration_s - start_s - 0.1, 0.0))
+    return float(start_s + span / 2.0)
+
+
+def window_backgrounds(video: Path, window_s: float, frames_per_window: int = 9, span_s: float = SAMPLE_SPAN_S):
     """Yield (start_s, median background) per window; the median removes moving players."""
     capture = cv2.VideoCapture(str(video))
     if not capture.isOpened():
@@ -419,17 +454,31 @@ def check_window_references(
     return first
 
 
+def _pose_fields(windows: List[Dict[str, Any]], camera: Mapping[str, Any]) -> List[np.ndarray]:
+    """Each window's pose seen through the reference calibration, at the reference support points."""
+    support = camera["support_ref"]
+    return [_map(_map(support, np.asarray(w["reference_to_target"])), camera["H_ref"]) for w in windows]
+
+
+def _pose_distance_p90(a: np.ndarray, b: np.ndarray) -> float:
+    return float(np.percentile(np.linalg.norm(a - b, axis=1), 90))
+
+
 def _medoid_window(windows: List[Dict[str, Any]], camera: Mapping[str, Any]) -> tuple[int, float]:
     """Pick the window pose closest to all others; return its index and the worst spread (p90, m)."""
-    poses = [np.asarray(w["reference_to_target"]) for w in windows]
-    support = camera["support_ref"]
-    fields = [_map(_map(support, H), camera["H_ref"]) for H in poses]  # stale-calibration view of each pose
-    spread = np.zeros((len(poses), len(poses)))
-    for i in range(len(poses)):
-        for j in range(len(poses)):
-            spread[i, j] = np.percentile(np.linalg.norm(fields[i] - fields[j], axis=1), 90)
+    fields = _pose_fields(windows, camera)
+    spread = np.zeros((len(fields), len(fields)))
+    for i in range(len(fields)):
+        for j in range(len(fields)):
+            spread[i, j] = _pose_distance_p90(fields[i], fields[j])
     best = int(np.argmin(spread.max(axis=1)))
     return best, float(spread[best].max())
+
+
+def _window_steps(windows: List[Dict[str, Any]], camera: Mapping[str, Any]) -> List[float]:
+    """How far the pose moved between each pair of consecutive windows (p90 metres)."""
+    fields = _pose_fields(windows, camera)
+    return [_pose_distance_p90(fields[i], fields[i + 1]) for i in range(len(fields) - 1)]
 
 
 def run_gate(
@@ -447,6 +496,7 @@ def run_gate(
     for cam, camera in ground["cameras"].items():
         P = make_image_point_transform("fisheye", dict(camera["intrinsics"])).P
         references = prepare_references(camera, detector)
+        fps, duration_s = video_timing(Path(videos[cam]))
         windows = []
         for count, (start_s, background) in enumerate(window_backgrounds(Path(videos[cam]), window_s)):
             if max_windows is not None and count >= max_windows:
@@ -459,6 +509,7 @@ def run_gate(
                 limits,
             )
             result["window_start_s"] = start_s
+            result["pose_time_s"] = round(pose_time_s(start_s, duration_s), 3)
             windows.append(result)
         statuses = {w["status"] for w in windows}
         if not windows or NOT_VERIFIED in statuses:
@@ -467,7 +518,7 @@ def run_gate(
             decision = UNCHANGED
         else:
             decision = CORRECTED
-        summary: Dict[str, Any] = {"decision": decision, "windows": windows}
+        summary: Dict[str, Any] = {"decision": decision, "fps": fps, "windows": windows}
         verified = [w for w in windows if w["status"] != NOT_VERIFIED]
         if decision == CORRECTED and verified:
             index, spread = _medoid_window(verified, camera)
@@ -476,6 +527,12 @@ def run_gate(
             summary["within_game_spread_p90_m"] = round(spread, 4)
         if verified:
             summary["max_covered_area_shift_p90_m"] = max(w["covered_area_shift_m"]["p90"] for w in verified)
+        if decision != NOT_VERIFIED:
+            # Every window has a pose: how far it moved between consecutive windows (per_window_pose_inheritance).
+            steps = _window_steps(windows, camera)
+            for window, step in zip(windows[1:], steps):
+                window["step_from_previous_p90_m"] = round(step, 4)
+            summary["max_window_step_p90_m"] = round(max(steps), 4) if steps else 0.0
         summary["windows_by_reference"] = {
             r["name"]: sum(1 for w in verified if w.get("reference") == r["name"]) for r in references
         }
@@ -495,8 +552,17 @@ def run_gate(
     }
 
 
-def inheritance_eligibility(info: Mapping[str, Any], thresholds: Mapping[str, Any]) -> Dict[str, Any]:
-    """Whether one camera's pose may keep the reference's held-out validation."""
+def inheritance_eligibility(
+    info: Mapping[str, Any], thresholds: Mapping[str, Any], policy: str = INHERITANCE_POLICY
+) -> Dict[str, Any]:
+    """Whether one camera's pose may keep the reference's held-out validation under ``policy``.
+
+    ``corrected_pose_inheritance`` projects the whole game with one pose, so the pose must be steady over the
+    game. ``per_window_pose_inheritance`` projects each frame with the pose measured around it, so only the
+    step between consecutive windows has to stay within the same limit.
+    """
+    if policy not in POLICIES:
+        raise ValueError(f"unknown inheritance policy {policy!r}")
     limits = DriftGateThresholds(
         **{k: v for k, v in dict(thresholds).items() if k in DriftGateThresholds.__dataclass_fields__}
     )
@@ -507,10 +573,15 @@ def inheritance_eligibility(info: Mapping[str, Any], thresholds: Mapping[str, An
     if decision != CORRECTED:
         reasons.append("pose_not_verified")
     else:
-        spread = info.get("within_game_spread_p90_m")
         shift = info.get("max_covered_area_shift_p90_m")
-        if spread is None or spread > limits.steady_p90_m:
-            reasons.append(f"not_steady_within_game (spread p90 {spread} m > {limits.steady_p90_m} m)")
+        if policy == SCHEDULE_POLICY:
+            step = info.get("max_window_step_p90_m")
+            if step is None or step > limits.steady_p90_m:
+                reasons.append(f"moved_between_windows (step p90 {step} m > {limits.steady_p90_m} m)")
+        else:
+            spread = info.get("within_game_spread_p90_m")
+            if spread is None or spread > limits.steady_p90_m:
+                reasons.append(f"not_steady_within_game (spread p90 {spread} m > {limits.steady_p90_m} m)")
         if shift is None or shift > limits.max_inherited_shift_p90_m:
             reasons.append(f"correction_too_large (p90 {shift} m > {limits.max_inherited_shift_p90_m} m)")
     return {
@@ -518,12 +589,17 @@ def inheritance_eligibility(info: Mapping[str, Any], thresholds: Mapping[str, An
         "reasons": reasons,
         "decision": decision,
         "within_game_spread_p90_m": info.get("within_game_spread_p90_m"),
+        **({"max_window_step_p90_m": info.get("max_window_step_p90_m")} if policy == SCHEDULE_POLICY else {}),
         "max_covered_area_shift_p90_m": info.get("max_covered_area_shift_p90_m"),
     }
 
 
-def game_calibration(gate: Mapping[str, Any]) -> Dict[str, Any]:
-    """The calibration YAML this game should use, with the pose check recorded inside it."""
+def game_calibration(gate: Mapping[str, Any], policy: str = INHERITANCE_POLICY) -> Dict[str, Any]:
+    """The calibration YAML this game should use, with the pose check recorded inside it.
+
+    A corrected camera's points are re-aimed to its game pose (the medoid window). Under
+    ``per_window_pose_inheritance`` that is the base pose each frame's own pose is applied on top of.
+    """
     ground = gate["_ground"]
     payload = copy.deepcopy(ground["calibration"])
     decisions = {cam: info["decision"] for cam, info in gate["cameras"].items()}
@@ -541,14 +617,16 @@ def game_calibration(gate: Mapping[str, Any]) -> Dict[str, Any]:
             for x, y in _map(ground["cameras"][cam]["support_ref"], reference_to_target)
         ]
     evidence = payload.get("calibration_evidence", {})
-    eligibility = {cam: inheritance_eligibility(info, gate["thresholds"]) for cam, info in gate["cameras"].items()}
+    eligibility = {
+        cam: inheritance_eligibility(info, gate["thresholds"], policy) for cam, info in gate["cameras"].items()
+    }
     if "held_out_validation" in evidence and any(d != UNCHANGED for d in decisions.values()):
         reference_validation = evidence["held_out_validation"]
         if all(e["eligible"] for e in eligibility.values()):
             # Same validated geometry, re-aimed by a measured rotation: the reference evidence still
             # describes this game. Recorded explicitly so the inheritance is auditable.
             reference_validation["pose_inheritance"] = {
-                "policy": INHERITANCE_POLICY,
+                "policy": policy,
                 "decision_record": "product_pipeline/PRODUCT_DECISIONS.md",
                 "per_camera": copy.deepcopy(eligibility),  # its own copy: no YAML anchors in the written file
             }
@@ -557,7 +635,7 @@ def game_calibration(gate: Mapping[str, Any]) -> Dict[str, Any]:
                 "status": "unavailable",
                 "reason": (
                     "Camera pose differs from the validated reference and the correction does not qualify for "
-                    f"{INHERITANCE_POLICY} ("
+                    f"{policy} ("
                     + "; ".join(f"{c}: {', '.join(e['reasons']) or 'ok'}" for c, e in eligibility.items())
                     + "). Re-validate with independent check points."
                 ),
@@ -572,7 +650,7 @@ def game_calibration(gate: Mapping[str, Any]) -> Dict[str, Any]:
         "max_covered_area_shift_p90_m": {
             cam: info.get("max_covered_area_shift_p90_m") for cam, info in gate["cameras"].items()
         },
-        "inheritance": {"policy": INHERITANCE_POLICY, "per_camera": eligibility},
+        "inheritance": {"policy": policy, "per_camera": eligibility},
     }
     return payload
 

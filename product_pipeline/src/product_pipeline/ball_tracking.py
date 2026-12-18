@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -296,6 +296,7 @@ def annotate_ball_projection_metadata(
     ball_tracks: Dict[str, Any],
     homography_img_to_field: np.ndarray,
     field_spec: FieldSpec,
+    homography_for_frame: Callable[[int], np.ndarray] | None = None,
 ) -> Dict[str, Any]:
     """Backfill unclamped field projection metadata on saved ball tracks.
 
@@ -303,6 +304,7 @@ def annotate_ball_projection_metadata(
     unclamped field coordinate. Reuse runs therefore could not distinguish an
     in-field measurement from an out-of-field projection pinned to the boundary.
     This helper reconstructs that evidence without rerunning the detector.
+    *homography_for_frame* (per-window pose) gives each frame its own homography.
     """
     out = {**ball_tracks}
     out_frames: List[Dict[str, Any]] = []
@@ -312,7 +314,9 @@ def annotate_ball_projection_metadata(
         if row.get("ball_detected") and projection_px is not None:
             field_xy_unclamped = project_point_to_field(
                 (float(projection_px[0]), float(projection_px[1])),
-                homography_img_to_field,
+                homography_img_to_field
+                if homography_for_frame is None
+                else homography_for_frame(int(row["frame_index"])),
             )
             field_xy = clamp_to_field(field_xy_unclamped, field_spec)
             clamp_distance_m = float(
