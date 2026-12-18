@@ -311,6 +311,11 @@ What the cloud does with a match:
   (`failed_slices`). The dead-letter alarm fires too, also for a worker that died without writing
   anything. Fix the cause, then redrive the dead-letter queue (SQS console, "Start DLQ redrive"):
   the slice runs again, the stall clears and the finish is queued.
+- **A finish whose send fails** (an SQS error as the last slice queues it) is retried: the try is
+  marked failed in `live/finish_send/attempt_NN.json` and the slice job fails, so SQS hands it back;
+  the slice is already done (`done.json`), so the retry only sends the finish. `live/finish_queued.json`
+  is written once the send has gone through. A caller that finds a send in flight waits for it, and
+  takes it over after 5 minutes (its machine stopped mid-send).
 - **Does not repeat itself:** a manifest event delivered twice does not queue the match twice.
   Run a match again by hand with
   `product-ground-ingest dispatch s3://<bucket>/ingest/<ground>/<match>/manifest.json --pipeline-queue-url <q> --rerun`.
