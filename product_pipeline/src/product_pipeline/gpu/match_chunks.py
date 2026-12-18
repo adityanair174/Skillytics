@@ -154,6 +154,61 @@ def run_live_slice(
     return _track_chunk(args, chunk, settings, compute_profile, meta)
 
 
+def track_chunk_ball(
+    args: argparse.Namespace, chunk: Chunk, videos: Sequence[Tuple[Path, str]], compute_profile
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """A slice's ball pass on every camera, from its warm-up (``chunk.ball_from``) to its end: the payloads, in
+    ``videos`` order, and the slice's ball record. ``research/ball_v3_match_replay`` runs this same pass on saved
+    slices."""
+    from .. import run_game
+
+    field_spec = load_field_spec(args.field_spec)
+    calibration = solve_field_calibration(args.calibration_points, args.field_spec)
+    _projection_config, transforms = run_game.image_point_transforms_for(args)
+    config = load_ball_track_config(getattr(args, "ball_config", None) or default_product_ball_track_config_path())
+    model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
+    ball_proposer_path = getattr(args, "ball_proposer", None)
+    # With the proposer off, the detector and the trackers are called exactly as before it existed.
+    v3 = str(getattr(args, "ball_tracker", "v2")) == "v3"
+    detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if config.proposer_enabled or v3 else {}
+    track_camera = run_ball_tracking_v3_single_camera if v3 else run_ball_tracking_single_camera
+    shared = (
+        make_ball_detector(model_name, args.ball_weights, compute_profile, **detector_kwargs)
+        if compute_profile.parallel_cameras
+        else None
+    )
+    tracker_kwargs: Dict[str, Any] = {"proposer_weights": ball_proposer_path} if ball_proposer_path else {}
+    tracks = run_cameras(
+        [
+            partial(
+                track_camera,
+                video_path=video,
+                camera_id=camera,
+                weights_path=args.ball_weights,
+                model_name=model_name,
+                homography_img_to_field=np.asarray(
+                    calibration[f"{camera}_camera"]["homography_img_to_field"], dtype=np.float64
+                ),
+                field_spec=field_spec,
+                config=config,
+                image_point_transform=transforms.get(f"{camera}_camera"),
+                compute_profile=compute_profile,
+                detector=shared,
+                start_frame=chunk.ball_from,
+                end_frame=chunk.end,
+                **tracker_kwargs,
+            )
+            for video, camera in videos
+        ],
+        compute_profile.parallel_cameras,
+    )
+    ball = {
+        "retroactive_drop": bool(config.static_spot_memory_enabled and config.static_spot_retroactive_drop),
+        "static_spot_radius_px": float(config.static_spot_radius_px),
+    }
+    return list(tracks), ball
+
+
 def _track_chunk(
     args: argparse.Namespace, chunk: Chunk, settings: Dict[str, Any], compute_profile, meta: Dict[str, Any]
 ) -> Dict[str, Any]:
@@ -208,53 +263,10 @@ def _track_chunk(
     ball: Dict[str, Any] | None = None
     if getattr(args, "ball_weights", None):
         t0 = time.time()
-        field_spec = load_field_spec(args.field_spec)
-        calibration = solve_field_calibration(args.calibration_points, args.field_spec)
-        _projection_config, transforms = run_game.image_point_transforms_for(args)
-        config = load_ball_track_config(getattr(args, "ball_config", None) or default_product_ball_track_config_path())
-        model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
-        ball_proposer_path = getattr(args, "ball_proposer", None)
-        # With the proposer off, the detector and the trackers are called exactly as before it existed.
-        v3 = str(getattr(args, "ball_tracker", "v2")) == "v3"
-        detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if config.proposer_enabled or v3 else {}
-        track_camera = run_ball_tracking_v3_single_camera if v3 else run_ball_tracking_single_camera
-        shared = (
-            make_ball_detector(model_name, args.ball_weights, compute_profile, **detector_kwargs)
-            if compute_profile.parallel_cameras
-            else None
-        )
-        tracker_kwargs: Dict[str, Any] = {"proposer_weights": ball_proposer_path} if ball_proposer_path else {}
-        tracks = run_cameras(
-            [
-                partial(
-                    track_camera,
-                    video_path=video,
-                    camera_id=camera,
-                    weights_path=args.ball_weights,
-                    model_name=model_name,
-                    homography_img_to_field=np.asarray(
-                        calibration[f"{camera}_camera"]["homography_img_to_field"], dtype=np.float64
-                    ),
-                    field_spec=field_spec,
-                    config=config,
-                    image_point_transform=transforms.get(f"{camera}_camera"),
-                    compute_profile=compute_profile,
-                    detector=shared,
-                    start_frame=chunk.ball_from,
-                    end_frame=chunk.end,
-                    **tracker_kwargs,
-                )
-                for video, camera in videos
-            ],
-            compute_profile.parallel_cameras,
-        )
+        tracks, ball = track_chunk_ball(args, chunk, videos, compute_profile)
         timings["ball_tracking"] = time.time() - t0
         for (_video, camera), payload in zip(videos, tracks):
             _write_json(args.output_dir / f"ball_{camera}.json", payload)
-        ball = {
-            "retroactive_drop": bool(config.static_spot_memory_enabled and config.static_spot_retroactive_drop),
-            "static_spot_radius_px": float(config.static_spot_radius_px),
-        }
 
     meta = {
         **meta,
