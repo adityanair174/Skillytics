@@ -490,6 +490,10 @@ def _slice_done(
     return done
 
 
+# Settings of the slices' ball pass. The finish takes the ball from the bundle and runs no ball pass.
+BALL_PASS_SETTINGS = frozenset({"ball_weights", "ball_config", "ball_proposer", "ball_stuck_retry"})
+
+
 def process_live_slice(
     job: Dict[str, Any],
     s3: Any,
@@ -580,7 +584,7 @@ def finish_job(
     # The bundle holds the ball, and the slices the identity features (match_chunks computes a feature
     # for every person box under --identity-mode reid): the finish runs no model, so it runs with the
     # standard profile and needs no GPU. A profile changes how models run, never the results.
-    finish_settings = {k: v for k, v in settings.items() if k not in {"ball_weights", "ball_config", "ball_proposer"}}
+    finish_settings = {k: v for k, v in settings.items() if k not in BALL_PASS_SETTINGS}
     finish_settings["compute_profile"] = STANDARD
     job = {
         "job_id": job_id,
