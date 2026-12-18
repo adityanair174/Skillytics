@@ -51,6 +51,7 @@ from ..ball_tracking import (
     make_ball_detector,
     run_ball_tracking_single_camera,
 )
+from ..ball_v3.track import run_ball_tracking_v3_single_camera
 from ..calibrate_field import load_field_spec, solve_field_calibration
 from ..compute_profile import resolve_compute_profile
 from ..parallel_cameras import run_cameras
@@ -154,6 +155,105 @@ def run_live_slice(
     return _track_chunk(args, chunk, settings, compute_profile, meta)
 
 
+@dataclass
+class ChunkBall:
+    """A slice's ball pass: the passes kept per camera, each first pass the stuck retry replaced (kept for the
+    record), the slice's ball record (``chunk.json`` -> ``ball``) and its timings."""
+
+    payloads: Dict[str, Dict[str, Any]]
+    first_passes: Dict[str, Dict[str, Any]]
+    ball: Dict[str, Any]
+    timings: Dict[str, float]
+
+
+def track_chunk_ball(
+    args: argparse.Namespace, chunk: Chunk, videos: Sequence[Tuple[Path, str]], compute_profile
+) -> ChunkBall:
+    """A slice's ball pass on every camera, from its warm-up (``chunk.ball_from``) to its end, with
+    ``--ball-tracker`` (V2 by default, V3 on the grounds that set it). With ``--ball-stuck-retry on`` a camera
+    whose pass sat on a spare ball is tracked again with V2's still-lock rule, whichever tracker made the first
+    pass, and the retry is kept only if it is no longer stuck (ball_stuck_retry.py).
+    ``research/ball_v3_match_replay`` runs this same pass on saved slices."""
+    from .. import run_game
+
+    t0 = time.time()
+    timings: Dict[str, float] = {}
+    field_spec = load_field_spec(args.field_spec)
+    calibration = solve_field_calibration(args.calibration_points, args.field_spec)
+    _projection_config, transforms = run_game.image_point_transforms_for(args)
+    config = load_ball_track_config(getattr(args, "ball_config", None) or default_product_ball_track_config_path())
+    model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
+    ball_proposer_path = getattr(args, "ball_proposer", None)
+    # With the proposer off, the detector and the trackers are called exactly as before it existed.
+    tracker = str(getattr(args, "ball_tracker", "v2"))
+    v3 = tracker == "v3"
+    detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if config.proposer_enabled or v3 else {}
+    shared = (
+        make_ball_detector(model_name, args.ball_weights, compute_profile, **detector_kwargs)
+        if compute_profile.parallel_cameras
+        else None
+    )
+    # V2 builds a proposer only when its config enables one, so the still-lock retry after a V3 pass (whose
+    # ground sets the proposer weights for V3) runs as it was tested: without one.
+    tracker_kwargs: Dict[str, Any] = {"proposer_weights": ball_proposer_path} if ball_proposer_path else {}
+    video_of = {camera: video for video, camera in videos}
+
+    def homography(camera: str) -> np.ndarray:
+        return np.asarray(calibration[f"{camera}_camera"]["homography_img_to_field"], dtype=np.float64)
+
+    def ball_pass(camera: str, ball_config, track_camera=run_ball_tracking_single_camera) -> partial:
+        return partial(
+            track_camera,
+            video_path=video_of[camera],
+            camera_id=camera,
+            weights_path=args.ball_weights,
+            model_name=model_name,
+            homography_img_to_field=homography(camera),
+            field_spec=field_spec,
+            config=ball_config,
+            image_point_transform=transforms.get(f"{camera}_camera"),
+            compute_profile=compute_profile,
+            detector=shared,
+            start_frame=chunk.ball_from,
+            end_frame=chunk.end,
+            **tracker_kwargs,
+        )
+
+    first_tracker = run_ball_tracking_v3_single_camera if v3 else run_ball_tracking_single_camera
+    tracks = run_cameras(
+        [ball_pass(camera, config, first_tracker) for _video, camera in videos], compute_profile.parallel_cameras
+    )
+    timings["ball_tracking"] = time.time() - t0
+    first_passes = {camera: payload for (_video, camera), payload in zip(videos, tracks)}
+    payloads = dict(first_passes)
+    stuck_retry: Dict[str, Any] | None = None
+    if str(getattr(args, "ball_stuck_retry", "off")) == "on":
+        t0 = time.time()
+        payloads, stuck_retry = _retry_stuck_ball_cameras(
+            payloads,
+            chunk,
+            config,
+            guard_for=lambda camera, margin_m: ball_stuck_retry.still_guard(
+                video_of[camera], homography(camera), field_spec, transforms.get(f"{camera}_camera"), margin_m
+            ),
+            retry_job=ball_pass,
+            run_jobs=lambda jobs: run_cameras(jobs, compute_profile.parallel_cameras),
+        )
+        timings["ball_stuck_retry"] = time.time() - t0
+    replaced = {
+        camera: first_passes[camera]
+        for camera, entry in ((stuck_retry or {}).get("cameras") or {}).items()
+        if entry.get("kept") == "retry"
+    }
+    ball = {
+        "tracker": tracker,
+        "retroactive_drop": bool(config.static_spot_memory_enabled and config.static_spot_retroactive_drop),
+        "static_spot_radius_px": float(config.static_spot_radius_px),
+        "stuck_retry": stuck_retry,
+    }
+    return ChunkBall(payloads=payloads, first_passes=replaced, ball=ball, timings=timings)
+
+
 def _track_chunk(
     args: argparse.Namespace, chunk: Chunk, settings: Dict[str, Any], compute_profile, meta: Dict[str, Any]
 ) -> Dict[str, Any]:
@@ -207,72 +307,13 @@ def _track_chunk(
 
     ball: Dict[str, Any] | None = None
     if getattr(args, "ball_weights", None):
-        t0 = time.time()
-        field_spec = load_field_spec(args.field_spec)
-        calibration = solve_field_calibration(args.calibration_points, args.field_spec)
-        _projection_config, transforms = run_game.image_point_transforms_for(args)
-        config = load_ball_track_config(getattr(args, "ball_config", None) or default_product_ball_track_config_path())
-        model_name = str(getattr(args, "ball_model_name", "rfdetr-base"))
-        ball_proposer_path = getattr(args, "ball_proposer", None)
-        # With the proposer off, the detector and the trackers are called exactly as before it existed.
-        detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if config.proposer_enabled else {}
-        shared = (
-            make_ball_detector(model_name, args.ball_weights, compute_profile, **detector_kwargs)
-            if compute_profile.parallel_cameras
-            else None
-        )
-        tracker_kwargs: Dict[str, Any] = {"proposer_weights": ball_proposer_path} if ball_proposer_path else {}
-        video_of = {camera: video for video, camera in videos}
-
-        def homography(camera: str) -> np.ndarray:
-            return np.asarray(calibration[f"{camera}_camera"]["homography_img_to_field"], dtype=np.float64)
-
-        def ball_pass(camera: str, ball_config) -> partial:
-            return partial(
-                run_ball_tracking_single_camera,
-                video_path=video_of[camera],
-                camera_id=camera,
-                weights_path=args.ball_weights,
-                model_name=model_name,
-                homography_img_to_field=homography(camera),
-                field_spec=field_spec,
-                config=ball_config,
-                image_point_transform=transforms.get(f"{camera}_camera"),
-                compute_profile=compute_profile,
-                detector=shared,
-                start_frame=chunk.ball_from,
-                end_frame=chunk.end,
-                **tracker_kwargs,
-            )
-
-        tracks = run_cameras([ball_pass(camera, config) for _video, camera in videos], compute_profile.parallel_cameras)
-        timings["ball_tracking"] = time.time() - t0
-        first_passes = {camera: payload for (_video, camera), payload in zip(videos, tracks)}
-        payloads = dict(first_passes)
-        stuck_retry: Dict[str, Any] | None = None
-        if str(getattr(args, "ball_stuck_retry", "off")) == "on":
-            t0 = time.time()
-            payloads, stuck_retry = _retry_stuck_ball_cameras(
-                payloads,
-                chunk,
-                config,
-                guard_for=lambda camera, margin_m: ball_stuck_retry.still_guard(
-                    video_of[camera], homography(camera), field_spec, transforms.get(f"{camera}_camera"), margin_m
-                ),
-                retry_job=ball_pass,
-                run_jobs=lambda jobs: run_cameras(jobs, compute_profile.parallel_cameras),
-            )
-            timings["ball_stuck_retry"] = time.time() - t0
-            for camera, entry in stuck_retry.get("cameras", {}).items():
-                if entry.get("kept") == "retry":  # the first pass, kept for the record
-                    _write_json(args.output_dir / f"ball_{camera}_first_pass.json", first_passes[camera])
-        for camera, payload in payloads.items():
+        result = track_chunk_ball(args, chunk, videos, compute_profile)
+        timings.update(result.timings)
+        for camera, payload in result.first_passes.items():  # a first pass the stuck retry replaced, for the record
+            _write_json(args.output_dir / f"ball_{camera}_first_pass.json", payload)
+        for camera, payload in result.payloads.items():
             _write_json(args.output_dir / f"ball_{camera}.json", payload)
-        ball = {
-            "retroactive_drop": bool(config.static_spot_memory_enabled and config.static_spot_retroactive_drop),
-            "static_spot_radius_px": float(config.static_spot_radius_px),
-            "stuck_retry": stuck_retry,
-        }
+        ball = result.ball
 
     meta = {
         **meta,

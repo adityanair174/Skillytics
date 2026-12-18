@@ -1,0 +1,264 @@
+{
+ "schema": "touch_label_score/1",
+ "run_dir": "/Users/adityanair/Dev/skillytics/output/ball_v3_2026_12/whole_match/out_v2retry",
+ "windows": [
+  "w1"
+ ],
+ "window_seconds": 300.0,
+ "tolerance_frames": 15,
+ "touches": {
+  "labelled": 178,
+  "run": 169,
+  "matched": 118,
+  "recall": 0.6629,
+  "precision": 0.6982,
+  "median_run_minus_labelled_frames": -2.0
+ },
+ "player": {
+  "matched_touches": 118,
+  "clicked": 65,
+  "with_known_player": 116,
+  "same_as_previous": 53,
+  "cannot_tell": 0,
+  "unresolved": 2,
+  "right_player": 85,
+  "right_player_rate": 0.7328
+ },
+ "player_touches": {
+  "labelled_touches": 178,
+  "with_known_player": 175,
+  "known_share": 0.9831,
+  "min_labelled": 5,
+  "players": [
+   {
+    "player_id": 1,
+    "labelled": 42,
+    "run": 27,
+    "error": -0.357
+   },
+   {
+    "player_id": 2,
+    "labelled": 6,
+    "run": 7,
+    "error": 0.167
+   },
+   {
+    "player_id": 3,
+    "labelled": 10,
+    "run": 14,
+    "error": 0.4
+   },
+   {
+    "player_id": 4,
+    "labelled": 23,
+    "run": 22,
+    "error": -0.043
+   },
+   {
+    "player_id": 7,
+    "labelled": 25,
+    "run": 28,
+    "error": 0.12
+   },
+   {
+    "player_id": 8,
+    "labelled": 5,
+    "run": 9,
+    "error": 0.8
+   },
+   {
+    "player_id": 9,
+    "labelled": 10,
+    "run": 0,
+    "error": -1.0
+   },
+   {
+    "player_id": 10,
+    "labelled": 8,
+    "run": 12,
+    "error": 0.5
+   },
+   {
+    "player_id": 11,
+    "labelled": 14,
+    "run": 17,
+    "error": 0.214
+   },
+   {
+    "player_id": 12,
+    "labelled": 9,
+    "run": 8,
+    "error": -0.111
+   },
+   {
+    "player_id": 15,
+    "labelled": 5,
+    "run": 8,
+    "error": 0.6
+   },
+   {
+    "player_id": 18,
+    "labelled": 6,
+    "run": 6,
+    "error": 0.0
+   }
+  ],
+  "within_share": 0.5,
+  "median_abs_error": 0.285
+ },
+ "team": {
+  "mapping": {
+   "A": "team_b",
+   "B": "team_a"
+  },
+  "scored": 118,
+  "right": 94,
+  "rate": 0.7966
+ },
+ "passes": {
+  "labelled": 167,
+  "labelled_completed": 132,
+  "labelled_completion_pct": 79.0,
+  "run": 84,
+  "run_completed": 55,
+  "run_unknown_team": 0,
+  "run_completion_pct": 65.5,
+  "matched": 39,
+  "recall": 0.2335,
+  "precision": 0.4643,
+  "outcome_agreement": 0.7692
+ },
+ "passes_and_tackles": {
+  "tackle_max_m": 3.0,
+  "labelled_pairs": 177,
+  "same_player_pairs": 86,
+  "unknown_pairs": 4,
+  "known_share": 0.9774,
+  "labelled": {
+   "completed": 48,
+   "intercepted": 21,
+   "out_of_play": 7,
+   "tackles": 8
+  },
+  "run": {
+   "completed": 55,
+   "intercepted": 29,
+   "out_of_play": 0,
+   "tackles": 19
+  },
+  "labelled_passes": 76,
+  "run_passes": 84,
+  "matched_passes": 32,
+  "pass_recall": 0.4211,
+  "pass_count_error": 0.105,
+  "tackle_count_error": 1.375,
+  "labelled_completion_pct": 63.2,
+  "run_completion_pct": 65.5,
+  "known_players": {
+   "run": {
+    "completed": 54,
+    "intercepted": 29,
+    "out_of_play": 0,
+    "tackles": 18
+   },
+   "run_passes": 83,
+   "pass_count_error": 0.092,
+   "tackle_count_error": 1.25,
+   "run_completion_pct": 65.1
+  }
+ },
+ "possession": {
+  "labelled_held_pct_of_windows": 64.0,
+  "run_held_pct_of_windows": 97.6,
+  "labelled_team_a_share_pct": 72.9,
+  "run_team_a_share_pct": 59.0,
+  "labelled_call": "A",
+  "run_call": "A"
+ },
+ "team_totals": {
+  "A": {
+   "run_team": "team_b",
+   "labelled": {
+    "touches": 128,
+    "passes": 51,
+    "completed": 37,
+    "completion_pct": 72.5,
+    "tackles_won": 2
+   },
+   "run": {
+    "touches": 117,
+    "passes": 54,
+    "completed": 41,
+    "completion_pct": 75.9,
+    "tackles_won": 8
+   },
+   "touch_count_error": -0.086,
+   "pass_count_error": 0.059,
+   "completion_gap_points": 3.4,
+   "run_known_players": {
+    "passes": 54,
+    "completed": 41,
+    "completion_pct": 75.9,
+    "tackles_won": 8
+   },
+   "pass_count_error_known_players": 0.059,
+   "completion_gap_points_known_players": 3.4
+  },
+  "B": {
+   "run_team": "team_a",
+   "labelled": {
+    "touches": 50,
+    "passes": 25,
+    "completed": 11,
+    "completion_pct": 44.0,
+    "tackles_won": 6
+   },
+   "run": {
+    "touches": 52,
+    "passes": 30,
+    "completed": 14,
+    "completion_pct": 46.7,
+    "tackles_won": 11
+   },
+   "touch_count_error": 0.04,
+   "pass_count_error": 0.2,
+   "completion_gap_points": 2.7,
+   "run_known_players": {
+    "passes": 29,
+    "completed": 13,
+    "completion_pct": 44.8,
+    "tackles_won": 10
+   },
+   "pass_count_error_known_players": 0.16,
+   "completion_gap_points_known_players": 0.8
+  },
+  "passes_known_share": 0.9774
+ },
+ "proposed_bar": {
+  "thresholds": {
+   "possession_share_points_max": 10.0,
+   "touch_count_error_max": 0.2,
+   "pass_count_error_max": 0.2,
+   "completion_points_max": 10.0,
+   "player_touches_error_max": 0.25,
+   "player_touches_share_min": 0.8,
+   "min_known_share": 0.9
+  },
+  "possession_share_gap_points": 13.9,
+  "touch_count_error": -0.051,
+  "completion_gap_points": 2.3,
+  "checks": {
+   "possession_share": false,
+   "possession_edge": true,
+   "touch_count": true,
+   "pass_count": true,
+   "completion": true,
+   "team_touch_counts": true,
+   "team_pass_counts": true,
+   "team_completion": true,
+   "player_touches": false
+  },
+  "not_measured": [],
+  "all_pass": false
+ }
+}

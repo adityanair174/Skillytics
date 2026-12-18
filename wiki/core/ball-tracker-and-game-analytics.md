@@ -2,7 +2,7 @@
 title: Ball Tracker And Game Analytics
 page_type: workflow
 status: mixed
-updated: 2026-06-07
+updated: 2026-12-18
 summary: Boundary between the separate ball-tracker program and the optional ball/game analytics path inside the canonical product run, including fisheye-aware ball projection and source-footage overlay validation.
 source_paths:
   - product_pipeline/README.md
@@ -87,6 +87,8 @@ The integrated analytics layer now also depends on the seeded team-ID contract. 
 - main comparison preset: `continuity`
 - benchmark of record: `paired_benchmark_v2`
 - candidate example that was not promoted: `phase2d_anchor_pair_tinyfar_v1`
+- pilot grounds only: ball tracker V3 (`ball_v3/`, `--ball-tracker v3`). It failed its gates and runs by the owner's
+  decision (ADR-0012); `run_game` defaults to V2 everywhere else
 
 ## Important Files
 

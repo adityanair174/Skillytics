@@ -38,8 +38,10 @@ DATA = Path("/Users/adityanair/Dev/skillytics")
 VARIANTS = ("baseline", "candidate")
 
 
-def post_stack(coco: Dict[str, Any], clip: str, classifications: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    filtered, _ = filter_coco_detections(coco)
+def post_stack(
+    coco: Dict[str, Any], clip: str, classifications: Sequence[Dict[str, Any]], whole_clip: bool = False
+) -> Dict[str, Any]:
+    filtered, _ = filter_coco_detections(coco, whole_clip=whole_clip)
     spots = [tuple(c["center_xy"]) for c in classifications if c.get("clip") == clip and c.get("verdict") == "not_ball"]
     if spots:
         filtered, _ = filter_confirmed_static_locations(filtered, spots)

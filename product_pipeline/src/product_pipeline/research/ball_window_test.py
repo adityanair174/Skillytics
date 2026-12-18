@@ -7,13 +7,16 @@ difference is the weights; ``splice`` then puts each weights' tracks into a copy
 
 ``pack``   cuts each camera's window, with ``preroll_s`` before it so the tracker has warmed up when the window
            starts, from the keyframe at or before that point (stream copy: the clip keeps the source's pixels),
-           copies each match's calibration, and writes ``plan.json``.
+           copies each match's calibration, and writes ``plan.json``. ``--cameras right`` packs one camera only.
 ``run``    for each weights file and each plan job, runs ``run_ball_tracking_single_camera`` exactly as
            ``run_game`` does (same calibration, transforms, promoted config and compute profile) with the clip's
            first frame declared, so frames keep the match's numbers. Results already written are skipped.
            ``--ball-config`` tries a tracker config in place of the promoted one, under labels of its own;
            ``--ball-proposer`` gives the weights a config with ``proposer_enabled`` needs. Each result keeps
-           its wall time, and ``--log-sweeps`` its broad searches' model time.
+           its wall time, and ``--log-sweeps`` its broad searches' model time. ``--ball-tracker v3`` runs
+           ``ball_v3`` and keeps each clip's Stage 1 candidates beside its result (``<clip>.candidates.json.gz``),
+           so a later solver version can be scored on the clip without the GPU.
+``resolve`` re-solves V3 results from their saved candidates with today's solver (no detector, no GPU).
 ``splice`` copies a match bundle and replaces each camera's raw ball track inside the windows with a result.
 """
 
@@ -95,7 +98,12 @@ def cut_clip(video: Path, first_frame: int, frames: int, out: Path) -> None:
     )
 
 
-def pack(matches: Dict[str, Dict[str, Any]], out_dir: Path, preroll_s: float = 10.0) -> Dict[str, Any]:
+def pack(
+    matches: Dict[str, Dict[str, Any]],
+    out_dir: Path,
+    preroll_s: float = 10.0,
+    cameras: Sequence[str] = ("left", "right"),
+) -> Dict[str, Any]:
     """``matches``: name -> {"run_dir", "windows": [[start, end] aligned frames]}."""
     (out_dir / "clips").mkdir(parents=True, exist_ok=True)
     jobs: List[Dict[str, Any]] = []
@@ -120,7 +128,7 @@ def pack(matches: Dict[str, Dict[str, Any]], out_dir: Path, preroll_s: float = 1
         alignment = manifest["alignment"]
         starts = {"left": int(alignment["left_start_frame"]), "right": int(alignment["right_start_frame"])}
         for w, (a, b) in enumerate(spec["windows"], start=1):
-            for side in ("left", "right"):
+            for side in cameras:
                 video = Path(inputs[f"{side}_video"])
                 window_start, window_end = int(a) + starts[side], int(b) + starts[side]
                 # A window at the start of the match has no room for a pre-roll: it starts cold, like the match.
@@ -159,6 +167,7 @@ def run(
     log_sweeps: bool = False,
     limit_frames: Optional[int] = None,
     matches: Optional[Sequence[str]] = None,
+    tracker: str = "v2",
 ) -> None:
     """Track the ball on every plan job with every weights file; one JSON per (weights, job).
     ``limit_frames`` stops each clip early (a smoke test, not a result)."""
@@ -170,9 +179,8 @@ def run(
         make_ball_detector,
         run_ball_tracking_single_camera,
     )
-    from ..calibrate_field import load_field_spec, solve_field_calibration
+    from ..ball_v3.track import run_ball_tracking_v3_single_camera
     from ..compute_profile import resolve_compute_profile
-    from ..run_game import image_point_transforms_for
     from ..video_frames import set_first_frame
 
     plan = json.loads((pack_dir / "plan.json").read_text(encoding="utf-8"))
@@ -182,23 +190,15 @@ def run(
     if config.proposer_enabled and proposer_path is None:
         raise ValueError(f"{config_path} turns the ball proposer on: pass --ball-proposer weights")
     # With the proposer off the detector and tracker are called exactly as run_game calls them.
-    detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if config.proposer_enabled else {}
-    tracker_kwargs: Dict[str, Any] = {"proposer_weights": proposer_path} if config.proposer_enabled else {}
-    if log_sweeps:
+    v3 = tracker == "v3"
+    if v3 and proposer_path is None:
+        raise ValueError("--ball-tracker v3 needs the motion proposer: pass --ball-proposer weights")
+    detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if config.proposer_enabled or v3 else {}
+    tracker_kwargs: Dict[str, Any] = {"proposer_weights": proposer_path} if config.proposer_enabled or v3 else {}
+    if log_sweeps and not v3:
         tracker_kwargs["log_sweeps"] = True
-    geometry: Dict[str, Dict[str, Any]] = {}
-    for name, files in plan["calibrations"].items():
-        field_spec = load_field_spec(pack_dir / files["field_spec"])
-        calibration = solve_field_calibration(pack_dir / files["calibration_points"], pack_dir / files["field_spec"])
-        _, transforms = image_point_transforms_for(
-            argparse.Namespace(
-                calibration_points=pack_dir / files["calibration_points"],
-                undistort_mode=files["undistort_mode"],
-                camera_intrinsics=pack_dir / files["camera_intrinsics"],
-                fisheye_balance=files["fisheye_balance"],
-            )
-        )
-        geometry[name] = {"field_spec": field_spec, "calibration": calibration, "transforms": transforms}
+    track_camera = run_ball_tracking_v3_single_camera if v3 else run_ball_tracking_single_camera
+    geometry = _geometry(pack_dir, plan)
     import numpy as np
 
     # Each clip with every weights file before the next clip, in ``order`` of matches, so a session that ends
@@ -223,8 +223,11 @@ def run(
             end_frame = int(job["end_frame"])
             if limit_frames is not None:
                 end_frame = min(end_frame, int(job["start_frame"]) + int(limit_frames))
+            extra = dict(tracker_kwargs)
+            if v3:
+                extra["candidates_out"] = target.parent / f"{target.stem}.candidates.json.gz"
             started = time.time()
-            track = run_ball_tracking_single_camera(
+            track = track_camera(
                 video_path=clip,
                 camera_id=job["camera"],
                 weights_path=weights_path,
@@ -239,7 +242,7 @@ def run(
                 detector=detector,
                 start_frame=int(job["start_frame"]),
                 end_frame=end_frame,
-                **tracker_kwargs,
+                **extra,
             )
             wall_s = round(time.time() - started, 1)
             sweeps = track.get("sweep_log") or []
@@ -247,7 +250,8 @@ def run(
                 "weights": label,
                 "weights_path": str(weights_path),
                 "config": str(config_path),
-                "proposer": str(proposer_path) if config.proposer_enabled else None,
+                "proposer": str(proposer_path) if config.proposer_enabled or v3 else None,
+                "tracker": tracker,
                 "wall_s": wall_s,
                 "broad_search_model_s": round(sum(float(e.get("ms") or 0.0) for e in sweeps) / 1000.0, 1)
                 if sweeps
@@ -258,6 +262,65 @@ def run(
             target.write_text(json.dumps(track), encoding="utf-8")
             found = sum(1 for f in track["frames"] if f.get("ball_detected"))
             print(f"{label} {target.name}: {found} ball frames, {wall_s} s")
+
+
+def _geometry(pack_dir: Path, plan: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Each match's field spec, calibration and image-point transforms, from the pack's copies."""
+    from ..calibrate_field import load_field_spec, solve_field_calibration
+    from ..run_game import image_point_transforms_for
+
+    geometry: Dict[str, Dict[str, Any]] = {}
+    for name, files in plan["calibrations"].items():
+        field_spec = load_field_spec(pack_dir / files["field_spec"])
+        calibration = solve_field_calibration(pack_dir / files["calibration_points"], pack_dir / files["field_spec"])
+        _, transforms = image_point_transforms_for(
+            argparse.Namespace(
+                calibration_points=pack_dir / files["calibration_points"],
+                undistort_mode=files["undistort_mode"],
+                camera_intrinsics=pack_dir / files["camera_intrinsics"],
+                fisheye_balance=files["fisheye_balance"],
+            )
+        )
+        geometry[name] = {"field_spec": field_spec, "calibration": calibration, "transforms": transforms}
+    return geometry
+
+
+def resolve(pack_dir: Path, results_dir: Path, out_dir: Path) -> List[str]:
+    """Re-solve every V3 result in ``results_dir`` from its saved Stage 1 candidates with today's solver,
+    writing a result in the same form to ``out_dir`` (same name, the run's ``test`` block kept)."""
+    import gzip
+
+    import numpy as np
+
+    from ..ball_v3.solver import SOLVER_VERSION
+    from ..ball_v3.track import track_from_candidates
+
+    plan = json.loads((pack_dir / "plan.json").read_text(encoding="utf-8"))
+    geometry = _geometry(pack_dir, plan)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    done = []
+    for result in sorted(p for p in results_dir.glob("*.json") if not p.name.endswith(".candidates.json")):
+        candidates = results_dir / f"{result.stem}.candidates.json.gz"
+        if not candidates.exists():
+            continue
+        test = json.loads(result.read_text(encoding="utf-8"))["test"]
+        with gzip.open(candidates, "rt", encoding="utf-8") as f:
+            record = json.load(f)
+        g = geometry[test["match"]]
+        camera = test["camera"]
+        track = track_from_candidates(
+            record,
+            camera_id=camera,
+            homography_img_to_field=np.asarray(
+                g["calibration"][f"{camera}_camera"]["homography_img_to_field"], dtype=np.float64
+            ),
+            field_spec=g["field_spec"],
+            image_point_transform=g["transforms"].get(f"{camera}_camera"),
+        )
+        track["test"] = {**test, "resolved_from": str(candidates), "solver": SOLVER_VERSION}
+        (out_dir / result.name).write_text(json.dumps(track), encoding="utf-8")
+        done.append(result.name)
+    return done
 
 
 def splice(bundle: Path, results_dir: Path, match: str, out_bundle: Path) -> Dict[str, Any]:
@@ -293,6 +356,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--match", action="append", required=True, help="NAME=RUN_DIR:START-END[,START-END]")
     p.add_argument("--out-dir", type=Path, required=True)
     p.add_argument("--preroll-s", type=float, default=10.0)
+    p.add_argument("--cameras", default="left,right", help="Cameras to cut, e.g. right.")
     r = sub.add_parser("run")
     r.add_argument("--pack-dir", type=Path, required=True)
     r.add_argument("--weights", action="append", required=True, help="LABEL=PATH; repeat.")
@@ -304,6 +368,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     r.add_argument("--log-sweeps", action="store_true", help="Keep each broad search's model time.")
     r.add_argument("--limit-frames", type=int, default=None, help="Stop each clip early (smoke test).")
     r.add_argument("--matches", default="", help="Only these matches, e.g. qf2.")
+    r.add_argument("--ball-tracker", choices=("v2", "v3"), default="v2", help="v3: ball_v3 (needs --ball-proposer).")
+    v = sub.add_parser("resolve", help="Re-solve V3 results from their saved candidates with today's solver.")
+    v.add_argument("--pack-dir", type=Path, required=True)
+    v.add_argument("--results-dir", type=Path, required=True, help="One label's results (with *.candidates.json.gz).")
+    v.add_argument("--out-dir", type=Path, required=True)
     s = sub.add_parser("splice")
     s.add_argument("--bundle", type=Path, required=True)
     s.add_argument("--results-dir", type=Path, required=True, help="One weights label's results folder.")
@@ -319,7 +388,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 "run_dir": run_dir,
                 "windows": [[int(x) for x in w.split("-")] for w in windows.split(",")],
             }
-        plan = pack(matches, args.out_dir, args.preroll_s)
+        plan = pack(matches, args.out_dir, args.preroll_s, cameras=[c for c in args.cameras.split(",") if c])
         print(
             json.dumps(
                 [{k: j[k] for k in ("match", "window", "camera", "first_frame", "end_frame")} for j in plan["jobs"]]
@@ -338,7 +407,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             log_sweeps=args.log_sweeps,
             limit_frames=args.limit_frames,
             matches=[m for m in args.matches.split(",") if m],
+            tracker=args.ball_tracker,
         )
+    elif args.command == "resolve":
+        print(json.dumps(resolve(args.pack_dir, args.results_dir, args.out_dir)))
     else:
         print(json.dumps(splice(args.bundle, args.results_dir, args.match, args.out_bundle)))
     return 0

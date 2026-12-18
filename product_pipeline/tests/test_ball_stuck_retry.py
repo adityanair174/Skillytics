@@ -370,6 +370,26 @@ def test_a_chunk_retries_its_stuck_camera_and_the_merge_counts_it(tmp_path: Path
     assert report["ball_stuck_retry"]["left"]["slices_stuck"] == 0
 
 
+def test_after_a_v3_first_pass_a_stuck_camera_is_retried_with_v2s_still_lock_rule(tmp_path: Path, monkeypatch) -> None:
+    """On a ground with --ball-tracker v3 the retry judges V3's pass the same way and, for a stuck camera, runs the
+    V2 still-lock pass it was tested with; the slice records which tracker made the first pass."""
+    game, videos = _chunk_setup(tmp_path)
+    off_pitch = _off_pitch_pixel(videos, game)
+    proposer = tmp_path / "proposer.pt"
+    proposer.write_text("stub", encoding="utf-8")
+    calls: list = []
+    v2_calls: list = []
+    monkeypatch.setattr(match_chunks_module, "run_ball_tracking_v3_single_camera", _fake_ball(calls, off_pitch))
+    monkeypatch.setattr(match_chunks_module, "run_ball_tracking_single_camera", _fake_ball(v2_calls, off_pitch))
+    meta = _run_chunk(
+        tmp_path, game, "--ball-tracker", "v3", "--ball-proposer", str(proposer), "--ball-stuck-retry", "on"
+    )
+    assert sorted(calls) == [("left", False), ("right", False)]  # V3: the first pass on both cameras
+    assert v2_calls == [("right", True)]  # V2 with the still-lock rule: the stuck camera only
+    assert meta["ball"]["tracker"] == "v3"
+    assert meta["ball"]["stuck_retry"]["cameras"]["right"]["kept"] == "retry"
+
+
 def test_a_chunk_does_not_retry_unless_switched_on(tmp_path: Path, monkeypatch) -> None:
     game, videos = _chunk_setup(tmp_path)
     calls: list = []

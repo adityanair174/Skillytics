@@ -2,7 +2,7 @@
 title: Infra Change Log
 page_type: log
 status: canonical
-updated: 2026-12-12
+updated: 2026-12-18
 summary: Append-only log of major backend, storage, queue, worker, deployment, and operational changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -18,6 +18,19 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major infrastructure and operational truths changed, when they changed, and where the evidence lives.
+
+## [2026-12-18] ball-v3-on-pilot | Both pilot grounds are published with ball tracker V3; the finish never gets it
+
+- change_type: `infra`
+- summary: `1_setup.sh` adds `"ball_tracker": "v3"` and `"ball_proposer": "/models/ball-proposer-v2.pt"` to the profile of each ground named in `BALL_TRACKER_V3`. The default is `$RIG_GROUND_ID,prokick-qf`: `prokick` (the real rig) and `prokick-qf` (the QF replays).
+  - The script refuses a ground named in both `BALL_TRACKER_V3` and `BALL_PROPOSER`, and refuses when the proposer weights are missing from `$MODELS`.
+  - `job_worker` maps `ball_tracker` to `run_game --ball-tracker`. `live_slices.BALL_PASS_SETTINGS` keeps it out of the finish job and tag refinishes.
+  - Takes effect when `1_setup.sh` is re-run from main after the merge (new code hash, new worker image).
+  - Back to V2: `BALL_TRACKER_V3=none bash deploy/aws/pilot/1_setup.sh`.
+  - Not yet run on AWS. V3's slice time there is unmeasured; on Colab its ball passes took x1.76 V2's AWS time (not like for like).
+- affected_areas: [[wiki/core/api-and-worker-flow]]
+- decision_refs: [[wiki/audit/decisions/ADR-0012-ball-tracker-v3-on-the-pilot-grounds]]
+- evidence: [1_setup.sh](../../deploy/aws/pilot/1_setup.sh), [WHOLE_MATCH_CHECK.md](../../evidence/benchmarks/ball-v3-2026-12/WHOLE_MATCH_CHECK.md), [tests](../../product_pipeline/tests/test_ball_stuck_retry.py)
 
 ## [2026-12-12] stuck-retry-on-pilot | The stuck-camera ball retry is on by default for both pilot grounds
 

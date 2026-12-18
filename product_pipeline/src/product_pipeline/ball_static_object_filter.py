@@ -69,12 +69,15 @@ class StaticObjectFilterConfig:
 def find_static_point_indices(
     points: Sequence[Tuple[float, float, int]],
     config: StaticObjectFilterConfig = StaticObjectFilterConfig(),
+    observed_range: Optional[int] = None,
 ) -> Tuple[Set[int], List[Dict[str, Any]]]:
     """Return (indices of static points, cluster summaries).
 
     ``points`` is a sequence of ``(center_x, center_y, frame_index)``; the
     returned indices refer to positions in that sequence. Works for COCO
-    annotations and fused ball timelines alike.
+    annotations and fused ball timelines alike. ``observed_range`` (frames)
+    is what ``min_frame_span_fraction`` is a fraction of; by default the
+    range from the first to the last point.
     """
     cells: Dict[Tuple[int, int], List[int]] = {}
     all_frames: List[int] = []
@@ -82,7 +85,8 @@ def find_static_point_indices(
         key = (round(cx / config.cell_px), round(cy / config.cell_px))
         cells.setdefault(key, []).append(idx)
         all_frames.append(frame)
-    observed_range = (max(all_frames) - min(all_frames)) if all_frames else 0
+    if observed_range is None:
+        observed_range = (max(all_frames) - min(all_frames)) if all_frames else 0
     required_span = max(config.min_frame_span, int(config.min_frame_span_fraction * observed_range))
 
     static_indices: Set[int] = set()
@@ -171,8 +175,14 @@ def find_static_point_indices(
 def filter_coco_detections(
     coco: Dict[str, Any],
     config: StaticObjectFilterConfig = StaticObjectFilterConfig(),
+    whole_clip: bool = False,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """Return (filtered copy of a detections COCO payload, removal report)."""
+    """Return (filtered copy of a detections COCO payload, removal report).
+
+    ``whole_clip``: a still spot must span ``min_frame_span_fraction`` of all the payload's frames (its
+    images), not of the range from its first to its last detection. A tracker that reports nothing near a
+    clip's ends would otherwise shrink that range until a match ball resting through a stoppage counts as a
+    dead ball (ball V3 round 3, qf1_13m_cam1)."""
     id_to_frame = {im["id"]: int(im["frame_index"]) for im in coco.get("images", [])}
     annotations = coco.get("annotations", [])
     points: List[Tuple[float, float, int]] = []
@@ -180,13 +190,17 @@ def filter_coco_detections(
         x, y, w, h = ann["bbox"]
         points.append((x + w / 2.0, y + h / 2.0, id_to_frame.get(ann["image_id"], 0)))
 
-    static_indices, clusters = find_static_point_indices(points, config)
+    observed_range = None
+    if whole_clip and id_to_frame:
+        observed_range = max(id_to_frame.values()) - min(id_to_frame.values())
+    static_indices, clusters = find_static_point_indices(points, config, observed_range)
     kept = [ann for idx, ann in enumerate(annotations) if idx not in static_indices]
 
     filtered = dict(coco)
     filtered["annotations"] = kept
     report = {
         "config": asdict(config),
+        "whole_clip": bool(whole_clip),
         "input_annotations": len(annotations),
         "removed_annotations": len(annotations) - len(kept),
         "removed_seed_annotations": sum(cluster["seed_hits"] for cluster in clusters),

@@ -1,0 +1,507 @@
+{
+ "v2_with_stuck_retry": {
+  "report_schema": "post_game_report/0.10.0",
+  "stuck_check_fires": false,
+  "stuck_spot_share_pct": {
+   "left": 3.8,
+   "right": 3.7
+  },
+  "ball_coverage_pct": 77.8,
+  "kept_ball_frames": {
+   "left": 30416,
+   "right": 29775
+  },
+  "raw_ball_frames": {
+   "left": 30799,
+   "right": 30181
+  },
+  "fused_ball_frames": 33065,
+  "merge_ball": {
+   "left": {
+    "detected_frames": 30799,
+    "dropped_on_static_spots_across_chunks": 276
+   },
+   "right": {
+    "detected_frames": 30181,
+    "dropped_on_static_spots_across_chunks": 331
+   }
+  },
+  "report_ball_sections": {
+   "team_possession": {
+    "status": "withheld",
+    "reason_codes": [
+     "calibration_accuracy_unvalidated"
+    ],
+    "teams": null
+   },
+   "touches": {
+    "status": "withheld",
+    "reason_codes": [
+     "calibration_accuracy_unvalidated"
+    ],
+    "teams": null
+   },
+   "passing": {
+    "status": "withheld",
+    "reason_codes": [
+     "calibration_accuracy_unvalidated",
+     "ball_events_unvalidated"
+    ],
+    "teams": null
+   },
+   "tackles": {
+    "status": "withheld",
+    "reason_codes": [
+     "calibration_accuracy_unvalidated",
+     "ball_events_unvalidated"
+    ],
+    "teams": null
+   }
+  },
+  "before_gates": {
+   "possession_pct": {
+    "team_a": 41.7,
+    "team_b": 58.3
+   },
+   "possession_leader": "team_b",
+   "team_ball_stats": {
+    "team_a": {
+     "touches": 266,
+     "passes": 140,
+     "passes_completed": 71,
+     "passes_intercepted": 69,
+     "tackles_won": 30
+    },
+    "team_b": {
+     "touches": 430,
+     "passes": 198,
+     "passes_completed": 131,
+     "passes_intercepted": 67,
+     "tackles_won": 27
+    }
+   },
+   "summary": {
+    "total_passes": 338,
+    "successful_passes": 202,
+    "turnovers": 136,
+    "unknown_team_passes": 0,
+    "total_touches": 696,
+    "total_tackles": 57,
+    "ball_detected_frames": 33065,
+    "low_confidence": false,
+    "warnings": []
+   }
+  },
+  "labelled_window": {
+   "touches": {
+    "labelled": 178,
+    "run": 169,
+    "matched": 118,
+    "recall": 0.6629,
+    "precision": 0.6982,
+    "median_run_minus_labelled_frames": -2.0
+   },
+   "touch_f1": 0.6801,
+   "team_touch_count_error": {
+    "A": -0.086,
+    "B": 0.04
+   },
+   "team_touches": {
+    "A": {
+     "labelled": 128,
+     "run": 117,
+     "run_team": "team_b"
+    },
+    "B": {
+     "labelled": 50,
+     "run": 52,
+     "run_team": "team_a"
+    }
+   },
+   "possession": {
+    "labelled_held_pct_of_windows": 64.0,
+    "run_held_pct_of_windows": 97.6,
+    "labelled_team_a_share_pct": 72.9,
+    "run_team_a_share_pct": 59.0,
+    "labelled_call": "A",
+    "run_call": "A"
+   }
+  }
+ },
+ "v3": {
+  "report_schema": "post_game_report/0.10.0",
+  "stuck_check_fires": false,
+  "stuck_spot_share_pct": {
+   "left": 3.7,
+   "right": 3.7
+  },
+  "ball_coverage_pct": 78.3,
+  "kept_ball_frames": {
+   "left": 27914,
+   "right": 28406
+  },
+  "raw_ball_frames": {
+   "left": 28062,
+   "right": 28542
+  },
+  "fused_ball_frames": 33277,
+  "merge_ball": {
+   "left": {
+    "detected_frames": 28062,
+    "dropped_on_static_spots_across_chunks": 486
+   },
+   "right": {
+    "detected_frames": 28542,
+    "dropped_on_static_spots_across_chunks": 264
+   }
+  },
+  "report_ball_sections": {
+   "team_possession": {
+    "status": "withheld",
+    "reason_codes": [
+     "calibration_accuracy_unvalidated"
+    ],
+    "teams": null
+   },
+   "touches": {
+    "status": "withheld",
+    "reason_codes": [
+     "calibration_accuracy_unvalidated"
+    ],
+    "teams": null
+   },
+   "passing": {
+    "status": "withheld",
+    "reason_codes": [
+     "calibration_accuracy_unvalidated",
+     "ball_events_unvalidated"
+    ],
+    "teams": null
+   },
+   "tackles": {
+    "status": "withheld",
+    "reason_codes": [
+     "calibration_accuracy_unvalidated",
+     "ball_events_unvalidated"
+    ],
+    "teams": null
+   }
+  },
+  "before_gates": {
+   "possession_pct": {
+    "team_a": 43.7,
+    "team_b": 56.3
+   },
+   "possession_leader": "team_b",
+   "team_ball_stats": {
+    "team_a": {
+     "touches": 278,
+     "passes": 147,
+     "passes_completed": 81,
+     "passes_intercepted": 66,
+     "tackles_won": 38
+    },
+    "team_b": {
+     "touches": 425,
+     "passes": 174,
+     "passes_completed": 120,
+     "passes_intercepted": 54,
+     "tackles_won": 25
+    }
+   },
+   "summary": {
+    "total_passes": 321,
+    "successful_passes": 201,
+    "turnovers": 120,
+    "unknown_team_passes": 0,
+    "total_touches": 703,
+    "total_tackles": 63,
+    "ball_detected_frames": 33277,
+    "low_confidence": false,
+    "warnings": []
+   }
+  },
+  "labelled_window": {
+   "touches": {
+    "labelled": 178,
+    "run": 147,
+    "matched": 113,
+    "recall": 0.6348,
+    "precision": 0.7687,
+    "median_run_minus_labelled_frames": -2
+   },
+   "touch_f1": 0.6954,
+   "team_touch_count_error": {
+    "A": -0.234,
+    "B": -0.02
+   },
+   "team_touches": {
+    "A": {
+     "labelled": 128,
+     "run": 98,
+     "run_team": "team_b"
+    },
+    "B": {
+     "labelled": 50,
+     "run": 49,
+     "run_team": "team_a"
+    }
+   },
+   "possession": {
+    "labelled_held_pct_of_windows": 64.0,
+    "run_held_pct_of_windows": 97.4,
+    "labelled_team_a_share_pct": 72.9,
+    "run_team_a_share_pct": 55.9,
+    "labelled_call": "A",
+    "run_call": "A"
+   }
+  }
+ },
+ "rules": {
+  "C1_every_slice_ran": true,
+  "M2_not_stuck": true,
+  "M3_coverage": true,
+  "M4_touches": false,
+  "M5_possession": true
+ },
+ "measures": {
+  "kept_frames_ratio": {
+   "left": 0.918,
+   "right": 0.954
+  },
+  "coverage_drop_points": -0.5,
+  "touch_f1_drop": -0.0153,
+  "possession_gap_points": 2.0,
+  "report_sections_same_status": {
+   "team_possession": true,
+   "touches": true,
+   "passing": true,
+   "tackles": true
+  }
+ },
+ "pass": false,
+ "colab": {
+  "run": "/content/ball_v3_whole_match/run",
+  "tracker": "v3",
+  "compute_profile": "gpu",
+  "chunks_done": 15,
+  "chunks_total": 15,
+  "wall_s": 14000.1,
+  "max_top_spot_share": {
+   "left": 0.2342,
+   "right": 0.2199
+  },
+  "per_slice": [
+   {
+    "chunk": {
+     "index": 0,
+     "start": 0,
+     "end": 4440,
+     "ball_from": 0
+    },
+    "wall_s": 1091.7,
+    "ms_per_camera_frame": 122.9,
+    "top_spot_share": {
+     "left": 0.0563,
+     "right": 0.0565
+    }
+   },
+   {
+    "chunk": {
+     "index": 1,
+     "start": 4440,
+     "end": 8880,
+     "ball_from": 3480
+    },
+    "wall_s": 1296.2,
+    "ms_per_camera_frame": 120.0,
+    "top_spot_share": {
+     "left": 0.0428,
+     "right": 0.0351
+    }
+   },
+   {
+    "chunk": {
+     "index": 2,
+     "start": 8880,
+     "end": 13320,
+     "ball_from": 7920
+    },
+    "wall_s": 1323.8,
+    "ms_per_camera_frame": 122.6,
+    "top_spot_share": {
+     "left": 0.0414,
+     "right": 0.0347
+    }
+   },
+   {
+    "chunk": {
+     "index": 3,
+     "start": 13320,
+     "end": 17760,
+     "ball_from": 12360
+    },
+    "wall_s": 1368.6,
+    "ms_per_camera_frame": 126.7,
+    "top_spot_share": {
+     "left": 0.0218,
+     "right": 0.0351
+    }
+   },
+   {
+    "chunk": {
+     "index": 4,
+     "start": 17760,
+     "end": 22200,
+     "ball_from": 16800
+    },
+    "wall_s": 1338.2,
+    "ms_per_camera_frame": 123.9,
+    "top_spot_share": {
+     "left": 0.1047,
+     "right": 0.1036
+    }
+   },
+   {
+    "chunk": {
+     "index": 5,
+     "start": 22200,
+     "end": 26640,
+     "ball_from": 21240
+    },
+    "wall_s": 1323.1,
+    "ms_per_camera_frame": 122.5,
+    "top_spot_share": {
+     "left": 0.1565,
+     "right": 0.1565
+    }
+   },
+   {
+    "chunk": {
+     "index": 6,
+     "start": 26640,
+     "end": 31080,
+     "ball_from": 25680
+    },
+    "wall_s": 1321.0,
+    "ms_per_camera_frame": 122.3,
+    "top_spot_share": {
+     "left": 0.0282,
+     "right": 0.027
+    }
+   },
+   {
+    "chunk": {
+     "index": 7,
+     "start": 31080,
+     "end": 35520,
+     "ball_from": 30120
+    },
+    "wall_s": 1335.1,
+    "ms_per_camera_frame": 123.6,
+    "top_spot_share": {
+     "left": 0.0243,
+     "right": 0.0264
+    }
+   },
+   {
+    "chunk": {
+     "index": 8,
+     "start": 35520,
+     "end": 36240,
+     "ball_from": 34560
+    },
+    "wall_s": 444.1,
+    "ms_per_camera_frame": 132.2,
+    "top_spot_share": {
+     "left": 0.0694,
+     "right": 0.0667
+    }
+   },
+   {
+    "chunk": {
+     "index": 9,
+     "start": 36240,
+     "end": 37440,
+     "ball_from": 35280
+    },
+    "wall_s": 569.2,
+    "ms_per_camera_frame": 131.8,
+    "top_spot_share": {
+     "left": 0.0258,
+     "right": 0.0275
+    }
+   },
+   {
+    "chunk": {
+     "index": 10,
+     "start": 37440,
+     "end": 38640,
+     "ball_from": 36480
+    },
+    "wall_s": 566.2,
+    "ms_per_camera_frame": 131.1,
+    "top_spot_share": {
+     "left": 0.04,
+     "right": 0.0625
+    }
+   },
+   {
+    "chunk": {
+     "index": 11,
+     "start": 38640,
+     "end": 39840,
+     "ball_from": 37680
+    },
+    "wall_s": 559.0,
+    "ms_per_camera_frame": 129.4,
+    "top_spot_share": {
+     "left": 0.0258,
+     "right": 0.0617
+    }
+   },
+   {
+    "chunk": {
+     "index": 12,
+     "start": 39840,
+     "end": 41040,
+     "ball_from": 38880
+    },
+    "wall_s": 557.3,
+    "ms_per_camera_frame": 129.0,
+    "top_spot_share": {
+     "left": 0.2342,
+     "right": 0.1125
+    }
+   },
+   {
+    "chunk": {
+     "index": 13,
+     "start": 41040,
+     "end": 42240,
+     "ball_from": 40080
+    },
+    "wall_s": 556.3,
+    "ms_per_camera_frame": 128.8,
+    "top_spot_share": {
+     "left": 0.0983,
+     "right": 0.03
+    }
+   },
+   {
+    "chunk": {
+     "index": 14,
+     "start": 42240,
+     "end": 42481,
+     "ball_from": 41280
+    },
+    "wall_s": 350.3,
+    "ms_per_camera_frame": 145.9,
+    "top_spot_share": {
+     "left": 0.0373,
+     "right": 0.2199
+    }
+   }
+  ]
+ }
+}

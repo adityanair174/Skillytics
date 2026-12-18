@@ -491,7 +491,7 @@ def _slice_done(
 
 
 # Settings of the slices' ball pass. The finish takes the ball from the bundle and runs no ball pass.
-BALL_PASS_SETTINGS = frozenset({"ball_weights", "ball_config", "ball_proposer", "ball_stuck_retry"})
+BALL_PASS_SETTINGS = frozenset({"ball_weights", "ball_config", "ball_proposer", "ball_tracker", "ball_stuck_retry"})
 
 
 def process_live_slice(

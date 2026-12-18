@@ -28,6 +28,7 @@ from .ball_tracking import (
     prepare_ball_timeline_for_display,
     run_ball_tracking_single_camera,
 )
+from .ball_v3.track import run_ball_tracking_v3_single_camera
 from .calibrate_field import (
     build_calibration_trust_block,
     load_calibration_points_payload,
@@ -354,6 +355,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Path to motion ball proposer weights (.pt/.pth); required when --ball-config enables proposer_enabled.",
     )
     parser.add_argument(
+        "--ball-tracker",
+        choices=("v2", "v3"),
+        default="v2",
+        help="v2: the causal tracker (default). v3: the offline whole-slice tracker (ball_v3/, needs "
+        "--ball-proposer); see evidence/benchmarks/ball-v3-2026-12/PREREGISTRATION.md.",
+    )
+    parser.add_argument(
         "--ball-stuck-retry",
         choices=ball_stuck_retry.MODES,
         default="off",
@@ -678,6 +686,8 @@ def _validate_inputs(
         resolved_ball_cfg = load_ball_track_config(ball_config or default_product_ball_track_config_path())
         if resolved_ball_cfg.proposer_enabled and ball_proposer is None:
             raise ValueError("Ball config enables proposer_enabled; pass --ball-proposer weights.")
+        if str(getattr(args, "ball_tracker", "v2")) == "v3" and ball_proposer is None:
+            raise ValueError("--ball-tracker v3 needs the motion proposer; pass --ball-proposer weights.")
     if str(getattr(args, "identity_mode", "geometry")) == "reid":
         resolved_identity = identity_config or merge_identity_config(None)
         osnet_required = (
@@ -1216,7 +1226,9 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         ball_proposer_path = getattr(args, "ball_proposer", None)
         # Both cameras at once share one detector; one after the other, each loads its own.
         # With the proposer off, the detector and the trackers are called exactly as before it existed.
-        detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if ball_config.proposer_enabled else {}
+        v3 = str(getattr(args, "ball_tracker", "v2")) == "v3"
+        detector_kwargs: Dict[str, Any] = {"proposer_enabled": True} if ball_config.proposer_enabled or v3 else {}
+        track_camera = run_ball_tracking_v3_single_camera if v3 else run_ball_tracking_single_camera
         shared_ball_detector = (
             make_ball_detector(ball_model_name, args.ball_weights, compute_profile, **detector_kwargs)
             if compute_profile.parallel_cameras
@@ -1228,7 +1240,7 @@ def run_pipeline(args: argparse.Namespace) -> Dict[str, Any]:
         left_ball, right_ball = run_cameras(
             [
                 partial(
-                    run_ball_tracking_single_camera,
+                    track_camera,
                     video_path=video,
                     camera_id=camera_id,
                     weights_path=args.ball_weights,

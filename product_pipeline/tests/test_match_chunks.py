@@ -13,6 +13,7 @@ import product_pipeline.run_game as run_game_module
 import pytest
 import supervision as sv
 from product_pipeline.ball_track_manager_v2 import BallTrackConfig
+from product_pipeline.compute_profile import ComputeProfile
 from product_pipeline.detect_track import VideoDetectorTracker
 from product_pipeline.gpu.match_chunks import (
     BALL_WARMUP_FRAMES,
@@ -582,3 +583,40 @@ def test_slice_command_on_partial_files_feeds_merge_and_run_game(tmp_path: Path,
     shutil.rmtree(tmp_path / "slices" / "chunk_1")
     with pytest.raises(ValueError, match="does not follow"):
         merge_chunks(tmp_path / "slices", tmp_path / "bundle_gap")
+
+
+def test_a_slice_ball_pass_with_v3_runs_the_v3_tracker_with_the_proposer(tmp_path: Path, monkeypatch) -> None:
+    """track_chunk_ball (the slice's ball pass, also used by research/ball_v3_match_replay) routes --ball-tracker v3
+    to V3's entry point with the proposer weights, from the slice's warm-up; v2 stays on V2's."""
+    root = Path(__file__).resolve().parents[1]
+    weights, proposer = tmp_path / "ball.pth", tmp_path / "proposer.pt"
+    for path in (weights, proposer):
+        path.write_text("stub", encoding="utf-8")
+    calls = []
+
+    def fake(name):
+        def track(video_path, camera_id, *args, start_frame=0, end_frame=None, **kwargs):
+            calls.append((name, camera_id, start_frame, end_frame, kwargs.get("proposer_weights")))
+            return {"camera_id": camera_id, "frames": []}
+
+        return track
+
+    monkeypatch.setattr(match_chunks_module, "run_ball_tracking_single_camera", fake("v2"))
+    monkeypatch.setattr(match_chunks_module, "run_ball_tracking_v3_single_camera", fake("v3"))
+    base = ["--left-video", "l.mp4", "--right-video", "r.mp4", "--output-dir", str(tmp_path / "out")]
+    base += ["--calibration-points", str(root / "samples" / "tiny_calibration_points.yaml")]
+    base += ["--field-spec", str(root / "calibration" / "field_template.yaml"), "--ball-weights", str(weights)]
+    videos = [(Path("l.mp4"), "left"), (Path("r.mp4"), "right")]
+    chunk = Chunk(index=2, start=2400, end=3600)
+    for tracker in ("v3", "v2"):
+        argv = [*base, "--ball-tracker", tracker] + (["--ball-proposer", str(proposer)] if tracker == "v3" else [])
+        args = run_game_module.build_parser().parse_args(argv)
+        result = match_chunks_module.track_chunk_ball(args, chunk, videos, ComputeProfile())
+        assert [p["camera_id"] for p in result.payloads.values()] == ["left", "right"]
+        assert result.ball["tracker"] == tracker and result.ball["stuck_retry"] is None
+    assert calls == [
+        ("v3", "left", 2400 - 960, 3600, proposer),
+        ("v3", "right", 2400 - 960, 3600, proposer),
+        ("v2", "left", 2400 - 960, 3600, None),
+        ("v2", "right", 2400 - 960, 3600, None),
+    ]

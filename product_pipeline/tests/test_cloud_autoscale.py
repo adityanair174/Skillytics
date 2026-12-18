@@ -709,7 +709,11 @@ def _publish_ground_snippet() -> str:
     return "\n".join(lines[start : end + 1])
 
 
-def _published_settings(tmp_path: Path, ball_proposer: str | None, with_weights: bool = True):
+def _published_settings(
+    tmp_path: Path, ball_proposer: str | None, with_weights: bool = True, ball_tracker_v3: str | None = "none"
+):
+    """The profiles 1_setup.sh would publish. ``ball_tracker_v3`` is BALL_TRACKER_V3 (``None``: the script's default,
+    both pilot grounds on V3); the proposer tests set ``none`` so they see V2 grounds."""
     models, pilot = tmp_path / "models", tmp_path / "pilot"
     models.mkdir(exist_ok=True)
     pilot.mkdir(exist_ok=True)
@@ -724,8 +728,12 @@ def _published_settings(tmp_path: Path, ball_proposer: str | None, with_weights:
     env = {**os.environ, "PYTHON": str(fake_python), "MODELS": str(models), "PILOT": str(pilot)}
     env.update(REPO=str(REPO), BUCKET="b", AWS_REGION="ap-south-1")
     env.pop("BALL_PROPOSER", None)
+    env.pop("BALL_TRACKER_V3", None)
     if ball_proposer is not None:
         env["BALL_PROPOSER"] = ball_proposer
+    if ball_tracker_v3 is not None:
+        env["BALL_TRACKER_V3"] = ball_tracker_v3
+    env.setdefault("RIG_GROUND_ID", "prokick")
     script = _publish_ground_snippet() + "\npublish_ground prokick rig.yaml\npublish_ground prokick-qf qf.yaml\n"
     result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
     if result.returncode != 0:
@@ -757,3 +765,27 @@ def test_the_ball_proposer_is_off_unless_1_setup_names_its_ground(tmp_path: Path
 def test_1_setup_refuses_the_ball_proposer_without_its_weights(tmp_path: Path) -> None:
     settings, result = _published_settings(tmp_path, "prokick", with_weights=False)
     assert settings is None and "ball-proposer-v2.pt is missing" in result.stderr
+
+
+def test_both_pilot_grounds_run_ball_tracker_v3_by_default(tmp_path: Path) -> None:
+    """ADR-0012: the owner's decision of 18 Dec 2026. V3 with the proposer weights and the product ball config; the
+    stuck retry stays on; nothing else in the profile changes."""
+    v2, _ = _published_settings(tmp_path, None)
+    settings, result = _published_settings(tmp_path, None, ball_tracker_v3=None)
+    for ground in ("prokick", "prokick-qf"):
+        assert f"{ground}: ball tracker V3" in result.stdout
+        assert settings[ground]["ball_tracker"] == "v3"
+        assert settings[ground]["ball_proposer"] == "/models/ball-proposer-v2.pt"
+        assert "ball_config" not in settings[ground]  # the product config, as in the whole-match check
+        assert settings[ground]["ball_stuck_retry"] == "on"
+        extra = {k: v for k, v in settings[ground].items() if k not in v2[ground]}
+        assert extra == {"ball_tracker": "v3", "ball_proposer": "/models/ball-proposer-v2.pt"}
+    assert all("ball_tracker" not in s for s in v2.values())  # BALL_TRACKER_V3=none: V2, as before
+
+
+def test_1_setup_refuses_v3_without_the_proposer_weights_or_with_the_v2_proposer(tmp_path: Path) -> None:
+    settings, result = _published_settings(tmp_path, None, with_weights=False, ball_tracker_v3="prokick")
+    assert settings is None and "ball-proposer-v2.pt is missing" in result.stderr
+    (tmp_path / "both").mkdir()
+    settings, result = _published_settings(tmp_path / "both", "prokick-qf", ball_tracker_v3="prokick-qf")
+    assert settings is None and "named in both BALL_TRACKER_V3 and BALL_PROPOSER" in result.stderr

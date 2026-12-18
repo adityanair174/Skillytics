@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-12-12
+updated: 2026-12-18
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,25 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-12-18] fresh-pack-refusal | A refused fresh-pack build writes nothing (research tool)
+
+- change_type: `benchmark`
+- summary: `research/ball_v3_fresh_pack.build` used to check a clip's label file only after writing that clip's V2 and V3 post-filtered detections. A rebuild over a labelled pack could therefore leave new detections beside the old labels. Every label file is now checked before anything is written. The three labelled packs on disk (`ball_v3_fresh_2026_12`, its night pack, and `ball_v3_round3_2026_12`) are intact: no detection file is newer than its `PACK.json`. The Codex review on PR #77 found it.
+- affected_areas: [[wiki/research/ball-tracker-program]]
+- decision_refs: [[wiki/audit/decisions/ADR-0004-paired-benchmark-v2-benchmark-of-record]]
+- evidence: [ball_v3_fresh_pack.py](../../product_pipeline/src/product_pipeline/research/ball_v3_fresh_pack.py), [test](../../product_pipeline/tests/test_ball_v3_fresh_pack.py)
+
+## [2026-12-18] ball-v3-pilot | The pilot grounds' slices track the ball with V3, by the owner's decision against its gates
+
+- change_type: `pipeline`
+- summary: with `--ball-tracker v3` (ground setting `ball_tracker`), a live slice's ball pass runs V3 with the proposer from the warm-up to the slice's end (`gpu/match_chunks.track_chunk_ball`). With `--ball-stuck-retry on`, a camera stuck on a spare ball is still tracked again with V2's still-lock rule, as tested on QF-2. `chunk.json` records the tracker (`ball.tracker`). `run_game`'s own default stays `v2`.
+  - Why: the owner decided to switch ("i thinnk 24% is fine", then "Switch to V3 anyway", 2026-12-18), against the recommendation to pilot on V2 + stuck retry.
+  - Gates overridden: R1 and R3 failed on the fresh clips in rounds 2 and 3. The whole-match check on QF-2 failed M4: team A touches -23.4% against a 20% limit. Every other whole-match rule passed: all 15 slices ran, no camera was stuck, coverage 78.3% (V2 + retry 77.8%), possession within 2 points, touch F1 0.695 (V2 + retry 0.680).
+  - Checked: the full test suite; a new test runs V3 first and then retries the stuck camera with V2's still-lock pass. V3's slice time on AWS is unmeasured.
+- affected_areas: [[wiki/core/ball-tracker-and-game-analytics]], [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0012-ball-tracker-v3-on-the-pilot-grounds]]
+- evidence: [WHOLE_MATCH_CHECK.md](../../evidence/benchmarks/ball-v3-2026-12/WHOLE_MATCH_CHECK.md), [RESULTS.md](../../evidence/benchmarks/ball-v3-2026-12/RESULTS.md), [summary.json](../../evidence/benchmarks/ball-v3-2026-12/whole-match-qf2-2026-12-18/summary.json), [match_chunks.py](../../product_pipeline/src/product_pipeline/gpu/match_chunks.py)
 
 ## [2026-12-12] finish-queue-retry | A live match whose finish failed to send is sent again instead of waiting forever
 
