@@ -1,0 +1,46 @@
+# The pipeline's Python checks, the same as steps 4 and 5 of scripts/validate_pipeline_health.sh:
+# ruff (lint and format) and the complete product_pipeline test suite. The health gate's launcher
+# dry-run needs the local models and profiles, so it stays a local check. Nothing here deploys or
+# touches AWS. Skipped when a change is only in the player app or the website (their own workflows).
+name: Python
+
+on:
+  pull_request:
+    paths-ignore: ["player-app/**", "website/**", ".github/workflows/player-app.yml", ".github/workflows/website.yml"]
+  push:
+    branches: [main]
+    paths-ignore: ["player-app/**", "website/**", ".github/workflows/player-app.yml", ".github/workflows/website.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: ruff + pytest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11" # as .vision
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: ffmpeg (the ground, slice and replay tests cut real MP4s)
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      - name: Install (CPU torch first, so rfdetr doesn't pull the multi-GB CUDA build)
+        run: |
+          python -m pip install -U pip
+          python -m pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements-dev.txt
+      - name: Ruff
+        run: ruff check . && ruff format --check .
+      - name: Tests
+        env:
+          PYTHONPATH: product_pipeline/src
+        run: python -m pytest -q product_pipeline/tests

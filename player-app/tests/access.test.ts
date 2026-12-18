@@ -151,11 +151,47 @@ describe("the locked page", () => {
   });
 });
 
+describe("the API without a sign-in", () => {
+  it("answers with a 401 the app can read, not the locked page", async () => {
+    const next = vi.fn(async () => served());
+    const response = await accessGuard(keys)(request("/api/progress"), env, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(response.status).toBe(401);
+    expect(response.headers.get("Content-Type")).toBe("application/json");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({ error: "signed_out" });
+  });
+
+  it("says the same when the sign-in has run out", async () => {
+    const expired = await token({ exp: Math.floor(Date.now() / 1000) - 60 });
+    const response = await accessGuard(keys)(request("/api/tags/prokick_m1", expired), env, async () => served());
+    expect(response.status).toBe(401);
+  });
+
+  it("still serves a signed-in call", async () => {
+    const response = await accessGuard(keys)(request("/api/matches", await token()), env, async () => served());
+    expect(response.status).toBe(200);
+  });
+
+  it("keeps the locked page for everything outside /api/", async () => {
+    for (const path of ["/", "/api", "/apidocs", "/data/game4/match.json"]) {
+      expect((await accessGuard(keys)(request(path), env, async () => served())).status).toBe(403);
+    }
+  });
+});
+
 describe("the deployed entry point", () => {
   it("locks a request without a sign-in", async () => {
     const next = vi.fn(async () => served());
     const response = await onRequest({ request: request("/data/game4/match.json"), env, next });
     expect(response.status).toBe(403);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("answers the API with a 401", async () => {
+    const next = vi.fn(async () => served());
+    const response = await onRequest({ request: request("/api/progress"), env, next });
+    expect(response.status).toBe(401);
     expect(next).not.toHaveBeenCalled();
   });
 });
