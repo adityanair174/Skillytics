@@ -2,7 +2,8 @@
 
 Status: built and validated on Pro Kick, 2026-10-10. Since 2026-10-31 every run checks itself
 (`calibration_pose_check`, below) before it counts a calibration's held-out evidence, and projects
-with the corrected pose when a moved camera qualifies.
+with the corrected pose when a moved camera qualifies. Since 2026-12-12 a ground can also hold a
+floodlit reference for night games (gate 1.1.0, below); Pro Kick's is not recorded yet.
 
 ## Why
 
@@ -21,6 +22,8 @@ for every game is not practical.
 | Validated reference calibration | `calibration_prokick_marking3.yaml` |
 | Empty-pitch reference frames of that pose | `reference_frames/prokick_marking3_cam{0,1}_reference.png` |
 | Gate | `product_pipeline.calibration_drift_gate` |
+| Other-lighting references (night), optional | ground entry `extra_references` (below) |
+| Dusk bridge: records the clips (Pi) / builds the night reference (Mac) | `deploy/ground/skillytics_ground/bridge.py` / `product_pipeline.calibration_night_reference` |
 
 ## What the gate does
 
@@ -141,6 +144,48 @@ frames) fall back to the image's `/app/calibration/...`; before this the
 evidence images did not resolve in the cloud and no cloud run could read
 `held_out_validated`.
 
+## Night games: a floodlit reference tied on by a dusk bridge (2026-12-12)
+
+Some January 2027 pilot games are under floodlights. Measured on a Pro Kick
+day/night pair from the same day (2 Jan 2026 practice in daylight, the floodlit
+game that evening, same camera aim; `evidence/benchmarks/night-reference-2026-12-12/`):
+
+- **The daylight reference cannot check a night game.** 0 of 50 night windows
+  matched it (`too_few_matches`), with or without CLAHE. With only a daylight
+  reference, every floodlit game is `not_verified` and all metres-based metrics
+  are withheld.
+- **A floodlit reference can,** with CLAHE: 25/25 windows on both cameras
+  (468-766 inliers). Without CLAHE the weaker camera scraped by at 150-190
+  inliers and failed 5 of 25 windows, which fails the camera.
+- **The floodlit frame cannot be matched to the daylight frame either**, so its
+  pose relative to the validated calibration comes from a **dusk bridge**: a 25 s
+  clip every 5 minutes from daylight to full floodlight, cameras untouched,
+  linked clip to clip. On footage where a direct match also exists, chaining
+  17-25 clips landed within 0.05-0.07 m (p90) of it (10 Oct 2026 practice with
+  the Marking-3 calibration; the 2 Jan night game: 0.01-0.04 m).
+
+How it works:
+
+- A ground entry may list `extra_references`, each with its own frames, a
+  `preprocess` (`clahe`) and `primary_to_reference_rotation` per camera (the
+  camera turn from the primary reference to that frame, measured by the bridge).
+- Each window is tried against the primary (daylight) reference first. Only a
+  window it cannot verify is tried against the extra references; a match there
+  is multiplied by the stored rotation, so every number (rotation, covered-area
+  shift, spread, the corrected pose) stays relative to the primary reference and
+  the inheritance policy applies unchanged. Windows record which `reference`
+  decided them; the run's pose-check record shows `windows_by_reference` when a
+  night reference was used.
+- A ground without `extra_references` is decided exactly as before: old and new
+  gate on the 10 Oct practice give identical reports apart from the new fields,
+  and the game calibration differs only in `gate_version` (1.0.0 -> 1.1.0).
+
+To add a night reference: record the bridge (`deploy/ground/README.md`
+section 9), run `python -m product_pipeline.calibration_night_reference`, check
+the grid overlays sit on the painted lines, then add the printed block to the
+ground entry. Pro Kick has none yet: until the bridge is recorded, night games
+there stay withheld.
+
 ## Evidence
 
 - **Real creep, independent truth:** cones left on the pitch during the
@@ -168,7 +213,13 @@ box corners, penalty spots and goal-post bases taped once).
 
 ## Limits
 
-- Daylight reference. Night games need an empty-pitch floodlit frame first.
+- Night games need a floodlit reference tied on by a dusk bridge (above); Pro
+  Kick has none yet. A game that starts in daylight and ends under lights is
+  also covered window by window, but the recorder locks exposure at kick-off,
+  so its later windows may be too dark to match: not yet tested.
+- The bridge's own accuracy under real dusk light (clips 5 minutes apart while
+  the light changes) is not yet measured; the chain check above used steady
+  light. Its report lists every link's fit and their root-sum-square.
 - A camera moved to a different mount position fails the rotation fit
   (`not_verified`) and needs re-marking.
 - One pose per game: the gate picks the window pose closest to all others and
