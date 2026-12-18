@@ -1,0 +1,22 @@
+v2retry shift 0 run touches 169 by team Counter({'team_b': 117, 'team_a': 52}) dead-ball touches 39
+v3 shift 0 run touches 147 by team Counter({'team_b': 98, 'team_a': 49}) dead-ball touches 35
+labelled 178 matched v2 118 v3 113 only v2 13 only v3 8
+labelled team of only-v2: Counter({'A': 9, 'B': 4})  only-v3: Counter({'A': 7, 'B': 1})
+only-v2 touches: frame, team, window s, (fused, left, right) frames with ball in +-15 for V2 | V3
+  (643, 'A', 21.4, (13, 13, 0), (13, 13, 0))
+  (1394, 'B', 46.5, (26, 28, 24), (25, 25, 27))
+  (1494, 'B', 49.8, (29, 29, 29), (25, 25, 25))
+  (2436, 'A', 81.2, (23, 22, 25), (21, 18, 19))
+  (5241, 'A', 174.7, (18, 19, 8), (12, 12, 6))
+  (5272, 'A', 175.7, (9, 15, 4), (20, 20, 0))
+  (5530, 'B', 184.3, (20, 20, 23), (20, 20, 20))
+  (5572, 'A', 185.7, (26, 26, 26), (22, 22, 20))
+  (6342, 'B', 211.4, (30, 31, 28), (30, 29, 31))
+  (7110, 'A', 237.0, (30, 31, 14), (31, 31, 0))
+  (8198, 'A', 273.3, (16, 19, 8), (13, 16, 0))
+  (8457, 'A', 281.9, (22, 31, 28), (18, 31, 31))
+  (8506, 'A', 283.5, (31, 30, 31), (31, 30, 31))
+V3 had the fused ball on fewer than 10 of the 31 frames around 0 of 13
+v2retry team_b run touches per window minute [24, 23, 25, 28, 17]
+v3 team_b run touches per window minute [23, 21, 19, 19, 16]
+labelled A per minute [27, 22, 21, 37, 21]

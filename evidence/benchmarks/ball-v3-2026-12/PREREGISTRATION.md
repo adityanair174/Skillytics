@@ -144,3 +144,128 @@ labels before that look, and the look's result stands, pass or fail.
 If every gate passes, the owner decides whether V3 becomes the default; no ground switches without that
 approval. If any fails, V3 stays opt-in for the pilot (`--ball-tracker v3`) and V2 with the stuck retry stays
 the default.
+
+### Round 2, amendment 1: the night clips (2026-12-13, before any score)
+
+**What happened.** While labelling (positions 1-613 done: all eight day clips and the first 13 frames of
+night_13m30_cam0), the owner found that from frame 225 the night clips show the kickabout before the match:
+several balls on the pitch, no single match ball. The full recording agrees: no bibs and a loose kickabout for
+the first ~13 minutes, the bibbed match only from about 13:30. The 13:30 start passed "play on" on a single
+thumbnail. With no match ball, those frames have no right answer for R1-R3.
+
+**The change.** night_13m30_cam0/1 are replaced by **night_16m45_cam0/1** (start 16:45 = 1005 s, same source
+files), the next start the same selection rule allows: 13:45 to 16:30 are within 30 s of the proposer's mined
+night frames at 14:52 and 16:12. "Play on" was checked every 5 s over 16:45-17:30 on both cameras (bibs against
+non-bibs, players in match shape, one ball in play); no tracker output was looked at.
+- The old night clips, their outputs and their 13 labels stay on disk and are left out of scoring for both
+  trackers.
+- Both trackers run on the new clips exactly as on the others (`output/ball_v3_2026_12/fresh/run_night_16m45.sh`:
+  run_all.sh's job with only the clip list changed; no mask, filter off, as for every night clip).
+- Their frames are chosen by the same rule (`research/ball_v3_fresh_pack.py` 9ddef992, `--clip`, into a separate
+  folder) and merged into the pack: their gt files, V2/V3 outputs, and their entries in manifest.json,
+  focus.json, focus_sources.json and PACK.json replace the old night entries; the files before the merge are kept
+  as `*.before_night_swap.json`, and the checksums before any label stay in `PACK_SHA256SUMS_prelabel.txt`.
+- The one look is `ball_v3_eval --set fresh` with the ten clips named by `--clip` (jan19_g3, jan19_g4,
+  prokick_game2, qf1_13m, night_16m45, cam0 and cam1), so the scoring code is unchanged (aae849c8).
+- Gates, solver and everything else are unchanged.
+
+No score of either tracker had been computed or seen on any fresh label; the owner had seen only the picker's
+unnamed boxes. Owner approval: "Yes, use 16:45" (in chat, 13 Dec, after the change and its cost were set out).
+
+## Round 3 (written 2026-12-16, before V3 1.4.0 is run on any round-3 clip)
+
+**Why.** Round 2's one look (13 Dec) failed R1 on one clip (jan19_g3_cam1: a resting ball nudged 23 px and never
+seen leaving) and R3 (79 false sightings against a limit of 70, 17 of them a second ball lying still for 6.5 s).
+Those labels are now spent. `ROUND3_PLAN.md` set out the fixes and this test; owner approval: "Yes, start
+building" (13 Dec), **including the stop rule below**. The gates do not change. Owner sign-off of this section:
+**signed off 2026-12-16** ("Signed off", in chat, after reading this section, the QF-1 exception and its
+alternative; the round-3 runs had started, no round-3 output had been looked at).
+
+**What V3 is in round 3.** Solver 1.4.0 at its defaults (`ball_v3/solver.py` sha256 972cccda), two changes from
+1.3.0, each with a synthetic test built from the observed case that fails on 1.3.0, plus two guards that fail when
+their condition is removed (`test_ball_v3_solver.py` ad419984):
+1. *Short rests* (`static_min_s` 8 -> 5 s): something lying still for 5 s is a rest, so a second ball still for a
+   few seconds is penalised unless it is launched or arrives, instead of being followed.
+2. *Nudged rests*: a stay that begins after a stay of the match ball ended (never overlapping it), within
+   `static_resume_s`, within the launch distance and the same size, when that stay was never seen leaving, is the
+   match ball rolled a short way. The rule only adds the match ball.
+Not built: the plan's F2 (window edges) and F4 (hidden rests); the evidence did not need them.
+Stage 1 is unchanged since commit 8932eeb (`ball_v3/candidates.py` fe0c0bc8, `ball_proposer.py` 6080f836,
+`research/run_ball_track_v2.py` and V2's config untouched). `ball_v3/track.py` 8f4360ae.
+Development results (round 2's spent labels, old benchmark, tuning set, windows): RESULTS.md, "Round 3 development".
+
+**The ruler: the dead-ball filter measured over the whole clip (owner's decision).** The benchmark post-stack's
+dead-ball filter drops a still spot spanning half of the frames between a tracker's first and last report. A
+tracker that stops reporting junk near a clip's ends shrinks that range, and a match ball resting through a
+stoppage is then removed as a dead ball (qf1_13m_cam1 in development: 17 correct on-ball frames). In round 3 the
+filter's span is a fraction of the whole clip (1350 frames) **for both trackers**; nothing else in the post-stack
+or the scorer changes, and no gate threshold changes. Code: `ball_static_object_filter.py` 9d7c954f (new
+`whole_clip` option, default off), `research/ab_ball_track_v2_paired_benchmark.py` e0726887 (passes it through),
+`research/ball_v3_fresh_pack.py` 6a6564dc and `research/ball_v3_eval.py` db45276a (`--dead-ball-over clip`; the
+eval refuses a pack whose stored V2 detections were filtered the other way). With the option off, both rounds'
+earlier numbers reproduce exactly; with it on, V2's scores are unchanged on every clip of both spent sets. The
+quirk was found during V3 development and the change helps V3 on that clip, so it is the owner's decision.
+Owner decision: **"Yes, whole clip"** (in chat, 16 Dec, after the quirk, its effect on both trackers and that
+caveat were set out). In production a slice is 2.5 min, so a 19-s rest is never near half of it.
+
+**The round-3 clips** (`data/test_videos/ball_v3_round3_2026_12/`, 10 clips, 1350 frames each, both cameras;
+SHA256SUMS sha256 88243df2; cut by `cut_clips.sh`, round 2's encoder settings). The mix is round 2's (two Jan-19
+games, a 5 Jul 2025 Pro Kick group game, QF-1, the floodlit Night Game), taking the games round 2 did not use where
+there is a choice. Each start is the first 45 s on a 15-s grid at or after 10:00 at least 30 s from every frame the
+motion proposer was trained on and from every span used before: old benchmark, tuning clips, touch windows, stuck
+windows with their warm-up, **and round 2's clips, including the replaced night_13m30**
+(`round3_spans.py` sha256 8e48ffda prints every used span and every eligible start). "Play on" was checked on
+a frame every 5 s across each clip's 45 s on both cameras (`output/ball_v3_2026_12/round3/play_on/*.jpg`: two kits
+in match shape, a referee, no warm-up); no tracker output was looked at.
+
+| clip | source | start | note |
+|---|---|---|---|
+| jan19_g1_10m_cam0/1 | Tournament-ProKick-26th Jan-2026-1/Game-1 (2026-01-19_18-59-13) | 10:00 | proposer never trained on this game |
+| jan19_g2_10m_cam0/1 | Tournament-ProKick-26th Jan-2026-2/Game-2 (2026-01-19_19-38-21) | 10:00 | |
+| prokick_game1_10m_cam0/1 | Pro Kick - Tournament/Game1 (cam*_game1.mp4) | 10:00 | proposer never trained on this game; old clip at 1:15-2:00 (found by frame matching) |
+| qf1_0m_cam0/1 | Pro Kick - Tournament/QF-1 (2025-07-05_16-52-17) | **0:00** | **exception, see below** |
+| night_18m_cam0/1 | Night Game (2026-01-02_20-15-25) | 18:00 | first eligible start after 17:30 |
+
+**The QF-1 exception.** No start in QF-1 at or after 10:00 meets the rule: 2:00-8:00 and 15:00-21:00 are touch and
+stuck windows (with warm-up), 2:28-12:20, 14:48-20:56, 21:36-22:56 and 23:36-24:25 are proposer training slices (the gaps left are 40 s each), and
+13:00-13:45 was round 2's clip. The only eligible 45 s in the whole match is 0:00-0:45, and play is on there (a
+restart in the first 15 s, then open play). The 10:00 floor was there to keep warm-ups out, which the 5-s play-on
+check now does. The alternative, keeping the floor and taking another 5 Jul 2025 game, gives only Pro Kick Game2 at
+16:15 (its one eligible start, near the end of an 18-min game, from the group game round 2 already used). This
+choice was made before any tracker ran on any round-3 clip, and the owner's sign-off covers it.
+
+**Field-of-play masks** (`data_output/ball_track_v2_runs/field_of_play_masks_ball_v3_round3_2026_12/`, SHA256SUMS
+sha256 22616423; `output/ball_v3_2026_12/round3/masks.sh`, round 2's script with clip names changed; margin 3 m,
+checked by eye on `all_previews.jpg`): the Jan-19 games from `calibration_game4_pose_recovered.yaml` (all Jan-19
+games share one pose), Game1 and QF-1 from `calibration_qf1_fisheye.yaml`; the night clips run with the filter off.
+
+**How both trackers run** (`output/ball_v3_2026_12/round3/run_all.sh` sha256 32e785e4: round 2's `run_all.sh` with
+only the paths and the clip list changed; this Mac, same weights, config and masks). The runs were started on
+16 Dec, before this sign-off, as in round 2; no output is looked at before the sign-off.
+
+**What is labelled.** `ball_v3_fresh_pack build --name ball_v3_round3_2026_12 --dead-ball-over clip` (the ten
+clips by `--clip`) into `data_output/ball_track_v2_gt/ball_v3_round3_2026_12/`, run once both trackers finish, with
+round 2's frame rule unchanged: per clip 45 sparse frames and 30 focus frames (V3 only, V2 only, both far apart;
+seeded per clip; at least 5 frames apart; short pools topped up at random), 750 in all. The owner labels them in
+`serve_ball_box_picker` (boxes from both sources drawn alike, unnamed); frames skipped are left out for both. The
+label files are frozen (SHA256SUMS recorded) before scoring.
+
+**One look.** `ball_v3_eval --set fresh --pack data_output/ball_track_v2_gt/ball_v3_round3_2026_12
+--dead-ball-over clip` with the ten `--clip`, once, on the frozen labels. The result stands, pass or fail.
+
+**Gates in round 3** (same rules as above):
+- **R1-R3** on the round-3 labels, V2 re-scored on the same labels, as in round 2.
+- **R4** on the 12 Colab windows re-solved with 1.4.0 (`ball_window_test resolve`, as in round 2): already run
+  in development and passing (QF-2 right 2.0 / 1.3 / 2.8%, qf2x 12.8 / 2.3%; QF-1 at most 6.1%). These windows are
+  development data. Reported beside it: both trackers' top-spot share on every round-3 clip.
+- **R5** on the 5 touch windows re-solved the same way: already run and passing (pooled F1 0.725 vs V2 0.710, no
+  window more than 0.02 below). Development data.
+- **R6** carries over from round 2's T4 session (passed): Stage 1 and its detector and proposer calls are
+  unchanged. The solver runs on the CPU; on this Mac 1.4.0 takes 0.9 ms a frame against 1.3.0's 1.1 (both measured
+  while the round-3 runs were using the CPU).
+
+**Stop rule (approved with the plan).** Round 3 is the last round before the pilot. If any gate fails, V3 stays
+opt-in through the pilot (`--ball-tracker v3`), V2 with the stuck retry stays the default, and labelled pilot
+matches become the material for any later round. If every gate passes, a whole-match Colab run (QF-2 for spare
+balls, and the Night Game; the owner runs it) checks the report's top-spot withholding and the app's outputs before
+any ground switches, and the owner decides the default per ground.

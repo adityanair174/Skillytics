@@ -4,7 +4,11 @@ Every tuning step and every benchmark look, in order, whether or not it helped
 (see `PREREGISTRATION.md`). Benchmark looks used: **3 of 3** (the benchmark is spent; v3.2 FAILS R1).
 Colab run (R4-R6, 13 Dec): **R4 FAILS, R5 passes, R6 FAILS**. V3 stays opt-in (`--ball-tracker v3`).
 Fixes (solver 1.3.0, proposer input on the GPU, 13 Dec): development checks pass; **round 2** (fresh clips, one
-look, a T4 timing) signed off by the owner 13 Dec. **R6 passes** (T4: proposer 5.6 ms a frame); fresh labels pending.
+look, a T4 timing) signed off by the owner 13 Dec. **R6 passes** (T4: proposer 5.6 ms a frame). **One look: R1 FAILS (one clip), R2 passes, R3 FAILS; V3 stays opt-in.**
+**Round 3** (solver 1.4.0, new clips, signed off 16 Dec), one look 18 Dec: **R1 FAILS (one clip), R2 passes, R3 FAILS.
+Stop rule: V3 stays opt-in through the pilot; V2 with the stuck retry stays the default.**
+**Whole-match check on QF-2** (signed off 18 Dec, after the owner asked to switch): every slice runs, not stuck,
+coverage and possession hold, but **M4 FAILS** (team A touches -23.4% on the labelled window). V3 stays opt-in.
 
 ## Stage 1 candidate cache (`candidates_v1`)
 
@@ -488,3 +492,193 @@ it gives round 1's numbers again: 132.3 / 115.0 / 113.8): this session's call ti
 Both readings agree, so **R6 passes, settled** (`output/ball_v3_2026_12/round2_r6/decision_r6.json`, sha256
 fbbb2ff6). R1-R3 wait for the fresh labels. R4 and R5 are the development re-solves above: they pass, with the
 caveat recorded in the pre-registration.
+
+## Round 2: the one look (2026-12-13): R1 FAILS (one clip), R2 passes, R3 FAILS
+
+**What ran, once.** Labels frozen at `output/ball_v3_2026_12/gt_snapshots/2026-12-13_fresh_final` (SHA256SUMS
+sha256 7c78a2f3; 750 frames, none skipped: 463 boxed, 139 occluded, 148 out of frame), then:
+`ball_v3_eval --set fresh --candidates-root output/ball_v3_2026_12/fresh/candidates --gt-dir <frozen> --out
+output/ball_v3_2026_12/eval/round2_fresh_one_look` with the ten clips by `--clip` (amendment 1). Code as
+pre-registered: `ball_v3_eval.py` aae849c8, `solver.py` 2551737f, `track.py` 8f4360ae. V2 re-scored on the same
+labels from the pack (`detections_coco_baseline.post.json`).
+
+| | V3 1.3.0 | V2 | Rule | |
+|---|---|---|---|---|
+| On-ball (centre within 2 ball widths) | 375/463 = **81.0%** | 295/463 = 63.7% | >= V2 + 5 points | +17.3, pass |
+| Off-ball (beyond 5 widths) | **17** | 59 | <= V2 | pass |
+| Worst clip, on-ball frames lost | jan19_g3_cam1: 19 vs 31 (**-12**) | | <= max(2, 10% of boxed) = 5.3 | **fail** |
+| Loose visible hits | **392** | 355 | >= 98% of V2 (347.9) | pass |
+| False sightings (of 287 not visible) | **79** | 140 | <= 50% of V2 (70) | **fail** (56%) |
+| Worst clip, false sightings over V2 | jan19_g3_cam1 10 vs 8 | | <= V2 + 2 | pass |
+
+| clip | boxed | on-ball V3 / V2 | off-ball V3 / V2 | loose V3 / V2 | false V3 / V2 |
+|---|---|---|---|---|---|
+| jan19_g3_cam0 | 15 | 13 / 9 | 0 / 0 | 13 / 9 | 18 / 24 |
+| jan19_g3_cam1 | 53 | 19 / 31 | 12 / 11 | 31 / 42 | 10 / 8 |
+| jan19_g4_cam0 | 49 | 44 / 42 | 0 / 2 | 44 / 44 | 8 / 8 |
+| jan19_g4_cam1 | 41 | 31 / 27 | 0 / 5 | 31 / 32 | 10 / 9 |
+| prokick_game2_cam0 | 33 | 31 / 18 | 0 / 1 | 31 / 19 | 2 / 21 |
+| prokick_game2_cam1 | 51 | 41 / 28 | 1 / 7 | 42 / 36 | 8 / 13 |
+| qf1_13m_cam0 | 55 | 54 / 55 | 0 / 0 | 54 / 55 | 7 / 16 |
+| qf1_13m_cam1 | 41 | 41 / 39 | 0 / 0 | 41 / 39 | 15 / 26 |
+| night_16m45_cam0 | 61 | 53 / 23 | 1 / 22 | 54 / 45 | 0 / 11 |
+| night_16m45_cam1 | 64 | 48 / 23 | 3 / 11 | 51 / 34 | 1 / 4 |
+
+**Verdict, as pre-registered: round 2 fails (R1 on one clip, R3 on the total).** V3 stays opt-in
+(`--ball-tracker v3`); V2 with the stuck retry stays the pilot default. The result stands; no gate is changed
+after this look. (V3 beats V2 on every total and has more on-ball frames on eight clips, one fewer on qf1_13m_cam0; that does not change the verdict.)
+
+**Why jan19_g3_cam1 fails (diagnosis only, no fix scored).** From frame 1065 to the clip's end (1338) the match
+ball rests at one spot (~1563, 579), where it also rested around frames 795-915; 13 of the 20 frames V3 loses
+against V2 are that rest, where V3 reports no ball. The rest is never launched before the clip ends, so the
+stay is judged a spare ball and penalised: the price of the stay rule that fixed R4. V3 also sits for 178
+frames at (1135, 460), where no labelled ball ever is.
+
+**Top-spot share on the fresh clips** (reported, not judged; 1350 frames each; `top_spot_share.json`):
+
+| clip | V2 | V3 |
+|---|---|---|
+| jan19_g3_cam0 | 13.4% | 13.0% |
+| jan19_g3_cam1 | 21.0% | 13.2% |
+| jan19_g4_cam0 | 7.8% | 7.6% |
+| jan19_g4_cam1 | 7.8% | 7.7% |
+| prokick_game2_cam0 | 8.9% | 2.8% |
+| prokick_game2_cam1 | 2.1% | 3.4% |
+| qf1_13m_cam0 | 42.5% | 40.7% |
+| qf1_13m_cam1 | 46.7% | 39.0% |
+| night_16m45_cam0 | 13.9% | 7.1% |
+| night_16m45_cam1 | 7.0% | 6.6% |
+
+QF-1's high shares are the match ball at rest during a stoppage: both trackers sit on the same spot, and 26
+(cam0) and 18 (cam1) labelled ball boxes lie within 20 px of it.
+
+**Any further round needs new fresh clips**: these labels are now spent for V3 changes, like the old benchmark.
+
+## Round 3 development: solver 1.4.0 (2026-12-16; development data only, no new clip)
+
+Plan: `ROUND3_PLAN.md` (owner approved "Yes, start building", with the stop rule). Development data: round 2's
+fresh labels (spent), the old benchmark (spent), the tuning set, the 12 Colab windows re-solved.
+
+**What changed (solver 1.3.0 -> 1.4.0, two changes, both from round 2's diagnosis):**
+- **Short rests** (`static_min_s` 8 -> 5 s): a second ball lying still for 6.5 s during a stoppage (jan19_g3,
+  both cameras) is now a rest, so it is penalised unless launched or arrived, instead of followed. Swept on
+  development data: 4 s damages the old benchmark (anchor_jan19_cam1), 6 s keeps more false sightings; 5 s
+  changes neither the old benchmark nor the tuning set.
+- **Nudged rests** (new `nudged`): a stay that begins after a stay of the match ball ended (never
+  overlapping it), within `static_resume_s`, within the launch distance and the same size, and whose
+  predecessor was never seen leaving, is the match ball rolled a short way. It only adds the match ball.
+- Not built: the plan's F2 (window edges; the observed case is the nudge) and F4 (hidden rests; false
+  sightings are already at 55-58 without it). Fewer changes, less fitted to spent labels.
+
+Tests (`test_ball_v3_solver.py`, 21): the nudge and the short second ball fail on 1.3.0 and pass on 1.4.0;
+two guards (a spare ball near a spot the ball was kicked from; a spare ball put down beside the resting ball)
+pass on both, and each fails when its condition is removed from the rule (checked on mutated copies).
+
+**Development checks** (`output/ball_v3_2026_12/eval/dev_1.4.0.sh`):
+
+| | 1.3.0 | 1.4.0 | V2 |
+|---|---|---|---|
+| Round 2 fresh (spent): on-ball / off / loose / false | 375 / 17 / 392 / 79 | 376 / 13 / 389 / **55** | 295 / 59 / 355 / 140 |
+| ... worst clip against its R1 limit | jan19_g3_cam1 +6.7 | **qf1_13m_cam1 +10.9** | |
+| Same, dead-ball filter over the whole clip | 375 / 17 / 392 / 79 | **393 / 13 / 406 / 58**, every clip inside | 295 / 59 / 355 / 140 |
+| Old benchmark (spent) | 422 / 8 / 431 / 37 | 422 / 8 / 431 / 37 | 382 / 29 / 413 / 97 |
+| Tuning set on-ball | 206 / 210 | 206 / 210 | |
+| R4, 12 windows re-solved | pass | pass (QF-2 right 2.0 / 1.3 / 2.8%) | |
+| R5 pooled touch F1 | 0.725 | 0.725 (no window > 0.02 below) | 0.710 |
+
+**A quirk in the ruler, found here.** The benchmark post-stack's dead-ball filter
+(`ball_static_object_filter.find_static_point_indices`, applied to both trackers) drops a still spot whose
+span covers half of the frames between the tracker's first and last report (`observed_range`). On
+qf1_13m_cam1 the match ball rests ~19 s. 1.4.0 no longer reports a still object at the bottom edge in the
+clip's last 2 s (11 of 1.3.0's false sightings), so its first-to-last range shrinks and the real rest crosses
+the half line: the filter removes 17 correct on-ball frames. The solver keeps the ball on every one of them.
+Measured over the whole clip (frames 0-1349) instead, V2's scores do not change on any clip of either spent set,
+and V3's change only on this clip. In production a slice is 2.5 min, so a 19-s rest is far from half of it.
+Changing the ruler for round 3 is the owner's decision, applied to both trackers and written in the
+pre-registration before any new clip runs.
+
+## Round 3: the one look (2026-12-18): R1 FAILS (one clip), R2 passes, R3 FAILS. V3 stays opt-in through the pilot
+
+Run once (`output/ball_v3_2026_12/eval/round3_one_look.sh`, output `.../eval/round3_one_look/`) on the frozen labels
+(`output/ball_v3_2026_12/gt_snapshots/2026-12-18_round3_final/`, SHA256SUMS sha256 33576dd2; identical to the live
+files). Before the run the code was checked against the pre-registration's hashes (solver 972cccda, candidates
+fe0c0bc8, track 8f4360ae, proposer 6080f836, filter 9d7c954f, post-stack e0726887, eval db45276a, pack 6a6564dc).
+Labels: 750 of 750, none skipped (520 boxed, 106 occluded, 124 out of frame). Dead-ball filter over the whole
+clip for both trackers, as signed.
+
+| | V3 1.4.0 | V2 | gate | result |
+|---|---|---|---|---|
+| On-ball (centre within 2 ball widths) | 367 / 520 (70.6%) | 322 (61.9%) | V3 >= V2 + 5 points | +8.7, pass |
+| Off-ball (beyond 5 widths) | 12 | 58 | V3 <= V2 | pass |
+| Worst clip | jan19_g1_10m_cam0: 16 vs 21, loses 5 | | <= max(2, 10% of 28) = 2.8 | **R1 FAILS** |
+| Loose hits | 379 | 382 | >= 98% of V2 (374.4) | 99.2%, pass |
+| False sightings | 70 | 96 | <= 48, no clip above V2 + 2 | **R3 FAILS** (no clip above V2 + 2) |
+
+| clip | boxed | on V3 / V2 | off V3 / V2 | loose V3 / V2 | false V3 / V2 |
+|---|---|---|---|---|---|
+| jan19_g1_10m_cam0 | 28 | 16 / 21 | 6 / 4 | 22 / 25 | 18 / 20 |
+| jan19_g1_10m_cam1 | 37 | 32 / 23 | 0 / 11 | 32 / 34 | 14 / 13 |
+| jan19_g2_10m_cam0 | 50 | 44 / 40 | 0 / 5 | 44 / 46 | 10 / 16 |
+| jan19_g2_10m_cam1 | 60 | 55 / 49 | 0 / 5 | 55 / 54 | 6 / 9 |
+| prokick_game1_10m_cam0 | 46 | 41 / 41 | 0 / 0 | 41 / 41 | 2 / 8 |
+| prokick_game1_10m_cam1 | 70 | 44 / 42 | 0 / 7 | 44 / 49 | 2 / 4 |
+| qf1_0m_cam0 | 70 | 70 / 69 | 0 / 0 | 70 / 69 | 0 / 2 |
+| qf1_0m_cam1 | 73 | 10 / 9 | 0 / 3 | 10 / 12 | 0 / 1 |
+| night_18m_cam0 | 34 | 23 / 12 | 1 / 9 | 24 / 22 | 13 / 15 |
+| night_18m_cam1 | 52 | 32 / 16 | 5 / 14 | 37 / 30 | 5 / 8 |
+
+R4 (12 Colab windows re-solved with 1.4.0, development data): pass, as recorded under "Round 3 development".
+R5: pass (same). R6: carries over from round 2 (Stage 1 unchanged). Beside R4, both trackers' top-spot share on
+every round-3 clip (`round3_one_look/top_spot_share.json`, the report's `top_spot` over each tracker's sightings
+before the post-stack, out of 1350 frames; the method reproduces round 2's table exactly):
+
+| clip | V2 | V3 |
+|---|---|---|
+| jan19_g1_10m cam0 / cam1 | 9.8% / 4.9% | 4.5% / 2.7% |
+| jan19_g2_10m cam0 / cam1 | 35.0% / 36.7% | 36.3% / 37.6% (same spot as V2) |
+| prokick_game1_10m cam0 / cam1 | 41.3% / 40.7% | 41.4% / 40.7% (same spot as V2) |
+| qf1_0m cam0 / cam1 | 87.1% / 2.3% | 87.1% / 87.0% (the ball waiting on the centre spot) |
+| night_18m cam0 / cam1 | 6.2% / 39.6% (cam1: a spot at the top of the frame, y 95) | 2.2% / 2.3% |
+
+**The QF-1 clips are the wait before kick-off (my selection error).** On both cameras the labelled ball sits on the
+centre spot from frame 15 to 1335 while the teams stand in position (crops checked after the look). The 5-s
+play-on check read players standing in shape, an official walking with papers and a referee as "a restart, then open
+play"; the ball never moved. So round 3 had one game type fewer in play than planned. The labels are right (the
+match ball, at rest) and stay as they are, and the result stands. It does not decide the verdict: without both QF-1
+clips, on-ball is 76.1% vs 64.7%, false sightings 70 vs V2's 93 (limit 46.5, still failing), and jan19_g1_10m_cam0
+still fails R1. On cam1 both trackers lose the resting ball to the post-stack (V3's raw output has it on 73 of 73
+boxed frames; the dead-ball filter removes a spot held for the whole clip, and V2's own static-spot rule drops it
+first). Lesson for any later round: "play on" means the ball is seen moving at the 5-s checks, not that players
+stand in shape.
+
+**What failed** (diagnosis only; no change is scored on these labels):
+- *R1, jan19_g1_10m_cam0* (28 boxed, so the limit is 2.8 frames): V3 follows another object 26-29 ball widths from
+  the ball for frames 1013-1036, then reports nothing while the ball runs along the far side (1065-1095); V2 keeps it.
+  One more frame (726) V3 has nothing.
+- *R3*: V3 cuts V2's false sightings at night (18 vs 23), on Pro Kick Game1 (4 vs 12) and on Jan-19 Game 2 (16 vs
+  25), but not on Jan-19 Game 1 (32 vs 33). Over the two fresh rounds V3 reports 56% (round 2: 79 vs 140) and 73%
+  (round 3) of V2's false sightings; the gate asks for 50%.
+
+**Where V3 stands after three looks.** On new footage V3 has the ball more often (+17.3 and +8.7 points) and is far
+less often somewhere wrong while the ball is visible (off-ball 17 vs 59, 12 vs 58), and at night it did not pile
+its sightings onto one spot as V2 did on cam1 (39.6% of the clip at the top of the frame; not checked what it is). It does not halve V2's sightings when the ball is hidden or out of view, and in each
+round one clip lost a few on-ball frames. **By the stop rule V3 stays opt-in (`--ball-tracker v3`) through the
+pilot; V2 with the stuck retry stays the default; labelled pilot matches are the material for any later round.**
+
+## Whole-match check on QF-2 (2026-12-18): FAILS M4 (team touches); V3 stays opt-in
+
+After round 3 failed, the owner asked to make V3 the default ("Let's switch to V3 as default!"), then chose to
+check first ("Check first"). The pass rule is in WHOLE_MATCH_CHECK.md, signed off before the run ("Signed off").
+V3 re-tracked all 15 of QF-2's AWS slices on both cameras, on a Colab T4, through the production slice code. The
+match was finished on the Mac and compared with V2 + stuck retry, finished by the same code.
+
+- **Passes:** every slice ran; no stuck camera (3.7% / 3.7% on one spot); coverage 78.3% against 77.8%; kept ball
+  frames x0.92 / x0.95; the same team leads possession (56.3% against 58.3%); touch F1 on the labelled window 0.695
+  against 0.680.
+- **Fails M4:** team A's touches on the labelled window are 98 against 128 labelled (-23.4%; the limit is 20%).
+  V2 + retry has 117. V3 had the ball around every touch it missed. It reports fewer touches (147 against 169),
+  with fewer false ones (34 against 51) and slightly fewer right ones (113 against 118).
+- **Reported:** 3.89 T4-hours on Colab against V2's 2.21 on AWS (not like for like).
+
+Details and evidence: WHOLE_MATCH_CHECK.md, `whole-match-qf2-2026-12-18/`. V3 stays opt-in; the pilot runs V2 +
+stuck retry.
