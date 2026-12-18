@@ -20,6 +20,8 @@ Settings (environment; the service reads /etc/skillytics/uplink.env, then record
     SKILLYTICS_CONTROL_AUD                    the Access application's AUD tag (comma-separate several)
     SKILLYTICS_CONTROL_ALLOWED_EMAILS         optional: only these emails, on top of the Access policy
     SKILLYTICS_CONTROL_PORT                   default 8090 (always bound to 127.0.0.1)
+    SKILLYTICS_MAX_RECORDING_MIN              default 120: a recording nobody stops ends by itself then
+                                              (0 = no limit)
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ import hmac
 import io
 import json
 import logging
+import math
 import os
 import shutil
 import signal
@@ -66,6 +69,11 @@ LOW_DISK_GB = 15.0
 UPLINK_STALE_S = 180.0
 # Both cameras at 1080p30 and 10 Mbit/s each write about 2.4 MB/s (measured on the Pi, Nov 2026).
 RECORD_GB_PER_HOUR = 8.6
+# A forgotten Stop would record until the disk fills (about 20 h), upload all of it and come back
+# as one very long match. So a recording ends by itself after this long; the page warns first.
+DEFAULT_MAX_RECORDING_MIN = 120.0
+LIMIT_WARN_S = 10 * 60
+AUTO_STOP = "auto-stop"  # who stopped it, in the activity log, when the time limit did
 
 
 # ---------------------------------------------------------------------------------------------
@@ -376,11 +384,13 @@ class Controller:
         activity_path: Optional[Path] = None,
         clock: Callable[[], float] = time.time,
         sample_every_s: float = 2.0,
+        max_recording_s: Optional[float] = None,
     ) -> None:
         self.recorder = recorder
         self.spool = Path(spool)
         self.ground_id = ground_id
         self.clock = clock
+        self.max_recording_s = float(max_recording_s) if max_recording_s else None
         self.activity_path = activity_path or self.spool / ACTIVITY_FILE
         self.state = self.IDLE
         self.message: Optional[str] = None
@@ -508,7 +518,9 @@ class Controller:
                 self.message = f"Could not stop cleanly: {message}"
                 if not still:
                     self.current = None
-            self._record(email, "stop", False, match_id=current.get("match_id"), error=message)
+            self._record(
+                email, "stop", False, match_id=current.get("match_id"), error=message, auto=email == AUTO_STOP or None
+            )
         else:
             stopped = self.clock()
             complete = result.get("complete") or {}
@@ -526,7 +538,14 @@ class Controller:
                     "floodlights": current.get("floodlights"),
                 }
                 self.state, self.current = self.IDLE, None
-            self._record(email, "stop", True, match_id=self.last["match_id"], duration_s=self.last["duration_s"])
+            self._record(
+                email,
+                "stop",
+                True,
+                match_id=self.last["match_id"],
+                duration_s=self.last["duration_s"],
+                auto=email == AUTO_STOP or None,
+            )
         finally:
             self._busy.clear()
 
@@ -567,6 +586,26 @@ class Controller:
     def _sample_loop(self) -> None:
         while not self._stop.wait(self._sample_every_s):
             self.sample()
+            self.check_limit()
+
+    def check_limit(self) -> bool:
+        """Stops a recording that has run for the whole time limit (a forgotten Stop). True if it did."""
+        if not self.max_recording_s:
+            return False
+        with self._lock:
+            if self.state != self.RECORDING or not self.current:
+                return False
+            now = self.clock()
+            elapsed = now - float(self.current.get("started_at") or now)
+        if elapsed < self.max_recording_s:
+            return False
+        LOG.warning("stopping %s: it has recorded for the %.0f-min limit", self.current_id(), self.max_recording_s / 60)
+        ok, _ = self.stop(AUTO_STOP)
+        return ok
+
+    def current_id(self) -> Optional[str]:
+        with self._lock:
+            return (self.current or {}).get("match_id")
 
     def sample(self) -> None:
         with self._lock:
@@ -660,6 +699,14 @@ class Controller:
                 "fps": fps,
                 "dark": current.get("dark"),
             }
+            if self.max_recording_s:
+                recording["stops_at"] = iso(float(current.get("started_at") or now) + self.max_recording_s)
+                left = self.max_recording_s - elapsed
+                if state == self.RECORDING and left <= LIMIT_WARN_S:
+                    warnings.append(
+                        f"It stops by itself in {max(1, math.ceil(left / 60))} min, "
+                        f"at the {self.max_recording_s / 60:.0f}-minute limit."
+                    )
             if fps and elapsed >= FPS_SETTLE_S:
                 for cam, value in fps.items():
                     if value <= 0.5:
@@ -894,7 +941,22 @@ def settings_from_env(env: Mapping[str, str] = os.environ) -> Dict[str, Any]:
             e.strip().lower() for e in env.get("SKILLYTICS_CONTROL_ALLOWED_EMAILS", "").split(",") if e.strip()
         ],
         "port": int(env.get("SKILLYTICS_CONTROL_PORT", str(DEFAULT_PORT))),
+        "max_recording_min": max_recording_minutes(env.get("SKILLYTICS_MAX_RECORDING_MIN", "")),
     }
+
+
+def max_recording_minutes(raw: str) -> float:
+    """SKILLYTICS_MAX_RECORDING_MIN: empty for the default, 0 for no limit."""
+    raw = raw.strip()
+    if not raw:
+        return DEFAULT_MAX_RECORDING_MIN
+    try:
+        minutes = float(raw)
+    except ValueError:
+        minutes = -1.0
+    if not math.isfinite(minutes) or minutes < 0:
+        raise SystemExit(f"SKILLYTICS_MAX_RECORDING_MIN must be a number of minutes (0 = no limit), not {raw!r}")
+    return minutes
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -928,14 +990,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     log = LogTail(sys.stdout)
     sys.stdout = log
     recorder = PiRecorder(settings["ground_id"], settings["spool"], log)
-    controller = Controller(recorder, settings["spool"], settings["ground_id"])
+    limit_min = settings["max_recording_min"]
+    controller = Controller(
+        recorder, settings["spool"], settings["ground_id"], max_recording_s=limit_min * 60 if limit_min else None
+    )
     server = ControlServer(("127.0.0.1", port), controller, verifier, settings["allowed"])
     LOG.info(
-        "recorder control on http://127.0.0.1:%d for ground %s, recording to %s (%s)",
+        "recorder control on http://127.0.0.1:%d for ground %s, recording to %s (%s, %s)",
         port,
         settings["ground_id"],
         settings["spool"],
         "no sign-in check" if verifier is None else f"Access {verifier.issuer}",
+        f"recordings stop by themselves after {limit_min:.0f} min" if limit_min else "no time limit",
     )
     # systemd stops (and restarts) the service with SIGTERM: leave serve_forever() so a recording
     # in progress is stopped properly (last segment closed, match_complete.json written).

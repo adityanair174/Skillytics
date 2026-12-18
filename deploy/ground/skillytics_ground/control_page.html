@@ -93,6 +93,7 @@
   <div id="startBox" hidden>
     <label class="switch"><input type="checkbox" id="floodlights"><span class="slider" aria-hidden="true"></span><span>Floodlights on</span></label>
     <p class="hint">Switch on for games under lights. The picture is set when the recording starts.</p>
+    <p class="hint">Before you start, move spare balls away from the pitch and the touchlines. The cameras can take a still ball for the match ball.</p>
     <button class="btn start" id="startBtn" type="button">Start recording</button>
   </div>
   <div id="stopBox" hidden>
@@ -158,7 +159,7 @@
     const d = new Date(iso);
     return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   };
-  const who = (email) => (email ? String(email).split("@")[0] : "someone");
+  const who = (email) => (email === "auto-stop" ? "the time limit" : email ? String(email).split("@")[0] : "someone");
   const text = (el, value) => { el.textContent = value == null ? "" : String(value); };
 
   // Night by default from 17:00 to 07:00 on this phone's clock, until someone touches the switch.
@@ -223,7 +224,8 @@
 
     if (s.state === "recording") {
       setState("recording", "Recording",
-        `Started by ${who(rec.started_by)} at ${fmtTime(rec.started_at)}${rec.floodlights ? " · Floodlights" : ""}`);
+        `Started by ${who(rec.started_by)} at ${fmtTime(rec.started_at)}${rec.floodlights ? " · Floodlights" : ""}` +
+        (rec.stops_at ? ` · Stops by itself at ${fmtTime(rec.stops_at)}` : ""));
     } else if (s.state === "starting") {
       setState("starting", "Starting the cameras…", `Asked by ${who(rec.started_by)}. This takes about 5 seconds.`);
     } else if (s.state === "stopping") {

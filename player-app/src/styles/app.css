@@ -1024,3 +1024,45 @@ a {
     animation: none;
   }
 }
+
+/* ---------- Signed out mid-visit (components/SignedOutBar.tsx) ---------- */
+
+.signed-out {
+  position: fixed;
+  top: calc(var(--safe-t) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  width: min(calc(100vw - 20px), 520px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 16px;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 18px 40px -18px rgba(16, 24, 40, 0.35);
+}
+
+:root[data-mode="night"] .signed-out {
+  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.8);
+}
+
+.signed-out-text {
+  flex: 1;
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.35;
+  color: var(--fg-2);
+}
+
+.signed-out-text strong {
+  display: block;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.signed-out .btn {
+  flex: none;
+}

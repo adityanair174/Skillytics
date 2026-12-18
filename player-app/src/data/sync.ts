@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { type ProgressDoc, SYNCED_STORES, emptyProgress, mergeProgress } from "../../edge/progress";
+import { apiFetch } from "./session";
 
 // Your progress, kept with your sign-in (edge/progress.ts), so another phone, or this one after
 // Safari clears its storage, picks up where you left off. Before the app first draws it brings in
@@ -111,7 +112,7 @@ async function push(leaving = false): Promise<void> {
   const body = JSON.stringify(localDoc());
   dirty = false;
   try {
-    const res = await fetch(ENDPOINT, {
+    const res = await apiFetch(ENDPOINT, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       credentials: "same-origin",
@@ -133,7 +134,7 @@ const sameStores = (a: ProgressDoc, b: ProgressDoc) => JSON.stringify(a.stores) 
  * a tie). Gives up quietly after a moment, or when there's no progress store, and the app runs on
  * what this device has.
  */
-export async function pullProgress(fetcher: typeof fetch = fetch, timeoutMs = PULL_TIMEOUT_MS): Promise<void> {
+export async function pullProgress(fetcher: typeof fetch = apiFetch, timeoutMs = PULL_TIMEOUT_MS): Promise<void> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -171,7 +172,7 @@ export async function deleteProgress(): Promise<boolean> {
   window.clearTimeout(timer);
   dirty = false;
   try {
-    const res = await fetch(ENDPOINT, { method: "DELETE", credentials: "same-origin" });
+    const res = await apiFetch(ENDPOINT, { method: "DELETE" });
     if (res.ok) {
       writeStamps({});
       setState({ savedAt: null });

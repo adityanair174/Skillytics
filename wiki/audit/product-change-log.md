@@ -24,6 +24,25 @@ artifact_paths:
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
 
+## [2026-12-12] finish-queue-retry | A live match whose finish failed to send is sent again instead of waiting forever
+
+- change_type: `product`
+- summary: `live_slices.maybe_queue_finish` wrote `live/finish_queued.json` (a conditional put, so only one caller sends) before sending the finish job. If that send raised (an SQS error, throttling), the marker was already there: the slice job failed and SQS retried it, but every retry, and the ingest, read the marker as "queued" and stopped. The match never finished and nothing said so. Now each try is claimed in `live/finish_send/attempt_NN.json` (a conditional put), a failed send marks its try failed and raises, the next caller claims the next try, and `finish_queued.json` is written only after a send has gone through. A caller that finds a try in flight waits for it to end (about a second when two slices finish together) and takes it over after 5 minutes, when its machine stopped mid-send. A redelivered slice job whose `done.json` exists no longer tracks the slice again: it clears its failed mark and only retries the finish. Needs only get and put on the bucket (the cloud worker policy has no delete). Matches queued before this change keep their marker and are not queued again.
+  - Checked: tests for a failed send retried once (one finish sent), a send in flight waited for (not sent twice), a machine stopped mid-send taken over after 5 minutes or at once when redelivered later, an old marker respected, and a done slice that only retries the finish (its segments would fail to fetch). The 122 tests on the live, ingest, upload, tags and publish paths pass.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0002-thin-s3-api-sqs-worker-backend]]
+- evidence: [live_slices.py](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [test_live_slices.py](../../product_pipeline/tests/test_live_slices.py), [deploy/ground/README.md](../../deploy/ground/README.md)
+
+## [2026-12-12] stuck-camera-retry | A slice camera stuck on a spare ball is tracked again with the still-lock rule (opt-in per ground)
+
+- change_type: `pipeline`
+- summary: with `--ball-stuck-retry on` (ground setting `ball_stuck_retry`, default off), each live slice judges its cameras after the ball pass. A camera is stuck when one spot holds at least 40% of the slice, lies off the pitch by the still-lock rule's own 0.5-m guard, and was held for the rule's 30-s learning time over the pass, warm-up included. Only a stuck camera is tracked again with the still-lock settings (`still_lock_split.json`'s three fields added to the run's config). The retry is kept only if it is no longer stuck. Any failure keeps the first pass, so the retry never fails a slice. Decisions go to `chunk.json` (`ball.stuck_retry`) and `match_chunks.json` (`ball_stuck_retry`).
+  - Why: the still-lock rule frees QF-2's stuck camera on the labelled windows (team touches within 20% on 10/10 team-windows vs 6/10), but as a default it failed the benchmark of record (29 Nov). Running it only on stuck slices keeps every other slice byte-for-byte as today.
+  - Checked: replaying the trigger on the AWS QF-1/QF-2 slice outputs retries 12 of 15 QF-2 right slices and 0 of the other 45 slice-cameras; the largest off-pitch spot on those 45 is 10.6%. 22 unit, chunk-run and harness tests. Whole match on a T4 (12 Dec, QF-2): all four pre-set rules pass; 12/12 stuck slices keep the retry, the report's stuck check clears (right camera 76% -> 3.7% on one spot), right-camera kept ball frames x2.95, about 1.4 T4-hours extra.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0010-ball-static-spots-and-pitch-filter-default]]
+- evidence: [BALL_STUCK_RETRY_2026_12.md](../../product_pipeline/BALL_STUCK_RETRY_2026_12.md), [summary.json](../../evidence/benchmarks/stuck-retry-trigger-2026-12-12/summary.json), [whole match](../../evidence/benchmarks/stuck-retry-qf2-whole-match-2026-12-12/summary.json), [ball_stuck_retry.py](../../product_pipeline/src/product_pipeline/ball_stuck_retry.py)
+
 ## [2026-12-12] night-reference | Night games can pass the pose check once a floodlit reference is tied on by a dusk bridge
 
 - change_type: `calibration`

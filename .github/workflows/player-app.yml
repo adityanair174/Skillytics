@@ -1,0 +1,37 @@
+# The player app (app.skillytics.pro): types and the vitest suite. Runs only when the app changes.
+# Nothing here builds a deploy or touches Cloudflare: deploying stays `npm run deploy`, by hand.
+name: Player app
+
+on:
+  pull_request:
+    paths: ["player-app/**", ".github/workflows/player-app.yml"]
+  push:
+    branches: [main]
+    paths: ["player-app/**", ".github/workflows/player-app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: player-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: types + vitest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: player-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: player-app/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
