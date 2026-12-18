@@ -1,0 +1,134 @@
+{
+ "A_night_path": {
+  "night_game": {
+   "cam0": {
+    "decision": "unchanged",
+    "windows": 25,
+    "verified": 25,
+    "windows_by_reference": {
+     "primary": 0,
+     "floodlights": 25
+    },
+    "inliers_min_median": [
+     572,
+     766
+    ],
+    "within_game_spread_p90_m": null
+   },
+   "cam1": {
+    "decision": "unchanged",
+    "windows": 25,
+    "verified": 25,
+    "windows_by_reference": {
+     "primary": 0,
+     "floodlights": 25
+    },
+    "inliers_min_median": [
+     468,
+     708
+    ],
+    "within_game_spread_p90_m": null
+   }
+  },
+  "day_practice": {
+   "cam0": {
+    "decision": "unchanged",
+    "windows": 22,
+    "verified": 22,
+    "windows_by_reference": {
+     "primary": 22,
+     "floodlights": 0
+    },
+    "inliers_min_median": [
+     1075,
+     2373
+    ],
+    "within_game_spread_p90_m": null
+   },
+   "cam1": {
+    "decision": "unchanged",
+    "windows": 22,
+    "verified": 22,
+    "windows_by_reference": {
+     "primary": 22,
+     "floodlights": 0
+    },
+    "inliers_min_median": [
+     799,
+     1961
+    ],
+    "within_game_spread_p90_m": null
+   }
+  }
+ },
+ "B_chain_accuracy": {
+  "oct10_practice_marking3_calibration_every_2min": {
+   "cam0": {
+    "clips": 17,
+    "linked": 17,
+    "chain_error_px_rss": 0.9909,
+    "direct_status": "corrected",
+    "chain_vs_direct_px": {
+     "mean": 0.435,
+     "max": 1.662
+    },
+    "chain_vs_direct_m": {
+     "p90": 0.0522,
+     "max": 0.0678
+    },
+    "rotation_deg_chain": 0.2069,
+    "rotation_deg_direct": 0.1896
+   },
+   "cam1": {
+    "clips": 17,
+    "linked": 17,
+    "chain_error_px_rss": 0.8364,
+    "direct_status": "corrected",
+    "chain_vs_direct_px": {
+     "mean": 0.41,
+     "max": 0.792
+    },
+    "chain_vs_direct_m": {
+     "p90": 0.0716,
+     "max": 0.0955
+    },
+    "rotation_deg_chain": 0.1362,
+    "rotation_deg_direct": 0.1166
+   }
+  },
+  "jan2_night_game_night_reference_every_2min": {
+   "cam0": {
+    "clips": 25,
+    "linked": 25,
+    "chain_error_px_rss": 1.8647,
+    "direct_status": "unchanged",
+    "chain_vs_direct_px": {
+     "mean": 0.328,
+     "max": 0.517
+    },
+    "chain_vs_direct_m": {
+     "p90": 0.0442,
+     "max": 0.0581
+    },
+    "rotation_deg_chain": 0.0204,
+    "rotation_deg_direct": 0.0385
+   },
+   "cam1": {
+    "clips": 25,
+    "linked": 25,
+    "chain_error_px_rss": 2.0078,
+    "direct_status": "unchanged",
+    "chain_vs_direct_px": {
+     "mean": 0.083,
+     "max": 0.225
+    },
+    "chain_vs_direct_m": {
+     "p90": 0.0129,
+     "max": 0.0147
+    },
+    "rotation_deg_chain": 0.019,
+    "rotation_deg_direct": 0.0182
+   }
+  }
+ }
+}

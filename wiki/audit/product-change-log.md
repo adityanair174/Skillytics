@@ -35,6 +35,15 @@ This page answers what major product-facing truths changed, when they changed, a
 - decision_refs: [[wiki/audit/decisions/ADR-0012-ball-tracker-v3-on-the-pilot-grounds]]
 - evidence: [WHOLE_MATCH_CHECK.md](../../evidence/benchmarks/ball-v3-2026-12/WHOLE_MATCH_CHECK.md), [RESULTS.md](../../evidence/benchmarks/ball-v3-2026-12/RESULTS.md), [summary.json](../../evidence/benchmarks/ball-v3-2026-12/whole-match-qf2-2026-12-18/summary.json), [match_chunks.py](../../product_pipeline/src/product_pipeline/gpu/match_chunks.py)
 
+## [2026-12-12] finish-queue-retry | A live match whose finish failed to send is sent again instead of waiting forever
+
+- change_type: `product`
+- summary: `live_slices.maybe_queue_finish` wrote `live/finish_queued.json` (a conditional put, so only one caller sends) before sending the finish job. If that send raised (an SQS error, throttling), the marker was already there: the slice job failed and SQS retried it, but every retry, and the ingest, read the marker as "queued" and stopped. The match never finished and nothing said so. Now each try is claimed in `live/finish_send/attempt_NN.json` (a conditional put), a failed send marks its try failed and raises, the next caller claims the next try, and `finish_queued.json` is written only after a send has gone through. A caller that finds a try in flight waits for it to end (about a second when two slices finish together) and takes it over after 5 minutes, when its machine stopped mid-send. A redelivered slice job whose `done.json` exists no longer tracks the slice again: it clears its failed mark and only retries the finish. Needs only get and put on the bucket (the cloud worker policy has no delete). Matches queued before this change keep their marker and are not queued again.
+  - Checked: tests for a failed send retried once (one finish sent), a send in flight waited for (not sent twice), a machine stopped mid-send taken over after 5 minutes or at once when redelivered later, an old marker respected, and a done slice that only retries the finish (its segments would fail to fetch). The 122 tests on the live, ingest, upload, tags and publish paths pass.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0002-thin-s3-api-sqs-worker-backend]]
+- evidence: [live_slices.py](../../product_pipeline/src/product_pipeline/gpu/live_slices.py), [test_live_slices.py](../../product_pipeline/tests/test_live_slices.py), [deploy/ground/README.md](../../deploy/ground/README.md)
+
 ## [2026-12-12] stuck-camera-retry | A slice camera stuck on a spare ball is tracked again with the still-lock rule (opt-in per ground)
 
 - change_type: `pipeline`
@@ -44,6 +53,17 @@ This page answers what major product-facing truths changed, when they changed, a
 - affected_areas: [[wiki/core/outputs-and-data-contract]]
 - decision_refs: [[wiki/audit/decisions/ADR-0010-ball-static-spots-and-pitch-filter-default]]
 - evidence: [BALL_STUCK_RETRY_2026_12.md](../../product_pipeline/BALL_STUCK_RETRY_2026_12.md), [summary.json](../../evidence/benchmarks/stuck-retry-trigger-2026-12-12/summary.json), [whole match](../../evidence/benchmarks/stuck-retry-qf2-whole-match-2026-12-12/summary.json), [ball_stuck_retry.py](../../product_pipeline/src/product_pipeline/ball_stuck_retry.py)
+
+## [2026-12-12] night-reference | Night games can pass the pose check once a floodlit reference is tied on by a dusk bridge
+
+- change_type: `calibration`
+- summary: the drift gate (1.0.0 -> 1.1.0) accepts `extra_references` in a ground entry (a floodlit frame, CLAHE before matching, and the camera rotation from the daylight reference). Each window is tried against the daylight reference first; only a window it cannot verify is tried against the others, and that match is carried back to the daylight pose by the stored rotation, so spreads, corrections and the inheritance policy are unchanged. New `calibration_night_reference` builds the night reference from a dusk bridge (a 25 s clip every 5 minutes into full floodlight); new `skillytics_ground.bridge` records those clips on the Pi into a test spool (refuses the uplink's spool).
+  - Why: some January pilot games are under floodlights. On a Pro Kick day/night pair (2 Jan 2026) the daylight reference matched 0 of 50 night windows, with or without CLAHE, so every night game would be `not_verified` and all metres-based metrics withheld. The floodlit frame cannot be matched to the daylight frame directly, hence the bridge.
+  - Checked: night game through the new gate with a floodlit reference 25/25 windows on both cameras (CLAHE; without it cam1 failed 5/25); day practice still all via the daylight reference. Chaining 17-25 clips vs a direct match: 0.05-0.07 m p90 on the 10 Oct practice (Marking-3 calibration), 0.01-0.04 m on the night game. Old vs new gate on the 10 Oct practice: identical decisions and numbers; game calibration differs only in `gate_version`.
+  - Not yet: Pro Kick's floodlit reference (bridge not recorded), so Pro Kick night games stay withheld; dusk-to-floodlight games (recorder locks exposure at kick-off); the bridge under real changing light.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0008-per-game-pose-check-and-corrected-pose-inheritance]] (unchanged: night windows are carried back to the daylight pose before it applies)
+- evidence: [README.md](../../evidence/benchmarks/night-reference-2026-12-12/README.md), [summary.json](../../evidence/benchmarks/night-reference-2026-12-12/summary.json), [calibration_drift_gate.py](../../product_pipeline/src/product_pipeline/calibration_drift_gate.py), [calibration_night_reference.py](../../product_pipeline/src/product_pipeline/calibration_night_reference.py), [GROUND_REGISTRY_AND_DRIFT_GATE.md](../../product_pipeline/calibration/GROUND_REGISTRY_AND_DRIFT_GATE.md)
 
 ## [2026-11-28] stuck-camera-check | The report measures directly how long each camera's tracker sat at one spot
 

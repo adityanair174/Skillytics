@@ -311,6 +311,11 @@ What the cloud does with a match:
   (`failed_slices`). The dead-letter alarm fires too, also for a worker that died without writing
   anything. Fix the cause, then redrive the dead-letter queue (SQS console, "Start DLQ redrive"):
   the slice runs again, the stall clears and the finish is queued.
+- **A finish whose send fails** (an SQS error as the last slice queues it) is retried: the try is
+  marked failed in `live/finish_send/attempt_NN.json` and the slice job fails, so SQS hands it back;
+  the slice is already done (`done.json`), so the retry only sends the finish. `live/finish_queued.json`
+  is written once the send has gone through. A caller that finds a send in flight waits for it, and
+  takes it over after 5 minutes (its machine stopped mid-send).
 - **Does not repeat itself:** a manifest event delivered twice does not queue the match twice.
   Run a match again by hand with
   `product-ground-ingest dispatch s3://<bucket>/ingest/<ground>/<match>/manifest.json --pipeline-queue-url <q> --rerun`.
@@ -379,6 +384,13 @@ phone ──► https://record.skillytics.pro ──► Cloudflare Access (email
   Access is refused even if the tunnel or the policy is set up wrong. The server listens on
   127.0.0.1 only, and buttons work only from the page itself (a custom header that other sites
   can't send).
+- **A forgotten Stop:** a recording ends by itself after 120 minutes (`SKILLYTICS_MAX_RECORDING_MIN`
+  in `recorder.env`; 0 = no limit). The page shows the stop time and warns 10 minutes before. The
+  activity log says the time limit stopped it. Without the limit it would record until the disk
+  fills (about 20 hours), upload all of it and come back as one very long match.
+- **Spare balls:** the page reminds whoever starts to move spare balls away from the pitch and the
+  touchlines. A still ball by the pitch can hold the ball tracker for most of a match (QF-2's right
+  camera, Nov 2026).
 - **Cut off by a power cut:** the page lists the recording and offers **Finish it**
   (`uplink finalize`), which closes it so it uploads.
 - **No internet at the ground:** the page can't be reached. Record as before through the Pi's own
@@ -434,11 +446,11 @@ and open `http://localhost:8091`. Never put `--no-auth` behind the tunnel.
 
 ### What is tested
 
-- `product_pipeline/tests/test_ground_control.py` (50 tests). The sign-in check runs against a real
+- `product_pipeline/tests/test_ground_control.py` (63 tests). The sign-in check runs against a real
   2048-bit RSA key made in the test: valid tokens, and tokens with the wrong audience, issuer,
   key, claims, algorithm or expiry, plus key rotation and no internet. The tests also cover start
   and stop with who did what, a failed start or stop, frame-rate and dark-picture warnings, upload
-  progress, uplink health, finishing a cut-off recording, a restart, the page's settings reaching
+  progress, uplink health, the time limit, finishing a cut-off recording, a restart, the page's settings reaching
   `record_match.py`, and the HTTP API's refusals.
 - **On the Pro Kick Pi (2026-11-27), with `--no-auth`, the test folder, and the page driven from a
   browser:** Start recorded 26.4 s through the real cameras at 30.0 fps on both, 792/793 frames
@@ -451,3 +463,45 @@ and open `http://localhost:8091`. Never put `--no-auth` behind the tunnel.
   a bare `Cf-Access-Authenticated-User-Email` header (401); from the internet the address
   redirects to the Access login.
 - **Not yet tested:** a real match recorded from the page and uploaded (the 5-minute game).
+
+## 9. Night games: record the dusk bridge (once per ground, one evening)
+
+The cloud checks every game's camera pose against an empty-pitch reference frame before it trusts
+the calibration (`product_pipeline/calibration/GROUND_REGISTRY_AND_DRIFT_GATE.md`). A daylight
+frame cannot check a floodlit game: on Pro Kick footage from 2 Jan 2026 not one night window
+matched it, so every night game would have all its numbers withheld. A floodlit reference frame
+works, but it has to be tied to the daylight calibration, and the two frames cannot be matched to
+each other directly. The bridge does that: a short clip every 5 minutes from daylight into full
+floodlight, with nobody touching the cameras or the pole.
+
+`skillytics_ground/bridge.py` records the clips into a **test** spool. The uplink never sees it,
+so nothing is uploaded, processed or published to the app. It refuses the uplink's spool.
+
+1. Pick an evening with the floodlights on. Start about **30 minutes before sunset**. Keep the
+   pitch as empty as you can; people walking through one clip is fine (that clip is skipped).
+2. On the Pi (over SSH), stop the phone page's service so nobody starts a match meanwhile:
+
+   ```bash
+   sudo systemctl stop skillytics-recorder
+   cd ~/skillytics-ground && venv/bin/python -m skillytics_ground.bridge --ground prokick --spool ~/skillytics/bridge-spool
+   sudo systemctl start skillytics-recorder
+   ```
+
+   It records 25 s every 5 minutes, 18 times (90 minutes), with the floodlights shutter cap. Each
+   line shows the exposure and gain, which rise as it gets dark. Stop with Ctrl-C once the lights
+   have been fully on, with the sky dark, for two clips. The last clip becomes the night reference.
+3. Copy the folder to the Mac, then build the reference there:
+
+   ```bash
+   rsync -av pi@pi.local:~/skillytics/bridge-spool/ ~/bridge-prokick/
+   ```
+
+   ```bash
+   PYTHONPATH=product_pipeline/src python -m product_pipeline.calibration_night_reference --ground product_pipeline/calibration/grounds/prokick.yaml --clips ~/bridge-prokick/2* --output-dir output/night_reference_prokick
+   ```
+
+4. Look at `floodlights_cam{0,1}_grid_overlay.jpg`: the green grid is the validated calibration
+   carried onto the floodlit frame and must sit on the painted lines. Then follow the comment at the
+   top of `extra_reference.yaml` to add the night reference to `grounds/prokick.yaml`.
+
+Repeat the bridge if a camera is re-mounted or re-aimed, or if the floodlights change.
