@@ -118,6 +118,11 @@ def build(
     """``whole_clip``: the post-stack's dead-ball filter measures over the whole clip (round 3's ruler) for
     both trackers' stored post-filtered detections."""
     labels = out / "gt_labels"
+    # A label file is never overwritten, and a refused build writes nothing: a labelled pack keeps the detections
+    # and provenance its labels were drawn from.
+    existing = [str(labels / f"{clip}.gt.json") for clip in clips if (labels / f"{clip}.gt.json").exists()]
+    if existing:
+        raise FileExistsError(f"label files exist, nothing written: {', '.join(existing)}")
     labels.mkdir(parents=True, exist_ok=True)
     manifest: Dict[str, Any] = {"name": name, "benchmark_set": name, "clips": []}
     focus: Dict[str, List[int]] = {}
@@ -148,8 +153,6 @@ def build(
 
         frames, source = sample_frames(reported_boxes(v2_post), reported_boxes(v3_post), n_frames, clip_seed(clip))
         gt_json = labels / f"{clip}.gt.json"
-        if gt_json.exists():
-            raise FileExistsError(f"{gt_json} exists: a label file is never overwritten")
         notes = {f: "sparse_sample" if source[f] == "sparse" else "focus" for f in frames}
         gt_json.write_text(
             json.dumps(
