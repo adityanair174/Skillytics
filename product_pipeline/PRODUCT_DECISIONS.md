@@ -29,6 +29,13 @@ These decisions are intentionally explicit and should be treated as default prod
    untouched for 30 s or more is not shown while it rests. Approved by
    adityanair174, 2026-10-12. See
    [the promotion record](BALL_TRACKER_STATIC_SPOTS_PITCH_FILTER_2026_10_12.md).
+   On the pilot grounds (`prokick`, `prokick-qf`) the slices track the ball with
+   ball tracker V3 (`--ball-tracker v3`), with the same config. A camera stuck
+   on a spare ball is still retried with V2's still-lock rule. This was the
+   owner's decision of 2026-12-18, taken against V3's failed gates (R1, R3,
+   and team touches -23.4% on QF-2's labelled window). `run_game` defaults to
+   V2 everywhere else. See
+   [ADR-0012](../wiki/audit/decisions/ADR-0012-ball-tracker-v3-on-the-pilot-grounds.md).
 9. In a match, touches come from ball contact kept by the touch classifier
    (`configs/touch_classifier.v1.json`): a velocity change of the ball next to a
    team player. Each touch holds the ball for its team until the next, at most

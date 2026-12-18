@@ -162,3 +162,11 @@ scores and merge reports, and the M4 diagnosis).
 
 **Decision:** under the signed rule, V3 stays opt-in for the pilot, as the round-3 stop rule already said. The pilot
 runs V2 + stuck retry.
+
+## Owner decision (2026-12-18): switch to V3 on the pilot grounds anyway
+
+After the result above and a recommendation to pilot on V2 + stuck retry, the owner said "i thinnk 24% is fine",
+then "Switch to V3 anyway". The pilot grounds (`prokick`, `prokick-qf`) now run V3 in their slices, with the stuck
+retry kept as a V2 still-lock fallback (`deploy/aws/pilot/1_setup.sh`, `BALL_TRACKER_V3`). This overrides M4 here, and
+R1 and R3 from rounds 2 and 3. The rule and its verdict above stand unchanged. Record:
+[ADR-0012](../../../wiki/audit/decisions/ADR-0012-ball-tracker-v3-on-the-pilot-grounds.md).

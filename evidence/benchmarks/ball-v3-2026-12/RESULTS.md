@@ -9,6 +9,7 @@ look, a T4 timing) signed off by the owner 13 Dec. **R6 passes** (T4: proposer 5
 Stop rule: V3 stays opt-in through the pilot; V2 with the stuck retry stays the default.**
 **Whole-match check on QF-2** (signed off 18 Dec, after the owner asked to switch): every slice runs, not stuck,
 coverage and possession hold, but **M4 FAILS** (team A touches -23.4% on the labelled window). V3 stays opt-in.
+**Owner decision (18 Dec): V3 on the pilot grounds anyway**, against R1, R3 and M4 (ADR-0012; last section).
 
 ## Stage 1 candidate cache (`candidates_v1`)
 
@@ -682,3 +683,10 @@ match was finished on the Mac and compared with V2 + stuck retry, finished by th
 
 Details and evidence: WHOLE_MATCH_CHECK.md, `whole-match-qf2-2026-12-18/`. V3 stays opt-in; the pilot runs V2 +
 stuck retry.
+
+## Owner decision (2026-12-18): V3 on the pilot grounds, against its gates
+
+The owner chose V3 for the pilot after the whole-match check ("Switch to V3 anyway"). The pilot grounds' slices run V3;
+a stuck camera is still retried with V2's still-lock rule; `run_game` keeps V2 as its default. The failed rules (R1,
+R3, M4) and their verdicts are unchanged. Record:
+[ADR-0012](../../../wiki/audit/decisions/ADR-0012-ball-tracker-v3-on-the-pilot-grounds.md).

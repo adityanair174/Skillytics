@@ -60,8 +60,26 @@ PROPOSER_SETTINGS='"ball_config": "/app/configs/ball_track_v2.hybrid_moderate.fi
 # On for both pilot grounds since its whole-match check passed on QF-2 (12 Dec 2026); to switch it off:
 # `BALL_STUCK_RETRY=none bash deploy/aws/pilot/1_setup.sh`.
 BALL_STUCK_RETRY=${BALL_STUCK_RETRY:-$RIG_GROUND_ID,prokick-qf}
+# Ball tracker V3 (ball_v3/: tracks each slice's ball as a whole, with the motion proposer) runs on the grounds named
+# here, comma separated; `none` for no ground, which keeps V2. On for both pilot grounds by the owner's decision of
+# 18 Dec 2026, taken against its gates: on the labelled clips R1 and R3 failed, and on QF-2's labelled window team
+# touches came out 23.4% low (evidence/benchmarks/ball-v3-2026-12/WHOLE_MATCH_CHECK.md). The stuck-camera retry still
+# judges each slice and, for a stuck camera, runs V2's still-lock pass. To go back to V2:
+# `BALL_TRACKER_V3=none bash deploy/aws/pilot/1_setup.sh`. A ground runs V3 or the V2 proposer (BALL_PROPOSER), not both.
+BALL_TRACKER_V3=${BALL_TRACKER_V3:-$RIG_GROUND_ID,prokick-qf}
+V3_SETTINGS='"ball_tracker": "v3", "ball_proposer": "/models/ball-proposer-v2.pt"'
 publish_ground() {  # $1: the ground id, $2: its registry entry
   local settings=$SETTINGS_JSON
+  case ",$BALL_TRACKER_V3," in
+    *",$1,"*)
+      case ",$BALL_PROPOSER," in
+        *",$1,"*) echo "$1 is named in both BALL_TRACKER_V3 and BALL_PROPOSER: name it in one" >&2; exit 1 ;;
+      esac
+      [ -f "$MODELS/ball-proposer-v2.pt" ] || { echo "BALL_TRACKER_V3 names $1 but $MODELS/ball-proposer-v2.pt is missing" >&2; exit 1; }
+      settings="${settings%\}}, $V3_SETTINGS}"
+      echo "   $1: ball tracker V3" ;;
+    *) echo "   $1: ball tracker V2" ;;
+  esac
   case ",$BALL_PROPOSER," in
     *",$1,"*)
       [ -f "$MODELS/ball-proposer-v2.pt" ] || { echo "BALL_PROPOSER names $1 but $MODELS/ball-proposer-v2.pt is missing" >&2; exit 1; }
