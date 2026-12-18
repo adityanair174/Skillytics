@@ -15,7 +15,9 @@ whole slice in view.
    front: the object can arrive only at the stay's start and leave only at its end, and the whole stay
    is the match ball or none of it is. The distance that counts as leaving or arriving is
    `launch_min_disp_bw` ball widths (at least `static_radius_px`), so a small, far ball's short roll
-   counts the same as a near one's.
+   counts the same as a near one's. A stay that begins soon after a stay of the match ball ended, close
+   by and never seen leaving, is the match ball nudged a short way ("nudged"). `static_min_s` is short
+   enough that a second ball lying on the pitch for a few seconds is a rest, not a ball to follow.
 3. **One path.** The tracklets, in time order, form a graph: each can follow an earlier one that ended
    before it started. A tracklet earns its detections' scores above `score_threshold`, plus a bonus for
    moving; following another costs a little per frame of gap and more for an unlikely jump, and is not
@@ -38,7 +40,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-SOLVER_VERSION = "ball_v3_solver/1.3.0"
+SOLVER_VERSION = "ball_v3_solver/1.4.0"
 
 
 @dataclass(frozen=True)
@@ -50,7 +52,7 @@ class SolverSettings:
     min_width_px: float = 4.0
     # static clusters
     static_radius_px: float = 8.0
-    static_min_s: float = 8.0
+    static_min_s: float = 5.0
     static_min_duty: float = 0.15
     static_split_s: float = 2.0  # a longer absence from the spot ends the rest
     static_resume_s: float = 10.0  # rests at one spot this close in time are one stay (something passed in front)
@@ -166,11 +168,12 @@ class StaticCluster:
     width: float = 0.0  # median width of the resting object's sightings
     launched: bool = False
     arrived: bool = False
+    nudged: bool = False  # rolled a short way from a rest of the match ball (see mark_launches)
     group: int = -1  # the spot: rests of one group are at the same place
 
     @property
     def match_ball(self) -> bool:
-        return self.launched or self.arrived
+        return self.launched or self.arrived or self.nudged
 
     @property
     def first(self) -> int:
@@ -301,7 +304,8 @@ def mark_launches(clusters: List[StaticCluster], tracklets: List[Tracklet], s: S
         return [tr for tr in tracklets if tr.end >= c.first - window and tr.start <= c.last + window]
 
     freed: set = set()
-    for stay in stays(clusters, fps, s):
+    all_stays = sorted(stays(clusters, fps, s), key=lambda stay: stay[0].first)
+    for stay in all_stays:
         first, last = stay[0], stay[-1]
         launched = any(_moved(last, tr, s, leaving=True) for tr in near(last))
         arrived = any(_moved(first, tr, s, leaving=False) for tr in near(first))
@@ -309,6 +313,27 @@ def mark_launches(clusters: List[StaticCluster], tracklets: List[Tracklet], s: S
             c.launched, c.arrived = launched, arrived
             if launched or arrived:
                 freed |= c.members
+    # A nudge: the match ball at rest, never seen leaving, is rolled less than the launch distance and rests
+    # again. A stay that begins after such a stay ended (no overlap, so never a ball resting beside it), within
+    # static_resume_s, within the launch distance of it and the same size, is the same ball. It only adds the
+    # match ball, in time order, so a chain of nudges carries it on.
+    resume = int(round(s.static_resume_s * fps))
+    for k, stay in enumerate(all_stays):
+        first = stay[0]
+        if first.match_ball:
+            continue
+        for prev in all_stays[:k]:
+            end = prev[-1]
+            if not end.match_ball or end.launched or not 0 < first.first - end.last <= resume:
+                continue
+            w = max(s.min_width_px, end.width)
+            if not 0.5 <= max(s.min_width_px, first.width) / w <= 2.0:
+                continue
+            if np.hypot(first.x - end.x, first.y - end.y) <= max(s.static_radius_px, s.launch_min_disp_bw * w):
+                for c in stay:
+                    c.nudged = True
+                    freed |= c.members
+                break
     if freed:
         for tr in tracklets:
             for d in tr.dets:
@@ -478,6 +503,7 @@ def solve(record: Dict[str, Any], settings: SolverSettings = SolverSettings()) -
                 "n": len(c.frames),
                 "launched": c.launched,
                 "arrived": c.arrived,
+                "nudged": c.nudged,
                 "match_ball": c.match_ball,
             }
             for c in clusters

@@ -230,6 +230,78 @@ def test_a_faint_blip_beside_a_long_rest_does_not_make_it_the_ball() -> None:
     assert not any(abs(fr["x"] - 1712.0) < 8 for fr in reported(out).values())
 
 
+def _rolls_in_and_rests(f):
+    """The match ball rolls in (seen moving), rests at (1590, 588) for 7 s and is never seen leaving."""
+    if f <= 40:
+        return [1400.0 + 190.0 * f / 40.0, 588.0, 10.0, 10.0, 0.6, 9.0, "p"]
+    if f <= 250:
+        return [1590.0, 588.0, 10.0, 10.0, 0.5, 0.2, "k"]
+    return None
+
+
+def test_a_resting_ball_nudged_a_short_way_is_the_ball_where_it_rests_again() -> None:
+    """jan19_g3_cam1 1021-1340 (round 2's fresh clip, now spent): a player stands over the resting ball and
+    rolls it 23 px (about 2.3 widths, under the launch distance) to a new spot, where it rests until the slice
+    ends. Neither a launch nor an arrival was seen, so it used to be judged a spare ball and dropped."""
+
+    def nudged(f):
+        if 272 <= f <= 279:
+            return [1573.0 - 10.0 * (f - 272) / 8.0, 585.0 - 6.0 * (f - 272) / 8.0, 10.0, 10.0, 0.6, 5.0, "p"]
+        if f >= 280:
+            return [1563.0, 579.0, 10.0, 10.0, 0.5, 0.2, "k"]
+        return None
+
+    out = solve(_slice(600, _rolls_in_and_rests, nudged))
+    second = [c for c in out["static_clusters"] if abs(c["x"] - 1563) < 5]
+    assert second and second[0]["nudged"] and second[0]["match_ball"]
+    assert all(f in reported(out) for f in range(280, 600))
+
+
+def test_a_second_ball_lying_still_for_a_few_seconds_is_not_followed() -> None:
+    """jan19_g3 both cameras 814-1009 (round 2, spent): during a stoppage a second ball lies still for 6.5 s,
+    sharper than the resting match ball; under the old 8-s minimum it was never a rest, so it was followed."""
+    other = lambda f: [1135.0, 460.0, 8.0, 8.0, 0.67, 0.1, "g"] if 200 <= f <= 395 else None  # noqa: E731
+
+    def match_ball(f):
+        if f <= 40:
+            return [1400.0 + 190.0 * f / 40.0, 588.0, 10.0, 10.0, 0.6, 9.0, "p"]
+        return [1590.0, 588.0, 10.0, 10.0, 0.4, 0.2, "k"]
+
+    out = solve(_slice(600, other, match_ball))
+    seen = reported(out)
+    assert not any(abs(fr["x"] - 1135.0) < 8 for fr in seen.values())
+    assert all(f in seen and abs(seen[f]["x"] - 1590.0) < 8 for f in range(200, 396))
+
+
+def test_a_spare_ball_appearing_near_a_spot_the_ball_was_kicked_from_is_not_nudged() -> None:
+    """The match ball rests and is kicked away (launched); a spare ball then appears 2 widths from the spot.
+    The ball left by a kick, so that is a different object."""
+
+    def kicked(f):
+        if f <= 40:
+            return [1400.0 + 190.0 * f / 40.0, 588.0, 10.0, 10.0, 0.6, 9.0, "p"]
+        if f <= 250:
+            return [1590.0, 588.0, 10.0, 10.0, 0.5, 0.2, "k"]
+        if f <= 300:
+            return [1590.0 - 8.0 * (f - 250), 588.0 - 3.0 * (f - 250), 10.0, 10.0, 0.6, 9.0, "p"]
+        return None
+
+    spare = lambda f: [1570.0, 588.0, 10.0, 10.0, 0.7, 0.1, "g"] if f >= 320 else None  # noqa: E731
+    out = solve(_slice(700, kicked, spare))
+    rests = [c for c in out["static_clusters"] if abs(c["x"] - 1570) < 5]
+    assert rests and not rests[0]["match_ball"]
+    assert not any(abs(fr["x"] - 1570.0) < 6 and fr["frame_index"] >= 320 for fr in reported(out).values())
+
+
+def test_a_spare_ball_put_down_beside_the_resting_ball_is_not_nudged() -> None:
+    """A spare ball is put down 2 widths from the resting match ball while it rests, and stays: the two rests
+    overlap in time, so the spare ball is not the match ball moved."""
+    spare = lambda f: [1570.0, 588.0, 10.0, 10.0, 0.7, 0.1, "g"] if f >= 100 else None  # noqa: E731
+    out = solve(_slice(600, spare, _rolls_in_and_rests))
+    rests = [c for c in out["static_clusters"] if abs(c["x"] - 1570) < 5]
+    assert rests and not rests[0]["match_ball"]
+
+
 def test_an_isolated_blip_is_not_reported() -> None:
     blip = lambda f: [1500.0, 200.0, 10.0, 10.0, 0.9, 5.0, "p"] if f == 100 else None  # noqa: E731
     seen = reported(solve(_slice(300, blip, moving_ball(0, 299, hidden=[(90, 110)]))))
