@@ -109,7 +109,9 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
             continue
         chunk = Chunk(**_read(source / "chunk.json")["chunk"])
         t0 = time.time()
-        tracks, ball = track_chunk_ball(game, chunk, videos, profile)
+        result = track_chunk_ball(game, chunk, videos, profile)
+        tracks = [result.payloads[camera] for _video, camera in videos]
+        ball = result.ball
         wall = time.time() - t0
         for (_video, camera), payload in zip(videos, tracks):
             _write(out / f"ball_{camera}.json", payload)

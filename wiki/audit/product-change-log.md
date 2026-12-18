@@ -2,7 +2,7 @@
 title: Product Change Log
 page_type: log
 status: canonical
-updated: 2026-11-28
+updated: 2026-12-12
 summary: Append-only log of major product, pipeline, calibration, model, benchmark, and experiment-memory changes.
 source_paths:
   - product_pipeline/PRODUCT_DECISIONS.md
@@ -23,6 +23,16 @@ artifact_paths:
 ## What This Page Answers
 
 This page answers what major product-facing truths changed, when they changed, and where the evidence lives.
+
+## [2026-12-12] stuck-camera-retry | A slice camera stuck on a spare ball is tracked again with the still-lock rule (opt-in per ground)
+
+- change_type: `pipeline`
+- summary: with `--ball-stuck-retry on` (ground setting `ball_stuck_retry`, default off), each live slice judges its cameras after the ball pass. A camera is stuck when one spot holds at least 40% of the slice, lies off the pitch by the still-lock rule's own 0.5-m guard, and was held for the rule's 30-s learning time over the pass, warm-up included. Only a stuck camera is tracked again with the still-lock settings (`still_lock_split.json`'s three fields added to the run's config). The retry is kept only if it is no longer stuck. Any failure keeps the first pass, so the retry never fails a slice. Decisions go to `chunk.json` (`ball.stuck_retry`) and `match_chunks.json` (`ball_stuck_retry`).
+  - Why: the still-lock rule frees QF-2's stuck camera on the labelled windows (team touches within 20% on 10/10 team-windows vs 6/10), but as a default it failed the benchmark of record (29 Nov). Running it only on stuck slices keeps every other slice byte-for-byte as today.
+  - Checked: replaying the trigger on the AWS QF-1/QF-2 slice outputs retries 12 of 15 QF-2 right slices and 0 of the other 45 slice-cameras; the largest off-pitch spot on those 45 is 10.6%. 22 unit, chunk-run and harness tests. Whole match on a T4 (12 Dec, QF-2): all four pre-set rules pass; 12/12 stuck slices keep the retry, the report's stuck check clears (right camera 76% -> 3.7% on one spot), right-camera kept ball frames x2.95, about 1.4 T4-hours extra.
+- affected_areas: [[wiki/core/outputs-and-data-contract]]
+- decision_refs: [[wiki/audit/decisions/ADR-0010-ball-static-spots-and-pitch-filter-default]]
+- evidence: [BALL_STUCK_RETRY_2026_12.md](../../product_pipeline/BALL_STUCK_RETRY_2026_12.md), [summary.json](../../evidence/benchmarks/stuck-retry-trigger-2026-12-12/summary.json), [whole match](../../evidence/benchmarks/stuck-retry-qf2-whole-match-2026-12-12/summary.json), [ball_stuck_retry.py](../../product_pipeline/src/product_pipeline/ball_stuck_retry.py)
 
 ## [2026-11-28] stuck-camera-check | The report measures directly how long each camera's tracker sat at one spot
 

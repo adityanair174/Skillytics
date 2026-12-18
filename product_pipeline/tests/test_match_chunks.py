@@ -611,8 +611,9 @@ def test_a_slice_ball_pass_with_v3_runs_the_v3_tracker_with_the_proposer(tmp_pat
     for tracker in ("v3", "v2"):
         argv = [*base, "--ball-tracker", tracker] + (["--ball-proposer", str(proposer)] if tracker == "v3" else [])
         args = run_game_module.build_parser().parse_args(argv)
-        tracks, ball = match_chunks_module.track_chunk_ball(args, chunk, videos, ComputeProfile())
-        assert [t["camera_id"] for t in tracks] == ["left", "right"] and "static_spot_radius_px" in ball
+        result = match_chunks_module.track_chunk_ball(args, chunk, videos, ComputeProfile())
+        assert [p["camera_id"] for p in result.payloads.values()] == ["left", "right"]
+        assert result.ball["tracker"] == tracker and result.ball["stuck_retry"] is None
     assert calls == [
         ("v3", "left", 2400 - 960, 3600, proposer),
         ("v3", "right", 2400 - 960, 3600, proposer),

@@ -36,7 +36,8 @@ def _fake_pass(calls):
             {"frame_index": f, "ball_detected": True, "center_px": [100.0, 200.0]}
             for f in range(chunk.start, chunk.end)
         ]
-        return [{"v3": camera, "frames": frames} for _video, camera in videos], {"static_spot_radius_px": 10.0}
+        payloads = {camera: {"v3": camera, "frames": frames} for _video, camera in videos}
+        return match_chunks_module.ChunkBall(payloads, {}, {"tracker": "v3", "static_spot_radius_px": 10.0}, {})
 
     return fake
 
