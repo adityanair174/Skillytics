@@ -182,8 +182,10 @@ whitespace validation. It does not run model inference or overwrite outputs.
 - `pipelines/`, `multi-cam-tracker/`, `metric_conversion/` and `notebooks/`
   were removed from version control (recoverable from history at `de5bbc8`).
   Untracked local files under those paths survive on the original machine.
-  **`notebooks/` still holds the Colab notebooks used to train the ball
-  checkpoints, and they exist nowhere else** — an unresolved backup gap.
+  `notebooks/` holds the Colab notebooks used to train the ball checkpoints.
+  They have never been in git. Since 2026-11-29 they are also backed up in
+  iCloud, next to the model weights (`Skillytics-Model-Weights/notebooks/`),
+  with SHA-256 sums and restore steps in that folder's `RESTORE.md`.
 
 ## What each root file is
 
